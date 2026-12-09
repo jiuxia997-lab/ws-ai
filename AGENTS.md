@@ -35,6 +35,19 @@ git push -u origin HEAD
 
 最后一步 push 完，提醒人类去 GitHub 开 PR（AI 不要自己合并 main）。
 
+## PR 合并之后的收尾
+
+人类说「PR 已合并」时，立刻执行，不要追问：
+
+```powershell
+git switch main
+git pull --ff-only
+git branch -d feat/<刚合并的分支>   # 删不掉就跳过，不报错
+```
+
+然后从最新 `main` 开新分支做下一个任务。**不要**重新提交已经合并进 main 的内容，
+也**不要**给已合并的分支再开一个 PR（squash 合并后必然冲突）。
+
 ## 自动存档
 
 Windows 计划任务 **WS-AI autosave** 每 5 分钟自动 `commit + push` 当前分支，包括未完成的改动。
