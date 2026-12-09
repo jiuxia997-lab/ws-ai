@@ -48,6 +48,7 @@ class Block:
     body: list[str]
     grants: dict[int, list[Block]] = field(default_factory=dict)
     granted: bool = False
+    times_per_turn: int = 0
 
     def __repr__(self) -> str:
         return f"<{self.label}: {self.arg} ({len(self.body)} lines)>"
@@ -163,7 +164,9 @@ def parse_carddata(path: Path) -> list[Card]:
             continue
         key, _, val = s.partition(" ")
         val = val.strip()
-        if key == "Name":
+        if key == "TimesPerTurn" and val.isdigit() and cur.blocks:
+            cur.blocks[-1].times_per_turn = int(val)
+        elif key == "Name":
             cur.name = val
         elif key == "Color":
             cur.color = val
@@ -243,11 +246,23 @@ def extract_nested_blocks(card: Card) -> None:
                     j += 1
                 nested = Block(m.group(1), m.group(2).strip(), body[i + 2:j])
                 walk(nested)
+                k = j + 1
+                while k < len(body):
+                    metadata = body[k].strip()
+                    if metadata.startswith("TimesPerTurn "):
+                        value = metadata.partition(" ")[2].strip()
+                        if value.isdigit():
+                            nested.times_per_turn = int(value)
+                        k += 1
+                    elif not metadata or metadata in ("Quick", "Slow") or metadata.startswith("Text "):
+                        k += 1
+                    else:
+                        break
                 if enclosing and out[enclosing[-1]].strip() == "GainEffect":
                     nested.granted = True
                     block.grants.setdefault(enclosing[-1], []).append(nested)
                 hoisted.append(nested)
-                i = j + 1
+                i = k
                 continue
             if s == "{" and out:
                 enclosing.append(len(out) - 1)

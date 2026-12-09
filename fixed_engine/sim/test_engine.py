@@ -287,14 +287,14 @@ def test_granhild_event_abilities_have_independent_turn_limits():
 def test_natsuka_granted_trigger_limit_and_refund():
     gs, eng, p, opp = empty_game()
     card = put(gs, p, p.stage["mid"], cards_db.Card(id="STS/W140-004"))
-    effect = cards_db.Block("Auto", "OnThisTriggerCheck", ["Text test"], granted=True)
+    effect = cards_db.Block("Auto", "OnThisTriggerCheck", ["Text test"], granted=True, times_per_turn=1)
     card.timed_grants.append((effect, gs.turn_no + 1))
 
     list(eng.fire("OnThisTriggerCheck", p, source=card))
     list(eng.fire("OnThisTriggerCheck", p, source=card))
     assert len(card.used_granted_effects) == 1
 
-    second = cards_db.Block("Auto", "OnThisTriggerCheck", ["Text second"], granted=True)
+    second = cards_db.Block("Auto", "OnThisTriggerCheck", ["Text second"], granted=True, times_per_turn=1)
     card.timed_grants.append((second, gs.turn_no + 1))
     list(eng.fire("OnThisTriggerCheck", p, source=card))
     assert len(card.used_granted_effects) == 2
@@ -306,7 +306,7 @@ def test_natsuka_granted_trigger_limit_and_refund():
     assert card.used_granted_effects == []
 
     retry = put(gs, p, p.stage["mid"], cards_db.Card(id="STS/W140-004"))
-    refunded = cards_db.Block("Auto", "OnThisTriggerCheck", ["RefundTimesPerTurn"], granted=True)
+    refunded = cards_db.Block("Auto", "OnThisTriggerCheck", ["RefundTimesPerTurn"], granted=True, times_per_turn=1)
     retry.timed_grants.append((refunded, gs.turn_no))
     list(eng.fire("OnThisTriggerCheck", p, source=retry))
     assert retry.used_granted_effects == []

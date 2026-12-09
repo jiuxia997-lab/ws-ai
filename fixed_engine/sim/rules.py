@@ -161,28 +161,20 @@ class Engine:
                         or c.last_revive_trigger_turn == self.gs.turn_no):
                     continue
                 c.last_revive_trigger_turn = self.gs.turn_no
-            if c.id == "STS/W140-008" and label == "OnOtherCharacterAttacks":
-                if c.temp_labels.get(label) == self.gs.turn_no:
+            uses = c.used_granted_effects if b.granted else c.used_card_effects
+            if b.times_per_turn:
+                count = sum(effect is b and turn == self.gs.turn_no for effect, turn in uses)
+                if count >= b.times_per_turn:
                     continue
-                c.temp_labels[label] = self.gs.turn_no
-            limited = c.id == "STS/W140-004" and b.granted and b.arg == "OnThisTriggerCheck"
-            if limited:
-                if any(effect is b and turn == self.gs.turn_no for effect, turn in c.used_granted_effects):
-                    continue
-                c.used_granted_effects.append((b, self.gs.turn_no))
-            limited_card = c.id == "BRD/W139-011" and b.arg == "OnUseEvent" and not b.granted
-            if limited_card:
-                if any(effect is b and turn == self.gs.turn_no for effect, turn in c.used_card_effects):
-                    continue
-                c.used_card_effects.append((b, self.gs.turn_no))
+                uses.append((b, self.gs.turn_no))
             result = yield from self.fx.run(b.body, c, p, targets=targets or [c],
                                             mode=mode, grants=b.grants, other=other, from_auto=True)
-            if limited and result.refund_turn_limit:
-                c.used_granted_effects = [(effect, turn) for effect, turn in c.used_granted_effects
-                                          if effect is not b or turn != self.gs.turn_no]
-            if limited_card and result.refund_turn_limit:
-                c.used_card_effects = [(effect, turn) for effect, turn in c.used_card_effects
-                                       if effect is not b or turn != self.gs.turn_no]
+            for _ in range(result.refund_turn_limit if b.times_per_turn else 0):
+                for index in range(len(uses) - 1, -1, -1):
+                    effect, turn = uses[index]
+                    if effect is b and turn == self.gs.turn_no:
+                        del uses[index]
+                        break
             if self.gs.game_over:
                 return
 
