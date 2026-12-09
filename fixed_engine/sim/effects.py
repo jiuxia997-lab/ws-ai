@@ -684,7 +684,17 @@ class EffectRuntime:
                 for block in ctx.grants.get(i - 1, ()):
                     for c in ctx.targets:
                         if mode == "static":
-                            c.static_grants.append(block)
+                            granted = block
+                            if block.times_per_turn and ctx.source is not None:
+                                granted = next((instance for source, generation, template, instance
+                                                in c.static_grant_instances
+                                                if source is ctx.source and generation == source.grant_generation
+                                                and template is block), None)
+                                if granted is None:
+                                    granted = copy(block)
+                                    c.static_grant_instances.append((ctx.source, ctx.source.grant_generation,
+                                                                     block, granted))
+                            c.static_grants.append(granted)
                         else:
                             granted = copy(block)
                             c.timed_grants.append((granted, expiry))

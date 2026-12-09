@@ -42,6 +42,8 @@ class CardInst:
     temp_labels: dict[str, int] = field(default_factory=dict)
     used_granted_effects: list[tuple[Block, int]] = field(default_factory=list)
     used_card_effects: list[tuple[Block, int]] = field(default_factory=list)
+    static_grant_instances: list[tuple[CardInst, int, Block, Block]] = field(default_factory=list)
+    grant_generation: int = 0
     played_from_hand_turn: int = -1
     last_revive_trigger_turn: int = -1
     on_stage: bool = False
@@ -281,6 +283,8 @@ class GameState:
             src.remove(card)
         dst.add(card)
         card.on_stage = on_stage
+        if src is not dst and ((was_on_stage and not on_stage) or (src is not None and src.name == "memory")):
+            card.grant_generation += 1
         if src is not None and src.name == "marker":
             self.marker_departures.append((card, src.host, dst))
         if was_on_stage or on_stage or dst.name in ("climax", "marker", "memory") or (
@@ -300,6 +304,7 @@ class GameState:
             card.temp_labels.clear()
             card.used_granted_effects.clear()
             card.used_card_effects.clear()
+            card.static_grant_instances.clear()
             card.played_from_hand_turn = -1
             card.last_revive_trigger_turn = -1
         if face_up is not None:
