@@ -76,6 +76,17 @@ Windows 计划任务 **WS-AI autosave** 每 5 分钟自动 `commit + push` 当�
 - Python 3.11.9、torch 2.15.0+cpu、numpy；`python -X utf8` 运行避免中文编码问题
 - 插件构建需 .NET SDK，命令见 `README.md`
 
+## 网络
+
+- 本机访问 GitHub 必须走 VPN 客户端 **SuyunCore** 的本地代理 `http://127.0.0.1:7890`。
+  仓库已配 `http.proxy`，`fetch/push` 自动经它，无需额外设置。
+- 直连 `github.com` 会被解析到 `20.205.243.166`（该 IP 连不通），**不要**删掉这条代理配置，
+  也不要改成直连。
+- VPN 没开时 push 会失败（`Could not connect to server` / `Recv failure`）：本地 commit 不会丢，
+  日志里留一行 `push failed`，重连后下一次自动存档会补推。
+- 凭据由 Git Credential Manager 保管（`C:/Program Files/Git/etc/gitconfig` 的
+  `credential.helper=manager`），不需要每次输入密码。
+
 ## 背景
 
 项目目标、两条路线（真实游戏插件 / 无头引擎）、已有结果与环境重建步骤见 `HANDOFF.md` 与
