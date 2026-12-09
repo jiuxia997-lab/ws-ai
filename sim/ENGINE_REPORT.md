@@ -1,5 +1,7 @@
 # WS 高速无头引擎（B 路线）验收报告
 
+> 归档说明（2026-12-09）：本文记录的是已冻结的 `trainer/sim/` 旧引擎，其测试、覆盖率、速度与胜率数据仅供历史追溯。当前唯一维护的规则引擎为 `trainer/fixed_engine/sim/`，新训练和评测以该目录为准。旧引擎限制见 `trainer/sim/FROZEN.md`，当前计划见 `trainer/长期计划_v2_2026-12-09.md`。
+
 日期：2026-12-08
 代码：`trainer/sim/`（纯 Python，无 Unity 依赖）
 源码依据：`D:\wsgcwj\CyberWS-main`（Unity 2020.3.48f1c1，与本机游戏一致）
@@ -91,7 +93,7 @@
 
 这些差异决定了引擎适合做**策略搜索/自对弈/RL 训练**，但不适合逐帧复现单局录像。
 
-## 7. 复现命令
+## 7. 旧引擎历史复现命令
 
 ```powershell
 cd 'D:\Weiss Schwarz CH-0.6'

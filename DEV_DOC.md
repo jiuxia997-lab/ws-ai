@@ -1,5 +1,7 @@
 # Weiss Schwarz 博弈实验 · 开发文档
 
+> 2026-12-09 路径更新：当前唯一维护的无头规则引擎位于 `trainer/fixed_engine/sim/`，配套特征代码位于 `trainer/fixed_engine/python/`。`trainer/sim/` 是保留的旧引擎归档，禁止用于新的训练或评测。本文其余 2026-12-08 的引擎数据、命令和结论属于历史记录，当前计划和基线见 `trainer/长期计划_v2_2026-12-09.md`。
+
 > 版本：2026-12-08 · 工作区 `D:\Weiss Schwarz CH-0.6`
 > 一句话：给《Weiss Schwarz CH-0.6》做了一套「插件采集 + 行为克隆/门控 + 无头引擎自对弈」的实验平台，
 > 目标是把游戏内置 AI（AIVersion6）当作起点，逐步做出更强的对局策略。
@@ -60,9 +62,9 @@
                                     │ 规则/状态知识
                                     ▼
 ┌───────────────────────────── 第 3 层：无头引擎（B 路线）────────────────────────────┐
-│  trainer/sim/ 纯 Python，无 Unity 依赖                                                │
+│  trainer/fixed_engine/sim/ 纯 Python，无 Unity 依赖                                   │
 │    cards.py / state.py / rules.py / effects.py / encode.py / players.py               │
-│    selfplay.py / eval_policy.py / rl.py / rl_train.py / test_engine.py                │
+│    selfplay.py / arena.py / test_engine.py                                            │
 │  依据：D:\wsgcwj\CyberWS-main（本游戏源码，Unity 2020.3.48f1c1）                       │
 └──────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -85,7 +87,8 @@ D:\Weiss Schwarz CH-0.6\
 │   ├─ plugin\                       WsTrainPlugin.csproj + Plugin.cs / RemoteAI.cs / Bridge.cs
 │   ├─ python\                       bridge_server.py / features.py / train_bc.py / policy.py /
 │   │                                reward.py / dagger_data.py / awbc.py / offline_rl.py 等
-│   ├─ sim\                          无头引擎（见 §7）
+│   ├─ fixed_engine\sim\             当前无头引擎与 Arena 入口
+│   ├─ sim\                          旧引擎归档（见 sim\FROZEN.md）
 │   ├─ data\                         decisions_*.jsonl / eval_*.jsonl / reward_*.jsonl / results_*.jsonl
 │   ├─ models\                       bcv5..bcv12.pt / awbc1.pt / rwr.pt / rl_engine.pt
 │   ├─ config\                       reward.json 等
@@ -250,7 +253,7 @@ python -X utf8 trainer\python\dagger_data.py --in trainer\data\eval_inst1.jsonl 
 
 ## 7. 第 3 层：无头引擎（B 路线）
 
-详细验收见 `trainer/sim/ENGINE_REPORT.md`。
+当前引擎为 `trainer/fixed_engine/sim/`。本节以下内容和 `trainer/sim/ENGINE_REPORT.md` 记录旧引擎的历史实现与结果。
 
 ### 7.1 为什么用源码移植
 
@@ -285,7 +288,7 @@ Unity 2020.3.48f1c1，与安装版一致），因此规则/效果可以逐条对
 未建模垫卡/标记、`Change` 换装、合体、特殊触发图标（Book/Door/Gate/Pool/Return/Shot/Bag）；
 检索/选牌用贪心近似；RNG 与 Unity 不同；因此引擎适合训练/搜索，不适合复现单局录像。
 
-### 7.5 自对弈策略梯度
+### 7.5 自对弈策略梯度（旧引擎历史记录）
 
 `rl_train.py`：共享网络自对弈，`LEARN_TYPES = {level, clock, climax, attack_choice, end_discard}`
 走策略采样，其余决策走启发式；REINFORCE + EMA baseline + 熵正则 + 梯度裁剪。
@@ -362,7 +365,7 @@ python -X utf8 trainer\sim\rl_train.py --games 8000 --batch 16 `
 
 ---
 
-## 11. 当前状态与下一步
+## 11. 2026-12-08 的状态与下一步（历史记录）
 
 ### 11.1 状态
 
@@ -380,7 +383,7 @@ python -X utf8 trainer\sim\rl_train.py --games 8000 --batch 16 `
 
 ### 11.3 交付物清单
 
-- 规则/效果引擎：`trainer/sim/*.py`（含 `ENGINE_REPORT.md`、`COMMAND_COVERAGE.md`）；
+- 当前规则/效果引擎：`trainer/fixed_engine/sim/*.py`；旧引擎报告归档于 `trainer/sim/ENGINE_REPORT.md`；
 - 游戏侧：`trainer/plugin/*`（含多开、宏动作、高潮/攻击决策）；
 - 数据与模型：`trainer/data/`、`trainer/models/`；
 - 文档：`trainer/README.md`、`RESULTS.md`、`REPORT.md`、`SUMMARY.md`、`RULES.md`、`REWARD_DESIGN.md`、`ENGINE_REPORT.md`、本文档。
