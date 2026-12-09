@@ -120,6 +120,10 @@ class Engine:
                     cacheable = cacheable and stage_only_continuous(tuple(block.body))
                     grants.extend(b for b in c.static_grants[known_static:] if b.label == "Cont")
                     known_static = len(c.static_grants)
+        for p in self.gs.players:
+            for c in p.all_stage_cards():
+                c.static_grant_instances[:] = [entry for entry in c.static_grant_instances
+                                                if any(grant is entry[3] for grant in c.static_grants)]
         self._static_stamp = stamp if cacheable else None
 
     def apply_continuous(self, p: PlayerState, source: CardInst, scope: str, targets: list[CardInst]):

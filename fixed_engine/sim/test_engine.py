@@ -246,6 +246,41 @@ def put(gs, player, zone, card):
     return inst
 
 
+def test_identical_static_sources_grant_independent_limited_effects():
+    from copy import deepcopy
+
+    gs, eng, p, opp = empty_game()
+    granted = cards_db.Block("Auto", "OnAttack", ["Text test"], granted=True, times_per_turn=1)
+    parent = cards_db.Block("Cont", "GiveAll", ["GainEffect", "{", "}"], grants={0: [granted]})
+    support = cards_db.Card(id="support", blocks=[parent, granted])
+    first = put(gs, p, p.stage["leftback"], support)
+    put(gs, p, p.stage["rightback"], support)
+    target = put(gs, p, p.stage["mid"], cards_db.Card(id="target"))
+    eng.recompute_static()
+    assert len(target.static_grants) == 2
+    assert target.static_grants[0] is not target.static_grants[1]
+    list(eng.fire("OnAttack", p, source=target))
+    assert len(target.used_granted_effects) == 2
+
+    eng._static_stamp = None
+    eng.recompute_static()
+    list(eng.fire("OnAttack", p, source=target))
+    assert len(target.used_granted_effects) == 2
+
+    clone = deepcopy(gs)
+    clone_engine = Engine(clone, None, seed=7)
+    clone_engine.recompute_static()
+    clone_target = clone.players[0].stage["mid"].top
+    list(clone_engine.fire("OnAttack", clone.players[0], source=clone_target))
+    assert len(clone_target.used_granted_effects) == 2
+
+    gs.move(first, p.wr)
+    gs.move(first, p.stage["leftback"])
+    eng.recompute_static()
+    list(eng.fire("OnAttack", p, source=target))
+    assert len(target.used_granted_effects) == 3
+
+
 def test_generic_turn_limits_and_refunds():
     gs, eng, p, opp = empty_game()
     twice = cards_db.Block("Auto", "OnUseEvent", ["Text test"], times_per_turn=2)
