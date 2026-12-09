@@ -102,7 +102,7 @@ class Ctx:
         self.message = ""
         self.unsupported: list[str] = []
         self.from_auto = False
-        self.refund_turn_limit = False
+        self.refund_turn_limit = 0
 
 
 class EffectRuntime:
@@ -677,10 +677,8 @@ class EffectRuntime:
                 ctx.until_opponents_turn = cmd == "UntilEndOfOpponentsTurn"
             elif cmd == "TimesPerTurn":
                 pass
-            elif cmd == "RefundTimesPerTurn" and ctx.source is not None and ctx.source.id == "STS/W140-008":
-                ctx.source.temp_labels.pop("OnOtherCharacterAttacks", None)
-            elif cmd == "RefundTimesPerTurn" and ctx.source is not None and ctx.source.id in ("STS/W140-004", "BRD/W139-011"):
-                ctx.refund_turn_limit = True
+            elif cmd == "RefundTimesPerTurn":
+                ctx.refund_turn_limit += int(rest) if rest.isdigit() else 1
             elif cmd == "GainEffect":
                 expiry = self._expiry(ctx)
                 for block in ctx.grants.get(i - 1, ()):
@@ -688,7 +686,7 @@ class EffectRuntime:
                         if mode == "static":
                             c.static_grants.append(block)
                         else:
-                            granted = copy(block) if c.id == "STS/W140-004" else block
+                            granted = copy(block)
                             c.timed_grants.append((granted, expiry))
                             if block.label == "Cont":
                                 self.eng._static_stamp = None

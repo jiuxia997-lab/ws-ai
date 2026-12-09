@@ -161,28 +161,20 @@ class Engine:
                         or c.last_revive_trigger_turn == self.gs.turn_no):
                     continue
                 c.last_revive_trigger_turn = self.gs.turn_no
-            if c.id == "STS/W140-008" and label == "OnOtherCharacterAttacks":
-                if c.temp_labels.get(label) == self.gs.turn_no:
+            uses = c.used_granted_effects if b.granted else c.used_card_effects
+            if b.times_per_turn:
+                count = sum(effect is b and turn == self.gs.turn_no for effect, turn in uses)
+                if count >= b.times_per_turn:
                     continue
-                c.temp_labels[label] = self.gs.turn_no
-            limited = c.id == "STS/W140-004" and b.granted and b.arg == "OnThisTriggerCheck"
-            if limited:
-                if any(effect is b and turn == self.gs.turn_no for effect, turn in c.used_granted_effects):
-                    continue
-                c.used_granted_effects.append((b, self.gs.turn_no))
-            limited_card = c.id == "BRD/W139-011" and b.arg == "OnUseEvent" and not b.granted
-            if limited_card:
-                if any(effect is b and turn == self.gs.turn_no for effect, turn in c.used_card_effects):
-                    continue
-                c.used_card_effects.append((b, self.gs.turn_no))
+                uses.append((b, self.gs.turn_no))
             result = yield from self.fx.run(b.body, c, p, targets=targets or [c],
                                             mode=mode, grants=b.grants, other=other, from_auto=True)
-            if limited and result.refund_turn_limit:
-                c.used_granted_effects = [(effect, turn) for effect, turn in c.used_granted_effects
-                                          if effect is not b or turn != self.gs.turn_no]
-            if limited_card and result.refund_turn_limit:
-                c.used_card_effects = [(effect, turn) for effect, turn in c.used_card_effects
-                                       if effect is not b or turn != self.gs.turn_no]
+            for _ in range(result.refund_turn_limit if b.times_per_turn else 0):
+                for index in range(len(uses) - 1, -1, -1):
+                    effect, turn = uses[index]
+                    if effect is b and turn == self.gs.turn_no:
+                        del uses[index]
+                        break
             if self.gs.game_over:
                 return
 
@@ -432,7 +424,12 @@ class Engine:
         if source.id == "STS/W140-001" and (source.temp_labels.get("Turn1") == self.gs.turn_no
                 or p.memory.size + sum(c.marker_count for c in p.all_stage_cards()) > 1):
             return None
-        return next((b for b in source.card.blocks if b.label == "Act" and b.arg == cost), None)
+        effect = next((b for b in source.card.blocks if b.label == "Act" and b.arg == cost), None)
+        if effect is not None and effect.times_per_turn:
+            count = sum(block is effect and turn == self.gs.turn_no for block, turn in source.used_card_effects)
+            if count >= effect.times_per_turn:
+                return None
+        return effect
 
     def pay_cost(self, p: PlayerState, amount: int) -> bool:
         if p.stock.size < amount:
@@ -528,11 +525,19 @@ class Engine:
                     return
                 if not paid:
                     continue
+                if effect.times_per_turn and source.on_stage:
+                    source.used_card_effects.append((effect, self.gs.turn_no))
                 key = (p.idx, source.id)
                 self.main_act_uses[key] += 1
                 hand_before = p.hand.size
                 self.recompute_static()
-                yield from self.fx.run(effect.body, source, p)
+                effect_result = yield from self.fx.run(effect.body, source, p)
+                for _ in range(effect_result.refund_turn_limit if effect.times_per_turn else 0):
+                    for index in range(len(source.used_card_effects) - 1, -1, -1):
+                        block, turn = source.used_card_effects[index]
+                        if block is effect and turn == self.gs.turn_no:
+                            del source.used_card_effects[index]
+                            break
                 self.main_act_cards_added[key] += p.hand.size - hand_before
                 if self.gs.game_over:
                     return
