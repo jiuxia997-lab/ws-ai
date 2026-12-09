@@ -17,3 +17,13 @@ python -X utf8 fixed_engine\tools\trace_game.py --game-root "D:\CyberWS CH-0.7" 
 ```
 
 随机生成的对局通常与游戏日志的初始牌序和行为不同，直接比较时的首个差异不能作为规则错误证据。实现可控初始状态、随机事件和游戏动作回放后，才能进行对齐后的游戏对照。
+
+## 四套牌组的规则审计
+
+以下命令分别运行各牌组的启发式镜像对局，记录对局中触发的规则缺口，并静态列出使用回合次数限制相关命令的卡牌。
+
+```powershell
+python -X utf8 fixed_engine\tools\audit_decks.py --game-root "D:\CyberWS CH-0.7" --deck bd2 --deck xingta --deck tuizi --deck airen --pairs 8 --seed 314159
+```
+
+静态清单表示卡牌包含这些命令，具体实现情况需要逐卡核对。运行时计数只覆盖实际执行到的效果，未出现缺口不能证明卡牌已完整实现。每个种子交换两个席位，输出局数和超时数可用于复现。
