@@ -27,7 +27,7 @@
 git pull --rebase
 git switch -c feat/<简短描述>
 # ...改代码...
-python -X utf8 sim\test_engine.py        # 引擎相关改动必须跑
+python -X utf8 fixed_engine\sim\test_engine.py --game-root "D:\CyberWS CH-0.7"  # 引擎相关改动必须跑
 git add -A
 git commit -m "<一句话说明改了什么>"
 git push -u origin HEAD
@@ -64,11 +64,12 @@ Windows 计划任务 **WS-AI autosave** 每 5 分钟自动 `commit + push` 当�
 
 | 目录 | 内容 |
 |---|---|
-| `sim/` | 无头引擎 + RL：`cards.py` `state.py` `rules.py` `effects.py` `rl_mp.py` `export_rl.py` |
+| `fixed_engine/sim/` | 当前唯一维护的无头规则引擎和 Arena 训练/评测入口 |
+| `sim/` | 已归档的旧引擎与历史 RL 入口，仅用于追溯旧实验；见 `sim/FROZEN.md` |
 | `python/` | bridge（`bridge_server.py`）、BC 训练（`train_bc.py`）、策略（`policy.py`）、奖励（`reward.py`） |
 | `plugin/` | BepInEx C# 插件源码（`Plugin.cs` `RemoteAI.cs` `Bridge.cs`），构建产物不入库 |
 | `models/` | `.pt` 模型（含基线），入库，可直接复用 |
-| `data/` | 数据集，**不入库**，用 `sim\test_engine.py` / `coverage.py` / `collect_batch.ps1` 生成 |
+| `data/` | 数据集和对局日志，**不入库**，由采集及评测脚本生成 |
 
 ## 环境
 
@@ -78,4 +79,4 @@ Windows 计划任务 **WS-AI autosave** 每 5 分钟自动 `commit + push` 当�
 ## 背景
 
 项目目标、两条路线（真实游戏插件 / 无头引擎）、已有结果与环境重建步骤见 `HANDOFF.md` 与
-`DEV_DOC.md`、`sim/ENGINE_REPORT.md`。接手时先读这三份。
+`DEV_DOC.md`、`sim/ENGINE_REPORT.md`。其中 `sim/ENGINE_REPORT.md` 是旧引擎的归档报告，当前计划见 `长期计划_v2_2026-12-09.md`。
