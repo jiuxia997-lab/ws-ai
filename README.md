@@ -72,3 +72,15 @@ RL（在线 REINFORCE，3 实例）：
 - 模型在 `trainer/models/`（每个约 0.3MB），可直接复用基线。
 - 环境：Python 3.11.9、torch 2.15.0+cpu、numpy；插件构建需 .NET SDK。
 - 提交前确认 `git status` 中没有 `data/`、`plugin/bin/`、`__pycache__/`。
+
+## 自动存档
+
+Windows 计划任务 **WS-AI autosave** 每 5 分钟执行一次 `.tools\autosave.ps1`：检测到改动就
+`git add -A` → 提交（`autosave: <时间戳>`）→ 推送到**当前分支**，避免会话中断/额度用尽时丢代码。
+`data/` 等被 `.gitignore` 忽略的内容不会被提交。日志：`.tools\autosave.log`。
+
+- 手动跑一次：
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Weiss Schwarz CH-0.6\.tools\autosave.ps1"
+  ```
+- 关闭自动存档：`schtasks /delete /tn "WS-AI autosave" /f`
