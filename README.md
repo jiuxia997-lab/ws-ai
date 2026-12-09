@@ -1,0 +1,74 @@
+# Weiss Schwarz 训练实验使用说明
+
+目标：在游戏内接管 AI 的决策，采集教师数据、训练策略模型并评估。
+
+## 目录结构
+
+- `trainer/plugin/` — BepInEx 插件（`WsTrainPlugin`），构建：
+  ```powershell
+  $env:DOTNET_CLI_HOME='D:\Weiss Schwarz CH-0.6\.tools\dotnet-home'
+  $env:TMP='D:\Weiss Schwarz CH-0.6\.tools\tmp'; $env:TEMP=$env:TMP
+  .\.tools\dotnet\dotnet.exe build .\trainer\plugin\WsTrainPlugin.csproj -c Release
+  ```
+  DLL 在 `trainer/plugin/bin/Release/`，复制到每个 `train_clientN/BepInEx/plugins/`。
+- `trainer/python/` — `bridge_server.py`、`features.py`、`train_bc.py`、`policy.py`、`reward.py`、`heuristic.py`、`awbc.py`、`qvalue.py`、`offline_rl.py`、`rl_policy.py`、`eval_results.py`。
+- `trainer/data/` — `decisions_*.jsonl`（采集）、`results_*.jsonl`（每局胜负）、`eval_*.jsonl`（模型评估 + teacher）、`reward_*.jsonl`（奖励分量）、`rl_*.jsonl`。
+- `trainer/models/` — `bc1.pt`、`bcv5.pt`、`bcv6.pt`、`bcv7.pt`、`bcv9.pt`、`bcv10.pt`、`awbc1.pt`、`rwr.pt`、`rl_inst*.pt`。
+- `trainer/config/reward.json` — 奖励函数配置（`trainer/REWARD_DESIGN.md` 有完整设计）。
+- `trainer/RULES.md` — 规则书要点（OCR 自官方规则书）。
+- `trainer/RESULTS.md`、`trainer/REPORT.md` — 实测结果与总结。
+
+## 常用命令
+
+采集教师标签：
+```powershell
+.\trainer\run_parallel.ps1 -Count 3 -Mode collect
+```
+
+单次评估（模型 p1，门控 0.6，15 分钟）：
+```powershell
+.\trainer\eval_once.ps1 -Model bcv10.pt -Gate 0.6 -Count 3 -Minutes 15 -Tag myrun
+```
+
+集成（多模型平均）：
+```powershell
+.\trainer\eval_once.ps1 -Model bcv10.pt -Ensemble "awbc1.pt,bcv9.pt" -Gate 0.6 -Minutes 15
+```
+
+训练 BC：
+```powershell
+python trainer\python\train_bc.py --data trainer\data\decisions_dual.jsonl --out trainer\models\bcv11.pt --epochs 15
+```
+
+奖励加权 BC（AWBC）：
+```powershell
+python trainer\python\awbc.py --data trainer\data\decisions_dual.jsonl --rewards "trainer\data\reward_inst*.jsonl" --out trainer\models\awbc2.pt
+```
+
+RL（在线 REINFORCE，3 实例）：
+```powershell
+.\trainer\rl_once.ps1 -Init bcv10.pt -Minutes 40 -Lr 3e-4
+```
+
+## 注意事项
+
+- 同一时间只能有一组实例在跑；后台 sleep+stop 脚本会误杀下一组实例。
+- 评估有 `gate`：top-1 概率低于阈值时交还教师（0.6 约 30–40% 决策由模型决定）。
+- 每次评估后检查 `trainer/data/results_inst*.jsonl` 与 `eval_inst*.jsonl` 是否干净（`eval_once.ps1` 会先归档/删除旧文件）。
+- 插件配置在 `train_clientN/BepInEx/config/com.ws.train.cfg`，`run_parallel.ps1` 每次都会重写。
+
+## 仓库协作说明（GitHub）
+
+本仓库只包含 `trainer/` 目录（代码、文档、模型、卡组、配置），**不含**游戏本体与 `data/` 数据集（约 556MB，且属可复现产物）。
+
+- 克隆方式：直接 clone 到你游戏目录下的 `trainer/`，脚本里的 `.\trainer\...` 相对路径即可原样使用：
+
+  ```powershell
+  cd "<你的游戏目录>"
+  git clone https://github.com/<owner>/ws-ai.git trainer
+  ```
+
+- 数据集需自行生成：`python trainer\sim\coverage.py`、`python trainer\sim\test_engine.py`、`.\trainer\collect_batch.ps1` 等，产物落在 `trainer/data/`（已被 `.gitignore` 忽略）。
+- 模型在 `trainer/models/`（每个约 0.3MB），可直接复用基线。
+- 环境：Python 3.11.9、torch 2.15.0+cpu、numpy；插件构建需 .NET SDK。
+- 提交前确认 `git status` 中没有 `data/`、`plugin/bin/`、`__pycache__/`。

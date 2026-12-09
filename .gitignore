@@ -1,0 +1,31 @@
+# ---- 数据集：不进仓库（556MB，可由 coverage.py / collect_batch.ps1 重新生成）----
+data/
+*.jsonl
+
+# ---- 运行时产物 ----
+logs/
+*.log
+*.tmp
+
+# ---- Python ----
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+
+# ---- C# / 插件构建产物 ----
+plugin/bin/
+plugin/obj/
+bin/
+obj/
+*.dll
+*.pdb
+
+# ---- 编辑器 / 系统 ----
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
