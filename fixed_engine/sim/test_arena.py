@@ -1,10 +1,11 @@
 """Regression checks for the arena's observations and action interface."""
 import unittest
 from hashlib import sha256
+from unittest.mock import patch
 
 import torch
 
-from arena import ACTION_DIM, STATE_DIM, ArenaNet, deck_fingerprint, enumerate_actions, load_snapshot, observe, snapshot_weights
+from arena import ACTION_DIM, STATE_DIM, ArenaNet, deck_fingerprint, enumerate_actions, evaluate, load_snapshot, observe, snapshot_weights
 from cards import Block, Card
 from rules import Engine
 from state import GameState
@@ -20,6 +21,28 @@ class ArenaTests(unittest.TestCase):
         inst = self.gs.spawn(spec, player.idx)
         self.gs.move(inst, zone)
         return inst
+
+    def test_evaluation_distinguishes_model_wins_from_seat_wins(self):
+        def rollout(db, decks, job, model, opponents, **kwargs):
+            if job.learner_deck == "a" and job.opponent_deck == "a" and job.seat == 1:
+                return None, []
+            return (1 if job.seat == 1 else -1), []
+
+        with patch("arena.rollout_job", side_effect=rollout):
+            report = evaluate(None, {"a": [], "b": []}, None, None, 1, 1)
+        self.assertEqual((report["games"], report["timeouts"]), (8, 1))
+        self.assertEqual((report["learner_wins"], report["learner_losses"], report["decisive_games"]), (3, 4, 7))
+        self.assertEqual(report["learner_win_rate"], 3 / 7)
+        self.assertEqual((report["p1_wins"], report["p2_wins"]), (3, 0))
+        self.assertEqual((report["first_seat_wins"], report["second_seat_wins"]), (7, 0))
+        row = report["matchups"][0]
+        self.assertEqual((row["learner_wins"], row["learner_losses"], row["learner_win_rate"]), (0, 1, 0.0))
+
+    def test_evaluation_without_decisive_games_has_no_win_rate(self):
+        with patch("arena.rollout_job", return_value=(None, [])):
+            report = evaluate(None, [], None, None, 1, 1)
+        self.assertEqual(report["decisive_games"], 0)
+        self.assertIsNone(report["learner_win_rate"])
 
     def test_deck_fingerprint_tracks_effect_turn_limits(self):
         class Database:
