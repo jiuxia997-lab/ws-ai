@@ -6,6 +6,7 @@ Unknown commands are logged as unsupported rather than crashing.
 from __future__ import annotations
 
 import re
+from copy import copy
 from functools import lru_cache
 from operator import eq, ge, gt, le, lt
 
@@ -101,6 +102,7 @@ class Ctx:
         self.message = ""
         self.unsupported: list[str] = []
         self.from_auto = False
+        self.refund_turn_limit = False
 
 
 class EffectRuntime:
@@ -677,6 +679,8 @@ class EffectRuntime:
                 pass
             elif cmd == "RefundTimesPerTurn" and ctx.source is not None and ctx.source.id == "STS/W140-008":
                 ctx.source.temp_labels.pop("OnOtherCharacterAttacks", None)
+            elif cmd == "RefundTimesPerTurn" and ctx.source is not None and ctx.source.id == "STS/W140-004":
+                ctx.refund_turn_limit = True
             elif cmd == "GainEffect":
                 expiry = self._expiry(ctx)
                 for block in ctx.grants.get(i - 1, ()):
@@ -684,7 +688,8 @@ class EffectRuntime:
                         if mode == "static":
                             c.static_grants.append(block)
                         else:
-                            c.timed_grants.append((block, expiry))
+                            granted = copy(block) if c.id == "STS/W140-004" else block
+                            c.timed_grants.append((granted, expiry))
                             if block.label == "Cont":
                                 self.eng._static_stamp = None
                 j = self._find_block_end(lines, i, end)
