@@ -1,0 +1,52 @@
+concurrent.futures.process._RemoteTraceback: 
+"""
+Traceback (most recent call last):
+  File "C:\Users\九夏\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\process.py", line 261, in _process_worker
+    r = call_item.fn(*call_item.args, **call_item.kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\九夏\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\process.py", line 210, in _process_chunk
+    return [fn(*args) for args in chunk]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\九夏\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\process.py", line 210, in <listcomp>
+    return [fn(*args) for args in chunk]
+            ^^^^^^^^^
+  File "D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay\reports\ch07-event-rules-campaign-2026-12-09\source\trainer\sim\arena.py", line 273, in rollout_batch
+    result, decisions = rollout_job(_worker_db, _worker_decks, job, learner, opponents,
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay\reports\ch07-event-rules-campaign-2026-12-09\source\trainer\sim\arena.py", line 261, in rollout_job
+    return rollout(db, decks[job.learner_deck], job.seed, job.seat, learner,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay\reports\ch07-event-rules-campaign-2026-12-09\source\trainer\sim\arena.py", line 213, in rollout
+    raise RuntimeError(f"deck conservation failed on seed {seed}, seat {seat}")
+RuntimeError: deck conservation failed on seed 1000028657, seat 1
+"""
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay\reports\ch07-event-rules-campaign-2026-12-09\source\trainer\sim\arena.py", line 664, in <module>
+    main()
+  File "D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay\reports\ch07-event-rules-campaign-2026-12-09\source\trainer\sim\arena.py", line 544, in main
+    run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel)
+  File "D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay\reports\ch07-event-rules-campaign-2026-12-09\source\trainer\sim\arena.py", line 572, in run_arena
+    result = evaluate(db, decks, model, opponent, 1_000_000_000 + args.seed, args.eval_pairs,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay\reports\ch07-event-rules-campaign-2026-12-09\source\trainer\sim\arena.py", line 381, in evaluate
+    results, act_stats = parallel.run(jobs, model, [opponent], rule_audit=rule_audit, **options)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay\reports\ch07-event-rules-campaign-2026-12-09\source\trainer\sim\arena.py", line 307, in run
+    for results, batch_stats, packed, batch_audit in batches_out:
+  File "C:\Users\九夏\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\process.py", line 620, in _chain_from_iterable_of_lists
+    for element in iterable:
+  File "C:\Users\九夏\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 619, in result_iterator
+    yield _result_or_cancel(fs.pop())
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\九夏\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 317, in _result_or_cancel
+    return fut.result(timeout)
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\九夏\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 449, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\九夏\AppData\Local\Programs\Python\Python311\Lib\concurrent\futures\_base.py", line 401, in __get_result
+    raise self._exception
+RuntimeError: deck conservation failed on seed 1000028657, seat 1

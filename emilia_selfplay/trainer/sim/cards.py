@@ -1,0 +1,501 @@
+"""Card database for the B-route simulator.
+
+Parses the game's CardData.txt files (structure + effect blocks in the game's
+declarative DSL) into plain Python objects. The DSL interpreter lives in
+`dsl.py`; this module only loads data.
+
+CardData syntax (per card):
+    Character: RZ/S55-E061            (or Event:/Climax:)
+    Name ...
+    Color R|Y|G|B|...
+    Level 0..3
+    Cost 0..
+    Power 500..
+    Soul 1..2
+    Trigger Soul|... (optional)
+    Trait1 .. / Trait2 .. / Trait3 ..
+    Combo <climax card name>          (optional)
+    *Healer / *Soul / ...             (keyword flags)
+    Text ...                          (rules text, one or more lines)
+    Cont: <timing>
+    {
+        ...commands...
+    }
+    Auto: <trigger>
+    { ... }
+    EndCard
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+EFFECT_LABELS = {
+    "Cont", "Auto", "Act", "Effect", "Backup", "Counter", "Event", "InMemory",
+    "Alarm", "HandAction", "Instant", "Quick", "ConditionalTrigger", "Act_Backup",
+    "Slow", "If", "Else", "IfTarget", "IfOther", "Repeat", "GainEffect",
+}
+
+HEADER_RE = re.compile(r"^(Character|Event|Climax):\s*(\S+)\s*$")
+
+
+@dataclass
+class Block:
+    """One effect block: label/timing + raw body lines (DSL commands)."""
+    label: str
+    arg: str
+    body: list[str]
+    grants: dict[int, list[Block]] = field(default_factory=dict)
+    granted: bool = False
+    uses_per_turn: int = 0
+    alarm: bool = False
+
+    def __repr__(self) -> str:
+        return f"<{self.label}: {self.arg} ({len(self.body)} lines)>"
+
+
+@dataclass
+class Card:
+    id: str
+    cat: str = "Character"          # Character / Event / Climax
+    name: str = ""
+    color: str = ""
+    level: int = 0
+    cost: int = 0
+    power: int = 0
+    soul: int = 0
+    trigger: str = ""
+    traits: tuple[str, ...] = ()
+    combo: str = ""
+    kws: tuple[str, ...] = ()
+    text: str = ""
+    blocks: list[Block] = field(default_factory=list)
+    backup_power: int = 0
+    event_counter: bool = False
+    play_requirement: str = ""
+
+    @property
+    def is_climax(self) -> bool:
+        return self.cat == "Climax"
+
+    def __repr__(self) -> str:
+        return f"<{self.id} {self.name} L{self.level} C{self.cost} P{self.power} S{self.soul}>"
+
+
+def _parse_block(lines: list[str], i: int) -> tuple[Block | None, int, str]:
+    """Parse '<Label>: <arg>' at lines[i], then its { ... } body."""
+    line = lines[i].strip()
+    label, _, arg = line.partition(":")
+    label = label.strip()
+    arg = arg.strip()
+    j = i + 1
+    # find opening brace (may be next line)
+    while j < len(lines) and lines[j].strip() == "":
+        j += 1
+    if j >= len(lines) or lines[j].strip() != "{":
+        return None, i, ""
+    depth = 0
+    body: list[str] = []
+    k = j
+    text = ""
+    while k < len(lines):
+        s = lines[k].strip()
+        if s == "{":
+            depth += 1
+            if depth > 1:
+                body.append("{" * 0 + " " * 0 + "{")
+            k += 1
+            continue
+        if s == "}":
+            depth -= 1
+            if depth == 0:
+                k += 1
+                break
+            body.append("}")
+            k += 1
+            continue
+        if depth == 1:
+            if s.startswith("Text "):
+                text += s[5:]
+            else:
+                body.append(s)
+        else:
+            body.append(s)
+        k += 1
+    return Block(label=label, arg=arg, body=body), k, text
+
+
+def parse_carddata(path: Path) -> list[Card]:
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    cards: list[Card] = []
+    cur: Card | None = None
+    i = 0
+    while i < len(lines):
+        raw = lines[i]
+        s = raw.strip()
+        if not s:
+            i += 1
+            continue
+        m = HEADER_RE.match(s)
+        if m:
+            if cur is not None:
+                cards.append(cur)
+            # WeissCard initializes soul to 1 when the card data omits the field.
+            cur = Card(id=m.group(2), cat=m.group(1), soul=1)
+            i += 1
+            continue
+        if s == "EndCard":
+            if cur is not None:
+                cards.append(cur)
+                cur = None
+            i += 1
+            continue
+        if cur is None:
+            i += 1
+            continue
+        label = s.split(None, 1)[0].rstrip(":")
+        if label in EFFECT_LABELS and s.split(None, 1)[0].endswith(":"):
+            block, j, text = _parse_block(lines, i)
+            if block is not None:
+                cur.blocks.append(block)
+                cur.text += text
+                i = j
+            else:
+                i += 1
+            continue
+        key, _, val = s.partition(" ")
+        val = val.strip()
+        if key == "TimesPerTurn" and cur.blocks and val.isdecimal():
+            cur.blocks[-1].uses_per_turn = int(val)
+        elif key == "Alarm" and cur.blocks and cur.blocks[-1].label == "Auto":
+            cur.blocks[-1].alarm = True
+        elif key == "Name":
+            cur.name = val
+        elif key == "Color":
+            cur.color = val
+        elif key == "Level":
+            cur.level = int(val) if val.isdigit() else 0
+        elif key == "Cost":
+            cur.cost = int(val) if val.isdigit() else 0
+        elif key == "Power":
+            cur.power = int(val) if val.lstrip("-").isdigit() else 0
+        elif key == "Backup" and val.isdigit():
+            cur.backup_power = int(val)
+        elif cur.cat == "Event" and key == "Counter":
+            cur.event_counter = True
+        elif cur.cat == "Event" and key in ("Requirement", "ActivationRequirement") and (
+                not cur.blocks or cur.blocks[-1].label in ("Effect", "Event")):
+            cur.play_requirement = val
+        elif key == "Soul":
+            cur.soul = int(val) if val.isdigit() else 0
+        elif key == "Trigger":
+            cur.trigger = val
+        elif key in ("Trait1", "Trait2", "Trait3"):
+            cur.traits = cur.traits + (val,) if val else cur.traits
+        elif key == "Combo":
+            cur.combo = val
+        elif s.startswith("*"):
+            cur.kws = cur.kws + (s[1:],)
+        elif key == "Text":
+            cur.text += val
+        i += 1
+    if cur is not None:
+        cards.append(cur)
+    return cards
+
+
+MACRO_RE = re.compile(r"^\*([A-Za-z_0-9]+)\s*(?:\((.*?)\))?\s*(.*)$")
+TRIGGER_PREFIXES = ("Auto:", "Cont:", "Act:", "Event:")
+NESTED_LABEL_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$")
+CLIMAX_MACROS = frozenset(("BookClimax", "DoorClimax", "GateClimax", "StandbyClimax",
+                           "WindClimax", "YellowStockSoul", "BarClimax", "ChoiceClimax",
+                           "FocusClimax"))
+CHARACTER_MACROS = frozenset(("Healer", "GlobalPower", "OnPlayGainPower", "OnPlayGivePower",
+                              "OnPlayGainPowerForEach", "ClimaxExchange", "DropSearch",
+                              "Act1RestSelfCheck3Add1Brainstorm", "OnAttackPay1ToDoubleTrigger",
+                              "MemoryBackup", "RedLevel0Bomb", "HexProof", "OnPlayFlicker",
+                              "EarlyPlayInClock", "OnPlayCheck3", "EarlyPlay2OrLessClimax", "StockHealer",
+                              "GainPowerForEachOther"))
+SOUL_ICONS = frozenset(("Soul", "DoubleSoul", "Gate", "Wind", "Standby", "Shot"))
+MACROS_BY_CATEGORY = {"Climax": CLIMAX_MACROS, "Character": CHARACTER_MACROS}
+DETACHED_GRANTS = {
+    "SFN/S136-001": ("Auto", "OnTriggerCheck", "OnReverseOpponent"),
+    "SFN/S136-005": ("Cont", "GiveAll", "OnAttack"),
+}
+
+
+def extract_nested_blocks(card: Card) -> None:
+    """Hoist effect blocks nested inside another block body (e.g. GainEffect)."""
+    hoisted: list[Block] = []
+
+    def walk(block: Block):
+        body = block.body
+        out: list[str] = []
+        enclosing: list[int] = []
+        i = 0
+        while i < len(body):
+            s = body[i].strip()
+            m = NESTED_LABEL_RE.match(s)
+            if (m and m.group(1) in EFFECT_LABELS and i + 1 < len(body)
+                    and body[i + 1].strip() == "{"):
+                depth = 0
+                j = i + 1
+                while j < len(body):
+                    t = body[j].strip()
+                    if t == "{":
+                        depth += 1
+                    elif t == "}":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    j += 1
+                nested = Block(m.group(1), m.group(2).strip(), body[i + 2:j])
+                walk(nested)
+                i = j + 1
+                if i < len(body):
+                    command, _, value = body[i].strip().partition(" ")
+                    if command == "TimesPerTurn" and value.isdecimal():
+                        nested.uses_per_turn = int(value)
+                        i += 1
+                if enclosing and out[enclosing[-1]].strip() == "GainEffect":
+                    nested.granted = True
+                    block.grants.setdefault(enclosing[-1], []).append(nested)
+                hoisted.append(nested)
+                continue
+            if s == "{" and out:
+                enclosing.append(len(out) - 1)
+            elif s == "}" and enclosing:
+                enclosing.pop()
+            out.append(body[i])
+            i += 1
+        block.body = out
+
+    for b in list(card.blocks):
+        walk(b)
+    card.blocks.extend(hoisted)
+
+
+def parse_macros(path: Path) -> dict:
+    """Parse CommonEffects.txt 'Define: Name(P1, P2)' templates."""
+    if not path.exists():
+        return {}
+    lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    macros: dict[str, tuple[list[str], list[str]]] = {}
+    cur = None
+    params: list[str] = []
+    buf: list[str] = []
+
+    def flush():
+        if cur is not None:
+            macros[cur] = (params, buf)
+
+    for ln in lines:
+        s = ln.strip()
+        if s.startswith("Define:"):
+            flush()
+            head = s[len("Define:"):].strip()
+            if "(" in head and head.endswith(")"):
+                name, p = head.split("(", 1)
+                params = [x.strip() for x in p[:-1].split(",") if x.strip()]
+                cur = name.strip()
+            else:
+                cur, params = head, []
+            buf = []
+        elif cur is not None:
+            buf.append(ln)
+    flush()
+    return macros
+
+
+def _subst(lines: list[str], params: list[str], args: list[str]) -> list[str]:
+    mapping = dict(zip(params, args))
+    out = []
+    for ln in lines:
+        s = ln
+        for k, v in mapping.items():
+            s = re.sub(r"\b" + re.escape(k) + r"\b", lambda _m, _v=v: _v, s)
+        out.append(s)
+    return out
+
+
+def expand_card(card: Card, macros: dict, depth: int = 0) -> None:
+    """Expand *Macro(...) calls inside every block body (in place)."""
+    if depth > 5 or not macros:
+        return
+    new_blocks = []
+    supported = MACROS_BY_CATEGORY.get(card.cat, ())
+    calls = [f"*{keyword}" for keyword in card.kws
+             if keyword.partition("(")[0] in supported and keyword.partition("(")[0] in macros]
+    if calls:
+        fields, blocks = _expand_body(calls, macros, depth)
+        for line in fields:
+            key, _, value = line.strip().partition(" ")
+            if key == "Color" and not card.color:
+                card.color = value
+            elif key == "Trigger" and not card.trigger:
+                card.trigger = value
+        card.blocks[:0] = blocks
+    for b in card.blocks:
+        body, extra = _expand_body(b.body, macros, depth)
+        b.body = body
+        new_blocks.extend(extra)
+    card.blocks.extend(new_blocks)
+
+
+def link_detached_grants(card: Card):
+    """Link two CH-0.7 effects whose granted Auto block follows the parent block."""
+    link = DETACHED_GRANTS.get(card.id)
+    if link is None:
+        return
+    label, timing, granted_timing = link
+    granted = [block for block in card.blocks if block.label == "Auto" and block.arg == granted_timing
+               and not block.granted]
+    if len(granted) != 1:
+        return
+    for block in card.blocks:
+        if block.label == label and block.arg == timing:
+            for index, line in enumerate(block.body):
+                if line.strip() == "GainEffect" and index not in block.grants:
+                    granted[0].granted = True
+                    block.grants[index] = granted
+                    return
+
+
+def _expand_body(body: list[str], macros: dict, depth: int) -> tuple[list[str], list[Block]]:
+    if depth > 5:
+        return body, []
+    out: list[str] = []
+    extra: list[Block] = []
+    i = 0
+    while i < len(body):
+        line = body[i]
+        m = MACRO_RE.match(line.strip())
+        if not m:
+            out.append(line)
+            i += 1
+            continue
+        name = m.group(1)
+        args = [a.strip() for a in (m.group(2) or "").split(",")] if (m.group(2) or "").strip() else []
+        if name not in macros:
+            out.append(line)
+            i += 1
+            continue
+        params, tpl = macros[name]
+        expanded = _subst(tpl, params, args)
+        # split embedded trigger blocks out of the expansion
+        j = 0
+        while j < len(expanded):
+            s = expanded[j].strip()
+            if s.startswith(TRIGGER_PREFIXES):
+                label, _, arg = s.partition(":")
+                k = j + 1
+                while k < len(expanded) and expanded[k].strip() != "{":
+                    k += 1
+                if k >= len(expanded):
+                    break
+                depth_b = 0
+                end = k
+                for t in range(k, len(expanded)):
+                    if expanded[t].strip() == "{":
+                        depth_b += 1
+                    elif expanded[t].strip() == "}":
+                        depth_b -= 1
+                        if depth_b == 0:
+                            end = t
+                            break
+                inner = expanded[k + 1:end]
+                sub_body, sub_extra = _expand_body(inner, macros, depth + 1)
+                extra.append(Block(label.split(":")[0].strip(), arg.strip(), sub_body))
+                extra.extend(sub_extra)
+                j = end + 1
+                continue
+            sub_body, sub_extra = _expand_body([expanded[j]], macros, depth + 1)
+            out.extend(sub_body)
+            extra.extend(sub_extra)
+            j += 1
+        i += 1
+    return out, extra
+
+
+class CardDB:
+    def __init__(self, cards_root: Path):
+        self.cards: dict[str, Card] = {}
+        self.macros = {}
+        for cand in (cards_root.parent / "CommonEffects.txt",
+                     cards_root / "CommonEffects.txt",
+                     cards_root.parent / "CommonEffects(copy).txt",
+                     cards_root / "CommonEffects(copy).txt"):
+            if cand.exists():
+                self.macros = parse_macros(cand)
+                break
+        self._load(cards_root)
+
+    def _load(self, cards_root: Path) -> None:
+        for series in sorted(p for p in cards_root.iterdir() if p.is_dir()):
+            datas = []
+            flat = series / "CardData.txt"
+            if flat.exists():
+                datas.append(flat)
+            for sub in sorted(p for p in series.iterdir() if p.is_dir()):
+                f = sub / "CardData.txt"
+                if f.exists():
+                    datas.append(f)
+            for f in datas:
+                for c in parse_carddata(f):
+                    if c.id not in self.cards:
+                        expand_card(c, self.macros)
+                        extract_nested_blocks(c)
+                        link_detached_grants(c)
+                        self.cards[c.id] = c
+
+    def __len__(self) -> int:
+        return len(self.cards)
+
+    def _build_index(self) -> None:
+        # Normalized lookup: decks reference ids with case/serial-suffix variants
+        # (RZ/SE35-E08f -> RZ/SE35-E08), so resolve those in O(1) instead of
+        # scanning all 43k cards on every miss (that dominated GameState setup).
+        self._by_norm: dict[str, Card] = {}
+        self._by_base: dict[str, Card] = {}
+        self._missing: dict[str, Card] = {}
+        for k, v in self.cards.items():
+            n = k.upper()
+            self._by_norm.setdefault(n, v)
+        for n, v in self._by_norm.items():
+            self._by_base.setdefault(n.rstrip("SFR"), v)
+
+    def get(self, cid: str) -> Card:
+        c = self.cards.get(cid)
+        if c is not None:
+            return c
+        if not hasattr(self, "_by_norm"):
+            self._build_index()
+        n = cid.upper()
+        c = self._by_norm.get(n)
+        if c is not None:
+            return c
+        c = self._by_base.get(n.rstrip("SFR"))
+        if c is not None:
+            return c
+        c = self._missing.get(cid)
+        if c is None:
+            c = Card(id=cid)
+            self._missing[cid] = c
+        return c
+
+    def load_deck(self, deck_txt: Path) -> list[str]:
+        return [ln.strip() for ln in deck_txt.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+
+
+if __name__ == "__main__":
+    import sys
+
+    root = Path(sys.argv[1])
+    db = CardDB(root)
+    print(f"cards parsed: {len(db)}")
+    for cid in ["RZ/S55-E061", "RZ/S55-E062", "RZ/SE35-E02"]:
+        c = db.get(cid)
+        print(c, "blocks:", c.blocks[:3], "text:", c.text[:20])
+    n_blocks = sum(len(c.blocks) for c in db.cards.values())
+    print(f"total effect blocks: {n_blocks}")
