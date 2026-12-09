@@ -367,6 +367,11 @@ def update(model, optimizer, episodes, imitation, entropy_coef):
 
 def evaluate(db, deck, model, opponent, seed, pairs, *, model_decisions=None,
              main_acts=True, parallel=None, audit_rules=False):
+    """Report learner outcomes and physical seat wins, excluding unresolved games from win rate.
+
+    Legacy p1_wins/p2_wins count learner wins while seated in position 1/2.
+    first_seat_wins/second_seat_wins count physical winning seats.
+    """
     decks = deck if isinstance(deck, dict) else {DECK_NAME: deck}
     matchups = list(product(decks, repeat=2))
     jobs = [RolloutJob(seed + i, seat, own, other)
@@ -380,18 +385,27 @@ def evaluate(db, deck, model, opponent, seed, pairs, *, model_decisions=None,
     else:
         results, act_stats = parallel.run(jobs, model, [opponent], rule_audit=rule_audit, **options)
     breakdown = {(own, other): {"learner_deck": own, "opponent_deck": other, "games": pairs * 2,
-                                "p1_wins": 0, "p2_wins": 0, "timeouts": 0,
+                                "p1_wins": 0, "p2_wins": 0, "learner_losses": 0, "timeouts": 0,
                                 "first_seat_wins": 0, "second_seat_wins": 0}
                  for own, other in matchups}
     for job, (result, _) in zip(jobs, results, strict=True):
         row = breakdown[job.learner_deck, job.opponent_deck]
         row[f"p{job.seat}_wins"] += result == 1
+        row["learner_losses"] += result == -1
         row["timeouts"] += result is None
         if result is not None:
             winner = job.seat if result == 1 else 3 - job.seat
             row["first_seat_wins" if winner == 1 else "second_seat_wins"] += 1
+    for row in breakdown.values():
+        row["learner_wins"] = row["p1_wins"] + row["p2_wins"]
+        row["decisive_games"] = row["learner_wins"] + row["learner_losses"]
+        row["learner_win_rate"] = (row["learner_wins"] / row["decisive_games"]
+                                   if row["decisive_games"] else None)
     report = {key: sum(row[key] for row in breakdown.values())
-              for key in ("p1_wins", "p2_wins", "games", "timeouts", "first_seat_wins", "second_seat_wins")}
+              for key in ("p1_wins", "p2_wins", "learner_wins", "learner_losses", "decisive_games",
+                          "games", "timeouts", "first_seat_wins", "second_seat_wins")}
+    report["learner_win_rate"] = (report["learner_wins"] / report["decisive_games"]
+                                  if report["decisive_games"] else None)
     report["main_acts"] = act_stats
     if len(decks) > 1:
         report["matchups"] = list(breakdown.values())
