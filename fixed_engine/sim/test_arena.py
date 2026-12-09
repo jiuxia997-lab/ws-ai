@@ -1,5 +1,6 @@
 """Regression checks for the arena's observations and action interface."""
 import unittest
+from hashlib import sha256
 
 import torch
 
@@ -32,6 +33,10 @@ class ArenaTests(unittest.TestCase):
         card = Card("id", blocks=[effect])
         db = Database(card)
         unlimited = deck_fingerprint(db, [card.id])
+        legacy = {k: v for k, v in vars(card).items() if k != "backup_power"
+                  and (k not in ("event_counter", "play_requirement") or v)}
+        legacy["blocks"] = [{"label": effect.label, "arg": effect.arg, "body": effect.body}]
+        self.assertEqual(unlimited, sha256(repr(([card.id], [legacy])).encode("utf-8")).hexdigest())
         effect.times_per_turn = 1
         once = deck_fingerprint(db, [card.id])
         effect.times_per_turn = 2
