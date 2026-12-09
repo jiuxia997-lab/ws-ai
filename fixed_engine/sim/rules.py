@@ -424,7 +424,12 @@ class Engine:
         if source.id == "STS/W140-001" and (source.temp_labels.get("Turn1") == self.gs.turn_no
                 or p.memory.size + sum(c.marker_count for c in p.all_stage_cards()) > 1):
             return None
-        return next((b for b in source.card.blocks if b.label == "Act" and b.arg == cost), None)
+        effect = next((b for b in source.card.blocks if b.label == "Act" and b.arg == cost), None)
+        if effect is not None and effect.times_per_turn:
+            count = sum(block is effect and turn == self.gs.turn_no for block, turn in source.used_card_effects)
+            if count >= effect.times_per_turn:
+                return None
+        return effect
 
     def pay_cost(self, p: PlayerState, amount: int) -> bool:
         if p.stock.size < amount:
@@ -520,11 +525,19 @@ class Engine:
                     return
                 if not paid:
                     continue
+                if effect.times_per_turn and source.on_stage:
+                    source.used_card_effects.append((effect, self.gs.turn_no))
                 key = (p.idx, source.id)
                 self.main_act_uses[key] += 1
                 hand_before = p.hand.size
                 self.recompute_static()
-                yield from self.fx.run(effect.body, source, p)
+                effect_result = yield from self.fx.run(effect.body, source, p)
+                for _ in range(effect_result.refund_turn_limit if effect.times_per_turn else 0):
+                    for index in range(len(source.used_card_effects) - 1, -1, -1):
+                        block, turn = source.used_card_effects[index]
+                        if block is effect and turn == self.gs.turn_no:
+                            del source.used_card_effects[index]
+                            break
                 self.main_act_cards_added[key] += p.hand.size - hand_before
                 if self.gs.game_over:
                     return

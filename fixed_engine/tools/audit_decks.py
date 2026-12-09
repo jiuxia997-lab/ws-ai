@@ -15,6 +15,8 @@ import torch
 
 def turn_limit_commands(block):
     found = set()
+    if block.times_per_turn:
+        found.add("TimesPerTurn")
     for line in block.body:
         command = line.strip().partition(" ")[0]
         if command in ("TimesPerTurn", "RefundTimesPerTurn"):

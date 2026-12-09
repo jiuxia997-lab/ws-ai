@@ -407,9 +407,21 @@ def _expand_body(body: list[str], macros: dict, depth: int) -> tuple[list[str], 
                             break
                 inner = expanded[k + 1:end]
                 sub_body, sub_extra = _expand_body(inner, macros, depth + 1)
-                extra.append(Block(label.split(":")[0].strip(), arg.strip(), sub_body))
-                extra.extend(sub_extra)
+                block = Block(label.split(":")[0].strip(), arg.strip(), sub_body)
                 j = end + 1
+                while j < len(expanded):
+                    metadata = expanded[j].strip()
+                    if metadata.startswith("TimesPerTurn "):
+                        value = metadata.partition(" ")[2].strip()
+                        if value.isdigit():
+                            block.times_per_turn = int(value)
+                        j += 1
+                    elif not metadata or metadata in ("Quick", "Slow") or metadata.startswith("Text "):
+                        j += 1
+                    else:
+                        break
+                extra.append(block)
+                extra.extend(sub_extra)
                 continue
             sub_body, sub_extra = _expand_body([expanded[j]], macros, depth + 1)
             out.extend(sub_body)
