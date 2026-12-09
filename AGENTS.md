@@ -1,0 +1,62 @@
+# AGENTS.md — 给 Codex / AI 助手的项目约定
+
+本文件放在仓库根（`trainer\`），Codex 打开本目录时会自动读取。人类不需要每次重复交代。
+
+## 仓库
+
+- 根目录：本文件所在目录（`D:\Weiss Schwarz CH-0.6\trainer`），**不是**上一级
+- 分支 `main`，远程 `origin = https://github.com/jiuxia997-lab/ws-ai.git`（私有）
+- 提交身份已配好：`jiuxia997-lab <jiuxia997@gmail.com>`
+- git 可执行文件：`C:\Program Files\Git\cmd\git.exe`（PATH 里没有时用全路径）
+
+## 硬性禁止
+
+1. **不要**在上一级 `D:\Weiss Schwarz CH-0.6` 运行任何 git 命令——那里的 `.git` 是别人仓库
+   （`gitcode.com/WS-CN/WS-CN-CARDDATA`）的 clone，误提交会污染它。
+2. **不要** `git init`、不要改 `origin`、不要 `push --force`、不要直接 push 到 `main`。
+3. **不要**提交 `data/`（556MB 数据集，可重新生成）、`plugin/bin|obj/`、`__pycache__/`、
+   游戏本体、`train_client*/`、`.tools/`。这些已在 `.gitignore` 里。
+4. 单个文件超过 50MB 先问人类。
+
+## 每次任务的标准流程
+
+```powershell
+git pull --rebase
+git switch -c feat/<简短描述>
+# ...改代码...
+python -X utf8 sim\test_engine.py        # 引擎相关改动必须跑
+git add -A
+git commit -m "<一句话说明改了什么>"
+git push -u origin HEAD
+```
+
+最后一步 push 完，提醒人类去 GitHub 开 PR（AI 不要自己合并 main）。
+
+## 自动存档
+
+Windows 计划任务 **WS-AI autosave** 每 5 分钟自动 `commit + push` 当前分支，包括未完成的改动。
+所以：
+
+- 人类不会因为会话中断丢代码，AI 不需要额外做备份动作；
+- 但**别在 `main` 上留半成品**（会被自动提交并推送）；
+- 看到历史里有 `autosave: <时间>` 的提交属正常，不要 `reset` 它。
+
+## 项目结构
+
+| 目录 | 内容 |
+|---|---|
+| `sim/` | 无头引擎 + RL：`cards.py` `state.py` `rules.py` `effects.py` `rl_mp.py` `export_rl.py` |
+| `python/` | bridge（`bridge_server.py`）、BC 训练（`train_bc.py`）、策略（`policy.py`）、奖励（`reward.py`） |
+| `plugin/` | BepInEx C# 插件源码（`Plugin.cs` `RemoteAI.cs` `Bridge.cs`），构建产物不入库 |
+| `models/` | `.pt` 模型（含基线），入库，可直接复用 |
+| `data/` | 数据集，**不入库**，用 `sim\test_engine.py` / `coverage.py` / `collect_batch.ps1` 生成 |
+
+## 环境
+
+- Python 3.11.9、torch 2.15.0+cpu、numpy；`python -X utf8` 运行避免中文编码问题
+- 插件构建需 .NET SDK，命令见 `README.md`
+
+## 背景
+
+项目目标、两条路线（真实游戏插件 / 无头引擎）、已有结果与环境重建步骤见 `HANDOFF.md` 与
+`DEV_DOC.md`、`sim/ENGINE_REPORT.md`。接手时先读这三份。
