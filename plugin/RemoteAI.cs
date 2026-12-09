@@ -437,6 +437,8 @@ namespace WsTrain
         {
             _sb.Length = 0;
             _sb.Append("{\"t\":\"").Append(type).Append("\",\"p\":").Append(player != null && player.isPlayer2 ? 2 : 1)
+               .Append(",\"g\":").Append(Plugin.GameCount)
+               .Append(",\"last\":\"").Append(Esc(Plugin.LastResult)).Append('"')
                .Append(",\"rest\":").Append(rested ? 1 : 0)
                .Append(",\"teacher\":[").Append(teacherIdx).Append("],\"slots\":[");
             for (int i = 0; i < choices.Count; i++)
@@ -457,6 +459,8 @@ namespace WsTrain
         {
             _sb.Length = 0;
             _sb.Append("{\"t\":\"").Append(type).Append("\",\"p\":").Append(player != null && player.isPlayer2 ? 2 : 1)
+               .Append(",\"g\":").Append(Plugin.GameCount)
+               .Append(",\"last\":\"").Append(Esc(Plugin.LastResult)).Append('"')
                .Append(",\"teacher\":[").Append(teacher).Append("],\"card\":");
             if (card != null) CardJson(card, 0); else _sb.Append("null");
             _sb.Append(",\"other\":\"").Append(other == null ? "" : Esc(other.id)).Append('"');
@@ -478,6 +482,8 @@ namespace WsTrain
         {
             _sb.Length = 0;
             _sb.Append("{\"t\":\"effect_order\",\"p\":").Append(player != null && player.isPlayer2 ? 2 : 1)
+               .Append(",\"g\":").Append(Plugin.GameCount)
+               .Append(",\"last\":\"").Append(Esc(Plugin.LastResult)).Append('"')
                .Append(",\"teacher\":[").Append(teacher).Append("],\"actions\":[");
             for (int i = 0; i < actions.Count; i++)
             {
@@ -510,6 +516,8 @@ namespace WsTrain
             var stage = p.GetCardsInLocation(GameLocation.Stage);
             _sb.Length = 0;
             _sb.Append("{\"t\":\"climax\",\"p\":").Append(p.isPlayer2 ? 2 : 1)
+               .Append(",\"g\":").Append(Plugin.GameCount)
+               .Append(",\"last\":\"").Append(Esc(Plugin.LastResult)).Append('"')
                .Append(",\"amt\":1,\"opt\":false,\"meta\":\"climax\",\"teacher\":[").Append(ti).Append("],\"cards\":[");
             for (int i = 0; i < hand.Count; i++)
             {

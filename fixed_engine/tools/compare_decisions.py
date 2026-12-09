@@ -27,8 +27,11 @@ def read_trace(path, game):
             req = record.get("req", record)
             if not isinstance(req, dict):
                 raise ValueError(f"{path}:{line_number}: request must be an object")
-            if game is not None and str(req.get("g")) != game:
-                continue
+            if game is not None:
+                if req.get("g") is None:
+                    raise ValueError(f"{path}:{line_number}: game id is missing; cannot filter safely")
+                if str(req["g"]) != game:
+                    continue
             yield line_number, req
 
 

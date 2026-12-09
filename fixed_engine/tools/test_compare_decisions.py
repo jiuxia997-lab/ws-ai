@@ -54,6 +54,10 @@ class CompareDecisionsTests(unittest.TestCase):
             records = list(read_trace(path, "2"))
             self.assertEqual(len(records), 1)
             self.assertEqual(records[0][0], 2)
+            del b["g"]
+            path.write_text(json.dumps(a) + "\n" + json.dumps({"req": b}) + "\n", encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "game id is missing"):
+                list(read_trace(path, "1"))
             path.write_text("{broken", encoding="utf8")
             with self.assertRaises(ValueError):
                 list(read_trace(path, None))
