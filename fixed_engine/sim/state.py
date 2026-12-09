@@ -41,6 +41,7 @@ class CardInst:
     timed_grants: list[tuple[Block, int]] = field(default_factory=list)
     temp_labels: dict[str, int] = field(default_factory=dict)
     used_granted_effects: list[tuple[Block, int]] = field(default_factory=list)
+    used_card_effects: list[tuple[Block, int]] = field(default_factory=list)
     played_from_hand_turn: int = -1
     last_revive_trigger_turn: int = -1
     on_stage: bool = False
@@ -298,6 +299,7 @@ class GameState:
             card.timed_grants.clear()
             card.temp_labels.clear()
             card.used_granted_effects.clear()
+            card.used_card_effects.clear()
             card.played_from_hand_turn = -1
             card.last_revive_trigger_turn = -1
         if face_up is not None:

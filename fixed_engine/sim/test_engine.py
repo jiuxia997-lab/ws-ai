@@ -246,6 +246,44 @@ def put(gs, player, zone, card):
     return inst
 
 
+def test_granhild_event_abilities_have_independent_turn_limits():
+    gs, eng, p, opp = empty_game()
+    card = put(gs, p, p.stage["mid"], "BRD/W139-011")
+    for i in range(6):
+        put(gs, p, p.deck, cards_db.Card(id=f"deck-{i}"))
+
+    first = eng.fire("OnUseEvent", p, source=card)
+    assert next(first)["t"] == "yesno"
+    assert first.send(True)["t"] == "yesno"
+    try:
+        first.send(False)
+    except StopIteration:
+        pass
+    assert len(card.used_card_effects) == 1
+
+    second = eng.fire("OnUseEvent", p, source=card)
+    assert next(second)["t"] == "yesno"
+    try:
+        second.send(True)
+    except StopIteration:
+        pass
+    assert len(card.used_card_effects) == 2
+    assert card.marker_count == 1
+    assert list(eng.fire("OnUseEvent", p, source=card)) == []
+
+    gs.turn_no += 1
+    next_turn = eng.fire("OnUseEvent", p, source=card)
+    assert next(next_turn)["t"] == "yesno"
+    assert next_turn.send(False)["t"] == "yesno"
+    try:
+        next_turn.send(False)
+    except StopIteration:
+        pass
+    assert sum(turn == gs.turn_no for _, turn in card.used_card_effects) == 0
+    gs.move(card, p.wr)
+    assert not card.used_card_effects
+
+
 def test_natsuka_granted_trigger_limit_and_refund():
     gs, eng, p, opp = empty_game()
     card = put(gs, p, p.stage["mid"], cards_db.Card(id="STS/W140-004"))

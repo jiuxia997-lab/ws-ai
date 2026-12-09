@@ -679,7 +679,7 @@ class EffectRuntime:
                 pass
             elif cmd == "RefundTimesPerTurn" and ctx.source is not None and ctx.source.id == "STS/W140-008":
                 ctx.source.temp_labels.pop("OnOtherCharacterAttacks", None)
-            elif cmd == "RefundTimesPerTurn" and ctx.source is not None and ctx.source.id == "STS/W140-004":
+            elif cmd == "RefundTimesPerTurn" and ctx.source is not None and ctx.source.id in ("STS/W140-004", "BRD/W139-011"):
                 ctx.refund_turn_limit = True
             elif cmd == "GainEffect":
                 expiry = self._expiry(ctx)

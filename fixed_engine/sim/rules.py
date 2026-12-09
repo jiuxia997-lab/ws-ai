@@ -170,11 +170,19 @@ class Engine:
                 if any(effect is b and turn == self.gs.turn_no for effect, turn in c.used_granted_effects):
                     continue
                 c.used_granted_effects.append((b, self.gs.turn_no))
+            limited_card = c.id == "BRD/W139-011" and b.arg == "OnUseEvent" and not b.granted
+            if limited_card:
+                if any(effect is b and turn == self.gs.turn_no for effect, turn in c.used_card_effects):
+                    continue
+                c.used_card_effects.append((b, self.gs.turn_no))
             result = yield from self.fx.run(b.body, c, p, targets=targets or [c],
                                             mode=mode, grants=b.grants, other=other, from_auto=True)
             if limited and result.refund_turn_limit:
                 c.used_granted_effects = [(effect, turn) for effect, turn in c.used_granted_effects
                                           if effect is not b or turn != self.gs.turn_no]
+            if limited_card and result.refund_turn_limit:
+                c.used_card_effects = [(effect, turn) for effect, turn in c.used_card_effects
+                                       if effect is not b or turn != self.gs.turn_no]
             if self.gs.game_over:
                 return
 
