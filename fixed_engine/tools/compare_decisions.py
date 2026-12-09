@@ -55,11 +55,15 @@ def compare_requests(left, right):
     a, b = left.get("cards"), right.get("cards")
     if not isinstance(a, list) or not isinstance(b, list):
         missing.append("cards")
-    elif not all(isinstance(card, dict) and isinstance(card.get("id"), str) and card["id"] for card in a + b):
+    elif not all(isinstance(card, dict) and isinstance(card.get("id"), str)
+                 and (card["id"] or card.get("slot") == "pass") for card in a + b):
         missing.append("cards.id")
     else:
-        game_cards = Counter(card["id"] for card in a)
-        engine_cards = Counter(card["id"] for card in b)
+        def candidate(card):
+            return json.dumps([card["id"], card.get("slot"), card.get("mode")], ensure_ascii=False)
+
+        game_cards = Counter(candidate(card) for card in a)
+        engine_cards = Counter(candidate(card) for card in b)
         if game_cards != engine_cards:
             differences.append({"field": "cards", "game_only": dict(game_cards - engine_cards),
                                 "engine_only": dict(engine_cards - game_cards)})

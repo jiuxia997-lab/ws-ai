@@ -77,7 +77,7 @@ def conservation(gs):
     return tot
 
 
-def run_game(db, deck_a, deck_b, seed):
+def run_game(db, deck_a, deck_b, seed, trace=None):
     rng = random.Random(seed)
     gs = GameState(db, [deck_a, deck_b], seed=seed)
     gs.turn = rng.randint(0, 1)
@@ -89,6 +89,8 @@ def run_game(db, deck_a, deck_b, seed):
         req = next(gen)
         while True:
             ans = dec.answer(req)
+            if trace is not None:
+                trace(eng, req, ans)
             steps += 1
             req = gen.send(ans)
     except StopIteration as e:
