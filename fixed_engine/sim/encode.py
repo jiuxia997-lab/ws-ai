@@ -32,8 +32,12 @@ def card_json(c: CardInst, i: int = 0) -> dict:
     }
 
 
-def player_json(p: PlayerState) -> dict:
+def player_json(p: PlayerState, own: bool) -> dict:
     snap = p.snapshot()
+    for key in ("stkid", "stkclimax", "dkclimax"):
+        snap.pop(key, None)
+    if not own:
+        snap.pop("hand", None)
     snap["combo"] = snap.get("combo", 0)
     return snap
 
@@ -68,7 +72,7 @@ def build(engine, raw: dict) -> dict:
         "opt": raw.get("opt", 0),
         "meta": raw.get("meta", ""),
         "cards": cards,
-        "me": player_json(me),
-        "op": player_json(op),
+        "me": player_json(me, own=True),
+        "op": player_json(op, own=False),
     }
     return req

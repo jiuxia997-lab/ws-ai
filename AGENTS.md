@@ -17,6 +17,9 @@
 3. **不要**提交 `data/`（556MB 数据集，可重新生成）、`plugin/bin|obj/`、`__pycache__/`、
    游戏本体、`train_client*/`、`.tools/`。这些已在 `.gitignore` 里。
 4. 单个文件超过 50MB 先问人类。
+5. **不要** `commit --amend`、`rebase`、`reset` 已有提交，尤其 `autosave:` 开头的。
+   要撤掉某个文件就新开提交：`git rm <file>`（或 `git rm --cached <file>`）再 `commit`。
+   原因：自动存档随时会 push，重写历史会让本地与 origin 分叉，push 直接被拒。
 
 ## 每次任务的标准流程
 
@@ -39,7 +42,10 @@ Windows 计划任务 **WS-AI autosave** 每 5 分钟自动 `commit + push` 当�
 
 - 人类不会因为会话中断丢代码，AI 不需要额外做备份动作；
 - 但**别在 `main` 上留半成品**（会被自动提交并推送）；
-- 看到历史里有 `autosave: <时间>` 的提交属正常，不要 `reset` 它。
+- 看到历史里有 `autosave: <时间>` 的提交属正常，不要 `reset` 它；
+- **临时/测试/草稿文件别放仓库目录**：写到 `D:\temp`，确需放仓库就加进 `trainer\.git\info\exclude`。
+  否则 5 分钟内会被当成正式代码提交并推送；
+- 想删文件但删除操作被审批策略拦下，把文件名交给人类删，不要绕过。
 
 ## 项目结构
 

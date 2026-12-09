@@ -312,18 +312,6 @@ namespace WsTrain
                .Append(",\"mem\":").Append(p.memory.size)
                .Append(",\"clx\":").Append(p.climax.size)
                .Append(",\"combo\":").Append(_comboHits)
-               .Append(",\"stkid\":[");
-            var stock = p.stock.GetContents();
-            for (int i = 0; i < stock.Count; i++)
-            {
-                if (i > 0) _sb.Append(',');
-                _sb.Append('"').Append(Esc(stock[i].id)).Append('"');
-            }
-            int stkClimax = 0;
-            foreach (var c in stock) if (c.IsClimax()) stkClimax++;
-            int dkClimax = 0;
-            foreach (var c in p.deck.GetContents()) if (c.IsClimax()) dkClimax++;
-            _sb.Append("],\"stkclimax\":").Append(stkClimax).Append(",\"dkclimax\":").Append(dkClimax)
                .Append(",\"hand\":[");
             var hand = p.hand.GetContents();
             for (int i = 0; i < hand.Count; i++)
@@ -336,15 +324,12 @@ namespace WsTrain
             _sb.Append("]},");
 
             var o = p.opponent;
-            int oClimax = 0;
-            foreach (var c in o.deck.GetContents()) if (c.IsClimax()) oClimax++;
             _sb.Append("\"op\":{")
                .Append("\"lv\":").Append(o.level)
                .Append(",\"clk\":").Append(o.clock.size)
                .Append(",\"stk\":").Append(o.stock.size)
                .Append(",\"hnd\":").Append(o.hand.size)
                .Append(",\"dk\":").Append(o.deck.size)
-               .Append(",\"dkclimax\":").Append(oClimax)
                .Append(",\"wr\":").Append(o.waitingRoom.size)
                .Append(",\"mem\":").Append(o.memory.size)
                .Append(",\"clx\":").Append(o.climax.size)
@@ -452,6 +437,8 @@ namespace WsTrain
         {
             _sb.Length = 0;
             _sb.Append("{\"t\":\"").Append(type).Append("\",\"p\":").Append(player != null && player.isPlayer2 ? 2 : 1)
+               .Append(",\"g\":").Append(Plugin.GameCount)
+               .Append(",\"last\":\"").Append(Esc(Plugin.LastResult)).Append('"')
                .Append(",\"rest\":").Append(rested ? 1 : 0)
                .Append(",\"teacher\":[").Append(teacherIdx).Append("],\"slots\":[");
             for (int i = 0; i < choices.Count; i++)
@@ -472,6 +459,8 @@ namespace WsTrain
         {
             _sb.Length = 0;
             _sb.Append("{\"t\":\"").Append(type).Append("\",\"p\":").Append(player != null && player.isPlayer2 ? 2 : 1)
+               .Append(",\"g\":").Append(Plugin.GameCount)
+               .Append(",\"last\":\"").Append(Esc(Plugin.LastResult)).Append('"')
                .Append(",\"teacher\":[").Append(teacher).Append("],\"card\":");
             if (card != null) CardJson(card, 0); else _sb.Append("null");
             _sb.Append(",\"other\":\"").Append(other == null ? "" : Esc(other.id)).Append('"');
@@ -493,6 +482,8 @@ namespace WsTrain
         {
             _sb.Length = 0;
             _sb.Append("{\"t\":\"effect_order\",\"p\":").Append(player != null && player.isPlayer2 ? 2 : 1)
+               .Append(",\"g\":").Append(Plugin.GameCount)
+               .Append(",\"last\":\"").Append(Esc(Plugin.LastResult)).Append('"')
                .Append(",\"teacher\":[").Append(teacher).Append("],\"actions\":[");
             for (int i = 0; i < actions.Count; i++)
             {
@@ -525,6 +516,8 @@ namespace WsTrain
             var stage = p.GetCardsInLocation(GameLocation.Stage);
             _sb.Length = 0;
             _sb.Append("{\"t\":\"climax\",\"p\":").Append(p.isPlayer2 ? 2 : 1)
+               .Append(",\"g\":").Append(Plugin.GameCount)
+               .Append(",\"last\":\"").Append(Esc(Plugin.LastResult)).Append('"')
                .Append(",\"amt\":1,\"opt\":false,\"meta\":\"climax\",\"teacher\":[").Append(ti).Append("],\"cards\":[");
             for (int i = 0; i < hand.Count; i++)
             {

@@ -51,16 +51,8 @@ N_ID_BINS = 32
 N_META_BINS = 16
 
 CARD_DIM = 4 + 6 + 3 + 4 + N_TRAIT_BINS + N_ID_BINS + 1 + 8  # 90 (last: combo + action extras)
-BASE_DIM = 16 + 10 + 32 + len(TYPE_LIST) + N_META_BINS + 7  # 99 (last 2: deck climax density me/op)
+BASE_DIM = 16 + 10 + 32 + len(TYPE_LIST) + N_META_BINS + 7  # 99 (last 2: reserved for compatibility)
 STATE_DIM = BASE_DIM
-
-
-def _deck_density(p):
-    dk = p.get("dk") or 0
-    dc = p.get("dkclimax")
-    if dk <= 0 or dc is None:
-        return 0.0
-    return min(float(dc) / float(dk), 1.0)
 
 
 def _bucket(text, n):
@@ -180,8 +172,8 @@ def state_features(req):
         1.0 if req.get("p") == 2 else 0.0,
         0.0,
         0.0,
-        _deck_density(me),
-        _deck_density(op),
+        0.0,
+        0.0,
     ]
     vec = f + t + meta + extra
     if len(vec) < STATE_DIM:
