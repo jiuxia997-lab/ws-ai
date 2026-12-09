@@ -3,8 +3,8 @@ import unittest
 
 import torch
 
-from arena import ACTION_DIM, STATE_DIM, ArenaNet, enumerate_actions, load_snapshot, observe, snapshot_weights
-from cards import Card
+from arena import ACTION_DIM, STATE_DIM, ArenaNet, deck_fingerprint, enumerate_actions, load_snapshot, observe, snapshot_weights
+from cards import Block, Card
 from rules import Engine
 from state import GameState
 
@@ -19,6 +19,26 @@ class ArenaTests(unittest.TestCase):
         inst = self.gs.spawn(spec, player.idx)
         self.gs.move(inst, zone)
         return inst
+
+    def test_deck_fingerprint_tracks_effect_turn_limits(self):
+        class Database:
+            def __init__(self, card):
+                self.card = card
+
+            def get(self, card_id):
+                return self.card
+
+        effect = Block("Auto", "OnAttack", ["Message test"])
+        card = Card("id", blocks=[effect])
+        db = Database(card)
+        unlimited = deck_fingerprint(db, [card.id])
+        effect.times_per_turn = 1
+        once = deck_fingerprint(db, [card.id])
+        effect.times_per_turn = 2
+        twice = deck_fingerprint(db, [card.id])
+        self.assertEqual(len({unlimited, once, twice}), 3)
+        effect.times_per_turn = 0
+        self.assertEqual(deck_fingerprint(db, [card.id]), unlimited)
 
     def test_hidden_cards_do_not_change_observation(self):
         regular = Card("plain")

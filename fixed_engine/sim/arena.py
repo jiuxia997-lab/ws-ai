@@ -432,6 +432,7 @@ def deck_fingerprint(db, deck):
     legacy_definitions = [{k: v for k, v in vars(c).items() if k != "backup_power"
                            and (k not in ("event_counter", "play_requirement") or v)}
                           | {"blocks": [{"label": b.label, "arg": b.arg, "body": b.body}
+                                        | ({"times_per_turn": b.times_per_turn} if b.times_per_turn else {})
                                         for b in c.blocks]} for c in definitions]
     return sha256(repr((deck, legacy_definitions)).encode("utf-8")).hexdigest()
 
