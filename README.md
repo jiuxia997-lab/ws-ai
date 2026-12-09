@@ -84,3 +84,4 @@ Windows 计划任务 **WS-AI autosave** 每 5 分钟执行一次 `.tools\autosav
   powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Weiss Schwarz CH-0.6\.tools\autosave.ps1"
   ```
 - 关闭自动存档：`schtasks /delete /tn "WS-AI autosave" /f`
+- 查看运行记录：`schtasks /query /tn "WS-AI autosave" /v /fo LIST`（`Last Result` 为 0 表示成功）
