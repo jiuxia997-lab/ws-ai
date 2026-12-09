@@ -246,6 +246,71 @@ def put(gs, player, zone, card):
     return inst
 
 
+def test_natsuka_granted_trigger_limit_and_refund():
+    gs, eng, p, opp = empty_game()
+    card = put(gs, p, p.stage["mid"], cards_db.Card(id="STS/W140-004"))
+    effect = cards_db.Block("Auto", "OnThisTriggerCheck", ["Text test"], granted=True)
+    card.timed_grants.append((effect, gs.turn_no + 1))
+
+    list(eng.fire("OnThisTriggerCheck", p, source=card))
+    list(eng.fire("OnThisTriggerCheck", p, source=card))
+    assert len(card.used_granted_effects) == 1
+
+    second = cards_db.Block("Auto", "OnThisTriggerCheck", ["Text second"], granted=True)
+    card.timed_grants.append((second, gs.turn_no + 1))
+    list(eng.fire("OnThisTriggerCheck", p, source=card))
+    assert len(card.used_granted_effects) == 2
+
+    gs.turn_no += 1
+    list(eng.fire("OnThisTriggerCheck", p, source=card))
+    assert sum(turn == gs.turn_no for _, turn in card.used_granted_effects) == 2
+    gs.move(card, p.wr)
+    assert card.used_granted_effects == []
+
+    retry = put(gs, p, p.stage["mid"], cards_db.Card(id="STS/W140-004"))
+    refunded = cards_db.Block("Auto", "OnThisTriggerCheck", ["RefundTimesPerTurn"], granted=True)
+    retry.timed_grants.append((refunded, gs.turn_no))
+    list(eng.fire("OnThisTriggerCheck", p, source=retry))
+    assert retry.used_granted_effects == []
+    list(eng.fire("OnThisTriggerCheck", p, source=retry))
+    assert retry.used_granted_effects == []
+
+
+def test_natsuka_real_trigger_respects_decline_and_success():
+    gs, eng, p, opp = empty_game()
+    card = put(gs, p, p.stage["mid"], "STS/W140-004")
+    effect = next(b for b in card.card.blocks if b.granted and b.arg == "OnThisTriggerCheck")
+    card.timed_grants.append((effect, gs.turn_no + 1))
+    normal = put(gs, p, p.wr, cards_db.Card(id="normal"))
+    climax = put(gs, p, p.wr, cards_db.Card(id="climax", cat="Climax"))
+    put(gs, p, p.clock, cards_db.Card(id="clock1"))
+    put(gs, p, p.clock, cards_db.Card(id="clock2"))
+
+    list(eng.fire("OnThisTriggerCheck", p, source=card, other=normal))
+    assert not card.used_granted_effects
+    declined = eng.fire("OnThisTriggerCheck", p, source=card, other=climax)
+    assert next(declined)["t"] == "yesno"
+    try:
+        declined.send(False)
+    except StopIteration:
+        pass
+    assert not card.used_granted_effects
+
+    accepted = eng.fire("OnThisTriggerCheck", p, source=card, other=climax)
+    assert next(accepted)["t"] == "yesno"
+    assert accepted.send(True)["t"] == "multi"
+    request = accepted.send([1])
+    while True:
+        assert request["t"] == "yesno"
+        try:
+            request = accepted.send(True)
+        except StopIteration:
+            break
+    assert p.clock.size == 0
+    assert len(card.used_granted_effects) == 1
+    assert list(eng.fire("OnThisTriggerCheck", p, source=card, other=climax)) == []
+
+
 def test_focus_recovers_an_event_or_a_zero_cost_character():
     gs, eng, p, opp = empty_game()
     put(gs, p, p.deck, cards_db.Card(id="reserve"))
