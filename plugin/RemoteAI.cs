@@ -312,18 +312,6 @@ namespace WsTrain
                .Append(",\"mem\":").Append(p.memory.size)
                .Append(",\"clx\":").Append(p.climax.size)
                .Append(",\"combo\":").Append(_comboHits)
-               .Append(",\"stkid\":[");
-            var stock = p.stock.GetContents();
-            for (int i = 0; i < stock.Count; i++)
-            {
-                if (i > 0) _sb.Append(',');
-                _sb.Append('"').Append(Esc(stock[i].id)).Append('"');
-            }
-            int stkClimax = 0;
-            foreach (var c in stock) if (c.IsClimax()) stkClimax++;
-            int dkClimax = 0;
-            foreach (var c in p.deck.GetContents()) if (c.IsClimax()) dkClimax++;
-            _sb.Append("],\"stkclimax\":").Append(stkClimax).Append(",\"dkclimax\":").Append(dkClimax)
                .Append(",\"hand\":[");
             var hand = p.hand.GetContents();
             for (int i = 0; i < hand.Count; i++)
@@ -336,15 +324,12 @@ namespace WsTrain
             _sb.Append("]},");
 
             var o = p.opponent;
-            int oClimax = 0;
-            foreach (var c in o.deck.GetContents()) if (c.IsClimax()) oClimax++;
             _sb.Append("\"op\":{")
                .Append("\"lv\":").Append(o.level)
                .Append(",\"clk\":").Append(o.clock.size)
                .Append(",\"stk\":").Append(o.stock.size)
                .Append(",\"hnd\":").Append(o.hand.size)
                .Append(",\"dk\":").Append(o.deck.size)
-               .Append(",\"dkclimax\":").Append(oClimax)
                .Append(",\"wr\":").Append(o.waitingRoom.size)
                .Append(",\"mem\":").Append(o.memory.size)
                .Append(",\"clx\":").Append(o.climax.size)
