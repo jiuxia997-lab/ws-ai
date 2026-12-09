@@ -1,0 +1,1832 @@
+{
+  "engine_signature": "0b3581c8ff99f22f6fea7aef43e4fcb0feff1990036253ee7b3ebc4bd4958b0b",
+  "scope": "fixed public positions and full game continuation",
+  "outcome": "full-game win across matched hidden worlds",
+  "cases": [
+    {
+      "name": "emt_book_open_lane",
+      "deck": "AI_Emilia Book",
+      "source": "RZ/S55-E059",
+      "candidates": [
+        "hold",
+        "fill_backstage"
+      ],
+      "probes": {
+        "heuristic": {
+          "selection": {
+            "seed": 752618,
+            "worlds": 512,
+            "paired_delta_pp": 5.078,
+            "paired_ci95_pp": [
+              2.956,
+              7.201
+            ],
+            "paired_sign_test": {
+              "toward_second": 29,
+              "toward_first": 3,
+              "exact_p": 2.5560148060321808e-06
+            },
+            "branches": {
+              "hold": {
+                "win_this_turn": 370,
+                "opponent_clock": 14443,
+                "own_stock": 2965,
+                "own_hand": 1055,
+                "front_positions": 1536,
+                "win": 446,
+                "timeout": 0
+              },
+              "fill_backstage": {
+                "win_this_turn": 369,
+                "opponent_clock": 14443,
+                "own_stock": 2965,
+                "own_hand": 543,
+                "front_positions": 1536,
+                "win": 472,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 10752618,
+            "worlds": 512,
+            "paired_delta_pp": 6.641,
+            "paired_ci95_pp": [
+              4.415,
+              8.866
+            ],
+            "paired_sign_test": {
+              "toward_second": 35,
+              "toward_first": 1,
+              "exact_p": 1.076841726899147e-09
+            },
+            "branches": {
+              "hold": {
+                "win_this_turn": 374,
+                "opponent_clock": 14385,
+                "own_stock": 2942,
+                "own_hand": 1061,
+                "front_positions": 1536,
+                "win": 435,
+                "timeout": 0
+              },
+              "fill_backstage": {
+                "win_this_turn": 373,
+                "opponent_clock": 14383,
+                "own_stock": 2942,
+                "own_hand": 549,
+                "front_positions": 1536,
+                "win": 469,
+                "timeout": 0
+              }
+            }
+          }
+        },
+        "arena_six": {
+          "selection": {
+            "seed": 20752618,
+            "worlds": 512,
+            "paired_delta_pp": 2.539,
+            "paired_ci95_pp": [
+              1.071,
+              4.007
+            ],
+            "paired_sign_test": {
+              "toward_second": 14,
+              "toward_first": 1,
+              "exact_p": 0.0009765625
+            },
+            "branches": {
+              "hold": {
+                "win_this_turn": 374,
+                "opponent_clock": 14393,
+                "own_stock": 2943,
+                "own_hand": 1053,
+                "front_positions": 1536,
+                "win": 460,
+                "timeout": 0
+              },
+              "fill_backstage": {
+                "win_this_turn": 376,
+                "opponent_clock": 14396,
+                "own_stock": 2943,
+                "own_hand": 541,
+                "front_positions": 1536,
+                "win": 473,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 30752618,
+            "worlds": 512,
+            "paired_delta_pp": 4.688,
+            "paired_ci95_pp": [
+              2.628,
+              6.747
+            ],
+            "paired_sign_test": {
+              "toward_second": 27,
+              "toward_first": 3,
+              "exact_p": 8.430331945419312e-06
+            },
+            "branches": {
+              "hold": {
+                "win_this_turn": 357,
+                "opponent_clock": 14365,
+                "own_stock": 2945,
+                "own_hand": 1063,
+                "front_positions": 1536,
+                "win": 429,
+                "timeout": 0
+              },
+              "fill_backstage": {
+                "win_this_turn": 358,
+                "opponent_clock": 14365,
+                "own_stock": 2945,
+                "own_hand": 551,
+                "front_positions": 1536,
+                "win": 453,
+                "timeout": 0
+              }
+            }
+          }
+        }
+      },
+      "preferred": "fill_backstage"
+    },
+    {
+      "name": "emt_book_facing",
+      "deck": "AI_Emilia Book",
+      "source": "RZ/S55-E059",
+      "candidates": [
+        "hold",
+        "fill_backstage"
+      ],
+      "probes": {
+        "heuristic": {
+          "selection": {
+            "seed": 753130,
+            "worlds": 512,
+            "paired_delta_pp": 11.133,
+            "paired_ci95_pp": [
+              8.352,
+              13.913
+            ],
+            "paired_sign_test": {
+              "toward_second": 58,
+              "toward_first": 1,
+              "exact_p": 2.0816681711721685e-16
+            },
+            "branches": {
+              "hold": {
+                "win_this_turn": 330,
+                "opponent_clock": 14213,
+                "own_stock": 2928,
+                "own_hand": 1058,
+                "front_positions": 1522,
+                "win": 428,
+                "timeout": 0
+              },
+              "fill_backstage": {
+                "win_this_turn": 331,
+                "opponent_clock": 14213,
+                "own_stock": 2928,
+                "own_hand": 546,
+                "front_positions": 1535,
+                "win": 485,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 10753130,
+            "worlds": 512,
+            "paired_delta_pp": 7.031,
+            "paired_ci95_pp": [
+              4.505,
+              9.558
+            ],
+            "paired_sign_test": {
+              "toward_second": 41,
+              "toward_first": 5,
+              "exact_p": 4.405936238072172e-08
+            },
+            "branches": {
+              "hold": {
+                "win_this_turn": 345,
+                "opponent_clock": 14210,
+                "own_stock": 2946,
+                "own_hand": 1049,
+                "front_positions": 1524,
+                "win": 442,
+                "timeout": 0
+              },
+              "fill_backstage": {
+                "win_this_turn": 347,
+                "opponent_clock": 14216,
+                "own_stock": 2946,
+                "own_hand": 537,
+                "front_positions": 1536,
+                "win": 478,
+                "timeout": 0
+              }
+            }
+          }
+        },
+        "arena_six": {
+          "selection": {
+            "seed": 20753130,
+            "worlds": 512,
+            "paired_delta_pp": 4.492,
+            "paired_ci95_pp": [
+              2.54,
+              6.445
+            ],
+            "paired_sign_test": {
+              "toward_second": 25,
+              "toward_first": 2,
+              "exact_p": 5.647540092468262e-06
+            },
+            "branches": {
+              "hold": {
+                "win_this_turn": 350,
+                "opponent_clock": 14231,
+                "own_stock": 2913,
+                "own_hand": 1058,
+                "front_positions": 1525,
+                "win": 444,
+                "timeout": 0
+              },
+              "fill_backstage": {
+                "win_this_turn": 350,
+                "opponent_clock": 14232,
+                "own_stock": 2913,
+                "own_hand": 546,
+                "front_positions": 1536,
+                "win": 467,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 30753130,
+            "worlds": 512,
+            "paired_delta_pp": 3.906,
+            "paired_ci95_pp": [
+              2.226,
+              5.586
+            ],
+            "paired_sign_test": {
+              "toward_second": 20,
+              "toward_first": 0,
+              "exact_p": 1.9073486328125e-06
+            },
+            "branches": {
+              "hold": {
+                "win_this_turn": 345,
+                "opponent_clock": 14226,
+                "own_stock": 2927,
+                "own_hand": 1061,
+                "front_positions": 1519,
+                "win": 440,
+                "timeout": 0
+              },
+              "fill_backstage": {
+                "win_this_turn": 347,
+                "opponent_clock": 14230,
+                "own_stock": 2927,
+                "own_hand": 549,
+                "front_positions": 1536,
+                "win": 460,
+                "timeout": 0
+              }
+            }
+          }
+        }
+      },
+      "preferred": "fill_backstage"
+    },
+    {
+      "name": "bd2_finish_one",
+      "deck": "bd2",
+      "source": "BRD/W139-023",
+      "candidates": [
+        "bunnies_first",
+        "stone_first"
+      ],
+      "probes": {
+        "heuristic": {
+          "selection": {
+            "seed": 753642,
+            "worlds": 512,
+            "paired_delta_pp": 13.867,
+            "paired_ci95_pp": [
+              10.169,
+              17.566
+            ],
+            "paired_sign_test": {
+              "toward_second": 87,
+              "toward_first": 16,
+              "exact_p": 5.394032051902122e-13
+            },
+            "branches": {
+              "bunnies_first": {
+                "win_this_turn": 360,
+                "opponent_clock": 14024,
+                "own_stock": 3676,
+                "own_hand": 907,
+                "front_positions": 1536,
+                "win": 405,
+                "timeout": 0
+              },
+              "stone_first": {
+                "win_this_turn": 442,
+                "opponent_clock": 14472,
+                "own_stock": 3450,
+                "own_hand": 916,
+                "front_positions": 1536,
+                "win": 476,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 10753642,
+            "worlds": 512,
+            "paired_delta_pp": 16.016,
+            "paired_ci95_pp": [
+              11.873,
+              20.158
+            ],
+            "paired_sign_test": {
+              "toward_second": 106,
+              "toward_first": 24,
+              "exact_p": 1.7154342149303739e-13
+            },
+            "branches": {
+              "bunnies_first": {
+                "win_this_turn": 331,
+                "opponent_clock": 13908,
+                "own_stock": 3716,
+                "own_hand": 937,
+                "front_positions": 1536,
+                "win": 382,
+                "timeout": 0
+              },
+              "stone_first": {
+                "win_this_turn": 435,
+                "opponent_clock": 14457,
+                "own_stock": 3482,
+                "own_hand": 938,
+                "front_positions": 1536,
+                "win": 464,
+                "timeout": 0
+              }
+            }
+          }
+        },
+        "arena_six": {
+          "selection": {
+            "seed": 20753642,
+            "worlds": 512,
+            "paired_delta_pp": 11.719,
+            "paired_ci95_pp": [
+              7.945,
+              15.492
+            ],
+            "paired_sign_test": {
+              "toward_second": 82,
+              "toward_first": 22,
+              "exact_p": 2.568301969799616e-09
+            },
+            "branches": {
+              "bunnies_first": {
+                "win_this_turn": 353,
+                "opponent_clock": 13897,
+                "own_stock": 3704,
+                "own_hand": 932,
+                "front_positions": 1536,
+                "win": 417,
+                "timeout": 0
+              },
+              "stone_first": {
+                "win_this_turn": 434,
+                "opponent_clock": 14448,
+                "own_stock": 3489,
+                "own_hand": 930,
+                "front_positions": 1536,
+                "win": 477,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 30753642,
+            "worlds": 512,
+            "paired_delta_pp": 13.867,
+            "paired_ci95_pp": [
+              10.129,
+              17.605
+            ],
+            "paired_sign_test": {
+              "toward_second": 88,
+              "toward_first": 17,
+              "exact_p": 9.952845271763166e-13
+            },
+            "branches": {
+              "bunnies_first": {
+                "win_this_turn": 327,
+                "opponent_clock": 13879,
+                "own_stock": 3700,
+                "own_hand": 924,
+                "front_positions": 1536,
+                "win": 407,
+                "timeout": 0
+              },
+              "stone_first": {
+                "win_this_turn": 428,
+                "opponent_clock": 14381,
+                "own_stock": 3456,
+                "own_hand": 935,
+                "front_positions": 1536,
+                "win": 478,
+                "timeout": 0
+              }
+            }
+          }
+        }
+      },
+      "preferred": "stone_first"
+    },
+    {
+      "name": "bd2_finish_five",
+      "deck": "bd2",
+      "source": "BRD/W139-023",
+      "candidates": [
+        "bunnies_first",
+        "stone_first"
+      ],
+      "probes": {
+        "heuristic": {
+          "selection": {
+            "seed": 754154,
+            "worlds": 512,
+            "paired_delta_pp": -7.422,
+            "paired_ci95_pp": [
+              -11.777,
+              -3.067
+            ],
+            "paired_sign_test": {
+              "toward_second": 47,
+              "toward_first": 85,
+              "exact_p": 0.0011951063526718646
+            },
+            "branches": {
+              "bunnies_first": {
+                "win_this_turn": 348,
+                "opponent_clock": 14194,
+                "own_stock": 3750,
+                "own_hand": 871,
+                "front_positions": 1536,
+                "win": 418,
+                "timeout": 0
+              },
+              "stone_first": {
+                "win_this_turn": 304,
+                "opponent_clock": 13967,
+                "own_stock": 3788,
+                "own_hand": 885,
+                "front_positions": 1536,
+                "win": 380,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 10754154,
+            "worlds": 512,
+            "paired_delta_pp": -1.953,
+            "paired_ci95_pp": [
+              -5.857,
+              1.951
+            ],
+            "paired_sign_test": {
+              "toward_second": 47,
+              "toward_first": 57,
+              "exact_p": 0.37758392329809853
+            },
+            "branches": {
+              "bunnies_first": {
+                "win_this_turn": 333,
+                "opponent_clock": 14183,
+                "own_stock": 3772,
+                "own_hand": 897,
+                "front_positions": 1536,
+                "win": 408,
+                "timeout": 0
+              },
+              "stone_first": {
+                "win_this_turn": 324,
+                "opponent_clock": 14064,
+                "own_stock": 3785,
+                "own_hand": 905,
+                "front_positions": 1536,
+                "win": 398,
+                "timeout": 0
+              }
+            }
+          }
+        },
+        "arena_six": {
+          "selection": {
+            "seed": 20754154,
+            "worlds": 512,
+            "paired_delta_pp": -7.031,
+            "paired_ci95_pp": [
+              -11.425,
+              -2.638
+            ],
+            "paired_sign_test": {
+              "toward_second": 49,
+              "toward_first": 85,
+              "exact_p": 0.002371823546444484
+            },
+            "branches": {
+              "bunnies_first": {
+                "win_this_turn": 316,
+                "opponent_clock": 14118,
+                "own_stock": 3790,
+                "own_hand": 911,
+                "front_positions": 1536,
+                "win": 424,
+                "timeout": 0
+              },
+              "stone_first": {
+                "win_this_turn": 285,
+                "opponent_clock": 13814,
+                "own_stock": 3805,
+                "own_hand": 915,
+                "front_positions": 1536,
+                "win": 388,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 30754154,
+            "worlds": 512,
+            "paired_delta_pp": -3.125,
+            "paired_ci95_pp": [
+              -6.947,
+              0.697
+            ],
+            "paired_sign_test": {
+              "toward_second": 42,
+              "toward_first": 58,
+              "exact_p": 0.13321061920721333
+            },
+            "branches": {
+              "bunnies_first": {
+                "win_this_turn": 336,
+                "opponent_clock": 14202,
+                "own_stock": 3765,
+                "own_hand": 895,
+                "front_positions": 1536,
+                "win": 422,
+                "timeout": 0
+              },
+              "stone_first": {
+                "win_this_turn": 293,
+                "opponent_clock": 13891,
+                "own_stock": 3813,
+                "own_hand": 908,
+                "front_positions": 1536,
+                "win": 406,
+                "timeout": 0
+              }
+            }
+          }
+        }
+      },
+      "preferred": null
+    },
+    {
+      "name": "xingta_marker_known_bar",
+      "deck": "xingta",
+      "source": "STS/W140-078",
+      "candidates": [
+        "support",
+        "natsuka"
+      ],
+      "probes": {
+        "heuristic": {
+          "selection": {
+            "seed": 754666,
+            "worlds": 512,
+            "paired_delta_pp": 19.336,
+            "paired_ci95_pp": [
+              15.545,
+              23.127
+            ],
+            "paired_sign_test": {
+              "toward_second": 108,
+              "toward_first": 9,
+              "exact_p": 1.0825801034098937e-22
+            },
+            "branches": {
+              "support": {
+                "win_this_turn": 242,
+                "opponent_clock": 14157,
+                "own_stock": 512,
+                "own_hand": 512,
+                "front_positions": 1536,
+                "win": 385,
+                "timeout": 0
+              },
+              "natsuka": {
+                "win_this_turn": 473,
+                "opponent_clock": 14430,
+                "own_stock": 512,
+                "own_hand": 512,
+                "front_positions": 1536,
+                "win": 484,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 10754666,
+            "worlds": 512,
+            "paired_delta_pp": 22.852,
+            "paired_ci95_pp": [
+              19.211,
+              26.492
+            ],
+            "paired_sign_test": {
+              "toward_second": 117,
+              "toward_first": 0,
+              "exact_p": 1.2037062152420224e-35
+            },
+            "branches": {
+              "support": {
+                "win_this_turn": 265,
+                "opponent_clock": 14208,
+                "own_stock": 512,
+                "own_hand": 512,
+                "front_positions": 1536,
+                "win": 374,
+                "timeout": 0
+              },
+              "natsuka": {
+                "win_this_turn": 476,
+                "opponent_clock": 14426,
+                "own_stock": 512,
+                "own_hand": 512,
+                "front_positions": 1536,
+                "win": 491,
+                "timeout": 0
+              }
+            }
+          }
+        },
+        "arena_six": {
+          "selection": {
+            "seed": 20754666,
+            "worlds": 512,
+            "paired_delta_pp": 19.141,
+            "paired_ci95_pp": [
+              15.562,
+              22.72
+            ],
+            "paired_sign_test": {
+              "toward_second": 102,
+              "toward_first": 4,
+              "exact_p": 1.2735868422334435e-25
+            },
+            "branches": {
+              "support": {
+                "win_this_turn": 250,
+                "opponent_clock": 14145,
+                "own_stock": 512,
+                "own_hand": 512,
+                "front_positions": 1536,
+                "win": 375,
+                "timeout": 0
+              },
+              "natsuka": {
+                "win_this_turn": 460,
+                "opponent_clock": 14364,
+                "own_stock": 512,
+                "own_hand": 512,
+                "front_positions": 1536,
+                "win": 473,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 30754666,
+            "worlds": 512,
+            "paired_delta_pp": 18.75,
+            "paired_ci95_pp": [
+              15.035,
+              22.465
+            ],
+            "paired_sign_test": {
+              "toward_second": 104,
+              "toward_first": 8,
+              "exact_p": 1.9808264979368403e-22
+            },
+            "branches": {
+              "support": {
+                "win_this_turn": 244,
+                "opponent_clock": 14180,
+                "own_stock": 512,
+                "own_hand": 512,
+                "front_positions": 1536,
+                "win": 391,
+                "timeout": 0
+              },
+              "natsuka": {
+                "win_this_turn": 475,
+                "opponent_clock": 14445,
+                "own_stock": 512,
+                "own_hand": 512,
+                "front_positions": 1536,
+                "win": 487,
+                "timeout": 0
+              }
+            }
+          }
+        }
+      },
+      "preferred": "natsuka"
+    },
+    {
+      "name": "xingta_marker_unknown_trigger",
+      "deck": "xingta",
+      "source": "STS/W140-078",
+      "candidates": [
+        "support",
+        "natsuka"
+      ],
+      "probes": {
+        "heuristic": {
+          "selection": {
+            "seed": 755178,
+            "worlds": 512,
+            "paired_delta_pp": 3.516,
+            "paired_ci95_pp": [
+              1.919,
+              5.113
+            ],
+            "paired_sign_test": {
+              "toward_second": 18,
+              "toward_first": 0,
+              "exact_p": 7.62939453125e-06
+            },
+            "branches": {
+              "support": {
+                "win_this_turn": 269,
+                "opponent_clock": 14205,
+                "own_stock": 512,
+                "own_hand": 63,
+                "front_positions": 1536,
+                "win": 410,
+                "timeout": 0
+              },
+              "natsuka": {
+                "win_this_turn": 299,
+                "opponent_clock": 14250,
+                "own_stock": 512,
+                "own_hand": 63,
+                "front_positions": 1536,
+                "win": 428,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 10755178,
+            "worlds": 512,
+            "paired_delta_pp": 1.562,
+            "paired_ci95_pp": [
+              0.358,
+              2.767
+            ],
+            "paired_sign_test": {
+              "toward_second": 9,
+              "toward_first": 1,
+              "exact_p": 0.021484375
+            },
+            "branches": {
+              "support": {
+                "win_this_turn": 283,
+                "opponent_clock": 14252,
+                "own_stock": 512,
+                "own_hand": 63,
+                "front_positions": 1536,
+                "win": 418,
+                "timeout": 0
+              },
+              "natsuka": {
+                "win_this_turn": 303,
+                "opponent_clock": 14259,
+                "own_stock": 512,
+                "own_hand": 63,
+                "front_positions": 1536,
+                "win": 426,
+                "timeout": 0
+              }
+            }
+          }
+        },
+        "arena_six": {
+          "selection": {
+            "seed": 20755178,
+            "worlds": 512,
+            "paired_delta_pp": 0.977,
+            "paired_ci95_pp": [
+              -0.034,
+              1.987
+            ],
+            "paired_sign_test": {
+              "toward_second": 6,
+              "toward_first": 1,
+              "exact_p": 0.125
+            },
+            "branches": {
+              "support": {
+                "win_this_turn": 280,
+                "opponent_clock": 14265,
+                "own_stock": 512,
+                "own_hand": 60,
+                "front_positions": 1536,
+                "win": 443,
+                "timeout": 0
+              },
+              "natsuka": {
+                "win_this_turn": 304,
+                "opponent_clock": 14283,
+                "own_stock": 512,
+                "own_hand": 60,
+                "front_positions": 1536,
+                "win": 448,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 30755178,
+            "worlds": 512,
+            "paired_delta_pp": 2.148,
+            "paired_ci95_pp": [
+              0.891,
+              3.406
+            ],
+            "paired_sign_test": {
+              "toward_second": 11,
+              "toward_first": 0,
+              "exact_p": 0.0009765625
+            },
+            "branches": {
+              "support": {
+                "win_this_turn": 272,
+                "opponent_clock": 14240,
+                "own_stock": 512,
+                "own_hand": 53,
+                "front_positions": 1536,
+                "win": 433,
+                "timeout": 0
+              },
+              "natsuka": {
+                "win_this_turn": 296,
+                "opponent_clock": 14272,
+                "own_stock": 512,
+                "own_hand": 53,
+                "front_positions": 1536,
+                "win": 444,
+                "timeout": 0
+              }
+            }
+          }
+        }
+      },
+      "preferred": "natsuka"
+    },
+    {
+      "name": "tuizi_standby_front_pressure",
+      "deck": "tuizi",
+      "source": "OSK/S133-059",
+      "candidates": [
+        "ai",
+        "ruby"
+      ],
+      "probes": {
+        "heuristic": {
+          "selection": {
+            "seed": 755690,
+            "worlds": 512,
+            "paired_delta_pp": 0.195,
+            "paired_ci95_pp": [
+              -1.075,
+              1.466
+            ],
+            "paired_sign_test": {
+              "toward_second": 6,
+              "toward_first": 5,
+              "exact_p": 1.0
+            },
+            "branches": {
+              "ai": {
+                "win_this_turn": 0,
+                "opponent_clock": 13239,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 403,
+                "timeout": 0
+              },
+              "ruby": {
+                "win_this_turn": 0,
+                "opponent_clock": 13239,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 404,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 10755690,
+            "worlds": 512,
+            "paired_delta_pp": 0.781,
+            "paired_ci95_pp": [
+              -0.75,
+              2.312
+            ],
+            "paired_sign_test": {
+              "toward_second": 10,
+              "toward_first": 6,
+              "exact_p": 0.454498291015625
+            },
+            "branches": {
+              "ai": {
+                "win_this_turn": 0,
+                "opponent_clock": 13200,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 414,
+                "timeout": 0
+              },
+              "ruby": {
+                "win_this_turn": 0,
+                "opponent_clock": 13200,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 418,
+                "timeout": 0
+              }
+            }
+          }
+        },
+        "arena_six": {
+          "selection": {
+            "seed": 20755690,
+            "worlds": 512,
+            "paired_delta_pp": -0.586,
+            "paired_ci95_pp": [
+              -1.967,
+              0.795
+            ],
+            "paired_sign_test": {
+              "toward_second": 5,
+              "toward_first": 8,
+              "exact_p": 0.5810546875
+            },
+            "branches": {
+              "ai": {
+                "win_this_turn": 0,
+                "opponent_clock": 13200,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 423,
+                "timeout": 0
+              },
+              "ruby": {
+                "win_this_turn": 0,
+                "opponent_clock": 13200,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 420,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 30755690,
+            "worlds": 512,
+            "paired_delta_pp": 1.562,
+            "paired_ci95_pp": [
+              0.242,
+              2.883
+            ],
+            "paired_sign_test": {
+              "toward_second": 10,
+              "toward_first": 2,
+              "exact_p": 0.03857421875
+            },
+            "branches": {
+              "ai": {
+                "win_this_turn": 0,
+                "opponent_clock": 13212,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 408,
+                "timeout": 0
+              },
+              "ruby": {
+                "win_this_turn": 0,
+                "opponent_clock": 13212,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 416,
+                "timeout": 0
+              }
+            }
+          }
+        }
+      },
+      "preferred": null
+    },
+    {
+      "name": "tuizi_standby_open_lane",
+      "deck": "tuizi",
+      "source": "OSK/S133-059",
+      "candidates": [
+        "ai",
+        "ruby"
+      ],
+      "probes": {
+        "heuristic": {
+          "selection": {
+            "seed": 756202,
+            "worlds": 512,
+            "paired_delta_pp": 0.195,
+            "paired_ci95_pp": [
+              -1.186,
+              1.577
+            ],
+            "paired_sign_test": {
+              "toward_second": 7,
+              "toward_first": 6,
+              "exact_p": 1.0
+            },
+            "branches": {
+              "ai": {
+                "win_this_turn": 0,
+                "opponent_clock": 13215,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 391,
+                "timeout": 0
+              },
+              "ruby": {
+                "win_this_turn": 0,
+                "opponent_clock": 13215,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 392,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 10756202,
+            "worlds": 512,
+            "paired_delta_pp": -0.195,
+            "paired_ci95_pp": [
+              -1.209,
+              0.818
+            ],
+            "paired_sign_test": {
+              "toward_second": 3,
+              "toward_first": 4,
+              "exact_p": 1.0
+            },
+            "branches": {
+              "ai": {
+                "win_this_turn": 0,
+                "opponent_clock": 13167,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 405,
+                "timeout": 0
+              },
+              "ruby": {
+                "win_this_turn": 0,
+                "opponent_clock": 13167,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 404,
+                "timeout": 0
+              }
+            }
+          }
+        },
+        "arena_six": {
+          "selection": {
+            "seed": 20756202,
+            "worlds": 512,
+            "paired_delta_pp": 0.195,
+            "paired_ci95_pp": [
+              -0.954,
+              1.345
+            ],
+            "paired_sign_test": {
+              "toward_second": 5,
+              "toward_first": 4,
+              "exact_p": 1.0
+            },
+            "branches": {
+              "ai": {
+                "win_this_turn": 0,
+                "opponent_clock": 13179,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 411,
+                "timeout": 0
+              },
+              "ruby": {
+                "win_this_turn": 0,
+                "opponent_clock": 13179,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 412,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 30756202,
+            "worlds": 512,
+            "paired_delta_pp": 0,
+            "paired_ci95_pp": [
+              -1.084,
+              1.084
+            ],
+            "paired_sign_test": {
+              "toward_second": 4,
+              "toward_first": 4,
+              "exact_p": 1.0
+            },
+            "branches": {
+              "ai": {
+                "win_this_turn": 0,
+                "opponent_clock": 13146,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 413,
+                "timeout": 0
+              },
+              "ruby": {
+                "win_this_turn": 0,
+                "opponent_clock": 13146,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 413,
+                "timeout": 0
+              }
+            }
+          }
+        }
+      },
+      "preferred": null
+    },
+    {
+      "name": "airen_choice_short_stock",
+      "deck": "airen",
+      "source": "SFN/S108-022r",
+      "candidates": [
+        "hand",
+        "stock"
+      ],
+      "probes": {
+        "heuristic": {
+          "selection": {
+            "seed": 756714,
+            "worlds": 512,
+            "paired_delta_pp": 24.023,
+            "paired_ci95_pp": [
+              20.241,
+              27.806
+            ],
+            "paired_sign_test": {
+              "toward_second": 125,
+              "toward_first": 2,
+              "exact_p": 9.555593577834375e-35
+            },
+            "branches": {
+              "hand": {
+                "win_this_turn": 0,
+                "opponent_clock": 12964,
+                "own_stock": 512,
+                "own_hand": 2048,
+                "front_positions": 1536,
+                "win": 69,
+                "timeout": 0
+              },
+              "stock": {
+                "win_this_turn": 0,
+                "opponent_clock": 12964,
+                "own_stock": 1024,
+                "own_hand": 1536,
+                "front_positions": 1536,
+                "win": 192,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 10756714,
+            "worlds": 512,
+            "paired_delta_pp": 20.508,
+            "paired_ci95_pp": [
+              16.924,
+              24.092
+            ],
+            "paired_sign_test": {
+              "toward_second": 107,
+              "toward_first": 2,
+              "exact_p": 1.8476601514473386e-29
+            },
+            "branches": {
+              "hand": {
+                "win_this_turn": 0,
+                "opponent_clock": 12996,
+                "own_stock": 512,
+                "own_hand": 2048,
+                "front_positions": 1536,
+                "win": 66,
+                "timeout": 0
+              },
+              "stock": {
+                "win_this_turn": 0,
+                "opponent_clock": 12996,
+                "own_stock": 1024,
+                "own_hand": 1536,
+                "front_positions": 1536,
+                "win": 171,
+                "timeout": 0
+              }
+            }
+          }
+        },
+        "arena_six": {
+          "selection": {
+            "seed": 20756714,
+            "worlds": 512,
+            "paired_delta_pp": 20.117,
+            "paired_ci95_pp": [
+              16.318,
+              23.916
+            ],
+            "paired_sign_test": {
+              "toward_second": 111,
+              "toward_first": 8,
+              "exact_p": 2.5395880340833756e-24
+            },
+            "branches": {
+              "hand": {
+                "win_this_turn": 0,
+                "opponent_clock": 12978,
+                "own_stock": 512,
+                "own_hand": 2048,
+                "front_positions": 1536,
+                "win": 167,
+                "timeout": 0
+              },
+              "stock": {
+                "win_this_turn": 0,
+                "opponent_clock": 12978,
+                "own_stock": 1024,
+                "own_hand": 1536,
+                "front_positions": 1536,
+                "win": 270,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 30756714,
+            "worlds": 512,
+            "paired_delta_pp": 20.312,
+            "paired_ci95_pp": [
+              16.58,
+              24.045
+            ],
+            "paired_sign_test": {
+              "toward_second": 110,
+              "toward_first": 6,
+              "exact_p": 7.547275303719452e-26
+            },
+            "branches": {
+              "hand": {
+                "win_this_turn": 0,
+                "opponent_clock": 12934,
+                "own_stock": 512,
+                "own_hand": 2048,
+                "front_positions": 1536,
+                "win": 166,
+                "timeout": 0
+              },
+              "stock": {
+                "win_this_turn": 0,
+                "opponent_clock": 12934,
+                "own_stock": 1024,
+                "own_hand": 1536,
+                "front_positions": 1536,
+                "win": 270,
+                "timeout": 0
+              }
+            }
+          }
+        }
+      },
+      "preferred": "stock"
+    },
+    {
+      "name": "airen_choice_missing_himmel",
+      "deck": "airen",
+      "source": "SFN/S108-022r",
+      "candidates": [
+        "hand",
+        "stock"
+      ],
+      "probes": {
+        "heuristic": {
+          "selection": {
+            "seed": 757226,
+            "worlds": 512,
+            "paired_delta_pp": -20.703,
+            "paired_ci95_pp": [
+              -24.38,
+              -17.027
+            ],
+            "paired_sign_test": {
+              "toward_second": 4,
+              "toward_first": 110,
+              "exact_p": 6.663617459222728e-28
+            },
+            "branches": {
+              "hand": {
+                "win_this_turn": 0,
+                "opponent_clock": 12938,
+                "own_stock": 3072,
+                "own_hand": 1536,
+                "front_positions": 1536,
+                "win": 197,
+                "timeout": 0
+              },
+              "stock": {
+                "win_this_turn": 0,
+                "opponent_clock": 12938,
+                "own_stock": 3584,
+                "own_hand": 1024,
+                "front_positions": 1536,
+                "win": 91,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 10757226,
+            "worlds": 512,
+            "paired_delta_pp": -25.195,
+            "paired_ci95_pp": [
+              -29.037,
+              -21.354
+            ],
+            "paired_sign_test": {
+              "toward_second": 2,
+              "toward_first": 131,
+              "exact_p": 1.6368758835200354e-36
+            },
+            "branches": {
+              "hand": {
+                "win_this_turn": 0,
+                "opponent_clock": 12950,
+                "own_stock": 3072,
+                "own_hand": 1536,
+                "front_positions": 1536,
+                "win": 227,
+                "timeout": 0
+              },
+              "stock": {
+                "win_this_turn": 0,
+                "opponent_clock": 12950,
+                "own_stock": 3584,
+                "own_hand": 1024,
+                "front_positions": 1536,
+                "win": 98,
+                "timeout": 0
+              }
+            }
+          }
+        },
+        "arena_six": {
+          "selection": {
+            "seed": 20757226,
+            "worlds": 512,
+            "paired_delta_pp": -16.406,
+            "paired_ci95_pp": [
+              -19.752,
+              -13.061
+            ],
+            "paired_sign_test": {
+              "toward_second": 3,
+              "toward_first": 87,
+              "exact_p": 1.9641662139013065e-22
+            },
+            "branches": {
+              "hand": {
+                "win_this_turn": 0,
+                "opponent_clock": 12980,
+                "own_stock": 3072,
+                "own_hand": 1536,
+                "front_positions": 1536,
+                "win": 268,
+                "timeout": 0
+              },
+              "stock": {
+                "win_this_turn": 0,
+                "opponent_clock": 12980,
+                "own_stock": 3584,
+                "own_hand": 1024,
+                "front_positions": 1536,
+                "win": 184,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 30757226,
+            "worlds": 512,
+            "paired_delta_pp": -18.945,
+            "paired_ci95_pp": [
+              -22.428,
+              -15.462
+            ],
+            "paired_sign_test": {
+              "toward_second": 2,
+              "toward_first": 99,
+              "exact_p": 4.064211383698653e-27
+            },
+            "branches": {
+              "hand": {
+                "win_this_turn": 0,
+                "opponent_clock": 12926,
+                "own_stock": 3072,
+                "own_hand": 1536,
+                "front_positions": 1536,
+                "win": 255,
+                "timeout": 0
+              },
+              "stock": {
+                "win_this_turn": 0,
+                "opponent_clock": 12926,
+                "own_stock": 3584,
+                "own_hand": 1024,
+                "front_positions": 1536,
+                "win": 158,
+                "timeout": 0
+              }
+            }
+          }
+        }
+      },
+      "preferred": "hand"
+    },
+    {
+      "name": "tuizi_standby_slot_clear_stage",
+      "deck": "tuizi",
+      "source": "OSK/S107-044",
+      "candidates": [
+        "back",
+        "front"
+      ],
+      "probes": {
+        "heuristic": {
+          "selection": {
+            "seed": 757738,
+            "worlds": 512,
+            "paired_delta_pp": 21.094,
+            "paired_ci95_pp": [
+              17.434,
+              24.754
+            ],
+            "paired_sign_test": {
+              "toward_second": 111,
+              "toward_first": 3,
+              "exact_p": 2.378716074312675e-29
+            },
+            "branches": {
+              "back": {
+                "win_this_turn": 289,
+                "opponent_clock": 13667,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 512,
+                "win": 387,
+                "timeout": 0
+              },
+              "front": {
+                "win_this_turn": 428,
+                "opponent_clock": 14184,
+                "own_stock": 1825,
+                "own_hand": 1313,
+                "front_positions": 1024,
+                "win": 495,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 10757738,
+            "worlds": 512,
+            "paired_delta_pp": 18.164,
+            "paired_ci95_pp": [
+              14.734,
+              21.594
+            ],
+            "paired_sign_test": {
+              "toward_second": 95,
+              "toward_first": 2,
+              "exact_p": 6.000391589473104e-26
+            },
+            "branches": {
+              "back": {
+                "win_this_turn": 312,
+                "opponent_clock": 13736,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 512,
+                "win": 407,
+                "timeout": 0
+              },
+              "front": {
+                "win_this_turn": 439,
+                "opponent_clock": 14200,
+                "own_stock": 1848,
+                "own_hand": 1336,
+                "front_positions": 1024,
+                "win": 500,
+                "timeout": 0
+              }
+            }
+          }
+        },
+        "arena_six": {
+          "selection": {
+            "seed": 20757738,
+            "worlds": 512,
+            "paired_delta_pp": 13.867,
+            "paired_ci95_pp": [
+              10.727,
+              17.007
+            ],
+            "paired_sign_test": {
+              "toward_second": 74,
+              "toward_first": 3,
+              "exact_p": 1.0078897978938123e-18
+            },
+            "branches": {
+              "back": {
+                "win_this_turn": 296,
+                "opponent_clock": 13688,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 512,
+                "win": 426,
+                "timeout": 0
+              },
+              "front": {
+                "win_this_turn": 441,
+                "opponent_clock": 14209,
+                "own_stock": 1832,
+                "own_hand": 1320,
+                "front_positions": 1024,
+                "win": 497,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 30757738,
+            "worlds": 512,
+            "paired_delta_pp": 12.109,
+            "paired_ci95_pp": [
+              8.985,
+              15.234
+            ],
+            "paired_sign_test": {
+              "toward_second": 68,
+              "toward_first": 6,
+              "exact_p": 2.1448756331687684e-14
+            },
+            "branches": {
+              "back": {
+                "win_this_turn": 302,
+                "opponent_clock": 13706,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 512,
+                "win": 430,
+                "timeout": 0
+              },
+              "front": {
+                "win_this_turn": 444,
+                "opponent_clock": 14214,
+                "own_stock": 1838,
+                "own_hand": 1326,
+                "front_positions": 1024,
+                "win": 492,
+                "timeout": 0
+              }
+            }
+          }
+        }
+      },
+      "preferred": "front"
+    },
+    {
+      "name": "tuizi_standby_slot_threatened",
+      "deck": "tuizi",
+      "source": "OSK/S107-044",
+      "candidates": [
+        "back",
+        "front"
+      ],
+      "probes": {
+        "heuristic": {
+          "selection": {
+            "seed": 758250,
+            "worlds": 512,
+            "paired_delta_pp": 1.367,
+            "paired_ci95_pp": [
+              -0.897,
+              3.631
+            ],
+            "paired_sign_test": {
+              "toward_second": 21,
+              "toward_first": 14,
+              "exact_p": 0.31050465907901525
+            },
+            "branches": {
+              "back": {
+                "win_this_turn": 321,
+                "opponent_clock": 13763,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 512,
+                "win": 372,
+                "timeout": 0
+              },
+              "front": {
+                "win_this_turn": 321,
+                "opponent_clock": 13763,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 379,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 10758250,
+            "worlds": 512,
+            "paired_delta_pp": 0.781,
+            "paired_ci95_pp": [
+              -1.517,
+              3.079
+            ],
+            "paired_sign_test": {
+              "toward_second": 20,
+              "toward_first": 16,
+              "exact_p": 0.617719317029696
+            },
+            "branches": {
+              "back": {
+                "win_this_turn": 303,
+                "opponent_clock": 13709,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 512,
+                "win": 361,
+                "timeout": 0
+              },
+              "front": {
+                "win_this_turn": 303,
+                "opponent_clock": 13709,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 365,
+                "timeout": 0
+              }
+            }
+          }
+        },
+        "arena_six": {
+          "selection": {
+            "seed": 20758250,
+            "worlds": 512,
+            "paired_delta_pp": 1.562,
+            "paired_ci95_pp": [
+              -0.461,
+              3.586
+            ],
+            "paired_sign_test": {
+              "toward_second": 18,
+              "toward_first": 10,
+              "exact_p": 0.1849333420395851
+            },
+            "branches": {
+              "back": {
+                "win_this_turn": 306,
+                "opponent_clock": 13718,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 512,
+                "win": 422,
+                "timeout": 0
+              },
+              "front": {
+                "win_this_turn": 306,
+                "opponent_clock": 13718,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 430,
+                "timeout": 0
+              }
+            }
+          },
+          "validation": {
+            "seed": 30758250,
+            "worlds": 512,
+            "paired_delta_pp": 0.586,
+            "paired_ci95_pp": [
+              -1.867,
+              3.039
+            ],
+            "paired_sign_test": {
+              "toward_second": 22,
+              "toward_first": 19,
+              "exact_p": 0.755228657504631
+            },
+            "branches": {
+              "back": {
+                "win_this_turn": 312,
+                "opponent_clock": 13736,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 512,
+                "win": 409,
+                "timeout": 0
+              },
+              "front": {
+                "win_this_turn": 312,
+                "opponent_clock": 13736,
+                "own_stock": 2048,
+                "own_hand": 1536,
+                "front_positions": 1024,
+                "win": 412,
+                "timeout": 0
+              }
+            }
+          }
+        }
+      },
+      "preferred": null
+    }
+  ],
+  "arena_opponent": "EmiliaSelfPlay\\reports\\ch07-campaign-2026-12-09\\models\\seed-1208-games-65536.pt"
+}

@@ -1,0 +1,603 @@
+{
+  "scope": "own hand and both public boards and zones; ACT slot counts are diagnostic",
+  "runs": [
+    {
+      "path": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-act-bd2\\ws_train.log",
+      "counts": {
+        "hand_instances": 347,
+        "native_playable": 205,
+        "native_offers": 889,
+        "event_offers": 34,
+        "bridge_acts": 15,
+        "python_acts": 15,
+        "python_acts_not_offered": 0,
+        "bridge_acts_not_in_python": 0,
+        "snapshots": 77,
+        "snapshots_matching_hand": 77,
+        "snapshots_matching_bridge": 77,
+        "event_attempts": 16
+      },
+      "differences": {},
+      "first_by_type": {}
+    },
+    {
+      "path": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-act-emilia-p1\\ws_train.log",
+      "counts": {
+        "hand_instances": 213,
+        "native_playable": 91,
+        "native_offers": 455,
+        "event_offers": 0,
+        "bridge_acts": 27,
+        "python_acts": 27,
+        "python_acts_not_offered": 0,
+        "bridge_acts_not_in_python": 0,
+        "snapshots": 65,
+        "snapshots_matching_hand": 65,
+        "snapshots_matching_bridge": 65
+      },
+      "differences": {},
+      "first_by_type": {}
+    },
+    {
+      "path": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-act-xingta\\ws_train.log",
+      "counts": {
+        "hand_instances": 289,
+        "native_playable": 171,
+        "native_offers": 819,
+        "event_offers": 9,
+        "bridge_acts": 15,
+        "python_acts": 15,
+        "python_acts_not_offered": 0,
+        "bridge_acts_not_in_python": 0,
+        "snapshots": 87,
+        "snapshots_matching_hand": 84,
+        "snapshots_matching_bridge": 87,
+        "event_attempts": 3
+      },
+      "differences": {
+        "missing_hand": 3,
+        "values": 5
+      },
+      "first_by_type": {
+        "missing_hand": {
+          "line": 467,
+          "difference": [
+            0
+          ],
+          "snapshot": {
+            "game": 2,
+            "turn": 8,
+            "seat": 1,
+            "hand": [
+              {
+                "i": 0,
+                "id": "STS/W140-003",
+                "lv": 2,
+                "co": 2,
+                "pw": 6000,
+                "so": 2,
+                "col": 1,
+                "cat": "H",
+                "tr": "巡遊者",
+                "st": 0,
+                "arenaStand": 1,
+                "pos": 0,
+                "rest": 0,
+                "fa": 1
+              },
+              {
+                "i": 1,
+                "id": "STS/W140-013",
+                "lv": 2,
+                "co": 1,
+                "pw": 8500,
+                "so": 1,
+                "col": 1,
+                "cat": "H",
+                "tr": "巡遊者",
+                "st": 0,
+                "arenaStand": 1,
+                "pos": 0,
+                "rest": 0,
+                "fa": 1
+              },
+              {
+                "i": 2,
+                "id": "STS/W140-031",
+                "lv": 0,
+                "co": 0,
+                "pw": 0,
+                "so": 1,
+                "col": 1,
+                "cat": "C",
+                "tr": "",
+                "st": 0,
+                "arenaStand": 1,
+                "pos": 0,
+                "rest": 0,
+                "fa": 1
+              },
+              {
+                "i": 3,
+                "id": "STS/W140-008",
+                "lv": 0,
+                "co": 0,
+                "pw": 2000,
+                "so": 0,
+                "col": 1,
+                "cat": "H",
+                "tr": "魔王|魔王プロトコル",
+                "st": 0,
+                "arenaStand": 1,
+                "pos": 0,
+                "rest": 0,
+                "fa": 1
+              }
+            ],
+            "playable": [
+              0,
+              1,
+              3
+            ],
+            "offered": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                1
+              ],
+              [
+                0,
+                2
+              ],
+              [
+                0,
+                3
+              ],
+              [
+                0,
+                4
+              ],
+              [
+                1,
+                0
+              ],
+              [
+                1,
+                1
+              ],
+              [
+                1,
+                2
+              ],
+              [
+                1,
+                3
+              ],
+              [
+                1,
+                4
+              ],
+              [
+                3,
+                0
+              ],
+              [
+                3,
+                1
+              ],
+              [
+                3,
+                2
+              ],
+              [
+                3,
+                3
+              ],
+              [
+                3,
+                4
+              ]
+            ],
+            "own": {
+              "level": 2,
+              "stock": 7,
+              "deck": 1,
+              "hand_count": 4,
+              "memory_count": 2,
+              "clock": [],
+              "level_cards": [
+                "STS/W140-002",
+                "STS/W140-071"
+              ],
+              "waiting": [
+                "STS/W140-031",
+                "STS/W140-001",
+                "STS/W140-031",
+                "STS/W140-085",
+                "STS/W140-078",
+                "STS/W140-008",
+                "STS/W140-024",
+                "STS/W140-085",
+                "STS/W140-001",
+                "STS/W140-068",
+                "STS/W140-032",
+                "STS/W140-003",
+                "STS/W140-077",
+                "STS/W140-032",
+                "STS/W140-032",
+                "STS/W140-078",
+                "STS/W140-024",
+                "STS/W140-076",
+                "STS/W140-035",
+                "STS/W140-004",
+                "STS/W140-004",
+                "STS/W140-008",
+                "STS/W140-002",
+                "STS/W140-031",
+                "STS/W140-011",
+                "STS/W140-002",
+                "STS/W140-018",
+                "STS/W140-035",
+                "STS/W140-025",
+                "STS/W140-024",
+                "STS/W140-004"
+              ],
+              "climax": [],
+              "memory": [
+                "STS/W140-030",
+                "STS/W140-024"
+              ],
+              "stage": [
+                {
+                  "id": "STS/W140-019",
+                  "pos": 0,
+                  "markers": 1
+                },
+                null,
+                {
+                  "id": "STS/W140-072",
+                  "pos": 0,
+                  "markers": 0
+                },
+                null,
+                null
+              ]
+            },
+            "opp": {
+              "level": 1,
+              "stock": 8,
+              "deck": 14,
+              "hand_count": 3,
+              "memory_count": 1,
+              "clock": [
+                "SFN/S136-078",
+                "SFN/S136-001",
+                "SFN/S108-T04",
+                "SFN/S136-006"
+              ],
+              "level_cards": [
+                "SFN/S108-T13r"
+              ],
+              "waiting": [
+                "SFN/S108-017",
+                "SFN/S108-009",
+                "SFN/S108-T09",
+                "SFN/S108-022r",
+                "SFN/S136-006",
+                "SFN/S108-021",
+                "SFN/S136-006",
+                "SFN/S108-003",
+                "SFN/S136-012",
+                "SFN/S136-005",
+                "SFN/S108-021",
+                "SFN/S136-065",
+                "SFN/S136-078",
+                "SFN/S136-005",
+                "SFN/S108-T13r",
+                "SFN/S108-T09"
+              ],
+              "climax": [],
+              "memory": [
+                "SFN/S108-T13r"
+              ],
+              "stage": [
+                {
+                  "id": "SFN/S108-017",
+                  "pos": 0,
+                  "markers": 0
+                },
+                {
+                  "id": "SFN/S108-T04",
+                  "pos": 1,
+                  "markers": 0
+                },
+                {
+                  "id": "SFN/S136-078",
+                  "pos": 1,
+                  "markers": 0
+                },
+                null,
+                null
+              ]
+            }
+          }
+        },
+        "values": {
+          "line": 467,
+          "difference": [
+            {
+              "index": 0,
+              "card": "STS/W140-003",
+              "field": "lv",
+              "native": 2,
+              "python": 3
+            }
+          ],
+          "snapshot": {
+            "game": 2,
+            "turn": 8,
+            "seat": 1,
+            "hand": [
+              {
+                "i": 0,
+                "id": "STS/W140-003",
+                "lv": 2,
+                "co": 2,
+                "pw": 6000,
+                "so": 2,
+                "col": 1,
+                "cat": "H",
+                "tr": "巡遊者",
+                "st": 0,
+                "arenaStand": 1,
+                "pos": 0,
+                "rest": 0,
+                "fa": 1
+              },
+              {
+                "i": 1,
+                "id": "STS/W140-013",
+                "lv": 2,
+                "co": 1,
+                "pw": 8500,
+                "so": 1,
+                "col": 1,
+                "cat": "H",
+                "tr": "巡遊者",
+                "st": 0,
+                "arenaStand": 1,
+                "pos": 0,
+                "rest": 0,
+                "fa": 1
+              },
+              {
+                "i": 2,
+                "id": "STS/W140-031",
+                "lv": 0,
+                "co": 0,
+                "pw": 0,
+                "so": 1,
+                "col": 1,
+                "cat": "C",
+                "tr": "",
+                "st": 0,
+                "arenaStand": 1,
+                "pos": 0,
+                "rest": 0,
+                "fa": 1
+              },
+              {
+                "i": 3,
+                "id": "STS/W140-008",
+                "lv": 0,
+                "co": 0,
+                "pw": 2000,
+                "so": 0,
+                "col": 1,
+                "cat": "H",
+                "tr": "魔王|魔王プロトコル",
+                "st": 0,
+                "arenaStand": 1,
+                "pos": 0,
+                "rest": 0,
+                "fa": 1
+              }
+            ],
+            "playable": [
+              0,
+              1,
+              3
+            ],
+            "offered": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                1
+              ],
+              [
+                0,
+                2
+              ],
+              [
+                0,
+                3
+              ],
+              [
+                0,
+                4
+              ],
+              [
+                1,
+                0
+              ],
+              [
+                1,
+                1
+              ],
+              [
+                1,
+                2
+              ],
+              [
+                1,
+                3
+              ],
+              [
+                1,
+                4
+              ],
+              [
+                3,
+                0
+              ],
+              [
+                3,
+                1
+              ],
+              [
+                3,
+                2
+              ],
+              [
+                3,
+                3
+              ],
+              [
+                3,
+                4
+              ]
+            ],
+            "own": {
+              "level": 2,
+              "stock": 7,
+              "deck": 1,
+              "hand_count": 4,
+              "memory_count": 2,
+              "clock": [],
+              "level_cards": [
+                "STS/W140-002",
+                "STS/W140-071"
+              ],
+              "waiting": [
+                "STS/W140-031",
+                "STS/W140-001",
+                "STS/W140-031",
+                "STS/W140-085",
+                "STS/W140-078",
+                "STS/W140-008",
+                "STS/W140-024",
+                "STS/W140-085",
+                "STS/W140-001",
+                "STS/W140-068",
+                "STS/W140-032",
+                "STS/W140-003",
+                "STS/W140-077",
+                "STS/W140-032",
+                "STS/W140-032",
+                "STS/W140-078",
+                "STS/W140-024",
+                "STS/W140-076",
+                "STS/W140-035",
+                "STS/W140-004",
+                "STS/W140-004",
+                "STS/W140-008",
+                "STS/W140-002",
+                "STS/W140-031",
+                "STS/W140-011",
+                "STS/W140-002",
+                "STS/W140-018",
+                "STS/W140-035",
+                "STS/W140-025",
+                "STS/W140-024",
+                "STS/W140-004"
+              ],
+              "climax": [],
+              "memory": [
+                "STS/W140-030",
+                "STS/W140-024"
+              ],
+              "stage": [
+                {
+                  "id": "STS/W140-019",
+                  "pos": 0,
+                  "markers": 1
+                },
+                null,
+                {
+                  "id": "STS/W140-072",
+                  "pos": 0,
+                  "markers": 0
+                },
+                null,
+                null
+              ]
+            },
+            "opp": {
+              "level": 1,
+              "stock": 8,
+              "deck": 14,
+              "hand_count": 3,
+              "memory_count": 1,
+              "clock": [
+                "SFN/S136-078",
+                "SFN/S136-001",
+                "SFN/S108-T04",
+                "SFN/S136-006"
+              ],
+              "level_cards": [
+                "SFN/S108-T13r"
+              ],
+              "waiting": [
+                "SFN/S108-017",
+                "SFN/S108-009",
+                "SFN/S108-T09",
+                "SFN/S108-022r",
+                "SFN/S136-006",
+                "SFN/S108-021",
+                "SFN/S136-006",
+                "SFN/S108-003",
+                "SFN/S136-012",
+                "SFN/S136-005",
+                "SFN/S108-021",
+                "SFN/S136-065",
+                "SFN/S136-078",
+                "SFN/S136-005",
+                "SFN/S108-T13r",
+                "SFN/S108-T09"
+              ],
+              "climax": [],
+              "memory": [
+                "SFN/S108-T13r"
+              ],
+              "stage": [
+                {
+                  "id": "SFN/S108-017",
+                  "pos": 0,
+                  "markers": 0
+                },
+                {
+                  "id": "SFN/S108-T04",
+                  "pos": 1,
+                  "markers": 0
+                },
+                {
+                  "id": "SFN/S136-078",
+                  "pos": 1,
+                  "markers": 0
+                },
+                null,
+                null
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}
