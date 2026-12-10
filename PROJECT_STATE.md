@@ -1,0 +1,34 @@
+# WS-AI 项目状态
+
+依据 GitHub 上的提交、Issues 和 PR 恢复上下文。本页索引阶段事实和证据。任务负责人、进展和阻碍以关联 Issue 的最新确认记录为准。先读 [AGENTS.md](AGENTS.md) 的协作协议，再按任务阅读下方证据。
+
+## 主线与目标
+
+最近核对日期为 2026-12-10。GitHub `main` 基线为 [`d9caef1`](https://github.com/jiuxia997-lab/ws-ai/commit/d9caef142f7f087a7819ae22cef407627ba7bafb)，[PR #25](https://github.com/jiuxia997-lab/ws-ai/pull/25) 已合并。当前处于原生 Arena 决策链路验证之后、ACT 身份映射和双引擎独立对照之前。最终目标是多牌组统一策略，在冻结的 CH-0.7、V6、模型和牌表上独立测试 100 局，平衡先攻与座位，达到至少 60% 胜率且 95% 置信区间下界高于 50%。报告截断、回退和有效分母。
+
+### 已合并或已有证据
+
+- [Python 模拟器](trainer/sim/) 继续承担高速预训练与自对弈。[原生插件](trainer/plugin/) 在 CH-0.7 无图形宿主用于同权重筛选、定位规则差异。真实客户端用于最终留出评测。省去全量规则移植，同时保留原生执行证据和 Python 吞吐。
+- [ArenaNet 与共享编码](trainer/sim/arena.py)、[原生 Python 适配](trainer/sim/native_arena.py) 和 [原生动作执行](trainer/plugin/NativeArena.cs) 使用原生协议 v1、动作编码 v2、Arena 权重格式 v3。策略只读当前席位公开观测和允许可见的候选。实际执行回执以会话、对局、决策及候选索引关联。已有六类主流程决策、显式教师回退、终局及异常轨迹隔离。
+- 原实验的最终插件完成 13 局正常终局。1,094 条同输入离线重算与在线输出、执行回执一致，保留 833 条可审计的混合策略候选记录。原实验的 49 项单元测试和 67 项引擎回归通过。夹具权重的 Python 筛选为 4/32，原生单席对 V6 为 0/6，两端条件不同。独立双引擎对照和正式 V6 验收仍待完成。见[第二阶段报告](第二阶段_原生强化学习环境与训练闭环验证报告.md)和[同权重筛选](reports/native-arena-phase2/screening.json)。
+
+### 下一阶段与门槛
+
+| 顺序 | 任务 | 阻碍与验收 |
+|---|---|---|
+| A | 原生 ACT 身份映射 | 原生编号与 Python 展开块索引的对应关系未证实。先在隔离 CH-0.7 实跑。核对同卡多 ACT、授予能力、同名实例及目标。候选身份与实际 `UseAct` 回执一致，歧义显式回退并记原因，现有六类覆盖无退化。 |
+| B | 双引擎独立候选及执行对照 | 双方独立产生观测、候选、顺序、Mask 和执行证据。覆盖 bd2、xingta、tuizi、airen、双席位及每类至少 20 个自然帧，包含重排、隐藏信息不变性、升级高潮及复杂能力。按采集、编码、映射、规则归类首差。 |
+| D | Trainer 主动训练接口 | A/B 质量门槛通过后验证 reset、observe、legal_actions、step、reward、terminated/truncated。隔离异常轨迹，在新 checkpoint 上做小规模更新验证。 |
+| E/F | 并行性能与宿主优化 | 在质量验证后测 1/2/4/8 Worker，每档三个至少 60 秒的稳态窗口，保留至少 3 GiB 内存余量。记录有效决策吞吐、IPC 和回退等指标，仅按实测瓶颈优化。 |
+
+## 协作状态
+
+- **已合并**以 GitHub `main` 和合并 PR 为证。上表后续任务尚未合并为完成状态。
+- **远程开发分支**已核到 `origin/feat/native-replay-first-divergence`（`6edf954`），用于历史回放首差和费用证据。2026-12-10 查询时开放 Issues 和 PR 均为空，伙伴当前认领情况待双方在 Issue 中确认。
+- **个人本地**已知 XiaXi-east 有本地 `feat/native-act-mapping` 从该基线建立，未验证原生 ACT、未推送。分支存在不等于共享认领。个人未提交细节仅写本地恢复记录。
+- **本协作机制**在本地分支验证后等待用户授权发布。远程任务与成果以 [Issues](https://github.com/jiuxia997-lab/ws-ai/issues)、[PR](https://github.com/jiuxia997-lab/ws-ai/pulls) 和实际提交为准。授权接通后由双方按 Issue 分配负责人。
+
+## 查证入口
+
+- [运行说明](README.md)、[第一阶段实验](第一阶段_决策协议修复与原生无头实验报告.md)、[回放首差](REPLAY_CHECK.md)、[迁移验证](reports/migration-audit-2026-12-10/README.md)、[训练恢复与风险](reports/deep-risk-audit-2026-12-10/README.md)。
+- [长期计划 v2](长期计划_v2_2026-12-09.md)用于追溯早期计划。当前执行顺序以上述阶段报告和已认领 Issue 为准。
