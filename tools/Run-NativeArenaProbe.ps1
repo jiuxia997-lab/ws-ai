@@ -1,30 +1,59 @@
 [CmdletBinding()]
 param(
+    [Parameter(Mandatory)][string]$IsolationRoot,
+    [Parameter(Mandatory)][string]$SourceClient,
     [Parameter(Mandatory)][string]$Client,
     [Parameter(Mandatory)][string]$Output,
     [Parameter(Mandatory)][string]$Plugin,
+    [Parameter(Mandatory)][ValidatePattern('^[A-Fa-f0-9]{64}$')][string]$PluginSha256,
     [Parameter(Mandatory)][string]$Python,
     [string]$Checkpoint,
+    [ValidatePattern('^[A-Fa-f0-9]{64}$')][string]$CheckpointSha256,
     [ValidateRange(0,3)][int]$Seat = 0,
     [ValidateRange(1,50)][int]$Games = 2,
     [ValidateRange(1024,65535)][int]$Port = 17900,
     [ValidateRange(1024,65535)][int]$NetworkPort = 17901,
-    [string]$Deck1 = 'bd2',
-    [string]$Deck2 = 'tuizi',
+    [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck1 = 'bd2',
+    [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck2 = 'tuizi',
     [ValidateRange(10,7200)][int]$TimeoutSeconds = 240
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$game = (Resolve-Path -LiteralPath $Client).Path
+. (Join-Path $PSScriptRoot 'NativeProbePaths.ps1')
+$paths = Get-NativeProbePaths $IsolationRoot $SourceClient $Client $Output
+$game = $paths.Client
+$out = $paths.Output
+$linked = Get-ChildItem -LiteralPath $game -Force -Recurse -Attributes ReparsePoint | Select-Object -First 1
+if ($linked) { throw "Client contains a reparse point: $($linked.FullName)" }
+
 $exe = Join-Path $game 'Weiss Schwarz.exe'
 $assembly = Join-Path $game 'Weiss Schwarz_Data\Managed\Assembly-CSharp.dll'
 $expected = 'AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7'
 if ((Get-FileHash -LiteralPath $assembly).Hash -ne $expected) { throw 'Expected the frozen CH-0.7 assembly.' }
-if (!$game.StartsWith('D:\temp\ws-phase2-', [StringComparison]::OrdinalIgnoreCase)) {
-    throw 'Use an isolated experimental client under D:\temp\ws-phase2-* on this machine.'
+if ((Get-FileHash -LiteralPath $Plugin).Hash -ne $PluginSha256) { throw 'Plugin SHA256 does not match.' }
+if ($Seat -ne 0 -and (!$Checkpoint -or !$CheckpointSha256)) {
+    throw 'A model seat requires a checkpoint and its trusted SHA256.'
 }
-if ($Seat -ne 0 -and !$Checkpoint) { throw 'A model seat requires a checkpoint.' }
-$out = (New-Item -ItemType Directory -Path $Output).FullName
+if ($Checkpoint -and (!$CheckpointSha256 -or (Get-FileHash -LiteralPath $Checkpoint).Hash -ne $CheckpointSha256)) {
+    throw 'Checkpoint SHA256 does not match.'
+}
+foreach ($deck in @($Deck1, $Deck2)) {
+    if (!(Test-Path -LiteralPath (Join-Path $repo "decks\ch07\$deck.txt") -PathType Leaf)) {
+        throw "Unknown CH-0.7 deck: $deck"
+    }
+}
+if ($Port -eq $NetworkPort) { throw 'Bridge and network ports must be different.' }
+foreach ($entry in @('Weiss Schwarz.exe','winhttp.dll','doorstop_config.ini',
+    'BepInEx\core\BepInEx.dll','BepInEx\core\0Harmony.dll','BepInEx\core\BepInEx.Preloader.dll')) {
+    if (!(Test-Path -LiteralPath (Join-Path $game $entry) -PathType Leaf)) { throw "Missing runtime file: $entry" }
+}
+foreach ($entry in @('BepInEx\plugins','BepInEx\config')) {
+    if (!(Test-Path -LiteralPath (Join-Path $game $entry) -PathType Container)) { throw "Missing runtime directory: $entry" }
+}
+$extraPlugins = @(Get-ChildItem -LiteralPath (Join-Path $game 'BepInEx\plugins') -File -Recurse -Filter '*.dll' |
+    Where-Object { $_.FullName -ne (Join-Path $game 'BepInEx\plugins\WsTrainPlugin.dll') })
+if ($extraPlugins.Count -gt 0) { throw 'Remove other plugin DLLs from the probe copy before launching.' }
+
 $runtime = Join-Path $game 'BepInEx'
 $trace = Join-Path $game 'native_policy.jsonl'
 $runLog = Join-Path $game 'ws_train.log'
@@ -34,6 +63,9 @@ $server = $null
 $process = $null
 function QuotePath([string]$value) { '"' + ([IO.Path]::GetFullPath($value)) + '"' }
 try {
+    $paths = Get-NativeProbePaths $IsolationRoot $SourceClient $Client $Output
+    New-Item -ItemType Directory -Path $paths.Output -ErrorAction Stop | Out-Null
+    $outputCreated = $true
     foreach ($old in @($trace, $runLog, (Join-Path $runtime 'LogOutput.log'))) {
         if (Test-Path -LiteralPath $old) {
             Move-Item -LiteralPath $old -Destination (Join-Path $out ('previous-' + (Split-Path -Leaf $old)))
@@ -66,6 +98,9 @@ BridgePort = $Port
 NetworkPort = $NetworkPort
 "@ | Set-Content -LiteralPath $config -Encoding ascii
     Copy-Item -LiteralPath $config -Destination $out
+    if ((Get-FileHash -LiteralPath (Join-Path $runtime 'plugins\WsTrainPlugin.dll')).Hash -ne $PluginSha256) {
+        throw 'Installed probe plugin SHA256 does not match.'
+    }
     $fingerprints = [ordered]@{assembly=$expected;plugin=(Get-FileHash -LiteralPath $Plugin).Hash
         p1=(Get-FileHash -LiteralPath (Join-Path $deckPath 'WsTrainP1.txt')).Hash
         p2=(Get-FileHash -LiteralPath (Join-Path $deckPath 'WsTrainP2.txt')).Hash
@@ -108,6 +143,10 @@ NetworkPort = $NetworkPort
         if ($clock.Elapsed.TotalSeconds -ge $TimeoutSeconds) { $status = 'timeout'; break }
         Start-Sleep -Milliseconds 500
     }
+    if (Test-Path -LiteralPath $runLog) {
+        $terminals = @(Select-String -LiteralPath $runLog -Pattern 'GAME_END n=').Count
+    }
+    if ($status -eq 'process_exit' -and $terminals -ge $Games) { $status = 'requested_terminals' }
     [ordered]@{seat=$Seat;p1_deck=$Deck1;p2_deck=$Deck2;games_requested=$Games;terminal_count=$terminals;status=$status;seconds=$clock.Elapsed.TotalSeconds
         peak_working_bytes=$peakWorking;peak_private_bytes=$peakPrivate;cpu_seconds=$cpu;port=$Port;network_port=$NetworkPort} |
         ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $out 'summary.json')
@@ -117,7 +156,7 @@ NetworkPort = $NetworkPort
     if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id; $server.WaitForExit() }
     foreach ($name in @('ws_train.log','native_policy.jsonl','BepInEx\LogOutput.log')) {
         $file = Join-Path $game $name
-        if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file -Destination $out }
+        if ($outputCreated -and (Test-Path -LiteralPath $file)) { Copy-Item -LiteralPath $file -Destination $out }
     }
     $lock.Dispose()
 }
