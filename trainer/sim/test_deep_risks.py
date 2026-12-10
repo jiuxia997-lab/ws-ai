@@ -102,6 +102,56 @@ class CheckpointSafetyTests(unittest.TestCase):
 
 
 class ReplaySafetyTests(unittest.TestCase):
+    def test_unlogged_discard_requires_unique_matching_zone_delta(self):
+        tape = self.tape("yesno", [False, True], True)
+        player = tape.gs.players[0]
+        a = tape.gs.spawn(Card("a"), 0)
+        b = tape.gs.spawn(Card("b"), 0)
+        tape.gs.move(a, player.hand)
+        tape.gs.move(b, player.hand)
+        tape.native_keys = {a.uid: 101, b.uid: 102}
+        tape.rows = [{"type": "boundary", "seat": 1, "state": [{"seat": 1, "hand": [102], "wr": [101]}]}]
+        req = {"t": "choose", "p": 1, "meta": "Discard", "amt": 1, "opt": False,
+               "uids": [a.uid, b.uid]}
+        self.assertEqual(tape.answer(req), [0])
+        self.assertEqual(tape.boundaries["inferred_unlogged_discards"], 1)
+        tape.rows[0]["state"][0]["wr"] = []
+        with self.assertRaises(native_replay.Divergence):
+            tape.answer(req)
+
+    def test_unlogged_encore_only_declined_if_complete_state_matches(self):
+        tape = self.tape("yesno", [False, True], True)
+        tape.rows = [{"type": "boundary", "seat": 1, "seq": 1}]
+        self.assertFalse(tape.answer({"t": "encore", "p": 1}))
+        self.assertEqual(tape.boundaries["inferred_declined_encore"], 1)
+        tape.compare_state = lambda row: tape.fail("state_difference", row)
+        with self.assertRaises(native_replay.Divergence):
+            tape.answer({"t": "encore", "p": 1})
+
+    def test_recorded_stage_movement_checks_state_and_destination(self):
+        tape = self.tape("yesno", [False, True], True)
+        gs = tape.gs
+        card = gs.spawn(Card("test"), 0)
+        gs.move(card, gs.players[0].stage["left"])
+        tape.rows = [{"type": "stage_swap", "seat": 1, "from": "left", "to": "rightback", "seq": 1}]
+        seen = []
+        tape.compare_state = lambda row: seen.append(card.zone.name)
+        engine = native_replay.NativeReplayEngine(tape)
+        engine.move_to_open_stage(card, gs.players[0].stage["rightback"])
+        self.assertEqual(seen, ["left"])
+        self.assertEqual(card.zone.name, "rightback")
+        self.assertEqual(tape.boundaries["stage_swap"], 1)
+
+    def test_recorded_stage_movement_rejects_wrong_slot(self):
+        tape = self.tape("yesno", [False, True], True)
+        gs = tape.gs
+        card = gs.spawn(Card("test"), 0)
+        gs.move(card, gs.players[0].stage["left"])
+        tape.rows = [{"type": "stage_swap", "seat": 1, "from": "left", "to": "rightback", "seq": 1}]
+        with self.assertRaises(native_replay.Divergence):
+            native_replay.NativeReplayEngine(tape).move_to_open_stage(card, gs.players[0].stage["leftback"])
+        self.assertEqual(card.zone.name, "left")
+
     def tape(self, kind, options, answer):
         tape = object.__new__(native_replay.Tape)
         tape.gs = GameState({}, [[], []])

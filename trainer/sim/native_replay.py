@@ -183,6 +183,39 @@ class Tape:
     def answer(self, req):
         kind = req["t"]
         self.skip_forced()
+        if (kind == "choose" and req.get("meta") == "Discard" and req.get("amt") == 1
+                and not req.get("opt") and self.cursor < len(self.rows)
+                and self.rows[self.cursor]["type"] in ("decision", "boundary", "winner")
+                and not (self.rows[self.cursor]["type"] == "decision"
+                         and self.rows[self.cursor].get("decision") == "choose")):
+            row = self.rows[self.cursor]
+            snapshots = [s for s in row.get("state", ()) if s.get("seat") == req["p"]]
+            if len(snapshots) == 1:
+                snapshot = snapshots[0]
+                before = self.native_ids(self.gs.players[req["p"] - 1].hand.cards)
+                after = snapshot["hand"]
+                removed = [uid for uid in before if uid not in after]
+                current_wr = set(self.native_ids(self.gs.players[req["p"] - 1].wr.cards))
+                added_wr = [uid for uid in snapshot["wr"] if uid not in current_wr]
+                candidates = [self.native_keys.get(uid) for uid in req.get("uids", ())]
+                if (len(removed) == 1 and added_wr == removed and removed[0] in candidates
+                        and len(before) == len(after) + 1 and set(after) == set(before) - set(removed)):
+                    self.boundaries["inferred_unlogged_discards"] += 1
+                    return [candidates.index(removed[0])]
+        if (kind == "encore" and self.cursor < len(self.rows)
+                and self.rows[self.cursor]["type"] == "boundary"):
+            row = self.rows[self.cursor]
+            try:
+                self.compare_state(row)
+                self.boundaries["inferred_declined_encore"] += 1
+                return False
+            except Divergence:
+                pass
+        if kind == "slot_place" and self.cursor < len(self.rows) and self.rows[self.cursor]["type"] == "stage_swap":
+            row = self.rows[self.cursor]
+            if row["seat"] != req["p"] or row["to"] not in req["slots"]:
+                self.fail("stage_destination_difference", row, python_options=req["slots"])
+            return row["to"]
         if self.cursor < len(self.rows) and self.rows[self.cursor]["type"] != "decision":
             self.fail("different_event", self.rows[self.cursor], expected="decision", python_decision=kind,
                       python_seat=req["p"], python_prompt=req.get("meta"))
@@ -204,6 +237,12 @@ class Tape:
                 self.fail("native_answer_not_legal", row, answer=answer)
         elif kind in ("yesno", "encore") and isinstance(row["answer"], bool):
             self.compare_options(row, row["options"], [False, True])
+            prompt = (row.get("detail") or {}).get("prompt", "")
+            python_prompt = req.get("meta", "")
+            native_book = "抽1张卡" in prompt or "draw a card" in prompt.lower()
+            if native_book and python_prompt.startswith("Pay "):
+                self.fail("decision_prompt_difference", row, native_prompt=prompt,
+                          python_prompt=python_prompt)
             answer = row["answer"]
         elif kind == "slot_place" and row["answer"] in req["slots"]:
             self.compare_options(row, row["options"], req["slots"])
@@ -238,6 +277,16 @@ class NativeReplayEngine(Engine):
     def play_turn(self, p):
         self.tape.boundary(p)
         yield from super().play_turn(p)
+
+    def move_to_open_stage(self, card, destination):
+        row = self.tape.take("stage_swap")
+        if (row["seat"] != card.owner + 1 or row["from"] != card.zone.name
+                or row["to"] != destination.name):
+            self.tape.fail("stage_swap_difference", row, python_from=card.zone.name,
+                           python_to=destination.name, python_seat=card.owner + 1)
+        self.tape.compare_state(row)
+        self.tape.boundaries["stage_swap"] += 1
+        super().move_to_open_stage(card, destination)
 
 
 def compare_game(db, game, rows):
@@ -306,8 +355,13 @@ def main():
                      "games": [compare_game(db, game, rows) for game, rows in read_tape(path, raw).items()]})
     games = [game for run in runs for game in run["games"]]
     matched = sum(sum(game["matched_decisions"].values()) for game in games)
-    complete = sum(game["first_difference"] is None for game in games)
-    report = {"engine_signature": engine_fingerprint(), "completed": complete, "replays": len(games),
+    inferred_keys = ("inferred_unlogged_discards", "inferred_declined_encore")
+    complete = sum(game["first_difference"] is None and not any(
+        game["matched_boundaries"].get(key, 0) for key in inferred_keys) for game in games)
+    reconciled = sum(game["first_difference"] is None and any(
+        game["matched_boundaries"].get(key, 0) for key in inferred_keys) for game in games)
+    report = {"engine_signature": engine_fingerprint(), "completed": complete,
+              "completed_with_inferences": reconciled, "replays": len(games),
               "matched_prefix_decisions": matched, "native_decisions": sum(g["native_decisions"] for g in games),
               "runs": runs}
     args.output.parent.mkdir(parents=True, exist_ok=True)

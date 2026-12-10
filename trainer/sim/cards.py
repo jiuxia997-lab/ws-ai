@@ -216,7 +216,7 @@ CHARACTER_MACROS = frozenset(("Healer", "GlobalPower", "OnPlayGainPower", "OnPla
                               "Act1RestSelfCheck3Add1Brainstorm", "OnAttackPay1ToDoubleTrigger",
                               "MemoryBackup", "RedLevel0Bomb", "HexProof", "OnPlayFlicker",
                               "EarlyPlayInClock", "OnPlayCheck3", "EarlyPlay2OrLessClimax", "StockHealer",
-                              "GainPowerForEachOther"))
+                              "GainPowerForEachOther", "MoveOtherWithTraitToBackstageOnReverse"))
 SOUL_ICONS = frozenset(("Soul", "DoubleSoul", "Gate", "Wind", "Standby", "Shot"))
 MACROS_BY_CATEGORY = {"Climax": CLIMAX_MACROS, "Character": CHARACTER_MACROS}
 DETACHED_GRANTS = {

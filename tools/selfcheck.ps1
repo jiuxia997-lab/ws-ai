@@ -1,5 +1,5 @@
 # Read-only checks for the unified development checkout.
-param([string]$BaselineManifest = 'reports\deep-risk-audit-2026-12-10\baseline\manifest.json')
+param([string]$BaselineManifest = 'reports\native-replay-stage-level-2026-12-10\baseline\manifest.json')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root

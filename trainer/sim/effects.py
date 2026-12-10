@@ -989,7 +989,7 @@ class EffectRuntime:
                                                   "card": card.id, "slots": slots, "empty_slots": slots})
                 if reply in slots:
                     choice = reply
-            self.gs.move(card, owner.stage[choice], face_up=True)
+            self.eng.move_to_open_stage(card, owner.stage[choice])
 
     def _revive(self, ctx: Ctx):
         for card in ctx.targets:

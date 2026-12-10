@@ -27,13 +27,13 @@ class LevelSelectionTests(unittest.TestCase):
         return cards
 
     def test_only_first_seven_are_eligible_and_excess_clock_remains(self):
-        self.put(self.player.clock, 5, "Climax")
+        climax = self.put(self.player.clock, 5, "Climax")
         candidates = self.put(self.player.clock, 2)
         overflow = self.put(self.player.clock, 2)
         gen = self.engine.level_check(self.player)
-        self.assertEqual(next(gen)["uids"], [c.uid for c in candidates])
+        self.assertEqual(next(gen)["uids"], [c.uid for c in climax + candidates])
         with self.assertRaises(StopIteration):
-            gen.send([1])
+            gen.send([6])
         self.assertEqual(self.player.level_zone.cards, candidates[1:])
         self.assertEqual(self.player.clock.cards, overflow)
         self.assertEqual(self.player.wr.size, 6)
@@ -51,10 +51,12 @@ class LevelSelectionTests(unittest.TestCase):
 
     def test_refresh_penalty_waits_for_level_selection_before_draw(self):
         candidates = self.put(self.player.clock, 2)
-        self.put(self.player.clock, 4, "Climax")
+        climax = self.put(self.player.clock, 4, "Climax")
         self.put(self.player.wr, 3, "Climax")
         gen = self.engine.draw(self.player)
-        self.assertEqual(next(gen)["uids"], [c.uid for c in candidates])
+        request = next(gen)
+        self.assertEqual(request["uids"][:6], [c.uid for c in candidates + climax])
+        self.assertEqual(len(request["uids"]), 7)
         self.assertEqual(self.player.hand.size, 0)
         self.assertEqual(self.player.clock.size, 7)
         with self.assertRaises(StopIteration):
@@ -63,11 +65,14 @@ class LevelSelectionTests(unittest.TestCase):
         self.assertEqual(self.player.wr.count_climax(), 5)
         self.assertEqual(self.player.hand.size, 1)
 
-    def test_forced_choice_does_not_require_an_ai_decision(self):
-        self.put(self.player.clock, 6, "Climax")
-        character = self.put(self.player.clock, 1)
-        self.assertEqual(list(self.engine.level_check(self.player)), [])
-        self.assertEqual(self.player.level_zone.cards, character)
+    def test_climax_is_a_legal_level_choice(self):
+        climax = self.put(self.player.clock, 6, "Climax")
+        self.put(self.player.clock, 1)
+        routine = self.engine.level_check(self.player)
+        self.assertEqual(len(next(routine)["uids"]), 7)
+        with self.assertRaises(StopIteration):
+            routine.send([0])
+        self.assertEqual(self.player.level_zone.cards, climax[:1])
 
     def test_old_plugin_indices_and_teacher_fallback(self):
         cards = [{"i": 0, "cat": "C"}, {"i": 1, "cat": "E"}, {"i": 2, "cat": "H"}]

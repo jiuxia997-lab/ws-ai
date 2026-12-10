@@ -39,6 +39,23 @@ class RecoveryTests(unittest.TestCase):
         except StopIteration:
             return requests
 
+    def test_reverse_move_macro_targets_other_trait_character_and_moves_it(self):
+        source = self.put(self.p.stage["mid"], "RZ/SE35-E02")
+        chosen = self.put(self.p.stage["left"], "RZ/SE35-E02")
+        self.put(self.p.stage["right"], "RZ/S55-E062")
+        routine = self.eng.fire("OnReverseOpponent", self.p, source=source)
+        request = next(routine)
+        self.assertEqual(request["t"], "choose")
+        self.assertNotIn(source.uid, request["uids"])
+        self.assertIn(chosen.uid, request["uids"])
+        request = routine.send([request["uids"].index(chosen.uid)])
+        self.assertEqual(request["t"], "slot_place")
+        self.assertEqual(set(request["slots"]), {"leftback", "rightback"})
+        with self.assertRaises(StopIteration):
+            routine.send("rightback")
+        self.assertIs(chosen.zone, self.p.stage["rightback"])
+        self.assertEqual(chosen.pos, Pos.REST)
+
     def test_real_macro_limit_blocks_second_activation(self):
         source = self.put(self.p.stage["mid"], "AZL/S119-044")
         self.assertEqual(next(b.uses_per_turn for b in source.card.blocks if b.arg == "OnDamageCancel"), 1)
