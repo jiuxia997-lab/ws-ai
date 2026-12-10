@@ -58,6 +58,9 @@ class Engine:
         self._static_stamp = None
         self.rule_audit = None
 
+    def move_to_open_stage(self, card, destination):
+        self.gs.move(card, destination, face_up=True)
+
     # ------------------------------------------------------------------
     # helpers
     # ------------------------------------------------------------------
@@ -263,7 +266,7 @@ class Engine:
     def level_check(self, p: PlayerState):
         while p.clock.size >= 7:
             clock_group = p.clock.cards[:7]
-            options = [c for c in clock_group if not c.is_climax] or clock_group
+            options = clock_group
             chosen = options[0]
             if p.level < MAX_LEVEL and len(options) > 1:
                 req = {"t": "level", "p": p.idx + 1, "amt": 1, "opt": 0,
