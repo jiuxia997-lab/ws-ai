@@ -1,0 +1,3 @@
+# Frozen experiment source must retain exact bytes for SHA256 verification.
+# Existing snapshots include historical CRLF and whitespace conventions.
+reports/**/source/** -text -whitespace

@@ -1,0 +1,47 @@
+{
+  "python": "C:\\Users\\九夏\\AppData\\Local\\Programs\\Python\\Python311\\python.exe",
+  "results": [
+    {
+      "test": "test_engine.py",
+      "exit": 0,
+      "log": "D:\\temp\\ws-migration-audit-20261210\\test_engine.py.log"
+    },
+    {
+      "test": "test_level_selection.py",
+      "exit": 0,
+      "log": "D:\\temp\\ws-migration-audit-20261210\\test_level_selection.py.log"
+    },
+    {
+      "test": "test_arena.py",
+      "exit": 0,
+      "log": "D:\\temp\\ws-migration-audit-20261210\\test_arena.py.log"
+    },
+    {
+      "test": "test_recovery.py",
+      "exit": 0,
+      "log": "D:\\temp\\ws-migration-audit-20261210\\test_recovery.py.log"
+    },
+    {
+      "test": "test_startup.py",
+      "exit": 0,
+      "log": "D:\\temp\\ws-migration-audit-20261210\\test_startup.py.log"
+    }
+  ],
+  "counts": {
+    "engine": 67,
+    "level_selection": 5,
+    "arena": 4,
+    "recovery": 7,
+    "startup": 5,
+    "total": 88
+  },
+  "junction_startup_exit": 0,
+  "tampered_baseline_exit": 1,
+  "selfplay_default_root_games": 2,
+  "selfplay_conservation_failures": 0,
+  "evaluation_games": 264,
+  "evaluation_timeouts": 0,
+  "all_model_weights_unchanged": true,
+  "all_effect_signatures_unchanged": true,
+  "selfcheck_log_after_commit": "D:\\temp\\ws-migration-audit-20261210\\selfcheck-final.log"
+}

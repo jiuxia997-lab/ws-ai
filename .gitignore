@@ -9,6 +9,10 @@ logs/
 *.log
 *.tmp
 *.pstats
+.tools/
+train_client*/
+Weiss Schwarz_Data/
+*.exe
 
 # ---- Python ----
 __pycache__/

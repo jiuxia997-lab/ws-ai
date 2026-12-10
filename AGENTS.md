@@ -58,14 +58,13 @@ git branch -d feat/<刚合并的分支>   # 删不掉就跳过，不报错
 
 ## 自动存档
 
-Windows 计划任务 **WS-AI autosave** 每 5 分钟自动 `commit + push` 当前分支，包括未完成的改动。
-所以：
+用户于 2026-12-10 明确选择关闭 **WS-AI autosave**，计划任务已经禁用并停止。不要擅自重新启用或手动运行旧自动提交脚本。
 
-- 人类不会因为会话中断丢代码，AI 不需要额外做备份动作；
-- 但**别在 `main` 上留半成品**（会被自动提交并推送）；
-- 看到历史里有 `autosave: <时间>` 的提交属正常，不要 `reset` 它；
-- **临时/测试/草稿文件别放仓库目录**：写到 `D:\temp`，确需放仓库就加进 `trainer\.git\info\exclude`。
-  否则 5 分钟内会被当成正式代码提交并推送；
+- AI 完成修改与验证后执行正式 `commit + push`，用户在网页创建、合并 PR。
+- 额度用尽不删除已保存的文件；提交前的修改仍在工作区，继续工作时先检查状态。
+- 历史 `autosave:` 提交继续保留，不重写。本机 `archive/local-main-autosave-20261210` 保留了错误发生在 main 的一次性能文件存档，未推送远程。
+- 临时日志和草稿仍放 `D:\temp`，避免误提交。
+- 若本地 main 与 origin/main 分叉，先保留本地分支并查明原因，不能盲目 rebase、reset 或强推。
 - 想删文件但删除操作被审批策略拦下，把文件名交给人类删，不要绕过。
 
 ## 项目结构
@@ -105,3 +104,5 @@ Windows 计划任务 **WS-AI autosave** 每 5 分钟自动 `commit + push` 当�
 项目归属与恢复审查见 `RECOVERY.md`、`REVIEW-fixed_engine.md` 和 `emilia_selfplay/SNAPSHOT.md`。
 `DEV_DOC.md`、`sim/ENGINE_REPORT.md` 和根目录的长期计划保留历史信息，其中的旧引擎路径不能作为当前开发入口。
 实际执行以 `trainer/` 中的代码、`reports/` 中的报告和用户确认的同局面对照验收为准。
+
+当前主项目 `trainer/python/bridge_server.py` 的 `collect/echo` 可用；模型、启发式、RL 模式缺少配套模块，启动时会明确拒绝。不能通过导入根目录历史 `python/` 来冒充 Arena 模型原生适配。完整原生回放与对 V6 验收仍未完成。启动检查见 `trainer/sim/test_startup.py` 和 `reports/migration-audit-2026-12-10/README.md`。
