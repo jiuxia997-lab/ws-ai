@@ -491,7 +491,11 @@ class Engine:
         while True:
             guard += 1
             if guard > 60:
-                # Safety net: never let a deterministic policy stall the turn.
+                # An execution limit is a truncation, never a legal phase transition.
+                self.gs.game_over = True
+                self.gs.winner = None
+                if self.rule_audit is not None:
+                    self.rule_audit["safety limit: main actions"] += 1
                 return
             acts = self.legal_main_actions(p)
             cards = []

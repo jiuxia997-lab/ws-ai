@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 import json
+from hashlib import sha256
 from pathlib import Path
 
 from arena import engine_fingerprint
@@ -67,6 +68,9 @@ class Tape:
     def fail(self, kind, row=None, **fields):
         location = {key: row[key] for key in ("seq", "game", "type", "seat", "turn", "phase", "decision", "name")
                     if row is not None and key in row}
+        if row is not None and row.get("type") == "decision":
+            fields.setdefault("native_options", row.get("options"))
+            fields.setdefault("native_answer", row.get("answer"))
         raise Divergence({"kind": kind, "native_location": location,
                           "python_location": {"turn": self.gs.turn_no, "phase": self.gs.phase}, **fields})
 
@@ -142,7 +146,8 @@ class Tape:
         missing = list((expected - actual).elements())
         extra = list((actual - expected).elements())
         if missing or extra:
-            self.fail("candidate_difference", row, missing_in_python=missing, extra_in_python=extra)
+            self.fail("candidate_difference", row, missing_in_python=missing, extra_in_python=extra,
+                      python_options=list(actual.elements()))
 
     def main_action(self, req, row):
         p = self.gs.players[req["p"] - 1]
@@ -198,11 +203,17 @@ class Tape:
             if answer not in req["modes"]:
                 self.fail("native_answer_not_legal", row, answer=answer)
         elif kind in ("yesno", "encore") and isinstance(row["answer"], bool):
+            self.compare_options(row, row["options"], [False, True])
             answer = row["answer"]
         elif kind == "slot_place" and row["answer"] in req["slots"]:
             self.compare_options(row, row["options"], req["slots"])
             answer = row["answer"]
-        elif kind == "multi" and isinstance(row["answer"], int) and 0 <= row["answer"] < len(row["options"]):
+        elif kind == "multi" and type(row["answer"]) is int and 0 <= row["answer"] < len(row["options"]):
+            choices = req.get("choices")
+            if choices is None:
+                self.fail("missing_python_candidates", row, python_decision=kind)
+            if row["options"] != choices:
+                self.fail("candidate_difference", row, native_options=row["options"], python_options=choices)
             answer = [row["answer"]]
         else:
             self.fail("unsupported_decision", row, python_decision=kind)
@@ -255,16 +266,16 @@ def compare_game(db, game, rows):
             "matched_boundaries": dict(tape.boundaries) if tape else {}, "first_difference": difference}
 
 
-def read_tape(path):
+def read_tape(path, raw=None):
     grouped = defaultdict(list)
-    with path.open(encoding="utf-8-sig") as stream:
-        last = 0
-        for line_no, line in enumerate(stream, 1):
-            row = json.loads(line)
-            if row["schema"] != 1 or row["seq"] != last + 1:
-                raise ValueError(f"{path}:{line_no}: invalid replay schema or sequence")
-            last = row["seq"]
-            grouped[row["game"]].append(row)
+    raw = path.read_bytes() if raw is None else raw
+    last = 0
+    for line_no, line in enumerate(raw.decode("utf-8-sig").splitlines(), 1):
+        row = json.loads(line)
+        if row["schema"] != 1 or row["seq"] != last + 1:
+            raise ValueError(f"{path}:{line_no}: invalid replay schema or sequence")
+        last = row["seq"]
+        grouped[row["game"]].append(row)
     return grouped
 
 
@@ -274,15 +285,32 @@ def main():
     parser.add_argument("--tape", type=Path, action="append", required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    db = CardDB(args.game_root / "Weiss Schwarz_Data" / "StreamingAssets" / "Cards")
-    runs = [{"tape": str(path), "games": [compare_game(db, game, rows) for game, rows in read_tape(path).items()]}
-            for path in args.tape]
+    inputs = [path.resolve() for path in args.tape]
+    if len(set(inputs)) != len(inputs):
+        parser.error("duplicate --tape inputs would double-count games")
+    if args.output.resolve() in inputs:
+        parser.error("--output must differ from every input tape")
+    root = args.game_root / "Weiss Schwarz_Data" / "StreamingAssets" / "Cards"
+    if not root.is_dir():
+        parser.error(f"card data not found: {root}")
+    db = CardDB(root)
+    runs = []
+    seen_hashes = set()
+    for path in args.tape:
+        raw = path.read_bytes()
+        digest = sha256(raw).hexdigest()
+        if digest in seen_hashes:
+            parser.error("duplicate tape contents would double-count games")
+        seen_hashes.add(digest)
+        runs.append({"tape": str(path), "tape_sha256": digest,
+                     "games": [compare_game(db, game, rows) for game, rows in read_tape(path, raw).items()]})
     games = [game for run in runs for game in run["games"]]
     matched = sum(sum(game["matched_decisions"].values()) for game in games)
     complete = sum(game["first_difference"] is None for game in games)
     report = {"engine_signature": engine_fingerprint(), "completed": complete, "replays": len(games),
               "matched_prefix_decisions": matched, "native_decisions": sum(g["native_decisions"] for g in games),
               "runs": runs}
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"{complete}/{len(games)} full replays matched; {matched}/{report['native_decisions']} decisions matched before first divergence")
     for run in runs:

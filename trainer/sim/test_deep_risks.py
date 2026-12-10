@@ -1,0 +1,217 @@
+"""Regression checks for training output safety, exact resume and replay validation."""
+import argparse
+from collections import Counter
+from copy import deepcopy
+from contextlib import redirect_stderr
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import torch
+
+import arena
+from cards import Card
+import native_replay
+from rules import Engine
+from state import GameState
+
+GAME_ROOT = Path(r"D:\CyberWS CH-0.7")
+
+
+class CheckpointSafetyTests(unittest.TestCase):
+    def test_reject_nonfinite_and_malformed_weights(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.pt"
+            for bad in ([1], {"arena_version": 1},
+                        {"arena_version": 1, "deck_signature": "test", "model": {"x": torch.tensor(float('nan'))}}):
+                with self.subTest(bad_type=type(bad).__name__):
+                    torch.save(bad, path)
+                    with self.assertRaises(ValueError):
+                        arena.load_checkpoint(path)
+
+    def test_existing_output_is_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "model.pt"
+            path.write_bytes(b"existing-model")
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                with arena.training_output(path):
+                    self.fail("an existing model must not become writable")
+            self.assertEqual(path.read_bytes(), b"existing-model")
+            self.assertFalse(path.with_suffix(".pt.lock").exists())
+
+    def test_output_lock_has_one_owner_and_allows_explicit_resume(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "model.pt"
+            path.write_bytes(b"existing-model")
+            with arena.training_output(path, path):
+                with self.assertRaisesRegex(ValueError, "locked"):
+                    with arena.training_output(path, path):
+                        self.fail("second writer acquired the same checkpoint")
+                self.assertTrue(path.with_suffix(".pt.lock").exists())
+            self.assertFalse(path.with_suffix(".pt.lock").exists())
+
+    def test_failed_atomic_save_keeps_previous_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "model.pt"
+            path.write_bytes(b"previous-checkpoint")
+            with patch("arena.torch.save", side_effect=OSError("disk write failed")):
+                with self.assertRaises(OSError):
+                    arena.save_checkpoint(path, {"model": "new"})
+            self.assertEqual(path.read_bytes(), b"previous-checkpoint")
+            self.assertEqual(list(Path(tmp).iterdir()), [path])
+
+    def test_resume_rejects_changed_schedule_and_legacy_configuration(self):
+        args = SimpleNamespace(batch_games=2, eval_every=8, warmup_games=0, entropy=.01,
+                               lr=.0003, seed=7, games=8)
+        checkpoint = {"training_config_version": 1, "training_config": arena.training_config(args), "resume_safe_boundary": True,
+                      "games": 4, "seed": 7, "optimizer": {}, "league": []}
+        arena.validate_resume(checkpoint, args)
+        for key in arena.RESUME_PARAMETERS:
+            with self.subTest(key=key):
+                changed = deepcopy(checkpoint)
+                changed["training_config"][key] += 1
+                with self.assertRaisesRegex(ValueError, key):
+                    arena.validate_resume(changed, args)
+        with self.assertRaisesRegex(ValueError, "versioned training configuration"):
+            arena.validate_resume({}, args)
+        checkpoint["resume_safe_boundary"] = False
+        with self.assertRaisesRegex(ValueError, "partial training batch"):
+            arena.validate_resume(checkpoint, args)
+
+    def test_main_action_safety_limit_truncates_instead_of_skipping_phase(self):
+        gs = GameState({}, [[], []])
+        eng = Engine(gs, None, stage_moves=True)
+        eng.rule_audit = Counter()
+        card = gs.spawn(Card("movable"), 0)
+        gs.move(card, gs.players[0].stage["mid"])
+        routine = eng.main_phase(gs.players[0])
+        request = next(routine)
+        with self.assertRaises(StopIteration):
+            for _ in range(61):
+                move = next(action for action in request["acts"] if action["kind"] == "move")
+                request = routine.send(move)
+        self.assertTrue(gs.game_over)
+        self.assertIsNone(gs.winner)
+        self.assertEqual(eng.rule_audit["safety limit: main actions"], 1)
+
+
+class ReplaySafetyTests(unittest.TestCase):
+    def tape(self, kind, options, answer):
+        tape = object.__new__(native_replay.Tape)
+        tape.gs = GameState({}, [[], []])
+        tape.gs.phase = "Main"
+        tape.rows = [{"type": "decision", "decision": kind, "seat": 1, "turn": 0,
+                      "phase": "Main", "seq": 1, "options": options, "answer": answer}]
+        tape.cursor = 0
+        tape.matched = Counter()
+        tape.boundaries = Counter()
+        tape.compare_state = lambda row: None
+        return tape
+
+    def test_boolean_candidate_mismatch_is_a_divergence(self):
+        with self.assertRaises(native_replay.Divergence) as exc:
+            self.tape("yesno", [True], True).answer({"t": "yesno", "p": 1})
+        self.assertEqual(exc.exception.detail["kind"], "candidate_difference")
+        self.assertIn(False, exc.exception.detail["python_options"])
+
+    def test_multi_candidate_contents_and_order_are_checked(self):
+        for choices in (["A", "C"], ["B", "A"], None):
+            with self.subTest(choices=choices):
+                with self.assertRaises(native_replay.Divergence):
+                    self.tape("multi", ["A", "B"], 1).answer({"t": "multi", "p": 1, "choices": choices})
+        self.assertEqual(self.tape("multi", ["A", "B"], 1).answer(
+            {"t": "multi", "p": 1, "choices": ["A", "B"]}), [1])
+
+    def test_interpreter_exposes_real_multiple_choice_candidates(self):
+        gs = GameState({}, [[], []])
+        source = gs.spawn(Card("test"), 0)
+        gs.move(source, gs.players[0].stage["mid"])
+        routine = Engine(gs, None).fx.run(["MultipleChoiceQuestion Question|A|B"], source, gs.players[0])
+        try:
+            request = next(routine)
+            self.assertEqual(request["t"], "multi")
+            self.assertEqual(request["choices"], ["A", "B"])
+        finally:
+            routine.close()
+
+    def test_replay_cannot_overwrite_or_double_count_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Weiss Schwarz_Data/StreamingAssets/Cards").mkdir(parents=True)
+            first, second, output = root / "a.jsonl", root / "b.jsonl", root / "report.json"
+            first.write_bytes(b"")
+            second.write_bytes(b"")
+            for tapes, out, message in (([first], first, "must differ"),
+                                        ([first, first], output, "duplicate --tape"),
+                                        ([first, second], output, "duplicate tape contents")):
+                with self.subTest(message=message):
+                    argv = ["native_replay.py", "--game-root", str(root), "--output", str(out)]
+                    for path in tapes:
+                        argv += ["--tape", str(path)]
+                    error = io.StringIO()
+                    with patch.object(sys, "argv", argv), patch("native_replay.CardDB", return_value=object()), redirect_stderr(error):
+                        with self.assertRaises(SystemExit) as exc:
+                            native_replay.main()
+                    self.assertEqual(exc.exception.code, 2)
+                    self.assertIn(message, error.getvalue())
+                    self.assertEqual(first.read_bytes(), b"")
+                    self.assertFalse(output.exists())
+
+
+class ResumeIntegrationTests(unittest.TestCase):
+    def test_split_resume_matches_uninterrupted_training(self):
+        if not (GAME_ROOT / "Weiss Schwarz_Data/StreamingAssets/Cards").is_dir():
+            self.skipTest("CH-0.7 card resources are required")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            initial, whole, split = (root / name for name in ("initial.pt", "whole.pt", "split.pt"))
+            torch.manual_seed(7)
+            torch.save({"arena_version": 1, "deck_signature": "init-only",
+                        "model": arena.ArenaNet().state_dict()}, initial)
+            command = [sys.executable, "-B", "-X", "utf8", str(arena.SIM / "arena.py"),
+                       "--game-root", str(GAME_ROOT), "--deck", "bd2", "--seed", "7",
+                       "--batch-games", "2", "--warmup-games", "0", "--eval-every", "8", "--eval-pairs", "1"]
+            for mode, source, total, out in (("--init", initial, 8, whole), ("--init", initial, 4, split),
+                                             ("--resume", split, 8, None)):
+                args = command + [mode, str(source), "--games", str(total)]
+                if out is not None:
+                    args += ["--out", str(out)]
+                result = subprocess.run(args, cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=90)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            a, b = (torch.load(path, map_location="cpu", weights_only=True) for path in (whole, split))
+            self.assertEqual((a["games"], b["games"]), (8, 8))
+            self.assertEqual(len(a["league"]), len(b["league"]))
+            for left, right in zip(a["league"], b["league"], strict=True):
+                for key in left:
+                    self.assertTrue(torch.equal(left[key], right[key]), f"league.{key}")
+            for key in a["model"]:
+                self.assertTrue(torch.equal(a["model"][key], b["model"][key]), key)
+            self.assertEqual(a["optimizer"]["param_groups"], b["optimizer"]["param_groups"])
+            for key in a["optimizer"]["state"]:
+                for field in a["optimizer"]["state"][key]:
+                    self.assertTrue(torch.equal(a["optimizer"]["state"][key][field],
+                                                b["optimizer"]["state"][key][field]), f"optimizer.{key}.{field}")
+            partial = root / "partial.pt"
+            result = subprocess.run(command + ["--init", str(initial), "--games", "3", "--out", str(partial)],
+                                    cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=90)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            saved = torch.load(partial, map_location="cpu", weights_only=True)
+            self.assertIs(saved["resume_safe_boundary"], False)
+            result = subprocess.run(command + ["--resume", str(partial), "--games", "8"],
+                                    cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=90)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("partial training batch", result.stderr)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--game-root", type=Path, default=GAME_ROOT)
+    args, rest = parser.parse_known_args()
+    GAME_ROOT = args.game_root
+    unittest.main(argv=[__file__, *rest])
