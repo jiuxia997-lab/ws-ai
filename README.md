@@ -1,5 +1,19 @@
 # Weiss Schwarz 训练实验使用说明
 
+## 当前目录与项目状态
+
+GitHub 私有仓库 `jiuxia997-lab/ws-ai` 的本地目录为 `D:\Weiss Schwarz CH-0.6\trainer`。
+
+实际开发的主项目为 `D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay`，当前引擎入口在该目录的 `trainer/sim/`。仓库中的 `emilia_selfplay/` 为有日期的只读快照，`fixed_engine/` 和根目录的 `sim/` 均为历史副本。
+
+主项目本轮修复和基线报告位于 `EmiliaSelfPlay/reports/recovery-baseline-2026-12-10/README.md`，仓库快照尚未同步本轮本地修改。快照校验范围见 `emilia_selfplay/SNAPSHOT.md`，事故记录见 `RECOVERY.md`，逐项代码审查见 `REVIEW-fixed_engine.md`。
+
+2026-12-10 清理了四个旧协作辅助文件，分别为 `tools/codex-prompts.md`、`tools/next-session.md`、`tools/eval_ours_in_her_engine.py` 和 `tools/autosave.ps1`。它们包含过时目录、失效接续判断或重复脚本。计划任务实际调用的自动存档脚本位于游戏目录的 `.tools/autosave.ps1`。
+
+## 历史 CH-0.6 桥接实验说明
+
+以下命令与实验记录用于历史追溯。后续开发按上面的主项目路径执行，旧模型使用前需要确认接口并重新评测。
+
 目标：在游戏内接管 AI 的决策，采集教师数据、训练策略模型并评估。
 
 ## 目录结构

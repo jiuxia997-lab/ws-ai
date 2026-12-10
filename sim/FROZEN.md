@@ -26,7 +26,7 @@
 
 ## 现在用什么
 
-- 训练/评估：`trainer/fixed_engine/`（从修正版复制而来，CH-0.7 卡池）
+- 训练/评估：`D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay\trainer\sim`；仓库内 `fixed_engine/` 同样是只读历史副本。
 - 真实游戏验证：`trainer/*.ps1` + BepInEx 插件（CH-0.6）
 - 历史数字：只保留真实游戏侧（V6 镜像 45.6%、bcv10 47.1%、迁移 27.3%）
 
