@@ -11,10 +11,23 @@ namespace WsTrain
     // It never changes the candidate list or the teacher fallback behavior.
     internal static class NativeActProbe
     {
+        private static int nextFrame;
+        private static bool faulted;
+
+        internal static int NextFrame() => System.Threading.Interlocked.Increment(ref nextFrame);
+
+        internal static void Fail(System.Exception error)
+        {
+            if (faulted) return;
+            faulted = true;
+            try { Plugin.Log("ACT_PROBE_ERROR " + error); } catch { }
+        }
+
         public static bool Enabled
         {
             get
             {
+                if (faulted) return false;
                 try { return Plugin.ActProbe != null && Plugin.ActProbe.Value; }
                 catch { return false; }
             }
@@ -22,6 +35,7 @@ namespace WsTrain
 
         internal sealed class Frame
         {
+            private readonly int frame = NextFrame();
             private readonly int episode;
             private readonly int seat;
             private readonly int turn;
@@ -41,28 +55,37 @@ namespace WsTrain
 
             public void ObserveCard(DeckCard card, int slot, List<CardAction> actions)
             {
-                foreach (var action in actions)
+                try
                 {
-                    string key = action.actionType.ToString();
-                    actionTypes[key] = actionTypes.TryGetValue(key, out int count) ? count + 1 : 1;
-                    if (action.actionType == CardActionType.UseAct) relevant = true;
+                    foreach (var action in actions)
+                    {
+                        string key = action.actionType.ToString();
+                        actionTypes[key] = actionTypes.TryGetValue(key, out int count) ? count + 1 : 1;
+                        if (action.actionType == CardActionType.UseAct) relevant = true;
+                    }
+                    cards.Add(CardJson(card, slot, actions, frame));
                 }
-                cards.Add(CardJson(card, slot, actions));
+                catch (System.Exception error) { Fail(error); }
             }
 
             public void UnsupportedAction(DeckCard card, int slot, CardAction action, string reason)
             {
-                relevant = true;
-                unsupported.Add("{\"instance\":" + card.cardInstanceID.ToString(CultureInfo.InvariantCulture)
-                    + ",\"id\":" + Q(card.id)
-                    + ",\"slot\":" + slot.ToString(CultureInfo.InvariantCulture)
-                    + ",\"type\":" + Q(action.actionType.ToString())
-                    + ",\"reason\":" + Q(reason) + "}");
+                try
+                {
+                    relevant = true;
+                    unsupported.Add("{\"instance\":" + card.cardInstanceID.ToString(CultureInfo.InvariantCulture)
+                        + ",\"id\":" + Q(card.id)
+                        + ",\"slot\":" + slot.ToString(CultureInfo.InvariantCulture)
+                        + ",\"type\":" + Q(action.actionType.ToString())
+                        + ",\"reason\":" + Q(reason) + "}");
+                }
+                catch (System.Exception error) { Fail(error); }
             }
 
             public void Finish()
             {
-                if (!relevant) return;
+                if (faulted) return;
+                if (!relevant && cards.Count == 0) return;
                 try
                 {
                     var sb = new StringBuilder(4096);
@@ -70,6 +93,8 @@ namespace WsTrain
                         .Append(",\"episode\":").Append(episode.ToString(CultureInfo.InvariantCulture))
                         .Append(",\"seat\":").Append(seat.ToString(CultureInfo.InvariantCulture))
                         .Append(",\"turn\":").Append(turn.ToString(CultureInfo.InvariantCulture))
+                        .Append(",\"frame\":").Append(frame.ToString(CultureInfo.InvariantCulture))
+                        .Append(",\"relevant\":").Append(relevant ? "true" : "false")
                         .Append(",\"phase\":").Append(Q(phase))
                         .Append(",\"unsupported\":[").Append(string.Join(",", unsupported)).Append("]")
                         .Append(",\"actionTypes\":{");
@@ -83,13 +108,10 @@ namespace WsTrain
                     sb.Append("},\"cards\":[").Append(string.Join(",", cards)).Append("]}");
                     NativeSession.Write(sb.ToString());
                 }
-                catch (Exception e)
-                {
-                    try { Plugin.Log("ACT_PROBE_ERROR " + e.Message); } catch { }
-                }
+                catch (Exception e) { Fail(e); }
             }
 
-            private static string CardJson(DeckCard card, int slot, List<CardAction> actions)
+            private static string CardJson(DeckCard card, int slot, List<CardAction> actions, int frame)
             {
                 var sb = new StringBuilder(1024);
                 sb.Append("{\"instance\":").Append(card.cardInstanceID.ToString(CultureInfo.InvariantCulture))
@@ -109,6 +131,7 @@ namespace WsTrain
                     CardEffect effect = action.actEffect;
                     if (effect != null)
                     {
+                        int ordinal = RuntimeOrdinal(card, effect);
                         sb.Append(",\"effectNumber\":").Append(effect.number.ToString(CultureInfo.InvariantCulture))
                             .Append(",\"category\":").Append(Q(effect.category.ToString()))
                             .Append(",\"cost\":").Append(Q(effect.stringParam))
@@ -118,8 +141,12 @@ namespace WsTrain
                             .Append(",\"requirementHash\":").Append(Q(Hash(effect.activationRequirement + "||" + effect.activationRequirement_Other)))
                             .Append(",\"activationLimit\":").Append(effect.activationLimit.ToString(CultureInfo.InvariantCulture))
                             .Append(",\"granted\":").Append(effect.originCard != null ? "true" : "false")
-                            .Append(",\"runtimeOrdinal\":").Append(RuntimeOrdinal(card, effect).ToString(CultureInfo.InvariantCulture))
-                            .Append(",\"origin\":").Append(OriginJson(effect));
+                            .Append(",\"runtimeOrdinal\":").Append(ordinal.ToString(CultureInfo.InvariantCulture))
+                            .Append(",\"origin\":").Append(OriginJson(effect))
+                            .Append(",\"abilityRef\":").Append(NativeAbility.Json(card, slot, effect, ordinal,
+                                "probe:" + NativeSession.Id + ":" + frame.ToString(CultureInfo.InvariantCulture)
+                                + ":" + card.cardInstanceID.ToString(CultureInfo.InvariantCulture)
+                                + ":" + ordinal.ToString(CultureInfo.InvariantCulture)));
                     }
                     sb.Append('}');
                 }
@@ -182,6 +209,94 @@ namespace WsTrain
                     + ",\"effectNumber\":" + effect.originEffectNumber.ToString(CultureInfo.InvariantCulture)
                     + ",\"category\":" + Q(effect.originCategory.ToString()) + "}";
             }
+        }
+
+        internal static string StateJson(DeckCard card)
+        {
+            var sb = new StringBuilder(256);
+            sb.Append("{\"actEffects\":[");
+            List<CardEffect> acts = card.GetActEffects();
+            for (int i = 0; i < acts.Count; i++)
+            {
+                if (i != 0) sb.Append(',');
+                CardEffect effect = acts[i];
+                sb.Append("{\"runtimeOrdinal\":").Append((i + 1).ToString(CultureInfo.InvariantCulture))
+                    .Append(",\"number\":").Append(effect.number.ToString(CultureInfo.InvariantCulture))
+                    .Append(",\"cost\":").Append(Q(effect.stringParam))
+                    .Append(",\"granted\":").Append(effect.originCard != null ? "true" : "false")
+                    .Append(",\"origin\":").Append(OriginJson(effect)).Append('}');
+            }
+            sb.Append("],\"applied\":[");
+            bool first = true;
+            foreach (AppliedEffect applied in card.appliedEffects)
+            {
+                string type = applied.effectType.ToString();
+                if (type != "GiveEffect" && type != "LoseAllAbilities"
+                    && type != "CannotUseOwnAct" && type != "UsesPerTurnCounter") continue;
+                if (!first) sb.Append(',');
+                first = false;
+                sb.Append("{\"type\":").Append(Q(type))
+                    .Append(",\"givenCategory\":")
+                    .Append(applied.givenEffect == null ? "null" : Q(applied.givenEffect.category.ToString()))
+                    .Append(",\"givenOrigin\":").Append(applied.givenEffect == null ? "null" : OriginJson(applied.givenEffect))
+                    .Append('}');
+            }
+            sb.Append("]}");
+            return sb.ToString();
+        }
+
+        internal static void WriteApply(DeckCard card, AppliedEffect effect, string before)
+        {
+            try
+            {
+                Player owner = card.Networkowner;
+                string given = effect.givenEffect == null ? "null" : "{\"category\":"
+                    + Q(effect.givenEffect.category.ToString()) + ",\"cost\":"
+                    + Q(effect.givenEffect.stringParam) + ",\"origin\":"
+                    + OriginJson(effect.givenEffect) + "}";
+                string json = "{\"event\":\"act_apply\",\"session\":" + Q(NativeSession.Id)
+                    + ",\"episode\":" + (Plugin.GameCount + 1).ToString(CultureInfo.InvariantCulture)
+                    + ",\"seat\":" + (owner != null && owner.isPlayer2 ? "2" : "1")
+                    + ",\"frame\":" + NextFrame().ToString(CultureInfo.InvariantCulture)
+                    + ",\"card_id\":" + Q(card.id)
+                    + ",\"card_instance\":" + card.cardInstanceID.ToString(CultureInfo.InvariantCulture)
+                    + ",\"effect_type\":" + Q(effect.effectType.ToString())
+                    + ",\"given\":" + given
+                    + ",\"before\":" + before
+                    + ",\"after\":" + StateJson(card) + "}";
+                NativeSession.Write(json);
+            }
+            catch (System.Exception error) { Fail(error); }
+        }
+
+        internal static void WriteMove(DeckCard card, string from, CardZone destination, string before)
+        {
+            try
+            {
+                Player owner = card.Networkowner;
+                string json = "{\"event\":\"act_move\",\"session\":" + Q(NativeSession.Id)
+                    + ",\"episode\":" + (Plugin.GameCount + 1).ToString(CultureInfo.InvariantCulture)
+                    + ",\"seat\":" + (owner != null && owner.isPlayer2 ? "2" : "1")
+                    + ",\"frame\":" + NextFrame().ToString(CultureInfo.InvariantCulture)
+                    + ",\"card_id\":" + Q(card.id)
+                    + ",\"card_instance\":" + card.cardInstanceID.ToString(CultureInfo.InvariantCulture)
+                    + ",\"from\":" + Q(from)
+                    + ",\"to\":" + Q(destination == null ? "" : destination.ToString())
+                    + ",\"before\":" + before
+                    + ",\"after\":" + StateJson(card) + "}";
+                NativeSession.Write(json);
+            }
+            catch (System.Exception error) { Fail(error); }
+        }
+
+        private static string OriginJson(CardEffect effect)
+        {
+            if (effect.originCard == null) return "null";
+            DeckCard origin = effect.originCard;
+            return "{\"id\":" + Q(origin.id)
+                + ",\"instance\":" + origin.cardInstanceID.ToString(CultureInfo.InvariantCulture)
+                + ",\"effectNumber\":" + effect.originEffectNumber.ToString(CultureInfo.InvariantCulture)
+                + ",\"category\":" + Q(effect.originCategory.ToString()) + "}";
         }
 
         internal static string Norm(string value)

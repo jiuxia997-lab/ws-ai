@@ -39,7 +39,11 @@ LIVE_DECISIONS = frozenset(("clock", "level", "main_action", "climax_play",
                             "attack_choice", "attack_mode"))
 STATE_DIM = features.STATE_DIM + len(DECISIONS) + 12
 LEGACY_ACTION_DIM = features.CARD_DIM + 10
-DECISION_PROTOCOL_VERSION = 1
+CHECKPOINT_PROTOCOL_VERSION = 1
+DECISION_PROTOCOL_VERSION = CHECKPOINT_PROTOCOL_VERSION
+WIRE_PROTOCOL_VERSION = 2
+ACT_CONTRACT_VERSION = "act_v1"
+ACT_MAP_VERSION = "act_map_v1"
 LEGACY_ACTION_ENCODING = 1
 ACTION_ENCODING_VERSION = 2
 MAIN_ACTION_KINDS = ("play_char", "play_event", "move", "use_act", "pass")
@@ -66,12 +70,14 @@ class Action:
     ability_index: int | None = None
     target: int | None = None
     amount: int = 1
+    ability_ref: dict | None = None
 
     @property
     def semantic_key(self):
         """Decision-local identity, independent of the presentation index."""
+        ability_id = self.ability_ref.get("id") if self.ability_ref else self.ability_index
         return (self.kind, self.instance, self.source, self.slot, self.destination,
-                self.ability_index, self.target, self.amount)
+                ability_id, self.target, self.amount)
 
 
 def enumerate_actions(eng, req):
@@ -88,8 +94,16 @@ def enumerate_actions(eng, req):
             action_kind, slot = answer["kind"], answer.get("slot")
             source = (p.hand.cards[answer["hand"]] if "hand" in answer else
                       p.stage[slot].top if slot is not None else None)
-            effect = eng.supported_main_act(p, source) if action_kind == "use_act" else None
-            ability = next(i for i, block in enumerate(source.card.blocks) if block is effect) if effect else None
+            ability = None
+            if action_kind == "use_act":
+                ability = answer.get("ability")
+                if ability is None:
+                    effect = eng.supported_main_act(p, source)
+                    ability = (next((i for i, block in enumerate(source.card.blocks)
+                                     if block is effect), None) if effect else None)
+                elif (source is None or not 0 <= ability < len(source.card.blocks)
+                      or source.card.blocks[ability].label != "Act"):
+                    ability = None
             actions.append(Action(answer, encoded, slot, action_kind == "pass",
                                   kind=action_kind, instance=source.uid if source else None,
                                   source="hand" if "hand" in answer else slot,

@@ -27,6 +27,7 @@ namespace WsTrain
         public static ConfigEntry<bool> RecordReplay;
         public static ConfigEntry<bool> LogDecisions;
         public static ConfigEntry<bool> ActProbe;
+        public static ConfigEntry<bool> ActEnumerate;
 
         public static ConfigEntry<bool> FastRender;
         public static ConfigEntry<bool> DisableRender;
@@ -67,6 +68,8 @@ namespace WsTrain
             RecordReplay = Config.Bind("General", "RecordReplay", false, "Record a private native V6 replay for rule testing");
             LogDecisions = Config.Bind("General", "LogDecisions", false, "Log every AI decision");
             ActProbe = Config.Bind("General", "ActProbe", false, "Write ACT evidence probes (teacher behavior unchanged)");
+            ActEnumerate = Config.Bind("General", "ActEnumerate", false,
+                "Send ACT candidates to the policy; model ACT execution stays disabled in phase 2");
             FastRender = Config.Bind("General", "FastRender", true, "Unlock framerate + disable vsync/audio");
             DisableRender = Config.Bind("General", "DisableRender", false, "Disable cameras and canvases in Duel (experimental)");
             UseTeacher = Config.Bind("General", "UseTeacher", true, "Ask the stock AIVersion6 for its choice and include it as the teacher action");
@@ -94,6 +97,9 @@ namespace WsTrain
             {
                 h.PatchAll(typeof(NativeExecution));
                 h.PatchAll(typeof(NativeAttackExecution));
+                h.PatchAll(typeof(NativeActProbeMove));
+                h.PatchAll(typeof(NativeActProbePlace));
+                h.PatchAll(typeof(NativeActProbeApply));
             }
             if (RecordReplay.Value)
             {

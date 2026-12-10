@@ -90,6 +90,29 @@ class RecoveryTests(unittest.TestCase):
         self.gs.turn_no += 1
         self.assertIs(self.eng.supported_main_act(self.p, source), block)
 
+    def test_second_act_block_is_executed_by_selected_index(self):
+        first = Block("Act", "1 RestSelf", ["Message first"])
+        second = Block("Act", "1 RestSelf", ["Message second"])
+        source = self.put(self.p.stage["mid"], Card("BRD/W139-001", blocks=[first, second]))
+        self.put(self.p.stock, Card("stock"))
+        source.pos = Pos.STAND
+        ran = []
+        original = self.eng.fx.run
+
+        def record(*args, **kwargs):
+            ran.append(args[0])
+            yield from original(*args, **kwargs)
+
+        self.eng.fx.run = record
+        gen = self.eng.main_phase(self.p)
+        request = next(gen)
+        acts = [action for action in request["acts"] if action["kind"] == "use_act"]
+        self.assertEqual({action["ability"] for action in acts}, {0, 1})
+        gen.send(next(action for action in acts if action["ability"] == 1))
+        gen.close()
+        self.assertIn(second.body, ran)
+        self.assertNotIn(first.body, ran)
+
     def test_refund_parameter_does_not_erase_prior_success(self):
         source = self.put(self.p.stage["mid"], "RG/W26-081")
         match = self.put(self.p.hand, Card("match", traits=("超能力",)))

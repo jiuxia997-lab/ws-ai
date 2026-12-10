@@ -18,7 +18,8 @@ def _origin(action):
 def _semantic(action):
     origin_id, _, origin_number = _origin(action)
     return (action.get("category"), _norm(action.get("cost")), action.get("textHash"),
-            action.get("linesHash"), action.get("requirementHash"), bool(action.get("granted")),
+            action.get("linesHash"), action.get("requirementHash"),
+            action.get("activationLimit"), bool(action.get("granted")),
             origin_id, origin_number)
 
 
@@ -32,7 +33,7 @@ def _snapshot(card):
 
 def _act_candidates(frames):
     candidates = []
-    for frame in frames:
+    for frame_index, frame in enumerate(frames):
         for card in frame.get("cards", []):
             for action in card.get("actions", []):
                 if action.get("type") != "UseAct":
@@ -40,6 +41,7 @@ def _act_candidates(frames):
                 candidates.append({
                     "session": frame.get("session"), "episode": frame.get("episode"),
                     "seat": frame.get("seat"), "turn": frame.get("turn"),
+                    "frame": frame.get("frame", frame_index),
                     "card_id": card.get("id"), "card_instance": card.get("instance"),
                     "slot": card.get("slot"), "actNumber": action.get("actNumber"),
                     "effectNumber": action.get("effectNumber"),
@@ -63,7 +65,8 @@ def _summarize_candidates(candidates):
             "card_id": card_id, "actNumber": act_number, "effectNumber": effect_number,
             "category": first["category"], "cost": first["cost"], "granted": first["granted"],
             "semantic": list(semantic), "count": len(items),
-            "instances": sorted({item["card_instance"] for item in items}),
+            "sessions": sorted({item["session"] for item in items}),
+            "instance_refs": sorted({(item["session"], item["card_instance"]) for item in items}),
             "runtimeOrdinals": sorted({item["runtimeOrdinal"] for item in items if item["runtimeOrdinal"]}),
             "origins": sorted({(item["semantic"][-2], item["semantic"][-1])
                                for item in items if item["granted"]}),
@@ -99,6 +102,69 @@ def _snapshots(frames):
     return [{"series": len(series), "changes": changes}]
 
 
+_RELEVANT_APPLIED = {"GiveEffect", "LoseAllAbilities", "CannotUseOwnAct", "UsesPerTurnCounter"}
+
+
+def _state(card):
+    applied = tuple(sorted(
+        (item.get("type"), item.get("givenCategory"),
+         (item.get("givenOrigin") or {}).get("id"))
+        for item in card.get("applied", []) if item.get("type") in _RELEVANT_APPLIED))
+    uses = tuple(sorted(
+        (action.get("actNumber"), action.get("effectNumber"), _norm(action.get("cost")),
+         bool(action.get("granted")), (action.get("origin") or {}).get("id"),
+         (action.get("origin") or {}).get("effectNumber"))
+        for action in card.get("actions", []) if action.get("type") == "UseAct"))
+    return (applied, uses)
+
+
+def _state_changes(frames):
+    series = defaultdict(list)
+    for frame in frames:
+        for card in frame.get("cards", []):
+            series[(frame.get("session"), frame.get("episode"), card.get("instance"))].append({
+                "turn": frame.get("turn"), "card_id": card.get("id"), "state": _state(card),
+            })
+    changes = []
+    for key, rows in series.items():
+        distinct = []
+        previous = None
+        for row in rows:
+            if row["state"] != previous:
+                distinct.append(row)
+                previous = row["state"]
+        for before, after in zip(distinct, distinct[1:]):
+            removed = [item for item in before["state"] if item not in after["state"]]
+            added = [item for item in after["state"] if item not in before["state"]]
+            if removed or added:
+                changes.append({
+                    "session": key[0], "episode": key[1], "card_instance": key[2],
+                    "card_id": after["card_id"], "turn_before": before["turn"],
+                    "turn_after": after["turn"], "added": added, "removed": removed,
+                })
+    return [{"series": len(series), "changes": changes}]
+
+
+def _moves(events):
+    return [{
+        "session": event.get("session"), "episode": event.get("episode"),
+        "seat": event.get("seat"), "frame": event.get("frame"),
+        "card_id": event.get("card_id"), "card_instance": event.get("card_instance"),
+        "from": event.get("from"), "to": event.get("to"),
+        "before": event.get("before"), "after": event.get("after"),
+    } for event in events if event.get("event") == "act_move"]
+
+
+def _applies(events):
+    return [{
+        "session": event.get("session"), "episode": event.get("episode"),
+        "seat": event.get("seat"), "frame": event.get("frame"),
+        "card_id": event.get("card_id"), "card_instance": event.get("card_instance"),
+        "effect_type": event.get("effect_type"), "given": event.get("given"),
+        "before": event.get("before"), "after": event.get("after"),
+    } for event in events if event.get("event") == "act_apply"]
+
+
 def _grants(frames):
     grants = {}
     for frame in frames:
@@ -107,11 +173,14 @@ def _grants(frames):
                 if not effect.get("granted"):
                     continue
                 origin = effect.get("origin") or {}
-                key = (card.get("id"), card.get("instance"), effect.get("number"),
+                key = (frame.get("session"), frame.get("episode"), frame.get("seat"),
+                       card.get("id"), card.get("instance"), effect.get("number"),
                        _norm(effect.get("cost")), effect.get("runtimeOrdinal"),
                        origin.get("id"), origin.get("instance"), origin.get("effectNumber"))
                 if key not in grants:
                     grants[key] = {
+                        "session": frame.get("session"), "episode": frame.get("episode"),
+                        "seat": frame.get("seat"),
                         "card_id": card.get("id"), "card_instance": card.get("instance"),
                         "number": effect.get("number"), "cost": _norm(effect.get("cost")),
                         "runtimeOrdinal": effect.get("runtimeOrdinal"),
@@ -127,9 +196,10 @@ def _first_seen(frames):
     seen = {}
     for frame in frames:
         for card in frame.get("cards", []):
-            key = (card.get("id"), card.get("instance"))
+            key = (frame.get("session"), frame.get("episode"), card.get("instance"))
             if key not in seen:
                 seen[key] = {
+                    "session": frame.get("session"), "episode": frame.get("episode"),
                     "card_id": card.get("id"), "card_instance": card.get("instance"),
                     "turn": frame.get("turn"), "seat": frame.get("seat"),
                     "location": card.get("location"), "slot": card.get("slot"),
@@ -141,10 +211,12 @@ def _first_seen(frames):
     return sorted(seen.values(), key=lambda item: (item["card_id"], item["card_instance"]))
 
 
-def _risks(candidates_by_card):
+def _risks(candidates):
+    by_card = defaultdict(list)
+    for item in candidates:
+        by_card[item["card_id"]].append(item)
     risks = []
-    for card_id, items in sorted(candidates_by_card.items()):
-        semantics = {item["semantic"] for item in items}
+    for card_id, items in sorted(by_card.items()):
         by_number = defaultdict(set)
         by_cost = defaultdict(set)
         for item in items:
@@ -157,11 +229,23 @@ def _risks(candidates_by_card):
                     "actNumber": act_number, "effectNumber": effect_number,
                     "distinct_semantics": len(values),
                 })
-        if any(effect_number == 0 for _, effect_number in by_number) and sum(
-                1 for item in items if item["effectNumber"] == 0 and item["granted"]) > 1:
-            risks.append({"card_id": card_id, "kind": "granted_zero_collision",
-                          "granted_candidates": sum(1 for item in items
-                                                    if item["effectNumber"] == 0 and item["granted"])})
+        # Distinct granted abilities sharing number 0 on one instance in one
+        # frame are a real collision. The same ability seen again in later
+        # frames is not.
+        granted_by_frame = defaultdict(set)
+        for item in items:
+            if item["granted"] and item["effectNumber"] == 0:
+                key = (item["session"], item["episode"], item["seat"],
+                       item["frame"], item["card_instance"])
+                granted_by_frame[key].add(item["semantic"])
+        for key, semantics in granted_by_frame.items():
+            if len(semantics) > 1:
+                risks.append({
+                    "card_id": card_id, "kind": "granted_zero_collision",
+                    "session": key[0], "episode": key[1], "seat": key[2],
+                    "frame": key[3], "card_instance": key[4],
+                    "distinct_abilities": len(semantics),
+                })
         for cost, values in sorted(by_cost.items()):
             if len(values) > 1:
                 risks.append({"card_id": card_id, "kind": "same_cost_multiple_acts",
@@ -171,8 +255,6 @@ def _risks(candidates_by_card):
             ordinals[item["semantic"]].add(item["runtimeOrdinal"])
         if any(len(values) > 1 for values in ordinals.values()):
             risks.append({"card_id": card_id, "kind": "ordinal_unstable"})
-        if len(semantics) > 1 and all(item["effectNumber"] == 0 for item in items):
-            risks.append({"card_id": card_id, "kind": "all_granted_zero"})
     return risks
 
 
@@ -203,12 +285,15 @@ def _python_risks(candidates_by_card, game_root):
                 collisions.append({"cost": cost, "python_block": indices[0],
                                    "distinct_native_semantics": len(keys)})
         result[card_id] = {
+            "diagnostic_only": True,
             "python_act_blocks": [{"block_index": index, "label": label, "cost": cost}
                                   for index, label, cost in blocks],
-            "candidate_matches": matches,
-            "possible_block_index_collisions": collisions,
+            "cost_match_candidates": matches,
+            "diagnostic_block_overlap": collisions,
         }
-    return result
+    return {"diagnostic_only": True,
+            "warning": "cost matching is a diagnostic clue, never a verified mapping",
+            "cards": result}
 
 
 def summarize(events, game_root=None):
@@ -251,12 +336,15 @@ def summarize(events, game_root=None):
         "unsupported_examples": unsupported_examples,
         "action_types": dict(sorted(action_types.items())),
         "ability_list_changes": _snapshots(frames),
+        "state_changes": _state_changes(frames),
+        "moves": _moves(events),
+        "applies": _applies(events),
         "grants": _grants(frames),
         "first_seen": _first_seen(frames),
-        "mapping_risks": _risks(by_card),
+        "mapping_risks": _risks(candidates),
     }
     if game_root is not None:
-        report["python_mapping_risks"] = _python_risks(by_card, game_root)
+        report["python_diagnostics"] = _python_risks(by_card, game_root)
     return report
 
 

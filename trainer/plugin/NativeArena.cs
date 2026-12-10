@@ -43,7 +43,7 @@ namespace WsTrain
             decision.Confirmed = true;
             Write(Event("execution", decision.Episode) + ",\"seat\":" + decision.Seat +
                 ",\"decision\":" + decision.Id + ",\"index\":" + decision.Index +
-                ",\"source\":\"" + decision.Source + "\",\"action\":" + actual.Json() + "}");
+                ",\"source\":\"" + decision.Source + "\",\"action\":" + actual.Json(decision) + "}");
         }
     }
 
@@ -57,19 +57,27 @@ namespace WsTrain
         public int Destination = -1;
         public string Source;
         public bool Skip;
+        public CardEffect Effect;
+        public int Ability;
 
         private static string Key(DeckCard card) =>
             card == null ? "null" : card.cardInstanceID.ToString(CultureInfo.InvariantCulture);
 
-        // For an execution receipt, use the action identity captured before the coroutine.
+        // Capture the action identity before the coroutine runs; card instance
+        // IDs can change while a card moves between zones.
         private string json;
-        public string Json()
+        public string Json(NativeDecision decision = null)
         {
             if (json != null) return json;
+            string ability = Effect != null && decision != null
+                ? NativeAbility.Json(Card, Slot, Effect, Ability,
+                    "nact:" + NativeSession.Id + ":" + decision.Episode + ":" + decision.Id
+                    + ":" + Card.cardInstanceID + ":" + Ability)
+                : "null";
             json = "{\"kind\":\"" + Kind + "\",\"instance\":" + Key(Card) +
                 ",\"source\":" + (Source == null ? "null" : "\"" + Source + "\"") +
                 ",\"slot\":" + Slot + ",\"destination\":" + Destination +
-                ",\"ability\":null" +
+                ",\"ability\":" + ability +
                 ",\"target\":" + Key(Target) + ",\"amount\":" + (Skip ? 0 : 1) +
                 ",\"skip\":" + (Skip ? "true" : "false") + "}";
             return json;
@@ -96,18 +104,23 @@ namespace WsTrain
         {
             var decision = new NativeDecision { Episode = Plugin.GameCount + 1, Seat = Seat,
                 Id = NativeSession.NextDecision(), Index = -1 };
+            bool hasAct = actions.Any(a => a.Kind == "use_act");
+            int protocol = hasAct ? 2 : 1;
             _sb.Length = 0;
-            _sb.Append("{\"event\":\"decision\",\"protocol\":1,\"encoding\":2,\"session\":\"")
+            _sb.Append("{\"event\":\"decision\",\"protocol\":").Append(protocol)
+                .Append(",\"encoding\":2,\"session\":\"")
                 .Append(NativeSession.Id).Append("\",\"episode\":").Append(decision.Episode)
                 .Append(",\"decision\":").Append(decision.Id).Append(",\"p\":").Append(Seat)
                 .Append(",\"turn\":").Append(player.game.turnCounter)
                 .Append(",\"t\":\"").Append(kind).Append("\",\"amt\":").Append(amount)
-                .Append(",\"opt\":").Append(optional ? 1 : 0)
-                .Append(",\"scope\":\"native_rule_candidates\",\"teacher_candidates\":null,\"actions\":[");
+                .Append(",\"opt\":").Append(optional ? 1 : 0);
+            if (hasAct)
+                _sb.Append(",\"contract\":\"act_v1\",\"act_map\":\"act_map_v1\"");
+            _sb.Append(",\"scope\":\"native_rule_candidates\",\"teacher_candidates\":null,\"actions\":[");
             for (int i = 0; i < actions.Count; i++)
             {
                 if (i != 0) _sb.Append(',');
-                _sb.Append(actions[i].Json());
+                _sb.Append(actions[i].Json(decision));
             }
             _sb.Append("],\"cards\":[");
             for (int i = 0; i < actions.Count; i++)
@@ -222,6 +235,33 @@ namespace WsTrain
                                     Source = NativeSlots[slot], Destination = destination, MoveTo = zone });
                             }
                             break;
+                        case CardActionType.UseAct:
+                            if (slot < 0 || slot >= NativeSlots.Length)
+                            {
+                                if (probe == null) return null;
+                                unsupported = true;
+                                probe.UnsupportedAction(card, slot, action, "act_slot_invalid");
+                                continue;
+                            }
+                            if (!Plugin.ActEnumerate.Value)
+                            {
+                                if (probe == null) return null;
+                                unsupported = true;
+                                probe.UnsupportedAction(card, slot, action, "act_candidate");
+                                continue;
+                            }
+                            int ordinal = action.actEffect == null ? 0
+                                : card.GetActEffects().IndexOf(action.actEffect) + 1;
+                            if (ordinal <= 0)
+                            {
+                                if (probe == null) return null;
+                                unsupported = true;
+                                probe.UnsupportedAction(card, slot, action, "act_identity_missing");
+                                continue;
+                            }
+                            actions.Add(new NativeAction { Kind = "use_act", Card = card, Slot = slot,
+                                Source = NativeSlots[slot], Effect = action.actEffect, Ability = ordinal });
+                            break;
                         // ACT numbers in C# and Python block indices are not interchangeable.
                         // HandAction and other unmapped commands also delegate the entire frame.
                         default:
@@ -259,6 +299,13 @@ namespace WsTrain
                 if (action.Skip)
                 {
                     NativeSession.Receipt(decision, action);
+                    yield break;
+                }
+                if (action.Kind == "use_act")
+                {
+                    NativeSession.Fallback(decision.Episode, Seat, "main_action",
+                        "teacher_act_execution_disabled", decision.Id);
+                    yield return base.AIMainPhase();
                     yield break;
                 }
                 if (action.Kind == "move")

@@ -11,6 +11,7 @@ from time import perf_counter
 
 import torch
 
+import act_map
 import arena
 from state import STAGE_ORDER
 
@@ -41,8 +42,20 @@ def public_view(player):
 
 def project(frame):
     """Translate a native wire frame without consulting private oracle fields."""
-    if (frame["protocol"] != arena.DECISION_PROTOCOL_VERSION
-            or frame["encoding"] != arena.ACTION_ENCODING_VERSION
+    protocol = frame["protocol"]
+    if protocol == 1:
+        legacy = True
+        if frame.get("contract") is not None or frame.get("act_map") is not None:
+            raise ValueError("legacy protocol cannot carry an ACT contract")
+    elif protocol == arena.WIRE_PROTOCOL_VERSION:
+        legacy = False
+        if frame.get("contract") != arena.ACT_CONTRACT_VERSION:
+            raise ValueError("native ACT contract is missing or incompatible")
+        if frame.get("act_map") != arena.ACT_MAP_VERSION:
+            raise ValueError("native ACT map version is incompatible")
+    else:
+        raise ValueError("native decision protocol is incompatible")
+    if (frame["encoding"] != arena.ACTION_ENCODING_VERSION
             or frame["scope"] != "native_rule_candidates"):
         raise ValueError("native decision protocol, action encoding or scope is incompatible")
     kind = frame["t"]
@@ -70,8 +83,20 @@ def project(frame):
             raise ValueError("invalid stage move")
         if name == "play_char" and (slot is None or destination != slot or item["source"] != "hand"):
             raise ValueError("invalid stage placement")
-        if name == "use_act" and item["ability"] is None:
-            raise ValueError("native ACT has no mapped ability")
+        ability_ref = item["ability"]
+        ability_index = None
+        if name == "use_act":
+            if legacy:
+                raise ValueError("legacy protocol cannot carry native ACT")
+            if not isinstance(ability_ref, dict):
+                raise ValueError("native ACT has no mapped ability")
+            try:
+                ability_index = act_map.resolve(card["id"] if card is not None else None,
+                                                ability_ref, card_instance=item["instance"])
+            except act_map.MappingError as exc:
+                raise ValueError(f"native ACT mapping rejected: {exc}") from exc
+        elif ability_ref is not None:
+            raise ValueError("non-ACT candidate carries an ability identity")
         if card is not None:
             if card["i"] != index:
                 raise ValueError("card index disagrees with candidate order")
@@ -88,9 +113,14 @@ def project(frame):
             card = {"id": "", "col": 4, "cat": "H", "slot": "pass"}
         actions.append(arena.Action(index, card, slot, skip, kind=name, instance=item["instance"],
                                     source=item["source"], destination=destination,
-                                    ability_index=item["ability"], target=item["target"], amount=item["amount"]))
+                                    ability_index=ability_index, target=item["target"], amount=item["amount"],
+                                    ability_ref=ability_ref if name == "use_act" else None))
     if not actions or len({a.semantic_key for a in actions}) != len(actions):
         raise ValueError("empty or ambiguous native candidate table")
+    encoded_identity = [(a.kind, a.instance, a.source, a.slot, a.destination,
+                         a.ability_index, a.target, a.amount) for a in actions]
+    if len(set(encoded_identity)) != len(encoded_identity):
+        raise ValueError("multiple native abilities share one Python ability index")
     if kind != "attack_mode" and sum(a.skip for a in actions) != (kind != "level"):
         raise ValueError("unexpected pass/skip legality")
     public = frame["arena"]
@@ -130,6 +160,8 @@ def infer(model, frame):
     return {"identity": list(identity(frame)), "seat": frame["p"], "kind": frame["t"],
             "state": state.tolist(), "candidates": candidates.tolist(), "mask": mask.tolist(),
             "logits": logits[0].tolist(), "index": index,
+            "wire_protocol": frame["protocol"],
+            "act_map_sha256": act_map.describe()["sha256"] if frame["protocol"] != 1 else None,
             "action": frame["actions"][index]}
 
 
@@ -159,7 +191,10 @@ def serve(checkpoint, port, output):
                     self.wfile.write((response + "\n").encode("ascii"))
 
         with socketserver.TCPServer(("127.0.0.1", port), Handler) as server:
-            print(f"READY {port} {policy}", flush=True)
+            map_info = act_map.describe()
+            print(f"READY {port} {policy} protocol={arena.WIRE_PROTOCOL_VERSION} "
+                  f"contract={arena.ACT_CONTRACT_VERSION} "
+                  f"map={map_info['version']}:{map_info['sha256']}", flush=True)
             server.serve_forever()
 
 

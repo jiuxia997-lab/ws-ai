@@ -16,7 +16,8 @@ param(
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck1 = 'bd2',
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck2 = 'tuizi',
     [ValidateRange(10,7200)][int]$TimeoutSeconds = 240,
-    [switch]$ActProbe
+    [switch]$ActProbe,
+    [switch]$ActEnumerate
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -89,6 +90,7 @@ TraceEffects = false
 RecordReplay = false
 LogDecisions = false
 ActProbe = $($ActProbe.IsPresent.ToString().ToLower())
+ActEnumerate = $($ActEnumerate.IsPresent.ToString().ToLower())
 FastRender = false
 DisableRender = false
 UseTeacher = true

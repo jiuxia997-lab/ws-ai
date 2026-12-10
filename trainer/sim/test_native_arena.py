@@ -34,6 +34,47 @@ def frame_for_clock():
     return Engine(gs, None), req, wire
 
 
+def ability_for_brd(ability_id="nact:probe:1:2:77:2"):
+    return {
+        "schema": 1, "kind": "act", "id": ability_id,
+        "card": {"template": "BRD/W139-001", "instance": 77},
+        "slot": "left", "ordinal": 2, "effect_number": 2, "category": "Act",
+        "granted": False, "origin": None,
+        "semantic": {
+            "cost": "1 RestSelf",
+            "text_sha256": "7eba7310a6ba3d74207277a73504b04d8dfdd2bc180aad5e2cf1be2fe6c86ab4",
+            "lines_sha256": "f18292be4ece83a0461e5f1f148a0841f990cc73e06339bfa7b187e27637d0f8",
+            "requirement_sha256": "565d240f5343e625ae579a4d45a770f1f02c6368b5ed4d06da4fbe6f47c28866",
+            "activation_limit": 0,
+        },
+        "map": "act_map_v1",
+    }
+
+
+def frame_for_act(protocol=2, contract="act_v1", act_map_name="act_map_v1",
+                  ability=None, duplicate=False):
+    _, _, base = frame_for_clock()
+    card = {"i": 0, "id": "BRD/W139-001", "lv": 1, "co": 0, "pw": 5000, "so": 1,
+            "col": 2, "cat": "H", "tr": "", "st": True, "arenaStand": True}
+    use = dict(ability or ability_for_brd())
+    action = {"kind": "use_act", "instance": 77, "source": "left", "slot": 0,
+              "destination": -1, "ability": use, "target": None, "amount": 1, "skip": False}
+    pass_action = {"kind": "pass", "instance": None, "source": None, "slot": -1,
+                   "destination": -1, "ability": None, "target": None, "amount": 0, "skip": True}
+    actions = [action, pass_action]
+    cards = [dict(card), None]
+    if duplicate:
+        second = dict(action, ability=ability_for_brd("nact:probe:1:2:77:3"))
+        actions.insert(1, second)
+        cards.insert(1, dict(card, i=1))
+    frame = dict(base, protocol=protocol, t="main_action", amt=0, opt=0,
+                 actions=actions, cards=cards)
+    if protocol == 2:
+        frame["contract"] = contract
+        frame["act_map"] = act_map_name
+    return frame
+
+
 class NativeArenaTests(unittest.TestCase):
     def test_native_clock_matches_the_real_python_observer(self):
         eng, req, frame = frame_for_clock()
@@ -84,6 +125,46 @@ class NativeArenaTests(unittest.TestCase):
             project(dict(frame, encoding=1))
         with self.assertRaisesRegex(ValueError, "candidate order"):
             project(dict(frame, cards=[dict(frame["cards"][0], i=1), None]))
+
+    def test_v2_act_accepts_evidence_backed_ability(self):
+        _, _, actions = project(frame_for_act())
+        use_act = next(action for action in actions if action.kind == "use_act")
+        self.assertEqual(use_act.ability_index, 0)
+        self.assertEqual(use_act.ability_ref["id"], "nact:probe:1:2:77:2")
+
+    def test_legacy_protocol_rejects_act(self):
+        with self.assertRaisesRegex(ValueError, "legacy protocol cannot carry native ACT"):
+            project(frame_for_act(protocol=1))
+
+    def test_v2_act_requires_contract_and_map(self):
+        with self.assertRaisesRegex(ValueError, "contract"):
+            project(frame_for_act(contract="wrong"))
+        with self.assertRaisesRegex(ValueError, "map version"):
+            project(frame_for_act(act_map_name="act_map_v2"))
+
+    def test_v2_rejects_cost_only_or_unknown_ability(self):
+        bad = ability_for_brd()
+        bad["semantic"]["text_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "mapping rejected"):
+            project(frame_for_act(ability=bad))
+        frame = frame_for_act()
+        frame["actions"][1]["ability"] = {"schema": 1}
+        with self.assertRaisesRegex(ValueError, "non-ACT candidate carries an ability identity"):
+            project(frame)
+
+    def test_v2_rejects_two_abilities_that_encode_identically(self):
+        with self.assertRaisesRegex(ValueError, "share one Python ability index"):
+            project(frame_for_act(duplicate=True))
+
+    def test_v2_candidate_permutation_preserves_act_identity(self):
+        frame = frame_for_act()
+        frame["actions"] = frame["actions"][::-1]
+        frame["cards"] = frame["cards"][::-1]
+        frame["cards"][1]["i"] = 1
+        _, _, actions = project(frame)
+        use_act = next(action for action in actions if action.kind == "use_act")
+        self.assertEqual(use_act.ability_index, 0)
+        self.assertEqual(use_act.ability_ref["card"]["instance"], 77)
 
 
 if __name__ == "__main__":
