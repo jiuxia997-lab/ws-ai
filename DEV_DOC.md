@@ -1,6 +1,6 @@
 # Weiss Schwarz 博弈实验 · 开发文档
 
-> 2026-12-09 路径更新：当前唯一维护的无头规则引擎位于 `trainer/fixed_engine/sim/`，配套特征代码位于 `trainer/fixed_engine/python/`。`trainer/sim/` 是保留的旧引擎归档，禁止用于新的训练或评测。本文其余 2026-12-08 的引擎数据、命令和结论属于历史记录，当前计划和基线见 `trainer/长期计划_v2_2026-12-09.md`。
+> 2026-12-10 归档修正：实际开发主项目为 `D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay`，引擎在该目录的 `trainer/sim/`。本仓库的 `fixed_engine/` 与 `sim/` 都是只读历史，本文的实验数字、命令和旧计划用于追溯。当前归属与审查见 `RECOVERY.md` 和 `REVIEW-fixed_engine.md`。
 
 > 版本：2026-12-08 · 工作区 `D:\Weiss Schwarz CH-0.6`
 > 一句话：给《Weiss Schwarz CH-0.6》做了一套「插件采集 + 行为克隆/门控 + 无头引擎自对弈」的实验平台，
@@ -253,7 +253,7 @@ python -X utf8 trainer\python\dagger_data.py --in trainer\data\eval_inst1.jsonl 
 
 ## 7. 第 3 层：无头引擎（B 路线）
 
-当前引擎为 `trainer/fixed_engine/sim/`。本节以下内容和 `trainer/sim/ENGINE_REPORT.md` 记录旧引擎的历史实现与结果。
+本节以下内容和仓库中的 `sim/ENGINE_REPORT.md` 记录旧引擎的历史实现与结果。当前引擎入口为主项目 `EmiliaSelfPlay/trainer/sim/`。
 
 ### 7.1 为什么用源码移植
 
@@ -383,7 +383,7 @@ python -X utf8 trainer\sim\rl_train.py --games 8000 --batch 16 `
 
 ### 11.3 交付物清单
 
-- 当前规则/效果引擎：`trainer/fixed_engine/sim/*.py`；旧引擎报告归档于 `trainer/sim/ENGINE_REPORT.md`；
+- 历史规则/效果引擎副本：仓库内 `fixed_engine/sim/*.py` 与 `sim/*.py`；当前主项目为 `D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay`；
 - 游戏侧：`trainer/plugin/*`（含多开、宏动作、高潮/攻击决策）；
 - 数据与模型：`trainer/data/`、`trainer/models/`；
 - 文档：`trainer/README.md`、`RESULTS.md`、`REPORT.md`、`SUMMARY.md`、`RULES.md`、`REWARD_DESIGN.md`、`ENGINE_REPORT.md`、本文档。

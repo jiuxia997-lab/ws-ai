@@ -36,7 +36,7 @@
 git pull --rebase
 git switch -c feat/<简短描述>
 # ...改代码...
-python -X utf8 sim\test_engine.py --game-root "D:\CyberWS CH-0.7"  # 引擎相关改动必须跑（在主项目目录下）
+python -B -X utf8 "D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay\trainer\sim\test_engine.py" --game-root "D:\CyberWS CH-0.7"
 git add -A
 git commit -m "<一句话说明改了什么>"
 git push -u origin HEAD
@@ -78,7 +78,7 @@ Windows 计划任务 **WS-AI autosave** 每 5 分钟自动 `commit + push` 当�
 | `sim/` | 更早的归档引擎，仅用于追溯旧实验；见 `sim/FROZEN.md` |
 | `python/` | bridge（`bridge_server.py`）、BC 训练（`train_bc.py`）、策略（`policy.py`）、奖励（`reward.py`） |
 | `plugin/` | BepInEx C# 插件源码（`Plugin.cs` `RemoteAI.cs` `Bridge.cs`），构建产物不入库 |
-| `models/` | `.pt` 模型（含基线），入库，可直接复用 |
+| `models/` | 旧桥接实验的权重，历史参考；使用前需确认接口并重新评测 |
 | `data/` | 数据集和对局日志，**不入库**，由采集及评测脚本生成 |
 
 ## 环境
@@ -99,5 +99,6 @@ Windows 计划任务 **WS-AI autosave** 每 5 分钟自动 `commit + push` 当�
 
 ## 背景
 
-项目目标、两条路线（真实游戏插件 / 无头引擎）、已有结果与环境重建步骤见 `HANDOFF.md` 与
-`DEV_DOC.md`、`sim/ENGINE_REPORT.md`。其中 `sim/ENGINE_REPORT.md` 是旧引擎的归档报告，当前计划见 `长期计划_v2_2026-12-09.md`。
+项目归属与恢复审查见 `RECOVERY.md`、`REVIEW-fixed_engine.md` 和 `emilia_selfplay/SNAPSHOT.md`。
+`DEV_DOC.md`、`sim/ENGINE_REPORT.md` 和根目录的长期计划保留历史信息，其中的旧引擎路径不能作为当前开发入口。
+实际执行以主项目中的代码、报告和用户确认的同局面对照验收为准。

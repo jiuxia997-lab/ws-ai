@@ -33,9 +33,9 @@ if (-not $git) {
     $dirty = & $git status --porcelain
     if (-not $dirty) { Ok "工作区干净" } else { Warn ("工作区有未提交改动: " + $dirty.Count + " 项") }
 
-    $branches = & $git branch --format="%(refname:short)"
-    if ($branches.Count -le 1) { Ok ("只有 main 一条本地分支") }
-    else { Warn ("存在多余本地分支: " + ($branches -join ", ")) }
+    $branch = & $git branch --show-current
+    if ($branch) { Ok ("当前分支: " + $branch + "（功能分支按正常 PR 流程保留）") }
+    else { Warn "当前处于分离 HEAD 状态" }
 }
 
 Head "2. 三份引擎代码指纹（.py 文件 SHA256 汇总）"
