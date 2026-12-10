@@ -1,0 +1,524 @@
+{
+  "engine_signature": "5994be0d32774aebe621351069ae73d61b40102e5e25a928ac6094d4c6e2aded",
+  "completed": 0,
+  "completed_with_inferences": 0,
+  "replays": 5,
+  "matched_prefix_decisions": 179,
+  "native_decisions": 885,
+  "runs": [
+    {
+      "tape": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-replay-diagnostic\\native_replay.jsonl",
+      "tape_sha256": "66188e2208151d81d1f4ed38b4bfa890a9ee6c1a2e3a67cbb29e68d4514052e3",
+      "games": [
+        {
+          "game": 1,
+          "native_events": 222,
+          "native_decisions": 188,
+          "matched_decisions": {
+            "mulligan": 2,
+            "clock": 4,
+            "main_action": 16,
+            "attack_choice": 7,
+            "choose": 3,
+            "climax_play": 1,
+            "attack_mode": 3,
+            "level": 1,
+            "yesno": 1
+          },
+          "matched_boundaries": {
+            "start_turn": 4,
+            "shuffle": 3,
+            "stage_swap": 1
+          },
+          "first_difference": {
+            "kind": "state_difference",
+            "native_location": {
+              "seq": 48,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 4,
+              "phase": "Attack",
+              "decision": "yesno"
+            },
+            "python_location": {
+              "turn": 4,
+              "phase": "Attack"
+            },
+            "field": "p1.deck",
+            "index": 20,
+            "native_size": 20,
+            "python_size": 21,
+            "native": [],
+            "python": [
+              {
+                "uid": -10264,
+                "id": "RZ/S46-E096"
+              }
+            ],
+            "native_options": [
+              false,
+              true
+            ],
+            "native_answer": true
+          }
+        },
+        {
+          "game": 2,
+          "native_events": 226,
+          "native_decisions": 196,
+          "matched_decisions": {
+            "mulligan": 2,
+            "clock": 3,
+            "main_action": 15,
+            "attack_choice": 7,
+            "choose": 3,
+            "climax_play": 2,
+            "yesno": 4,
+            "attack_mode": 4
+          },
+          "matched_boundaries": {
+            "start_turn": 3,
+            "inferred_unlogged_discards": 2,
+            "recorded_forced_choices": 1,
+            "stage_swap": 1
+          },
+          "first_difference": {
+            "kind": "different_event",
+            "native_location": {
+              "seq": 269,
+              "game": 2,
+              "type": "boundary",
+              "seat": 2,
+              "turn": 4,
+              "phase": "Stand",
+              "name": "start_turn"
+            },
+            "python_location": {
+              "turn": 3,
+              "phase": "Encore"
+            },
+            "expected": "decision",
+            "python_decision": "encore",
+            "python_seat": 1,
+            "python_prompt": "Pay three stock to encore"
+          }
+        }
+      ]
+    },
+    {
+      "tape": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-replay-expanded\\native_replay.jsonl",
+      "tape_sha256": "a96e4267c69f5792347672d087df4a30148770c09b14aa1ef4c43f9042795a0e",
+      "games": [
+        {
+          "game": 1,
+          "native_events": 143,
+          "native_decisions": 123,
+          "matched_decisions": {
+            "mulligan": 2,
+            "clock": 3,
+            "main_action": 12,
+            "climax_play": 3,
+            "attack_choice": 6,
+            "attack_mode": 3,
+            "yesno": 2,
+            "level": 1
+          },
+          "matched_boundaries": {
+            "start_turn": 3,
+            "recorded_forced_choices": 1
+          },
+          "first_difference": {
+            "kind": "decision_difference",
+            "native_location": {
+              "seq": 38,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 3,
+              "phase": "Attack",
+              "decision": "attack_choice"
+            },
+            "python_location": {
+              "turn": 3,
+              "phase": "Attack"
+            },
+            "python_decision": "yesno",
+            "python_seat": 1,
+            "python_prompt": "Pay 1?",
+            "python_cards": null,
+            "native_options": [
+              -5346
+            ],
+            "native_answer": [
+              -5346
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "tape": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-replay-paychoices\\native_replay.jsonl",
+      "tape_sha256": "a8fbe0f95d52686f443b8bc73e54be76b9aabfdee40a6a7c6ce5f887ec9a7db5",
+      "games": [
+        {
+          "game": 1,
+          "native_events": 239,
+          "native_decisions": 215,
+          "matched_decisions": {
+            "mulligan": 2,
+            "clock": 4,
+            "main_action": 18,
+            "attack_choice": 6,
+            "yesno": 1,
+            "climax_play": 2,
+            "attack_mode": 2,
+            "choose": 4,
+            "level": 1
+          },
+          "matched_boundaries": {
+            "start_turn": 4,
+            "stage_swap": 2,
+            "inferred_declined_encore": 1,
+            "shuffle": 3
+          },
+          "first_difference": {
+            "kind": "state_difference",
+            "native_location": {
+              "seq": 51,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 4,
+              "phase": "Main",
+              "decision": "main_action"
+            },
+            "python_location": {
+              "turn": 4,
+              "phase": "Main"
+            },
+            "field": "p2.hand",
+            "index": 3,
+            "native_size": 5,
+            "python_size": 4,
+            "native": [
+              {
+                "uid": -15164,
+                "id": "RZ/S55-E067"
+              },
+              {
+                "uid": -15752,
+                "id": "RZ/S46-E075"
+              }
+            ],
+            "python": [
+              {
+                "uid": -15752,
+                "id": "RZ/S46-E075"
+              }
+            ],
+            "native_options": [
+              {
+                "kind": "play_char",
+                "card": -14184,
+                "slot": "left",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -14184,
+                "slot": "mid",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -14184,
+                "slot": "right",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -14184,
+                "slot": "leftback",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -14184,
+                "slot": "rightback",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -16340,
+                "slot": "left",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -16340,
+                "slot": "mid",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -16340,
+                "slot": "right",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -16340,
+                "slot": "leftback",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -16340,
+                "slot": "rightback",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -15164,
+                "slot": "left",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -15164,
+                "slot": "mid",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -15164,
+                "slot": "right",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -15164,
+                "slot": "leftback",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -15164,
+                "slot": "rightback",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -15752,
+                "slot": "left",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -15752,
+                "slot": "mid",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -15752,
+                "slot": "right",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -15752,
+                "slot": "leftback",
+                "destination": null
+              },
+              {
+                "kind": "play_char",
+                "card": -15752,
+                "slot": "rightback",
+                "destination": null
+              },
+              {
+                "kind": "use_act",
+                "card": -11636,
+                "slot": "left",
+                "destination": null
+              },
+              {
+                "kind": "move",
+                "card": -11636,
+                "slot": "left",
+                "destination": "mid"
+              },
+              {
+                "kind": "move",
+                "card": -11636,
+                "slot": "left",
+                "destination": "right"
+              },
+              {
+                "kind": "move",
+                "card": -11636,
+                "slot": "left",
+                "destination": "leftback"
+              },
+              {
+                "kind": "move",
+                "card": -11636,
+                "slot": "left",
+                "destination": "rightback"
+              },
+              {
+                "kind": "move",
+                "card": -15360,
+                "slot": "mid",
+                "destination": "left"
+              },
+              {
+                "kind": "move",
+                "card": -15360,
+                "slot": "mid",
+                "destination": "right"
+              },
+              {
+                "kind": "move",
+                "card": -15360,
+                "slot": "mid",
+                "destination": "leftback"
+              },
+              {
+                "kind": "move",
+                "card": -15360,
+                "slot": "mid",
+                "destination": "rightback"
+              },
+              {
+                "kind": "move",
+                "card": -13400,
+                "slot": "leftback",
+                "destination": "left"
+              },
+              {
+                "kind": "move",
+                "card": -13400,
+                "slot": "leftback",
+                "destination": "mid"
+              },
+              {
+                "kind": "move",
+                "card": -13400,
+                "slot": "leftback",
+                "destination": "right"
+              },
+              {
+                "kind": "move",
+                "card": -13400,
+                "slot": "leftback",
+                "destination": "rightback"
+              },
+              {
+                "kind": "move",
+                "card": -13792,
+                "slot": "rightback",
+                "destination": "left"
+              },
+              {
+                "kind": "move",
+                "card": -13792,
+                "slot": "rightback",
+                "destination": "mid"
+              },
+              {
+                "kind": "move",
+                "card": -13792,
+                "slot": "rightback",
+                "destination": "right"
+              },
+              {
+                "kind": "move",
+                "card": -13792,
+                "slot": "rightback",
+                "destination": "leftback"
+              },
+              {
+                "kind": "pass",
+                "card": null,
+                "slot": null,
+                "destination": null
+              }
+            ],
+            "native_answer": {
+              "kind": "move",
+              "card": -11636,
+              "slot": "left",
+              "destination": "right"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "tape": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-replay-smoke\\native_replay.jsonl",
+      "tape_sha256": "fdc47d7d10272c198f2b291c8398e85c877202fe785d48e6667da16f5bdf4935",
+      "games": [
+        {
+          "game": 1,
+          "native_events": 205,
+          "native_decisions": 163,
+          "matched_decisions": {
+            "mulligan": 2,
+            "clock": 4,
+            "main_action": 12,
+            "climax_play": 2,
+            "attack_choice": 5,
+            "choose": 1,
+            "attack_mode": 2,
+            "yesno": 1
+          },
+          "matched_boundaries": {
+            "start_turn": 4,
+            "inferred_declined_encore": 1
+          },
+          "first_difference": {
+            "kind": "decision_difference",
+            "native_location": {
+              "seq": 35,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 4,
+              "phase": "Main",
+              "decision": "choose"
+            },
+            "python_location": {
+              "turn": 4,
+              "phase": "Main"
+            },
+            "python_decision": "yesno",
+            "python_seat": 1,
+            "python_prompt": "Pay 1 Clock?",
+            "python_cards": null,
+            "native_options": [
+              -3378,
+              -4556,
+              -2002,
+              -7312,
+              -4164,
+              -8494,
+              -7904,
+              -3574,
+              -5346,
+              -3770,
+              -6328,
+              -5542,
+              -9084
+            ],
+            "native_answer": [
+              -3770
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
