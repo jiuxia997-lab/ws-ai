@@ -102,6 +102,49 @@ class CheckpointSafetyTests(unittest.TestCase):
 
 
 class ReplaySafetyTests(unittest.TestCase):
+    def test_unlogged_stock_clock_cost_requires_exact_unique_state(self):
+        tape = self.tape("yesno", [False, True], True)
+        player = tape.gs.players[0]
+        for zone, name in ((player.stock, "stock"), (player.deck, "bottom"), (player.deck, "clock")):
+            tape.gs.move(tape.gs.spawn(Card(name), 0), zone)
+        original = tape.gs
+        tape.rows = [{"type": "decision", "decision": "choose", "seat": 1,
+                      "turn": 0, "phase": "Main", "seq": 1}]
+        def compare(row):
+            p = tape.gs.players[0]
+            if p.stock.size != 0 or p.clock.size != 1 or p.wr.size != 1:
+                tape.fail("state_difference", row)
+        tape.compare_state = compare
+        self.assertTrue(tape.answer({"t": "yesno", "p": 1, "meta": "Pay 1 Clock?"}))
+        self.assertIs(tape.gs, original)
+        self.assertEqual(player.stock.size, 1)
+        self.assertEqual(player.clock.size, 0)
+        self.assertEqual(tape.boundaries["inferred_unlogged_stock_clock_cost"], 1)
+        tape.compare_state = lambda row: tape.fail("state_difference", row)
+        with self.assertRaises(native_replay.Divergence):
+            tape.answer({"t": "yesno", "p": 1, "meta": "Pay 1 Clock?"})
+
+    def test_unlogged_stock_payment_needs_unique_post_trigger_state(self):
+        tape = self.tape("yesno", [False, True], True)
+        player = tape.gs.players[0]
+        for zone, name in ((player.stock, "stock"), (player.deck, "bottom"), (player.deck, "trigger")):
+            tape.gs.move(tape.gs.spawn(Card(name), 0), zone)
+        original = tape.gs
+        tape.rows = [{"type": "decision", "decision": "yesno", "seat": 1, "turn": 0,
+                      "phase": "Main", "options": [False, True], "answer": True,
+                      "detail": {"prompt": "抽1张卡?"}, "seq": 1}]
+        def compare(row):
+            if tape.gs.players[0].stock.size != 0 or tape.gs.trigger_zone.size != 1:
+                tape.fail("state_difference", row)
+        tape.compare_state = compare
+        self.assertTrue(tape.answer({"t": "yesno", "p": 1, "meta": "Pay 1?"}))
+        self.assertIs(tape.gs, original)
+        self.assertEqual(player.stock.size, 1)
+        self.assertEqual(tape.boundaries["inferred_unlogged_stock_cost"], 1)
+        tape.compare_state = lambda row: tape.fail("state_difference", row)
+        with self.assertRaises(native_replay.Divergence):
+            tape.answer({"t": "yesno", "p": 1, "meta": "Pay 1?"})
+
     def test_unlogged_discard_requires_unique_matching_zone_delta(self):
         tape = self.tape("yesno", [False, True], True)
         player = tape.gs.players[0]

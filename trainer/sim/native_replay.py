@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+from copy import deepcopy
 import json
 from hashlib import sha256
 from pathlib import Path
@@ -183,6 +184,60 @@ class Tape:
     def answer(self, req):
         kind = req["t"]
         self.skip_forced()
+        if (kind == "yesno" and req.get("meta", "").startswith("Pay ")
+                and self.cursor < len(self.rows) and self.rows[self.cursor]["type"] == "decision"):
+            row = self.rows[self.cursor]
+            prompt = (row.get("detail") or {}).get("prompt", "")
+            spec = req["meta"][4:].removesuffix("?")
+            parts = spec.split()
+            if (len(parts) == 2 and parts[0].isdecimal() and parts[1] == "Clock"
+                    and row.get("decision") == "choose"):
+                original = self.gs
+                matches = []
+                try:
+                    for paid in (False, True):
+                        self.gs = deepcopy(original)
+                        player = self.gs.players[req["p"] - 1]
+                        count = int(parts[0]) if paid else 0
+                        if player.stock.size < count or (paid and (player.deck.size <= 1 or player.clock.size >= 6)):
+                            continue
+                        for _ in range(count):
+                            self.gs.move(player.stock.top, player.wr, face_up=True)
+                        if paid:
+                            self.gs.move(player.deck.top, player.clock, face_up=True)
+                        try:
+                            self.compare_state(row)
+                        except Divergence:
+                            continue
+                        matches.append(paid)
+                finally:
+                    self.gs = original
+                if len(matches) == 1:
+                    self.boundaries["inferred_unlogged_stock_clock_cost"] += 1
+                    return matches[0]
+            if spec.isdecimal() and ("抽1张卡" in prompt or "draw a card" in prompt.lower()):
+                original = self.gs
+                matches = []
+                try:
+                    for paid in (False, True):
+                        self.gs = deepcopy(original)
+                        player = self.gs.players[req["p"] - 1]
+                        count = int(spec) if paid else 0
+                        if player.stock.size < count or player.deck.size <= 1:
+                            continue
+                        for _ in range(count):
+                            self.gs.move(player.stock.top, player.wr, face_up=True)
+                        self.gs.move(player.deck.top, self.gs.trigger_zone)
+                        try:
+                            self.compare_state(row)
+                        except Divergence:
+                            continue
+                        matches.append(paid)
+                finally:
+                    self.gs = original
+                if len(matches) == 1:
+                    self.boundaries["inferred_unlogged_stock_cost"] += 1
+                    return matches[0]
         if (kind == "choose" and req.get("meta") == "Discard" and req.get("amt") == 1
                 and not req.get("opt") and self.cursor < len(self.rows)
                 and self.rows[self.cursor]["type"] in ("decision", "boundary", "winner")
@@ -355,7 +410,8 @@ def main():
                      "games": [compare_game(db, game, rows) for game, rows in read_tape(path, raw).items()]})
     games = [game for run in runs for game in run["games"]]
     matched = sum(sum(game["matched_decisions"].values()) for game in games)
-    inferred_keys = ("inferred_unlogged_discards", "inferred_declined_encore")
+    inferred_keys = ("inferred_unlogged_discards", "inferred_declined_encore", "inferred_unlogged_stock_cost",
+                     "inferred_unlogged_stock_clock_cost")
     complete = sum(game["first_difference"] is None and not any(
         game["matched_boundaries"].get(key, 0) for key in inferred_keys) for game in games)
     reconciled = sum(game["first_difference"] is None and any(
