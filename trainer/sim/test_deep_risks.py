@@ -202,6 +202,7 @@ class ReplaySafetyTests(unittest.TestCase):
         tape.rows = [{"type": "decision", "decision": kind, "seat": 1, "turn": 0,
                       "phase": "Main", "seq": 1, "options": options, "answer": answer}]
         tape.cursor = 0
+        tape.pending_main_play = None
         tape.matched = Counter()
         tape.boundaries = Counter()
         tape.compare_state = lambda row: None
@@ -266,7 +267,7 @@ class ResumeIntegrationTests(unittest.TestCase):
             initial, whole, split = (root / name for name in ("initial.pt", "whole.pt", "split.pt"))
             torch.manual_seed(7)
             torch.save({"arena_version": 1, "deck_signature": "init-only",
-                        "model": arena.ArenaNet().state_dict()}, initial)
+                        "model": arena.ArenaNet(action_encoding=arena.LEGACY_ACTION_ENCODING).state_dict()}, initial)
             command = [sys.executable, "-B", "-X", "utf8", str(arena.SIM / "arena.py"),
                        "--game-root", str(GAME_ROOT), "--deck", "bd2", "--seed", "7",
                        "--batch-games", "2", "--warmup-games", "0", "--eval-every", "8", "--eval-pairs", "1"]

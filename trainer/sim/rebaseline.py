@@ -59,7 +59,8 @@ def main():
             signatures = [(name, arena.deck_fingerprint(db, deck)) for name, deck in decks.items()]
             legacy = signatures[0][1] if len(signatures) == 1 else sha256(repr(signatures).encode("utf-8")).hexdigest()
             semantics = arena.effect_fingerprint(db, decks)
-            model = arena.ArenaNet(checkpoint.get("card_vocab", []))
+            model = arena.ArenaNet(checkpoint.get("card_vocab", []),
+                                   action_encoding=arena.checkpoint_action_encoding(checkpoint))
             model.load_state_dict(checkpoint["model"])
             model.eval()
             entry = {"checkpoint": str(path.resolve()), "checkpoint_sha256": file_hash(path),
