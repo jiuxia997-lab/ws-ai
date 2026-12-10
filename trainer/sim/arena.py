@@ -137,22 +137,32 @@ def observe(eng, req, actions, *, action_encoding=ACTION_ENCODING_VERSION):
     p, opp = eng.gs.players[seat], eng.gs.players[1 - seat]
     me, known_me = public_snapshot(p, own=True)
     op, known_op = public_snapshot(opp, own=False)
+    colors = [{c.card.color[:1] for c in player.clock.cards + player.level_zone.cards}
+              for player in (p, opp)]
+    facing = [opp.facing(slot) for slot in STAGE_ORDER]
+    return encode_decision(req, actions, me, op, own_turn=eng.gs.turn == seat,
+                           first_turn=eng.gs.turn_no == 1, known=(known_me, known_op),
+                           colors=colors, facing=[(c.level(), c.power()) if c else None for c in facing],
+                           action_encoding=action_encoding)
+
+
+def encode_decision(req, actions, me, op, *, own_turn, first_turn, known, colors, facing,
+                    action_encoding=ACTION_ENCODING_VERSION):
+    """Encode a seat-relative public frame from either environment."""
     state = features.state_features(dict(req, p=1, me=me, op=op))
     state += [float(req["t"] == kind) for kind in DECISIONS]
-    state += [float(eng.gs.turn == seat), float(eng.gs.turn_no == 1),
-              min(known_me, 8) / 8, min(known_op, 8) / 8]
-    for player in (p, opp):
-        active = {c.card.color[:1] for c in player.clock.cards + player.level_zone.cards}
+    state += [float(own_turn), float(first_turn), *(min(count, 8) / 8 for count in known)]
+    for active in colors:
         state += [float(color in active) for color in "YGRB"]
+    slots = dict(zip(STAGE_ORDER, zip(me["stage"], facing, strict=True), strict=True))
     candidates = []
     for action in actions:
         vector = features.card_features(action.card) if action.card else [0.0] * features.CARD_DIM
         extras = [float(action.skip)] + [float(action.slot == slot) for slot in STAGE_ORDER]
-        facing = opp.facing(action.slot) if action.slot else None
-        occupied = action.slot in p.stage and p.stage[action.slot].size > 0
-        extras += [float(occupied), float(facing is not None),
-                   max(0, facing.level()) / 4 if facing else 0.0,
-                   min(facing.power(), 16000) / 16000 if facing else 0.0]
+        occupant, defender = slots.get(action.slot, ("", None))
+        extras += [float(bool(occupant)), float(defender is not None),
+                   max(0, defender[0]) / 4 if defender else 0.0,
+                   min(defender[1], 16000) / 16000 if defender else 0.0]
         if action_encoding == ACTION_ENCODING_VERSION:
             extras += [float(action.destination == slot) for slot in STAGE_ORDER]
             extras += [float(action.kind == kind) for kind in MAIN_ACTION_KINDS]
@@ -254,11 +264,12 @@ class ArenaDriver:
 
 def rollout(db, deck, seed, seat, learner, opponent, *, record=False, greedy=False,
             model_decisions=None, main_acts=True, act_stats=None, opponent_deck=None,
-            rule_audit=None, record_lookup=None, action_encoding=ACTION_ENCODING_VERSION):
+            rule_audit=None, record_lookup=None, action_encoding=ACTION_ENCODING_VERSION,
+            stage_moves=False):
     other_deck = deck if opponent_deck is None else opponent_deck
     seat_decks = (deck, other_deck) if seat == 1 else (other_deck, deck)
     gs = GameState(db, seat_decks, seed=seed)
-    eng = Engine(gs, None, seed=seed, main_acts=main_acts)
+    eng = Engine(gs, None, seed=seed, main_acts=main_acts, stage_moves=stage_moves)
     eng.rule_audit = rule_audit
     rng = torch.Generator().manual_seed(seed)
     left = ArenaDriver(eng, learner, rng, record=record, greedy=greedy,
@@ -434,12 +445,13 @@ def update(model, optimizer, episodes, imitation, entropy_coef):
 
 
 def evaluate(db, deck, model, opponent, seed, pairs, *, model_decisions=None,
-             main_acts=True, parallel=None, audit_rules=False):
+             main_acts=True, parallel=None, audit_rules=False, stage_moves=False):
     decks = deck if isinstance(deck, dict) else {DECK_NAME: deck}
     matchups = list(product(decks, repeat=2))
     jobs = [RolloutJob(seed + i, seat, own, other)
             for own, other in matchups for i in range(pairs) for seat in (1, 2)]
-    options = {"greedy": True, "model_decisions": model_decisions, "main_acts": main_acts}
+    options = {"greedy": True, "model_decisions": model_decisions, "main_acts": main_acts,
+               "stage_moves": stage_moves}
     rule_audit = Counter() if audit_rules else None
     if parallel is None:
         act_stats = new_act_stats()
@@ -470,6 +482,7 @@ def evaluate(db, deck, model, opponent, seed, pairs, *, model_decisions=None,
     report["main_acts"] = act_stats
     report["decision_protocol_version"] = DECISION_PROTOCOL_VERSION
     report["action_encoding_version"] = model.action_encoding if model is not None else None
+    report["stage_moves"] = stage_moves
     if len(decks) > 1:
         report["matchups"] = list(breakdown.values())
     if rule_audit is not None:
@@ -661,6 +674,8 @@ def main():
                     help="add a learned candidate-card embedding when starting a new training run")
     ap.add_argument("--eval-live-decisions", action="store_true",
                     help="evaluate Arena on the six live decision types and use the simulator heuristic for the rest")
+    ap.add_argument("--eval-stage-moves", action="store_true",
+                    help="include Python stage moves when comparing encoding v2 checkpoints")
     ap.add_argument("--eval-disable-main-acts", action="store_true",
                     help="evaluate without the two Emilia main-phase ACTs for a paired comparison")
     ap.add_argument("--audit-rules", action="store_true", help="report unsupported rule paths encountered in evaluation")
@@ -688,7 +703,8 @@ def main():
         ap.error("require 0 <= warmup <= games, a nonnegative seed and entropy, and positive lr")
     if args.opponent and not args.evaluate:
         ap.error("--opponent is used with --evaluate")
-    if (args.eval_live_decisions or args.eval_disable_main_acts or args.eval_warmup_pairs) and not args.evaluate:
+    if (args.eval_live_decisions or args.eval_disable_main_acts or args.eval_warmup_pairs
+            or args.eval_stage_moves) and not args.evaluate:
         ap.error("evaluation options require --evaluate")
     if args.card_id_embedding and (args.resume or args.evaluate):
         ap.error("the checkpoint defines the model architecture during evaluation and resume")
@@ -761,8 +777,12 @@ def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel
                                 action_encoding=checkpoint_action_encoding(opponent_checkpoint))
             opponent.load_state_dict(opponent_checkpoint["model"])
         model_decisions = LIVE_DECISIONS if args.eval_live_decisions else None
+        if args.eval_stage_moves and any(net.action_encoding != ACTION_ENCODING_VERSION
+                                         for net in (model, opponent) if net is not None):
+            raise ValueError("--eval-stage-moves requires action encoding v2 for both models")
         options = {"model_decisions": model_decisions, "main_acts": not args.eval_disable_main_acts,
-                   "parallel": parallel, "audit_rules": args.audit_rules or len(decks) > 1}
+                   "parallel": parallel, "audit_rules": args.audit_rules or len(decks) > 1,
+                   "stage_moves": args.eval_stage_moves}
         if args.eval_warmup_pairs:
             evaluate(db, decks, model, opponent, 2_000_000_000 + args.seed, args.eval_warmup_pairs, **options)
         start = time.perf_counter()
@@ -778,6 +798,9 @@ def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel
             }
         checkpoint_engine = checkpoint.get("engine_signature")
         print(json.dumps(result | {"deck_pool": list(decks), "training_pool_matches": signature == checkpoint["deck_signature"],
+                                  "checkpoint_sha256": sha256(args.evaluate.read_bytes()).hexdigest(),
+                                  "opponent_kind": "arena_checkpoint" if opponent is not None else "python_heuristic",
+                                  "live_decisions_only": args.eval_live_decisions,
                                   "effect_signature_version": EFFECT_SIGNATURE_VERSION,
                                   "effect_signature": effect_signature,
                                   "training_effect_matches": effect_signature_matches(checkpoint, effect_signature),
