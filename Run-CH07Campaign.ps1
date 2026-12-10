@@ -66,25 +66,38 @@ function Write-ProgressRow([hashtable]$Row) {
 }
 
 function Invoke-PythonLog([string]$Path, [object[]]$Arguments) {
-    & $pythonExe '-B' '-X' 'utf8' @Arguments 2> "$Path.stderr" |
-        Set-Content -LiteralPath $Path -Encoding utf8
-    if ($LASTEXITCODE -ne 0) { throw "Python failed with exit code $LASTEXITCODE. See $Path.stderr" }
+    $quoted = foreach ($value in (@('-B', '-X', 'utf8') + $Arguments)) {
+        $escaped = [regex]::Replace([string]$value, '(\\*)"', '$1$1\"')
+        $escaped = [regex]::Replace($escaped, '(\\+)$', '$1$1')
+        '"' + $escaped + '"'
+    }
+    $process = Start-Process -FilePath $pythonExe -ArgumentList ($quoted -join ' ') -WindowStyle Hidden `
+        -RedirectStandardOutput $Path -RedirectStandardError "$Path.stderr" -Wait -PassThru
+    $exitCode = $process.ExitCode
+    $process.Dispose()
+    if ($exitCode -ne 0) { throw "Python failed with exit code $exitCode. See $Path.stderr" }
 }
 
 function Read-Evaluation([string]$Path) {
-    $result = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    $result = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($result.games -le 0 -or $result.timeouts -ne 0 -or $result.matchups.Count -ne 16 -or
         ($result.first_seat_wins + $result.second_seat_wins) -ne $result.games) {
         throw "Evaluation failed its completion and accounting checks. See $Path"
+    }
+    if ($result.PSObject.Properties.Name -notcontains 'rule_gaps' -or
+        $result.PSObject.Properties.Name -notcontains 'unexpanded_card_macros' -or
+        @($result.rule_gaps.PSObject.Properties).Count -gt 0 -or
+        @($result.unexpanded_card_macros.PSObject.Properties).Count -gt 0) {
+        throw "Evaluation has missing or nonempty rule audits. See $Path"
     }
     return $result
 }
 
 try {
     Write-ProgressRow @{ phase = 'validation_started'; directory = $run }
-    foreach ($test in 'test_engine.py', 'test_level_selection.py', 'test_arena.py', 'test_recovery.py', 'test_startup.py') {
+    foreach ($test in 'test_engine.py', 'test_level_selection.py', 'test_arena.py', 'test_recovery.py', 'test_startup.py', 'test_deep_risks.py') {
         $arguments = @(Join-Path $snapshot "trainer/sim/$test")
-        if ($test -in @('test_engine.py', 'test_recovery.py')) { $arguments += @('--game-root', $game) }
+        if ($test -in @('test_engine.py', 'test_recovery.py', 'test_deep_risks.py')) { $arguments += @('--game-root', $game) }
         Invoke-PythonLog (Join-Path $run "$test.log") $arguments
     }
     $baselinePath = Join-Path $run 'initial-vs-heuristic.json'
@@ -105,7 +118,7 @@ try {
             Invoke-PythonLog $trainPath (@($arena) + $common + @($mode, $previous, '--out', $model,
                 '--seed', $seed, '--games', $target, '--warmup-games', 0, '--batch-games', 32,
                 '--eval-every', 2048, '--eval-pairs', 2) + $decks)
-            $training = @(Get-Content -LiteralPath $trainPath | ForEach-Object { $_ | ConvertFrom-Json })
+            $training = @(Get-Content -LiteralPath $trainPath -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json })
             $batches = @($training | Where-Object phase -EQ 'selfplay')
             if (!$batches.Count -or $batches[-1].games -ne $target -or
                 ($batches.timeouts | Measure-Object -Sum).Sum -or !(Test-Path -LiteralPath $model)) {
