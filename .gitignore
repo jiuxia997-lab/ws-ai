@@ -9,6 +9,7 @@ logs/
 *.log
 *.tmp
 *.pstats
+*.pt.lock
 .tools/
 train_client*/
 Weiss Schwarz_Data/

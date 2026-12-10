@@ -11,6 +11,7 @@ import time
 import zlib
 from collections import Counter, deque
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 from itertools import product, repeat
@@ -409,8 +410,23 @@ def evaluate(db, deck, model, opponent, seed, pairs, *, model_decisions=None,
 
 def load_checkpoint(path, deck_signature=None):
     data = torch.load(path, map_location="cpu", weights_only=True)
+    if not isinstance(data, dict):
+        raise ValueError("checkpoint must be a dictionary")
     if data.get("arena_version") not in (FORMAT_VERSION, CARD_ID_FORMAT_VERSION):
         raise ValueError("checkpoint format is not compatible with this arena")
+    if not isinstance(data.get("deck_signature"), str) or not data["deck_signature"]:
+        raise ValueError("checkpoint requires a deck signature")
+    weights = data.get("model")
+    if not isinstance(weights, dict) or not weights:
+        raise ValueError("checkpoint requires model weights")
+    if any(not isinstance(key, str) or not isinstance(value, torch.Tensor)
+           or not torch.isfinite(value).all().item() for key, value in weights.items()):
+        raise ValueError("checkpoint model weights must be finite tensors")
+    pool = data.get("deck_pool", [DECK_NAME])
+    if not isinstance(pool, list) or not pool or any(not isinstance(name, str) or not name for name in pool):
+        raise ValueError("checkpoint requires a nonempty list of deck selectors")
+    if len(set(pool)) != len(pool):
+        raise ValueError("checkpoint has duplicate deck selectors")
     if data["arena_version"] == CARD_ID_FORMAT_VERSION:
         vocab = data.get("card_vocab")
         if not isinstance(vocab, list) or not vocab or any(not isinstance(cid, str) or not cid for cid in vocab):
@@ -420,6 +436,54 @@ def load_checkpoint(path, deck_signature=None):
     if deck_signature is not None and data["deck_signature"] != deck_signature:
         raise ValueError("checkpoint was produced with different deck or card data")
     return data
+
+
+TRAINING_CONFIG_VERSION = 1
+RESUME_PARAMETERS = ("batch_games", "eval_every", "warmup_games", "entropy")
+
+
+def training_config(args):
+    return {key: getattr(args, key) for key in (*RESUME_PARAMETERS, "lr")}
+
+
+def validate_resume(checkpoint, args):
+    if checkpoint.get("training_config_version") != TRAINING_CONFIG_VERSION:
+        raise ValueError("--resume requires a versioned training configuration; use --init for legacy checkpoints")
+    old = checkpoint.get("training_config")
+    if not isinstance(old, dict):
+        raise ValueError("checkpoint training configuration is missing")
+    changed = [key for key in RESUME_PARAMETERS if old.get(key) != getattr(args, key)]
+    if changed:
+        raise ValueError("--resume requires unchanged training parameters: " + ", ".join(changed)
+                         + "; use the saved settings or --init")
+    if (type(checkpoint.get("games")) is not int or checkpoint["games"] < 0
+            or type(checkpoint.get("seed")) is not int or checkpoint["seed"] != args.seed
+            or checkpoint["games"] >= args.games):
+        raise ValueError("resume requires the same --seed and a larger --games total")
+    if not isinstance(checkpoint.get("optimizer"), dict) or not isinstance(checkpoint.get("league"), list):
+        raise ValueError("resume requires optimizer and league state")
+    if checkpoint.get("resume_safe_boundary") is not True:
+        raise ValueError("checkpoint stopped within a partial training batch; use --init for a new schedule")
+
+
+@contextmanager
+def training_output(path, resume=None):
+    path = path.resolve()
+    same_resume = resume is not None and path == resume.resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = path.with_name(path.name + ".lock")
+    try:
+        descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError as exc:
+        raise ValueError(f"training output is locked: {lock}; verify the owning process before removing a stale lock") from exc
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump({"pid": os.getpid(), "output": str(path)}, stream)
+        if path.exists() and not same_resume:
+            raise ValueError(f"training output already exists: {path}; choose a new --out or resume that checkpoint")
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
 
 
 def save_checkpoint(path, data):
@@ -561,22 +625,31 @@ def main():
         ap.error("--resume requires matching versioned effect metadata; use --init to rebaseline legacy weights")
     if args.resume and signature != checkpoint["deck_signature"]:
         ap.error("--resume requires the original deck pool and card data; use --init to start training with a new pool")
-    if args.resume and checkpoint.get("engine_signature", engine_signature) != engine_signature:
+    if args.resume and checkpoint.get("engine_signature") != engine_signature:
         ap.error("--resume requires the original engine source; use --init after changing engine rules")
     if args.evaluate and not args.deck and signature != checkpoint["deck_signature"]:
         ap.error("checkpoint card data differs; pass --deck explicitly to evaluate a different pool")
-    if args.resume and (checkpoint["seed"] != args.seed or checkpoint["games"] >= args.games):
-        ap.error("resume requires the same --seed and a larger --games total")
+    if args.resume:
+        try:
+            validate_resume(checkpoint, args)
+        except ValueError as exc:
+            ap.error(str(exc))
     if args.out is None:
         filename = ("arena_card_ids.pt" if args.card_id_embedding else
                     "arena_transfer.pt" if args.init else
                     "arena_multi.pt" if len(decks) > 1 else "emilia_arena.pt")
-        args.out = SIM.parent / "models" / filename
+        args.out = args.resume if args.resume else SIM.parent / "models" / filename
     if args.init and args.out.resolve() == args.init.resolve():
         ap.error("--out must differ from --init so the source checkpoint is preserved")
     parallel = RolloutPool(args.workers, db, decks) if args.workers > 1 else None
     try:
-        run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel)
+        if args.evaluate:
+            run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel)
+        else:
+            with training_output(args.out, args.resume):
+                run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel)
+    except ValueError as exc:
+        ap.error(str(exc))
     finally:
         if parallel is not None:
             parallel.close()
@@ -633,6 +706,7 @@ def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
     league = deque(maxlen=4)
     done = 0
+    resume_safe_boundary = True
     if args.resume:
         done = checkpoint["games"]
         optimizer.load_state_dict(checkpoint["optimizer"])
@@ -648,6 +722,9 @@ def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel
                           audit_rules=args.audit_rules or len(decks) > 1)
         print(json.dumps({"evaluation": done, "engine_signature": engine_signature, **result}), flush=True)
         save_checkpoint(args.out, {
+            "training_config_version": TRAINING_CONFIG_VERSION,
+            "training_config": training_config(args),
+            "resume_safe_boundary": resume_safe_boundary,
             "effect_signature_version": EFFECT_SIGNATURE_VERSION,
             "effect_signature": effect_signature,
             "arena_version": CARD_ID_FORMAT_VERSION if vocab else FORMAT_VERSION,
@@ -661,9 +738,11 @@ def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel
     matchups = list(product(decks, repeat=2))
     while done < args.games:
         imitation = done < args.warmup_games
-        end = min(args.games, done + args.batch_games, boundary)
+        scheduled_end = min(done + args.batch_games, boundary)
         if imitation:
-            end = min(end, args.warmup_games)
+            scheduled_end = min(scheduled_end, args.warmup_games)
+        end = min(args.games, scheduled_end)
+        resume_safe_boundary = end == scheduled_end
         if not imitation and not league:
             snapshot = ArenaNet(vocab)
             snapshot.load_state_dict(model.state_dict())
@@ -693,7 +772,7 @@ def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel
                           "rollout_games_per_second": round(len(jobs) / rollout_elapsed, 2),
                           "training_games_per_second": round(len(jobs) / batch_elapsed, 2)}), flush=True)
         if done == boundary or done == args.games:
-            if not imitation:
+            if not imitation and done == boundary:
                 snapshot = ArenaNet(vocab)
                 snapshot.load_state_dict(model.state_dict())
                 league.append(snapshot)
