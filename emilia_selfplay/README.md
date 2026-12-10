@@ -1,5 +1,7 @@
 # emilia_selfplay — 另一位 AI 的 CH-0.7 自对弈工作区快照
 
+> 2026-12-10 迁移说明：本目录继续保留历史快照。当前开发入口是仓库根目录下的 `trainer/sim/`，原 `EmiliaSelfPlay` 路径已联接到仓库根目录。以下路径和数字记录快照时的状态，迁移验证见 `../MIGRATION.md`。
+
 ## 这是什么
 
 本目录是 **2026-12-09 从 `D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay` 原样复制的快照**。

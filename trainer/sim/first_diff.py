@@ -293,7 +293,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game-root", type=Path, required=True)
     parser.add_argument("--viewer-root", type=Path,
-                        default=Path(__file__).resolve().parents[3] / "EmiliaViewer")
+                        default=Path(r"D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaViewer"))
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     try:
