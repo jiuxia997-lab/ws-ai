@@ -1,0 +1,469 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using HarmonyLib;
+
+namespace WsTrain
+{
+    internal static class NativeSession
+    {
+        public static readonly string Id = Guid.NewGuid().ToString("N");
+        private static int nextDecision;
+        private static readonly string Trace = Path.Combine(BepInEx.Paths.GameRootPath, "native_policy.jsonl");
+
+        public static int NextDecision() => ++nextDecision;
+
+        public static void Write(string json) => File.AppendAllText(Trace, json + Environment.NewLine);
+
+        private static string Event(string kind, int episode) =>
+            "{\"event\":\"" + kind + "\",\"session\":\"" + Id + "\",\"episode\":" + episode;
+
+        public static void Reset(int episode) => Write(Event("reset", episode) + "}");
+
+        public static void Finish(int episode, string winner) =>
+            Write(Event("terminal", episode) + ",\"winner\":\"" + winner + "\"}");
+
+        public static void Fallback(int episode, int seat, string kind, string reason, int decision = 0) =>
+            Write(Event("fallback", episode) + ",\"seat\":" + seat + ",\"kind\":\"" +
+                kind + "\",\"reason\":\"" + reason + "\",\"decision\":" + decision + "}");
+
+        public static void LegacyFallback(int episode, string json)
+        {
+            // Only persist the decision type and seat from legacy requests.
+            var match = System.Text.RegularExpressions.Regex.Match(json, "^\\{\"t\":\"([a-z_]+)\",\"p\":([12])");
+            if (match.Success)
+                Fallback(episode, int.Parse(match.Groups[2].Value), match.Groups[1].Value, "teacher_unsupported");
+        }
+
+        public static void Receipt(NativeDecision decision, NativeAction actual)
+        {
+            decision.Confirmed = true;
+            Write(Event("execution", decision.Episode) + ",\"seat\":" + decision.Seat +
+                ",\"decision\":" + decision.Id + ",\"index\":" + decision.Index +
+                ",\"source\":\"" + decision.Source + "\",\"action\":" + actual.Json() + "}");
+        }
+    }
+
+    internal sealed class NativeAction
+    {
+        public string Kind;
+        public DeckCard Card;
+        public CardZone MoveTo;
+        public DeckCard Target;
+        public int Slot = -1;
+        public int Destination = -1;
+        public string Source;
+        public bool Skip;
+
+        private static string Key(DeckCard card) =>
+            card == null ? "null" : card.cardInstanceID.ToString(CultureInfo.InvariantCulture);
+
+        // For an execution receipt, use the action identity captured before the coroutine.
+        private string json;
+        public string Json()
+        {
+            if (json != null) return json;
+            json = "{\"kind\":\"" + Kind + "\",\"instance\":" + Key(Card) +
+                ",\"source\":" + (Source == null ? "null" : "\"" + Source + "\"") +
+                ",\"slot\":" + Slot + ",\"destination\":" + Destination +
+                ",\"ability\":null" +
+                ",\"target\":" + Key(Target) + ",\"amount\":" + (Skip ? 0 : 1) +
+                ",\"skip\":" + (Skip ? "true" : "false") + "}";
+            return json;
+        }
+    }
+
+    internal sealed class NativeDecision
+    {
+        public int Episode;
+        public int Seat;
+        public int Id;
+        public int Index;
+        public string Source;
+        public NativeAction Action;
+        public bool Confirmed;
+    }
+
+    public partial class RemoteAI
+    {
+        private static readonly string[] NativeSlots = { "left", "mid", "right", "leftback", "rightback" };
+        private int Seat => player.isPlayer2 ? 2 : 1;
+
+        private NativeDecision Decide(string kind, List<NativeAction> actions, bool optional, int amount)
+        {
+            var decision = new NativeDecision { Episode = Plugin.GameCount + 1, Seat = Seat,
+                Id = NativeSession.NextDecision(), Index = -1 };
+            _sb.Length = 0;
+            _sb.Append("{\"event\":\"decision\",\"protocol\":1,\"encoding\":2,\"session\":\"")
+                .Append(NativeSession.Id).Append("\",\"episode\":").Append(decision.Episode)
+                .Append(",\"decision\":").Append(decision.Id).Append(",\"p\":").Append(Seat)
+                .Append(",\"turn\":").Append(player.game.turnCounter)
+                .Append(",\"t\":\"").Append(kind).Append("\",\"amt\":").Append(amount)
+                .Append(",\"opt\":").Append(optional ? 1 : 0)
+                .Append(",\"scope\":\"native_rule_candidates\",\"teacher_candidates\":null,\"actions\":[");
+            for (int i = 0; i < actions.Count; i++)
+            {
+                if (i != 0) _sb.Append(',');
+                _sb.Append(actions[i].Json());
+            }
+            _sb.Append("],\"cards\":[");
+            for (int i = 0; i < actions.Count; i++)
+            {
+                if (i != 0) _sb.Append(',');
+                var candidate = actions[i].Card ?? (actions[i].Skip ? null : actions[i].Target);
+                if (candidate == null) _sb.Append("null");
+                else CardJson(candidate, i);
+            }
+            _sb.Append("],");
+            ZonesJson(player);
+            _sb.Append(',');
+            ArenaJson(null, null);
+            _sb.Append('}');
+            var frame = _sb.ToString();
+            NativeSession.Write(frame);
+            var reply = Bridge.Ask(frame);
+            var expected = "pick " + NativeSession.Id + " " + decision.Episode + " " + decision.Id + " ";
+            if (reply == null || !reply.StartsWith(expected, StringComparison.Ordinal)
+                || !int.TryParse(reply.Substring(expected.Length), out var index)
+                || index < 0 || index >= actions.Count || (actions.Count == 1 && index != 0))
+            {
+                NativeSession.Fallback(decision.Episode, Seat, kind, "bridge_or_reply", decision.Id);
+                return null;
+            }
+            decision.Index = index;
+            decision.Action = actions[index];
+            decision.Source = actions.Count == 1 ? "forced" : "model";
+            return decision;
+        }
+
+        private static NativeAction Skip(string kind = "skip") => new NativeAction { Kind = kind, Skip = true };
+
+        private void Unsupported(string kind, string reason) =>
+            NativeSession.Fallback(Plugin.GameCount + 1, Seat, kind, reason);
+
+        private DeckCard SemanticCardChoice(string kind, List<DeckCard> options, bool optional,
+                                           Func<DeckCard> teacher)
+        {
+            var actions = options.Select(card => new NativeAction {
+                Kind = kind, Target = card, Source = kind == "clock" ? "hand" : "clock"
+            }).ToList();
+            if (optional) actions.Add(Skip());
+            if (actions.Count == 0)
+            {
+                Unsupported(kind, "empty_mandatory");
+                return teacher();
+            }
+            var decision = Decide(kind, actions, optional, 1);
+            if (decision == null) return teacher();
+            if (decision.Action.Skip)
+            {
+                NativeSession.Receipt(decision, decision.Action);
+                return null;
+            }
+            NativeExecution.ExpectMove(decision, kind == "clock" ? player.clock : player.levelZone);
+            return decision.Action.Target;
+        }
+
+        private List<NativeAction> MainActions()
+        {
+            var actions = new List<NativeAction>();
+            var slots = Slots(player);
+            var visible = player.hand.GetContents().Concat(player.GetCardsInLocation(GameLocation.Stage))
+                .Concat(player.clock.GetContents()).Concat(player.levelZone.GetContents())
+                .Concat(player.waitingRoom.GetContents()).Concat(player.memory.GetContents().Where(c => c.faceUp));
+            foreach (var card in visible.Distinct())
+            {
+                int slot = Array.IndexOf(slots, card.location);
+                foreach (var action in card.GetActionList(false, player))
+                {
+                    switch (action.actionType)
+                    {
+                        case CardActionType.Search:
+                            continue;
+                        case CardActionType.PlayFromHand:
+                            foreach (var zone in player.GetStageSlots(false, true, true, true))
+                            {
+                                int destination = Array.IndexOf(slots, zone);
+                                actions.Add(new NativeAction { Kind = "play_char", Card = card, Source = "hand",
+                                    Slot = destination, Destination = destination, MoveTo = zone });
+                            }
+                            break;
+                        case CardActionType.PlayEvent:
+                            if (card.location != player.hand) return null;
+                            if (!actions.Any(a => a.Kind == "play_event" && a.Card == card))
+                                actions.Add(new NativeAction { Kind = "play_event", Card = card, Source = "hand" });
+                            break;
+                        case CardActionType.MoveCard:
+                            if (slot < 0) return null;
+                            foreach (var zone in player.GetStageSlots(false, true, true, false))
+                            {
+                                int destination = Array.IndexOf(slots, zone);
+                                if (destination == slot) continue;
+                                actions.Add(new NativeAction { Kind = "move", Card = card, Slot = slot,
+                                    Source = NativeSlots[slot], Destination = destination, MoveTo = zone });
+                            }
+                            break;
+                        // ACT numbers in C# and Python block indices are not interchangeable.
+                        // HandAction and other unmapped commands also delegate the entire frame.
+                        default:
+                            return null;
+                    }
+                }
+            }
+            actions.Add(Skip("pass"));
+            return actions;
+        }
+
+        private IEnumerator SemanticMain()
+        {
+            for (int step = 0; step < 60 && !player.game.gameEnded; step++)
+            {
+                var actions = MainActions();
+                if (actions == null || PlayToSlot == null)
+                {
+                    Unsupported("main_action", "teacher_unrepresented_native_action");
+                    yield return base.AIMainPhase();
+                    yield break;
+                }
+                var decision = Decide("main_action", actions, true, 0);
+                if (decision == null)
+                {
+                    yield return base.AIMainPhase();
+                    yield break;
+                }
+                var action = decision.Action;
+                if (action.Skip)
+                {
+                    NativeSession.Receipt(decision, action);
+                    yield break;
+                }
+                if (action.Kind == "move")
+                {
+                    yield return StartCoroutine(CardZone.SwapContents(action.Card.location, action.MoveTo));
+                    player.game.UpdateStageStats();
+                    if (action.MoveTo.topCard == action.Card) NativeSession.Receipt(decision, action);
+                    else Unsupported("main_action", "execution_mismatch");
+                }
+                else
+                {
+                    NativeExecution.ExpectMove(decision, action.Kind == "play_char" ? action.MoveTo : player.eventResolution);
+                    if (action.Kind == "play_char")
+                        yield return StartCoroutine((IEnumerator)PlayToSlot.Invoke(this,
+                            new object[] { action.Card, action.MoveTo, false }));
+                    else
+                        yield return StartCoroutine(player.PlayEvent(action.Card));
+                    if (!decision.Confirmed)
+                    {
+                        NativeExecution.CancelMove(decision);
+                        NativeSession.Fallback(decision.Episode, Seat, "main_action", "execution_unverified", decision.Id);
+                        yield break;
+                    }
+                }
+            }
+            if (!player.game.gameEnded)
+            {
+                Unsupported("main_action", "action_limit");
+                yield return base.AIMainPhase();
+            }
+        }
+
+        private IEnumerator SemanticClimax()
+        {
+            var actions = player.hand.GetContents()
+                .Where(c => c.IsClimax() && c.GetActionList(false, player).Any(a => a.actionType == CardActionType.PlayClimax))
+                .Select(c => new NativeAction { Kind = "climax_play", Target = c, Source = "hand" }).ToList();
+            actions.Add(Skip());
+            var decision = Decide("climax_play", actions, true, 1);
+            if (decision == null)
+            {
+                yield return base.AIClimaxPhase();
+                yield break;
+            }
+            if (!decision.Action.Skip)
+            {
+                NativeExecution.ExpectMove(decision, player.climax);
+                yield return StartCoroutine(player.PlayClimax(decision.Action.Target, false));
+                if (!decision.Confirmed)
+                {
+                    NativeExecution.CancelMove(decision);
+                    NativeSession.Fallback(decision.Episode, Seat, "climax_play", "execution_unverified", decision.Id);
+                }
+            }
+            else NativeSession.Receipt(decision, decision.Action);
+        }
+
+        private IEnumerator SemanticAttack()
+        {
+            var slots = Slots(player);
+            for (int step = 0; step < 20 && !player.game.gameEnded; step++)
+            {
+                var choices = new List<(NativeAction attacker, List<NativeAction> modes)>();
+                bool unsupported = false;
+                for (int slot = 0; slot < slots.Length; slot++)
+                {
+                    var card = slots[slot]?.topCard;
+                    if (card == null || card.battlePosition != CardPosition.Stand) continue;
+                    var modes = new List<NativeAction>();
+                    foreach (var a in card.GetActionList(false, player))
+                    {
+                        string kind;
+                        switch (a.actionType)
+                        {
+                            case CardActionType.DirectAttack: kind = "direct"; break;
+                            case CardActionType.SideAttack: kind = "side"; break;
+                            case CardActionType.FrontalAttack: kind = "frontal"; break;
+                            default:
+                                if (a.actionType.ToString().StartsWith("FrontalAttack", StringComparison.Ordinal))
+                                    unsupported = true;
+                                continue;
+                        }
+                        modes.Add(new NativeAction { Kind = kind, Card = card, Slot = slot,
+                            Source = NativeSlots[slot], Target = a.attackTarget });
+                    }
+                    if (modes.Count > 0)
+                        choices.Add((new NativeAction { Kind = "attack_choice", Card = card, Slot = slot,
+                            Source = NativeSlots[slot] }, modes));
+                }
+                if (unsupported)
+                {
+                    Unsupported("attack_choice", "teacher_unrepresented_attack_target");
+                    yield return base.AIAttackPhase();
+                    yield break;
+                }
+                var candidates = choices.Select(c => c.attacker).ToList();
+                candidates.Add(Skip());
+                var decision = Decide("attack_choice", candidates, true, 0);
+                if (decision == null)
+                {
+                    yield return base.AIAttackPhase();
+                    yield break;
+                }
+                if (decision.Action.Skip)
+                {
+                    NativeSession.Receipt(decision, decision.Action);
+                    yield break;
+                }
+                var mode = Decide("attack_mode", choices[decision.Index].modes, false, 0);
+                if (mode == null)
+                {
+                    Unsupported("attack_mode", "teacher_after_incomplete_attack");
+                    yield return base.AIAttackPhase();
+                    yield break;
+                }
+                var action = mode.Action;
+                NativeAttackExecution.Expect(player, decision, mode);
+                switch (action.Kind)
+                {
+                    case "direct": yield return StartCoroutine(player.DirectAttack(action.Card)); break;
+                    case "side": yield return StartCoroutine(player.SideAttack(action.Card, action.Target)); break;
+                    case "frontal": yield return StartCoroutine(player.FrontalAttack(action.Card, action.Target)); break;
+                }
+                if (!mode.Confirmed)
+                {
+                    NativeAttackExecution.Cancel(player);
+                    NativeSession.Fallback(mode.Episode, Seat, "attack_mode", "execution_unverified", mode.Id);
+                    yield break;
+                }
+                if (player.game.firstTurn) yield break;
+            }
+            if (!player.game.gameEnded) Unsupported("attack_choice", "action_limit");
+        }
+    }
+
+    [HarmonyPatch(typeof(CardZone), nameof(CardZone.MoveCard))]
+    internal static class NativeExecution
+    {
+        private static readonly Dictionary<CardZone, NativeDecision> pending = new Dictionary<CardZone, NativeDecision>();
+
+        public static void ExpectMove(NativeDecision decision, CardZone destination)
+        {
+            if (pending.TryGetValue(destination, out var previous))
+                NativeSession.Fallback(previous.Episode, previous.Seat, previous.Action.Kind,
+                                       "execution_missing", previous.Id);
+            pending[destination] = decision;
+        }
+
+        public static void Clear() => pending.Clear();
+
+        public static void CancelMove(NativeDecision decision)
+        {
+            foreach (var slot in pending.Where(item => item.Value == decision).Select(item => item.Key).ToArray())
+                pending.Remove(slot);
+        }
+
+        private static void Postfix(DeckCard card, CardZone destination, ref IEnumerator __result)
+        {
+            if (!pending.TryGetValue(destination, out var decision)
+                || card != (decision.Action.Card ?? decision.Action.Target)) return;
+            pending.Remove(destination);
+            __result = CheckMove(__result, card, destination, decision);
+        }
+
+        private static IEnumerator CheckMove(IEnumerator routine, DeckCard card, CardZone destination,
+                                             NativeDecision decision)
+        {
+            yield return routine;
+            if (card.location == destination)
+                NativeSession.Receipt(decision, decision.Action);
+            else
+                NativeSession.Fallback(decision.Episode, decision.Seat, decision.Action.Kind,
+                                       "execution_mismatch", decision.Id);
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class NativeAttackExecution
+    {
+        private static readonly Dictionary<Player, (NativeDecision Attack, NativeDecision Mode)> pending
+            = new Dictionary<Player, (NativeDecision, NativeDecision)>();
+
+        public static void Expect(Player player, NativeDecision attack, NativeDecision mode) =>
+            pending[player] = (attack, mode);
+        public static void Cancel(Player player) => pending.Remove(player);
+        public static void Clear() => pending.Clear();
+
+        private static IEnumerable<System.Reflection.MethodBase> TargetMethods() => new[] {
+            AccessTools.Method(typeof(Player), nameof(Player.DirectAttack)),
+            AccessTools.Method(typeof(Player), nameof(Player.SideAttack)),
+            AccessTools.Method(typeof(Player), nameof(Player.FrontalAttack))
+        };
+
+        private static void Postfix(Player __instance, System.Reflection.MethodBase __originalMethod,
+                                    object[] __args, ref IEnumerator __result)
+        {
+            if (!pending.TryGetValue(__instance, out var expected)) return;
+            pending.Remove(__instance);
+            var selected = expected.Mode.Action;
+            var card = (DeckCard)__args[0];
+            var target = __args.Length > 1 ? (DeckCard)__args[1] : null;
+            var kind = __originalMethod.Name.Replace("Attack", "").ToLowerInvariant();
+            if (selected.Card != card || selected.Target != target || selected.Kind != kind)
+            {
+                NativeSession.Fallback(expected.Mode.Episode, expected.Mode.Seat, "attack_mode",
+                                       "execution_mismatch", expected.Mode.Id);
+                return;
+            }
+            __result = CheckDeclaration(__result, __instance, expected.Attack, expected.Mode);
+        }
+
+        private static IEnumerator CheckDeclaration(IEnumerator routine, Player player,
+                                                    NativeDecision attack, NativeDecision mode)
+        {
+            var count = player.attacksThisTurn;
+            try
+            {
+                if (!routine.MoveNext()) yield break;
+                if (player.attacksThisTurn == count + 1 && player.attackingCharacter == mode.Action.Card)
+                {
+                    NativeSession.Receipt(attack, attack.Action);
+                    NativeSession.Receipt(mode, mode.Action);
+                }
+                do { yield return routine.Current; } while (routine.MoveNext());
+            }
+            finally { (routine as IDisposable)?.Dispose(); }
+        }
+    }
+}
