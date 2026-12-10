@@ -3,7 +3,7 @@
   "completed": 0,
   "completed_with_inferences": 0,
   "replays": 5,
-  "matched_prefix_decisions": 179,
+  "matched_prefix_decisions": 181,
   "native_decisions": 885,
   "runs": [
     {
@@ -18,49 +18,38 @@
             "mulligan": 2,
             "clock": 4,
             "main_action": 16,
-            "attack_choice": 7,
+            "attack_choice": 8,
             "choose": 3,
             "climax_play": 1,
             "attack_mode": 3,
             "level": 1,
-            "yesno": 1
+            "yesno": 2
           },
           "matched_boundaries": {
             "start_turn": 4,
             "shuffle": 3,
-            "stage_swap": 1
+            "stage_swap": 1,
+            "inferred_unlogged_stock_cost": 1
           },
           "first_difference": {
-            "kind": "state_difference",
+            "kind": "different_event",
             "native_location": {
-              "seq": 48,
+              "seq": 50,
               "game": 1,
-              "type": "decision",
-              "seat": 1,
-              "turn": 4,
-              "phase": "Attack",
-              "decision": "yesno"
+              "type": "boundary",
+              "seat": 2,
+              "turn": 5,
+              "phase": "Stand",
+              "name": "start_turn"
             },
             "python_location": {
               "turn": 4,
-              "phase": "Attack"
+              "phase": "Encore"
             },
-            "field": "p1.deck",
-            "index": 20,
-            "native_size": 20,
-            "python_size": 21,
-            "native": [],
-            "python": [
-              {
-                "uid": -10264,
-                "id": "RZ/S46-E096"
-              }
-            ],
-            "native_options": [
-              false,
-              true
-            ],
-            "native_answer": true
+            "expected": "decision",
+            "python_decision": "encore",
+            "python_seat": 2,
+            "python_prompt": "Pay three stock to encore"
           }
         },
         {
