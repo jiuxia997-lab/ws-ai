@@ -2,14 +2,13 @@
 
 本文件放在仓库根（`trainer\`），Codex 打开本目录时会自动读取。人类不需要每次重复交代。
 
-## 权威声明（2026-12-09 修订，最高优先级）
+## 开发目录（2026-12-10 统一）
 
-- **唯一主项目是 `D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay`（她的目录）**。仓库里的
-  `emilia_selfplay/` 只是某一天的**快照**，`fixed_engine/` 和 `sim/` 是**历史副产物**。
-- **禁止在 `fixed_engine/`、`sim/` 上开发新规则**；要改引擎，改主项目目录，再由人类决定同步进仓库。
-- 两份代码不一致时**以主项目为准**，AI 不得自行“合并/对齐”。
-- 上传任何由主项目产出的内容（尤其模型权重、报告）前，先问人类。
-- 事故记录与复原步骤见 `RECOVERY.md`；自检脚本 `tools/selfcheck.ps1`。
+- **唯一开发目录是本 Git 仓库根目录 `D:\Weiss Schwarz CH-0.6\trainer`**，当前引擎位于根目录下的 `trainer/sim/`，模型位于 `trainer/models/`，实验记录位于 `reports/`。
+- 原入口 `D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay` 已设为指向仓库根目录的 Windows 目录联接，两条路径访问同一份文件。从任一入口运行 Git 均应识别本仓库。
+- `emilia_selfplay/` 保留迁移前快照，根目录的 `fixed_engine/`、`sim/`、`python/`、`models/` 保留历史内容。开发和新训练使用 `trainer/` 下的主项目代码。
+- 本次用户授权完成主项目入库与路径统一。后续代码与实验按本仓库分支流程提交，数据集、游戏本体、缓存及单文件大小限制继续适用。
+- 迁移验证和恢复位置见 `MIGRATION.md`；早期事故记录见 `RECOVERY.md`。
 
 ## 仓库
 
@@ -36,7 +35,7 @@
 git pull --rebase
 git switch -c feat/<简短描述>
 # ...改代码...
-python -B -X utf8 "D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay\trainer\sim\test_engine.py" --game-root "D:\CyberWS CH-0.7"
+python -B -X utf8 trainer\sim\test_engine.py --game-root "D:\CyberWS CH-0.7"
 git add -A
 git commit -m "<一句话说明改了什么>"
 git push -u origin HEAD
@@ -73,7 +72,11 @@ Windows 计划任务 **WS-AI autosave** 每 5 分钟自动 `commit + push` 当�
 
 | 目录 | 内容 |
 |---|---|
-| `emilia_selfplay/` | 主项目的**快照**（只读参考）；活的主项目在 `D:\wsgcwj\...\EmiliaSelfPlay` |
+| `trainer/sim/` | 当前唯一开发的无头规则引擎、训练器与回放工具 |
+| `trainer/python/` | 当前主项目特征代码与桥接接口 |
+| `trainer/models/` | 主项目权重，需按匹配规则和版本评测 |
+| `reports/`、`decks/` | 主项目实验报告、冻结源码和牌组 |
+| `emilia_selfplay/` | 迁移前快照，只读历史参考 |
 | `fixed_engine/sim/` | 历史副本（曾被我当主引擎改过 8 个 PR），**只读，禁止在其上开发** |
 | `sim/` | 更早的归档引擎，仅用于追溯旧实验；见 `sim/FROZEN.md` |
 | `python/` | bridge（`bridge_server.py`）、BC 训练（`train_bc.py`）、策略（`policy.py`）、奖励（`reward.py`） |
@@ -101,4 +104,4 @@ Windows 计划任务 **WS-AI autosave** 每 5 分钟自动 `commit + push` 当�
 
 项目归属与恢复审查见 `RECOVERY.md`、`REVIEW-fixed_engine.md` 和 `emilia_selfplay/SNAPSHOT.md`。
 `DEV_DOC.md`、`sim/ENGINE_REPORT.md` 和根目录的长期计划保留历史信息，其中的旧引擎路径不能作为当前开发入口。
-实际执行以主项目中的代码、报告和用户确认的同局面对照验收为准。
+实际执行以 `trainer/` 中的代码、`reports/` 中的报告和用户确认的同局面对照验收为准。
