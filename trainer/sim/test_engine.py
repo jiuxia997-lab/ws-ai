@@ -12,7 +12,7 @@ import cards as cards_db
 from state import GameState, Pos
 from rules import Engine
 from effects import Ctx, EffectRuntime
-from selfplay import conservation, load_deck
+from selfplay import DEFAULT_GAME_ROOT, conservation, load_deck
 
 GAME_ROOT = None
 DB = None
@@ -21,7 +21,7 @@ DB = None
 def new_game(seed=0):
     global DB
     if DB is None:
-        root = GAME_ROOT or Path(__file__).resolve().parents[2]
+        root = GAME_ROOT or DEFAULT_GAME_ROOT
         DB = cards_db.CardDB(root / "Weiss Schwarz_Data" / "StreamingAssets" / "Cards")
     decks = [load_deck(name, GAME_ROOT) for name in ("AI_Emilia Book", "AI_Mushoku")]
     gs = GameState(DB, decks, seed=seed)

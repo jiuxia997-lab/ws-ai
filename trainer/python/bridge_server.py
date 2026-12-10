@@ -19,6 +19,29 @@ import time
 from collections import Counter
 from pathlib import Path
 
+TRAINER_ROOT = Path(__file__).resolve().parents[1]
+
+
+def validate_runtime_options(args, parser):
+    required = set()
+    if args.mode == "model":
+        required.add("policy")
+    if args.mode == "heuristic" or args.hybrid_rules:
+        required.add("heuristic")
+    if args.mode == "rl":
+        required.update(("rl_policy", "reward"))
+    if args.reward_log:
+        required.add("reward")
+    missing = sorted(name for name in required if not Path(__file__).with_name(name + ".py").is_file())
+    if missing:
+        parser.error("this bridge is missing runtime modules: " + ", ".join(missing)
+                     + "; collect/echo are available. A compatible native model adapter is still required.")
+    if args.mode == "heuristic" or args.hybrid_rules:
+        card_dir = Path(args.card_data) if args.card_data else (
+            args.game_root / "Weiss Schwarz_Data/StreamingAssets/Cards/Re Zero")
+        if not card_dir.is_dir():
+            parser.error(f"card data not found: {card_dir}; specify --game-root or --card-data")
+
 
 def restrict_level_candidates(req, teacher):
     cards = req.get("cards") or []
@@ -35,14 +58,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=5555)
     ap.add_argument("--mode", choices=["collect", "echo", "model", "heuristic", "rl"], default="collect")
-    ap.add_argument("--out", default="../data/decisions.jsonl")
-    ap.add_argument("--results", default="../data/results.jsonl")
-    ap.add_argument("--model", default="../models/bc.pt")
+    ap.add_argument("--out", default=str(TRAINER_ROOT / "data/decisions.jsonl"))
+    ap.add_argument("--results", default=str(TRAINER_ROOT / "data/results.jsonl"))
+    ap.add_argument("--model", default=str(TRAINER_ROOT / "models/bc.pt"))
     ap.add_argument("--ensemble", default="", help="extra comma-separated ckpts averaged with --model")
     ap.add_argument("--model-player", type=int, default=1)
     ap.add_argument("--gate", type=float, default=0.0, help="only override the teacher when the model top-1 probability exceeds this")
     ap.add_argument("--log-model", default="", help="append every model request+answer to this jsonl")
     ap.add_argument("--card-data", default="", help="card data folder for heuristic effect indexing (default: Re Zero)")
+    ap.add_argument("--game-root", type=Path, default=Path(r"D:\CyberWS CH-0.7"))
     ap.add_argument("--hybrid-rules", type=int, default=0, help="apply heuristic density rules on top of model answers for the model player")
     ap.add_argument("--rule-player", type=int, default=1, help="which player the heuristic replaces")
     ap.add_argument("--rule-low-deck", type=int, default=10, help="refresh-accel: deck count threshold")
@@ -50,10 +74,10 @@ def main():
     ap.add_argument("--rule-hold", type=int, default=1, help="enable hold-refresh rule (deck <= 1)")
     ap.add_argument("--rule-dense-hold", type=float, default=0.25, help="refuse pure-draw effects when deck climax density >= this (0 disables)")
     ap.add_argument("--rule-sparse-push", type=float, default=0.10, help="accept pure-draw effects when deck density <= this (0 disables)")
-    ap.add_argument("--reward-config", default="../config/reward.json")
+    ap.add_argument("--reward-config", default=str(TRAINER_ROOT / "config/reward.json"))
     ap.add_argument("--reward-log", default="", help="write per-game reward records to this jsonl")
-    ap.add_argument("--rl-init", default="../models/bcv5.pt", help="initial checkpoint for rl mode")
-    ap.add_argument("--rl-save", default="../models/rl.pt", help="checkpoint written by rl mode")
+    ap.add_argument("--rl-init", default=str(TRAINER_ROOT / "models/bcv5.pt"), help="initial checkpoint for rl mode")
+    ap.add_argument("--rl-save", default=str(TRAINER_ROOT / "models/rl.pt"), help="checkpoint written by rl mode")
     ap.add_argument("--rl-games-per-update", type=int, default=3)
     ap.add_argument("--rl-lr", type=float, default=3e-4)
     ap.add_argument("--rl-temp", type=float, default=1.0)
@@ -62,6 +86,7 @@ def main():
     ap.add_argument("--rl-trajectory", default="", help="append per-decision (req, ans) for offline RL")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args()
+    validate_runtime_options(args, ap)
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -87,7 +112,7 @@ def main():
     if args.mode == "heuristic" or args.hybrid_rules:
         import heuristic as heuristics_mod
         card_dir = Path(args.card_data) if args.card_data else (
-            Path(__file__).resolve().parents[2] / "Weiss Schwarz_Data" / "StreamingAssets" / "Cards" / "Re Zero"
+            args.game_root / "Weiss Schwarz_Data" / "StreamingAssets" / "Cards" / "Re Zero"
         )
         index = heuristics_mod.index_cards([card_dir])
         heuristic = heuristics_mod.Heuristic(
