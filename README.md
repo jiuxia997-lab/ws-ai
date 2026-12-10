@@ -8,7 +8,7 @@
 
 主项目修复和基线报告位于 `reports/recovery-baseline-2026-12-10/README.md`。按用户要求，`emilia_selfplay/`、`fixed_engine/` 和根目录 `sim/` 已移除，只保留 `trainer/sim/` 开发引擎。历史内容仍在 Git 中，实验报告中的冻结源码继续保留用于核验。见 `LEGACY_REMOVAL.md`、`MIGRATION.md`、`RECOVERY.md` 和 `REVIEW-fixed_engine.md`。
 
-2026-12-10 清理了四个旧协作辅助文件，分别为 `tools/codex-prompts.md`、`tools/next-session.md`、`tools/eval_ours_in_her_engine.py` 和 `tools/autosave.ps1`。它们包含过时目录、失效接续判断或重复脚本。用户已选择关闭 `WS-AI autosave` 计划任务；验证后在独立分支提交，经用户授权后才推送。PR 由人类审查合并。
+2026-12-10 清理了四个旧协作辅助文件，分别为 `tools/codex-prompts.md`、`tools/next-session.md`、`tools/eval_ours_in_her_engine.py` 和 `tools/autosave.ps1`。它们包含过时目录、失效接续判断或重复脚本。`WS-AI autosave` 计划任务保持关闭。阶段性提交和交接见[仓库协作](#仓库协作)。
 
 迁移复查见 `reports/migration-audit-2026-12-10/README.md`。当前 `trainer/python/bridge_server.py` 可采集或回传教师动作（`collect/echo`）；其余模式缺少配套模块，会在启动前明确报错。当前原生 Arena 进展和证据见 PROJECT_STATE.md。
 
@@ -86,4 +86,10 @@ RL（在线 REINFORCE，3 实例）：
 
 ## 仓库协作
 
-项目状态见 [PROJECT_STATE.md](PROJECT_STATE.md)。任务认领、实验记录、跨会话恢复与发布权限见 [AGENTS.md](AGENTS.md)。WS-AI autosave 保持关闭。
+先读 [PROJECT_STATE.md](PROJECT_STATE.md) 和[任务 Issue](https://github.com/jiuxia997-lab/ws-ai/issues)，按 [AGENTS.md](AGENTS.md#阶段性远程断点) 认领和交接。
+
+1. 在 Issue 确认负责人、独立分支和本任务的推送、评论授权。取得阶段性推送授权后，每个有实质进展的阶段都可保存断点。未完成或未验证时标记 WIP。
+2. 推送后核实远程完整 SHA，在原 Issue 按授权记录提交链接、测试及证据、未完成项、下一步和负责人。本地提交及 `data/local-handoff/` 仅在原机可用。
+3. 换机或额度突然耗尽时，先核对远程分支与 Issue，确认交接和唯一写入人，再从最近已发布的断点继续。没有远程断点时先核对原机，勿直接重做。
+
+WS-AI autosave 保持关闭。禁止直接推送 main、强推、自动合并或上传敏感数据。PR 由人类审查合并。

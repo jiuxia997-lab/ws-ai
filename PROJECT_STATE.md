@@ -4,7 +4,7 @@
 
 ## 主线与目标
 
-最近核对日期为 2026-12-10。GitHub `main` 基线为 [`d9caef1`](https://github.com/jiuxia997-lab/ws-ai/commit/d9caef142f7f087a7819ae22cef407627ba7bafb)，[PR #25](https://github.com/jiuxia997-lab/ws-ai/pull/25) 已合并。当前处于原生 Arena 决策链路验证之后、ACT 身份映射和双引擎独立对照之前。最终目标是多牌组统一策略，在冻结的 CH-0.7、V6、模型和牌表上独立测试 100 局，平衡先攻与座位，达到至少 60% 胜率且 95% 置信区间下界高于 50%。报告截断、回退和有效分母。
+2026-12-10 核对时，GitHub `main` 基线为 [`8544040`](https://github.com/jiuxia997-lab/ws-ai/commit/85440402553bfd5c4f71c52fbcd9dc8eb7917b10)，[PR #31](https://github.com/jiuxia997-lab/ws-ai/pull/31) 已合并。当前处于原生 Arena 决策链路验证之后、ACT 身份映射和双引擎独立对照之前。最终目标是多牌组统一策略，在冻结的 CH-0.7、V6、模型和牌表上独立测试 100 局，平衡先攻与座位，达到至少 60% 胜率且 95% 置信区间下界高于 50%。报告截断、回退和有效分母。
 
 ### 已合并或已有证据
 
@@ -16,17 +16,20 @@
 
 | 顺序 | 任务 | 阻碍与验收 |
 |---|---|---|
-| A | 原生 ACT 身份映射 | 原生编号与 Python 展开块索引的对应关系未证实。先在隔离 CH-0.7 实跑。核对同卡多 ACT、授予能力、同名实例及目标。候选身份与实际 `UseAct` 回执一致，歧义显式回退并记原因，现有六类覆盖无退化。 |
-| B | 双引擎独立候选及执行对照 | 双方独立产生观测、候选、顺序、Mask 和执行证据。覆盖 bd2、xingta、tuizi、airen、双席位及每类至少 20 个自然帧，包含重排、隐藏信息不变性、升级高潮及复杂能力。按采集、编码、映射、规则归类首差。 |
+| A | [#29 原生 ACT 身份映射](https://github.com/jiuxia997-lab/ws-ai/issues/29)（暂缓新开发） | 原生编号与 Python 展开块索引的对应关系未证实。先在隔离 CH-0.7 实跑。核对同卡多 ACT、授予能力、同名实例及目标。候选身份与实际 `UseAct` 回执一致，歧义显式回退并记原因，现有六类覆盖无退化。 |
+| B | [#30 双引擎独立候选及执行对照](https://github.com/jiuxia997-lab/ws-ai/issues/30)（待 A 验收） | 双方独立产生观测、候选、顺序、Mask 和执行证据。覆盖 bd2、xingta、tuizi、airen、双席位及每类至少 20 个自然帧，包含重排、隐藏信息不变性、升级高潮及复杂能力。按采集、编码、映射、规则归类首差。 |
 | D | Trainer 主动训练接口 | A/B 质量门槛通过后验证 reset、observe、legal_actions、step、reward、terminated/truncated。隔离异常轨迹，在新 checkpoint 上做小规模更新验证。 |
 | E/F | 并行性能与宿主优化 | 在质量验证后测 1/2/4/8 Worker，每档三个至少 60 秒的稳态窗口，保留至少 3 GiB 内存余量。记录有效决策吞吐、IPC 和回退等指标，仅按实测瓶颈优化。 |
 
 ## 协作状态
 
-- **已合并**以 GitHub `main` 和合并 PR 为证。上表后续任务尚未合并为完成状态。
-- **远程开发分支**已核到 `origin/feat/native-replay-first-divergence`（`6edf954`），用于历史回放首差和费用证据。2026-12-10 查询时开放 Issues 和 PR 均为空，伙伴当前认领情况待双方在 Issue 中确认。
-- **个人本地**已知 XiaXi-east 有本地 `feat/native-act-mapping` 从该基线建立，未验证原生 ACT、未推送。分支存在不等于共享认领。个人未提交细节仅写本地恢复记录。
-- **本协作机制**在本地分支验证后等待用户授权发布。远程任务与成果以 [Issues](https://github.com/jiuxia997-lab/ws-ai/issues)、[PR](https://github.com/jiuxia997-lab/ws-ai/pulls) 和实际提交为准。授权接通后由双方按 Issue 分配负责人。
+- [#28 本机基线](https://github.com/jiuxia997-lab/ws-ai/issues/28) 已验收关闭，探针路径修复及[复现报告](reports/native-probe-portability-issue28.md)已进入主线。特殊路径边界和不完整的 socket 异常栈仍待观察。
+- [#29](https://github.com/jiuxia997-lab/ws-ai/issues/29) 由 XiaXi-east 负责，暂缓新开发，保留已有成果。若有在途工作，在安全断点暂停，不强制终止或覆盖。核对时仅见本地 `feat/native-act-mapping`，未见该分支的远程断点。待用户确认恢复后先核对原机和远端，再决定接续范围。[#30](https://github.com/jiuxia997-lab/ws-ai/issues/30) 及正式训练尚未启动。
+- 远程 `feat/native-replay-first-divergence`（[`6edf954`](https://github.com/jiuxia997-lab/ws-ai/commit/6edf954df8ee7001d8f5db4a676982fdea15a206)）用于回放首差和费用证据，不作为 #29 的接续分支。
+
+### 换机或额度中断后从哪里继续
+
+先查[对应 Issue](https://github.com/jiuxia997-lab/ws-ai/issues) 的最新负责人、授权、分支、完整 SHA、测试证据和下一步，再核对远程历史及[关联 PR](https://github.com/jiuxia997-lab/ws-ai/pulls)。按 [AGENTS.md 的交接流程](AGENTS.md#跨电脑接续与突然中断)确认唯一写入人，从最近已发布并核实的断点接续。WIP 仍待验收，未推送的成果需回原机核对。每次发布的细节记在原 Issue，本页只更新跨任务状态与门槛。
 
 ## 查证入口
 
