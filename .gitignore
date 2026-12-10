@@ -1,11 +1,14 @@
 # ---- 数据集：不进仓库（556MB，可由 coverage.py / collect_batch.ps1 重新生成）----
 data/
 *.jsonl
+# 实验报告属于可追溯的主项目材料，原始采集数据仍由 data/ 排除。
+!reports/**/*.jsonl
 
 # ---- 运行时产物 ----
 logs/
 *.log
 *.tmp
+*.pstats
 
 # ---- Python ----
 __pycache__/

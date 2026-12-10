@@ -1,0 +1,32 @@
+{
+  "checks": [
+    {
+      "test": "test_engine.py",
+      "exit_code": 0
+    },
+    {
+      "test": "test_arena.py",
+      "exit_code": 0
+    },
+    {
+      "test": "test_level_selection.py",
+      "exit_code": 0
+    },
+    {
+      "test": "test_recovery.py",
+      "exit_code": 0
+    },
+    {
+      "test": "legacy_resume_rejected",
+      "exit_code": 2,
+      "expected_rejection": true
+    },
+    {
+      "test": "init_then_resume",
+      "checkpoint": "D:\\temp\\emilia-versioned-checkpoint-56d80dfbda7d477f94fc072f719e157d\\smoke.pt",
+      "games": 4,
+      "effect_signature_version": 1
+    }
+  ],
+  "frozen_source_and_input_weight_hashes_match": true
+}

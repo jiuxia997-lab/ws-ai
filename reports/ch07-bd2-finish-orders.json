@@ -1,0 +1,73 @@
+{
+  "engine_signature": "43b230ad2db508eaeb55b71aae780fc3295a86d574eb0e5eeb25331cfa49b7f9",
+  "seed": 923080,
+  "scope": "fixed BD2 board and hand; uniformly resampled hidden zones; win this turn",
+  "cases": [
+    {
+      "opponent_deck_size": 1,
+      "worlds_per_order": 512,
+      "orders": {
+        "stone_first": {
+          "kills": 440,
+          "mean_opponent_total_clock": 28.242,
+          "delta_pp": 0,
+          "paired_ci95_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "burns_first": {
+          "kills": 339,
+          "mean_opponent_total_clock": 27.248,
+          "delta_pp": -19.727,
+          "paired_ci95_pp": [
+            -24.246,
+            -15.208
+          ]
+        },
+        "stone_between": {
+          "kills": 318,
+          "mean_opponent_total_clock": 27.162,
+          "delta_pp": -23.828,
+          "paired_ci95_pp": [
+            -28.896,
+            -18.76
+          ]
+        }
+      }
+    },
+    {
+      "opponent_deck_size": 5,
+      "worlds_per_order": 512,
+      "orders": {
+        "stone_first": {
+          "kills": 295,
+          "mean_opponent_total_clock": 27.115,
+          "delta_pp": 0,
+          "paired_ci95_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "burns_first": {
+          "kills": 329,
+          "mean_opponent_total_clock": 27.625,
+          "delta_pp": 6.641,
+          "paired_ci95_pp": [
+            1.678,
+            11.603
+          ]
+        },
+        "stone_between": {
+          "kills": 302,
+          "mean_opponent_total_clock": 27.258,
+          "delta_pp": 1.367,
+          "paired_ci95_pp": [
+            -2.846,
+            5.581
+          ]
+        }
+      }
+    }
+  ]
+}

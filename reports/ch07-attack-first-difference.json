@@ -1,0 +1,82 @@
+{
+  "scope": "attack declaration with stage cards and positions; other zones and effect history unavailable",
+  "runs": [
+    {
+      "path": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-m1-airen-xingta\\ws_train.log",
+      "counts": {
+        "compared": 182,
+        "matched": 182,
+        "outside_declaration": 0,
+        "native_trace_errors": 0
+      },
+      "differences": {},
+      "first_difference": null
+    },
+    {
+      "path": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-m1-bd2-tuizi\\ws_train.log",
+      "counts": {
+        "compared": 135,
+        "matched": 135,
+        "outside_declaration": 0,
+        "native_trace_errors": 0
+      },
+      "differences": {},
+      "first_difference": null
+    },
+    {
+      "path": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-m1-emilia-model-p1\\ws_train.log",
+      "counts": {
+        "compared": 137,
+        "matched": 137,
+        "outside_declaration": 0,
+        "native_trace_errors": 0
+      },
+      "differences": {},
+      "first_difference": null
+    },
+    {
+      "path": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-m1-emilia-model-p2\\ws_train.log",
+      "counts": {
+        "compared": 109,
+        "matched": 109,
+        "outside_declaration": 0,
+        "native_trace_errors": 0
+      },
+      "differences": {},
+      "first_difference": null
+    },
+    {
+      "path": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-m1-emilia-v6\\ws_train.log",
+      "counts": {
+        "compared": 304,
+        "matched": 304,
+        "outside_declaration": 0,
+        "native_trace_errors": 0
+      },
+      "differences": {},
+      "first_difference": null
+    },
+    {
+      "path": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-m1-tuizi-bd2\\ws_train.log",
+      "counts": {
+        "compared": 143,
+        "matched": 143,
+        "outside_declaration": 0,
+        "native_trace_errors": 0
+      },
+      "differences": {},
+      "first_difference": null
+    },
+    {
+      "path": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-m1-xingta-airen\\ws_train.log",
+      "counts": {
+        "compared": 173,
+        "matched": 173,
+        "outside_declaration": 0,
+        "native_trace_errors": 0
+      },
+      "differences": {},
+      "first_difference": null
+    }
+  ]
+}

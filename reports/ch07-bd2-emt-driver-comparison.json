@@ -1,0 +1,154 @@
+{
+  "seed": 1000065193,
+  "pairs_per_ordered_matchup": 128,
+  "checkpoint": "EmiliaSelfPlay\\reports\\ch07-campaign-2026-12-09\\models\\seed-1208-games-65536.pt",
+  "engine_signature": "4cbf39f8c8fef452c66544fbc65a86f22e01a9bd1bd697192b75e5cc4e36ecae",
+  "results": {
+    "heuristic_both": {
+      "p1_wins": 254,
+      "p2_wins": 258,
+      "games": 1024,
+      "timeouts": 0,
+      "first_seat_wins": 508,
+      "second_seat_wins": 516,
+      "main_acts": {
+        "learner": {
+          "uses": {
+            "RZ/S55-E065": 1717,
+            "RZ/SE35-E08": 15
+          },
+          "cards_added": {
+            "RZ/S55-E065": 1353,
+            "RZ/SE35-E08": 15
+          }
+        },
+        "opponent": {
+          "uses": {
+            "RZ/S55-E065": 1717,
+            "RZ/SE35-E08": 15
+          },
+          "cards_added": {
+            "RZ/S55-E065": 1353,
+            "RZ/SE35-E08": 15
+          }
+        }
+      },
+      "matchups": [
+        {
+          "learner_deck": "AI_Emilia Book",
+          "opponent_deck": "AI_Emilia Book",
+          "games": 256,
+          "p1_wins": 60,
+          "p2_wins": 68,
+          "timeouts": 0,
+          "first_seat_wins": 120,
+          "second_seat_wins": 136
+        },
+        {
+          "learner_deck": "AI_Emilia Book",
+          "opponent_deck": "bd2",
+          "games": 256,
+          "p1_wins": 118,
+          "p2_wins": 123,
+          "timeouts": 0,
+          "first_seat_wins": 123,
+          "second_seat_wins": 133
+        },
+        {
+          "learner_deck": "bd2",
+          "opponent_deck": "AI_Emilia Book",
+          "games": 256,
+          "p1_wins": 5,
+          "p2_wins": 10,
+          "timeouts": 0,
+          "first_seat_wins": 123,
+          "second_seat_wins": 133
+        },
+        {
+          "learner_deck": "bd2",
+          "opponent_deck": "bd2",
+          "games": 256,
+          "p1_wins": 71,
+          "p2_wins": 57,
+          "timeouts": 0,
+          "first_seat_wins": 142,
+          "second_seat_wins": 114
+        }
+      ],
+      "rule_gaps": {}
+    },
+    "arena_six": {
+      "p1_wins": 211,
+      "p2_wins": 222,
+      "games": 1024,
+      "timeouts": 0,
+      "first_seat_wins": 501,
+      "second_seat_wins": 523,
+      "main_acts": {
+        "learner": {
+          "uses": {
+            "RZ/S55-E065": 1090,
+            "RZ/SE35-E08": 157
+          },
+          "cards_added": {
+            "RZ/S55-E065": 820,
+            "RZ/SE35-E08": 155
+          }
+        },
+        "opponent": {
+          "uses": {
+            "RZ/S55-E065": 1723,
+            "RZ/SE35-E08": 26
+          },
+          "cards_added": {
+            "RZ/S55-E065": 1298,
+            "RZ/SE35-E08": 26
+          }
+        }
+      },
+      "matchups": [
+        {
+          "learner_deck": "AI_Emilia Book",
+          "opponent_deck": "AI_Emilia Book",
+          "games": 256,
+          "p1_wins": 51,
+          "p2_wins": 49,
+          "timeouts": 0,
+          "first_seat_wins": 130,
+          "second_seat_wins": 126
+        },
+        {
+          "learner_deck": "AI_Emilia Book",
+          "opponent_deck": "bd2",
+          "games": 256,
+          "p1_wins": 101,
+          "p2_wins": 106,
+          "timeouts": 0,
+          "first_seat_wins": 123,
+          "second_seat_wins": 133
+        },
+        {
+          "learner_deck": "bd2",
+          "opponent_deck": "AI_Emilia Book",
+          "games": 256,
+          "p1_wins": 9,
+          "p2_wins": 11,
+          "timeouts": 0,
+          "first_seat_wins": 126,
+          "second_seat_wins": 130
+        },
+        {
+          "learner_deck": "bd2",
+          "opponent_deck": "bd2",
+          "games": 256,
+          "p1_wins": 50,
+          "p2_wins": 56,
+          "timeouts": 0,
+          "first_seat_wins": 122,
+          "second_seat_wins": 134
+        }
+      ],
+      "rule_gaps": {}
+    }
+  }
+}

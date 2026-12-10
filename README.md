@@ -4,9 +4,9 @@
 
 GitHub 私有仓库 `jiuxia997-lab/ws-ai` 的本地目录为 `D:\Weiss Schwarz CH-0.6\trainer`。
 
-实际开发的主项目为 `D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay`，当前引擎入口在该目录的 `trainer/sim/`。仓库中的 `emilia_selfplay/` 为有日期的只读快照，`fixed_engine/` 和根目录的 `sim/` 均为历史副本。
+主项目已经直接纳入本仓库，当前引擎入口为 `trainer/sim/`，模型在 `trainer/models/`，报告在 `reports/`。原入口 `D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay` 是指向本仓库根目录的 Windows 目录联接，两条路径访问同一份开发文件。
 
-主项目本轮修复和基线报告位于 `EmiliaSelfPlay/reports/recovery-baseline-2026-12-10/README.md`，仓库快照尚未同步本轮本地修改。快照校验范围见 `emilia_selfplay/SNAPSHOT.md`，事故记录见 `RECOVERY.md`，逐项代码审查见 `REVIEW-fixed_engine.md`。
+主项目本轮修复和基线报告位于 `reports/recovery-baseline-2026-12-10/README.md`。`emilia_selfplay/` 保留迁移前只读快照，`fixed_engine/` 和根目录的 `sim/` 保留历史副本。迁移与恢复信息见 `MIGRATION.md`，事故记录见 `RECOVERY.md`，代码审查见 `REVIEW-fixed_engine.md`。
 
 2026-12-10 清理了四个旧协作辅助文件，分别为 `tools/codex-prompts.md`、`tools/next-session.md`、`tools/eval_ours_in_her_engine.py` 和 `tools/autosave.ps1`。它们包含过时目录、失效接续判断或重复脚本。计划任务实际调用的自动存档脚本位于游戏目录的 `.tools/autosave.ps1`。
 

@@ -1,0 +1,530 @@
+--- before/trainer/sim/cards.py
++++ after/trainer/sim/cards.py
+@@ -225,6 +225,21 @@
+ }
+ 
+ 
++def effect_metadata(lines: list[str], index: int, block: Block) -> int:
++    """Attach metadata following an effect body to that effect."""
++    while index < len(lines):
++        line = lines[index].strip()
++        command, _, value = line.partition(" ")
++        if command == "TimesPerTurn" and value.strip().isdecimal():
++            block.uses_per_turn = int(value)
++        elif command == "Alarm":
++            block.alarm = True
++        elif line and command not in ("Quick", "Slow", "Text"):
++            break
++        index += 1
++    return index
++
++
+ def extract_nested_blocks(card: Card) -> None:
+     """Hoist effect blocks nested inside another block body (e.g. GainEffect)."""
+     hoisted: list[Block] = []
+@@ -252,12 +267,7 @@
+                     j += 1
+                 nested = Block(m.group(1), m.group(2).strip(), body[i + 2:j])
+                 walk(nested)
+-                i = j + 1
+-                if i < len(body):
+-                    command, _, value = body[i].strip().partition(" ")
+-                    if command == "TimesPerTurn" and value.isdecimal():
+-                        nested.uses_per_turn = int(value)
+-                        i += 1
++                i = effect_metadata(body, j + 1, nested)
+                 if enclosing and out[enclosing[-1]].strip() == "GainEffect":
+                     nested.granted = True
+                     block.grants.setdefault(enclosing[-1], []).append(nested)
+@@ -406,9 +416,10 @@
+                             break
+                 inner = expanded[k + 1:end]
+                 sub_body, sub_extra = _expand_body(inner, macros, depth + 1)
+-                extra.append(Block(label.split(":")[0].strip(), arg.strip(), sub_body))
++                block = Block(label.split(":")[0].strip(), arg.strip(), sub_body)
++                j = effect_metadata(expanded, end + 1, block)
++                extra.append(block)
+                 extra.extend(sub_extra)
+-                j = end + 1
+                 continue
+             sub_body, sub_extra = _expand_body([expanded[j]], macros, depth + 1)
+             out.extend(sub_body)
+--- before/trainer/sim/state.py
++++ after/trainer/sim/state.py
+@@ -41,12 +41,23 @@
+     timed_grants: list[tuple[Block, int]] = field(default_factory=list)
+     temp_labels: dict[str, int] = field(default_factory=dict)
+     auto_uses: dict[int, tuple[int, int]] = field(default_factory=dict)
++    usage_effects: list[Block] = field(default_factory=list)
++    static_grant_instances: list[tuple[CardInst, int, Block, Block]] = field(default_factory=list)
++    grant_generation: int = 0
+     played_from_hand_turn: int = -1
+     last_revive_trigger_turn: int = -1
+     on_stage: bool = False
+     counter_power: int = 0
+     zone: Zone | None = field(default=None, repr=False)
+     previous_stage_slot: str | None = None
++
++    def effect_usage_key(self, block: Block) -> int:
++        """Use a per-card index so copied game states retain their counters."""
++        for index, effect in enumerate(self.usage_effects):
++            if effect is block:
++                return index
++        self.usage_effects.append(block)
++        return len(self.usage_effects) - 1
+ 
+     def bonus(self, kind: str) -> int:
+         value = self.static_bonus.get(kind, 0)
+@@ -290,6 +301,8 @@
+             src.remove(card)
+         dst.add(card)
+         card.on_stage = on_stage
++        if src is not dst and ((was_on_stage and not on_stage) or (src is not None and src.name == "memory")):
++            card.grant_generation += 1
+         if src is not None and src.name == "marker":
+             self.marker_departures.append((card, src.host, dst))
+         if was_on_stage or on_stage or dst.name in ("climax", "marker", "memory") or (
+@@ -308,6 +321,8 @@
+             card.timed_grants.clear()
+             card.temp_labels.clear()
+             card.auto_uses.clear()
++            card.usage_effects.clear()
++            card.static_grant_instances.clear()
+             card.played_from_hand_turn = -1
+             card.last_revive_trigger_turn = -1
+         if face_up is not None:
+--- before/trainer/sim/effects.py
++++ after/trainer/sim/effects.py
+@@ -6,6 +6,7 @@
+ from __future__ import annotations
+ 
+ import re
++from copy import copy
+ from functools import lru_cache
+ from operator import eq, ge, gt, le, lt
+ 
+@@ -684,9 +685,19 @@
+                 for block in ctx.grants.get(i - 1, ()):
+                     for c in ctx.targets:
+                         if mode == "static":
+-                            c.static_grants.append(block)
++                            granted = block
++                            if block.uses_per_turn and ctx.source is not None:
++                                granted = next((instance for source, generation, template, instance
++                                                in c.static_grant_instances
++                                                if source is ctx.source and generation == source.grant_generation
++                                                and template is block), None)
++                                if granted is None:
++                                    granted = copy(block)
++                                    c.static_grant_instances.append((ctx.source, ctx.source.grant_generation,
++                                                                     block, granted))
++                            c.static_grants.append(granted)
+                         else:
+-                            c.timed_grants.append((block, expiry))
++                            c.timed_grants.append((copy(block), expiry))
+                             if block.label == "Cont":
+                                 self.eng._static_stamp = None
+                 j = self._find_block_end(lines, i, end)
+--- before/trainer/sim/rules.py
++++ after/trainer/sim/rules.py
+@@ -122,6 +122,10 @@
+                     cacheable = cacheable and stage_only_continuous(tuple(block.body))
+                     grants.extend(b for b in c.static_grants[known_static:] if b.label == "Cont")
+                     known_static = len(c.static_grants)
++        for player in self.gs.players:
++            for card in player.all_stage_cards():
++                card.static_grant_instances[:] = [entry for entry in card.static_grant_instances
++                                                  if any(effect is entry[3] for effect in card.static_grants)]
+         self._static_stamp = stamp if cacheable else None
+ 
+     def apply_continuous(self, p: PlayerState, source: CardInst, scope: str, targets: list[CardInst]):
+@@ -169,7 +173,7 @@
+                 c.last_revive_trigger_turn = self.gs.turn_no
+             usage_key = None
+             if b.uses_per_turn:
+-                usage_key = id(b)
++                usage_key = c.effect_usage_key(b)
+                 turn = self.gs.turn_no
+                 last_turn, used = c.auto_uses.get(usage_key, (turn, 0))
+                 if last_turn != turn:
+@@ -442,7 +446,12 @@
+         if source.id == "STS/W140-001" and (source.temp_labels.get("Turn1") == self.gs.turn_no
+                 or p.memory.size + sum(c.marker_count for c in p.all_stage_cards()) > 1):
+             return None
+-        return next((b for b in source.card.blocks if b.label == "Act" and b.arg == cost), None)
++        effect = next((b for b in source.card.blocks if b.label == "Act" and b.arg == cost), None)
++        if effect is not None and effect.uses_per_turn:
++            turn, used = source.auto_uses.get(source.effect_usage_key(effect), (self.gs.turn_no, 0))
++            if turn == self.gs.turn_no and used >= effect.uses_per_turn:
++                return None
++        return effect
+ 
+     def pay_cost(self, p: PlayerState, amount: int) -> bool:
+         if p.stock.size < amount:
+@@ -546,11 +555,16 @@
+                     return
+                 if not paid:
+                     continue
++                usage_key = None
++                if effect.uses_per_turn and source.on_stage:
++                    usage_key = source.effect_usage_key(effect)
++                    turn, used = source.auto_uses.get(usage_key, (self.gs.turn_no, 0))
++                    source.auto_uses[usage_key] = (self.gs.turn_no, used + 1 if turn == self.gs.turn_no else 1)
+                 key = (p.idx, source.id)
+                 self.main_act_uses[key] += 1
+                 hand_before = p.hand.size
+                 self.recompute_static()
+-                yield from self.fx.run(effect.body, source, p)
++                yield from self.fx.run(effect.body, source, p, usage_key=usage_key)
+                 self.main_act_cards_added[key] += p.hand.size - hand_before
+                 if self.gs.game_over:
+                     return
+--- before/trainer/sim/arena.py
++++ after/trainer/sim/arena.py
+@@ -380,18 +380,25 @@
+     else:
+         results, act_stats = parallel.run(jobs, model, [opponent], rule_audit=rule_audit, **options)
+     breakdown = {(own, other): {"learner_deck": own, "opponent_deck": other, "games": pairs * 2,
+-                                "p1_wins": 0, "p2_wins": 0, "timeouts": 0,
++                                "p1_wins": 0, "p2_wins": 0, "learner_losses": 0, "timeouts": 0,
+                                 "first_seat_wins": 0, "second_seat_wins": 0}
+                  for own, other in matchups}
+     for job, (result, _) in zip(jobs, results, strict=True):
+         row = breakdown[job.learner_deck, job.opponent_deck]
+         row[f"p{job.seat}_wins"] += result == 1
++        row["learner_losses"] += result == -1
+         row["timeouts"] += result is None
+         if result is not None:
+             winner = job.seat if result == 1 else 3 - job.seat
+             row["first_seat_wins" if winner == 1 else "second_seat_wins"] += 1
++    for row in breakdown.values():
++        row["learner_wins"] = row["p1_wins"] + row["p2_wins"]
++        row["decisive_games"] = row["learner_wins"] + row["learner_losses"]
++        row["learner_win_rate"] = row["learner_wins"] / row["decisive_games"] if row["decisive_games"] else None
+     report = {key: sum(row[key] for row in breakdown.values())
+-              for key in ("p1_wins", "p2_wins", "games", "timeouts", "first_seat_wins", "second_seat_wins")}
++              for key in ("p1_wins", "p2_wins", "learner_wins", "learner_losses", "decisive_games",
++                          "games", "timeouts", "first_seat_wins", "second_seat_wins")}
++    report["learner_win_rate"] = report["learner_wins"] / report["decisive_games"] if report["decisive_games"] else None
+     report["main_acts"] = act_stats
+     if len(decks) > 1:
+         report["matchups"] = list(breakdown.values())
+@@ -434,6 +441,31 @@
+                           | {"blocks": [{"label": b.label, "arg": b.arg, "body": b.body}
+                                         for b in c.blocks]} for c in definitions]
+     return sha256(repr((deck, legacy_definitions)).encode("utf-8")).hexdigest()
++
++
++EFFECT_SIGNATURE_VERSION = 1
++
++
++def effect_fingerprint(db, decks):
++    """Versioned card semantics, including nested grants and turn limits."""
++    def block_data(block):
++        return {"label": block.label, "arg": block.arg, "body": block.body,
++                "granted": block.granted, "uses_per_turn": block.uses_per_turn, "alarm": block.alarm,
++                "grants": [(index, [block_data(child) for child in children])
++                           for index, children in sorted(block.grants.items())]}
++
++    definitions = []
++    for cid in sorted({cid for deck in decks.values() for cid in deck}):
++        card = db.get(cid)
++        definitions.append(dict(vars(card), blocks=[block_data(block) for block in card.blocks]))
++    data = {"version": EFFECT_SIGNATURE_VERSION, "decks": decks, "cards": definitions}
++    return sha256(json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
++
++
++def effect_signature_matches(checkpoint, signature):
++    if checkpoint.get("effect_signature_version") != EFFECT_SIGNATURE_VERSION or not checkpoint.get("effect_signature"):
++        return None
++    return checkpoint["effect_signature"] == signature
+ 
+ 
+ def engine_fingerprint():
+@@ -524,6 +556,9 @@
+     signatures = [(name, deck_fingerprint(db, deck)) for name, deck in decks.items()]
+     signature = signatures[0][1] if len(signatures) == 1 else sha256(repr(signatures).encode("utf-8")).hexdigest()
+     engine_signature = engine_fingerprint()
++    effect_signature = effect_fingerprint(db, decks)
++    if args.resume and effect_signature_matches(checkpoint, effect_signature) is not True:
++        ap.error("--resume requires matching versioned effect metadata; use --init to rebaseline legacy weights")
+     if args.resume and signature != checkpoint["deck_signature"]:
+         ap.error("--resume requires the original deck pool and card data; use --init to start training with a new pool")
+     if args.resume and checkpoint.get("engine_signature", engine_signature) != engine_signature:
+@@ -548,6 +583,7 @@
+ 
+ 
+ def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel):
++    effect_signature = effect_fingerprint(db, decks)
+     vocab = checkpoint.get("card_vocab", []) if checkpoint is not None else []
+     if args.card_id_embedding and not vocab:
+         vocab = sorted({db.get(cid).id for deck in decks.values() for cid in deck})
+@@ -581,6 +617,9 @@
+             }
+         checkpoint_engine = checkpoint.get("engine_signature")
+         print(json.dumps(result | {"deck_pool": list(decks), "training_pool_matches": signature == checkpoint["deck_signature"],
++                                  "effect_signature_version": EFFECT_SIGNATURE_VERSION,
++                                  "effect_signature": effect_signature,
++                                  "training_effect_matches": effect_signature_matches(checkpoint, effect_signature),
+                                   "deck_signature": signature, "engine_signature": engine_signature,
+                                   "training_engine_matches": engine_signature == checkpoint_engine if checkpoint_engine else None,
+                                   "card_vocabulary_size": len(vocab),
+@@ -609,6 +648,8 @@
+                           audit_rules=args.audit_rules or len(decks) > 1)
+         print(json.dumps({"evaluation": done, "engine_signature": engine_signature, **result}), flush=True)
+         save_checkpoint(args.out, {
++            "effect_signature_version": EFFECT_SIGNATURE_VERSION,
++            "effect_signature": effect_signature,
+             "arena_version": CARD_ID_FORMAT_VERSION if vocab else FORMAT_VERSION,
+             "card_vocab": vocab, "deck_signature": signature, "deck_pool": list(decks), "games": done,
+             "engine_signature": engine_signature,
+--- before/trainer/sim/test_recovery.py
++++ after/trainer/sim/test_recovery.py
+@@ -0,0 +1,143 @@
++"""Regression checks for reviewed fixes on the authoritative engine."""
++import argparse
++from copy import deepcopy
++from pathlib import Path
++from unittest.mock import patch
++import unittest
++
++import arena
++from cards import Block, Card, CardDB, _expand_body
++from rules import Engine
++from state import GameState, Pos
++
++GAME_ROOT = Path(r"D:\CyberWS CH-0.7")
++
++
++class RecoveryTests(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        cls.db = CardDB(GAME_ROOT / "Weiss Schwarz_Data/StreamingAssets/Cards")
++
++    def setUp(self):
++        self.gs = GameState(self.db, [[], []], seed=7)
++        self.eng = Engine(self.gs, None, seed=7)
++        self.p, self.op = self.gs.players
++
++    def put(self, zone, spec):
++        card = self.gs.spawn(self.db.get(spec) if isinstance(spec, str) else spec, self.p.idx)
++        self.gs.move(card, zone)
++        return card
++
++    def resolve(self, generator):
++        requests = []
++        try:
++            request = next(generator)
++            while True:
++                requests.append(request)
++                answer = True if request["t"] == "yesno" else list(range(request.get("amt", 1)))
++                request = generator.send(answer)
++        except StopIteration:
++            return requests
++
++    def test_real_macro_limit_blocks_second_activation(self):
++        source = self.put(self.p.stage["mid"], "AZL/S119-044")
++        self.assertEqual(next(b.uses_per_turn for b in source.card.blocks if b.arg == "OnDamageCancel"), 1)
++        for i in range(10):
++            card = self.gs.spawn(Card(f"op-{i}"), self.op.idx)
++            self.gs.move(card, self.op.deck)
++        self.assertTrue(self.resolve(self.eng.fire("OnDamageCancel", self.p, source=source)))
++        self.assertEqual(self.resolve(self.eng.fire("OnDamageCancel", self.p, source=source)), [])
++
++    def test_macro_metadata_after_quick_and_text(self):
++        _, blocks = _expand_body(["*Test"], {"Test": ([], [
++            "Auto: OnAttack", "{", "Message test", "}", "Quick", "Text text", "TimesPerTurn 3"
++        ])}, 0)
++        self.assertEqual(blocks[0].uses_per_turn, 3)
++
++    def test_act_limit_counts_execution_and_removes_action(self):
++        block = Block("Act", "1 RestSelf", [], uses_per_turn=2)
++        source = self.put(self.p.stage["mid"], Card("BRD/W139-001", blocks=[block]))
++        for i in range(4):
++            self.put(self.p.stock, Card(f"stock-{i}"))
++        for used in range(2):
++            source.pos = Pos.STAND
++            self.assertIs(self.eng.supported_main_act(self.p, source), block)
++            gen = self.eng.main_phase(self.p)
++            request = next(gen)
++            action = next(a for a in request["acts"] if a["kind"] == "use_act")
++            request = gen.send(action)
++            self.assertEqual(source.auto_uses[source.effect_usage_key(block)][1], used + 1)
++            gen.close()
++        source.pos = Pos.STAND
++        self.assertIsNone(self.eng.supported_main_act(self.p, source))
++        self.gs.turn_no += 1
++        self.assertIs(self.eng.supported_main_act(self.p, source), block)
++
++    def test_refund_parameter_does_not_erase_prior_success(self):
++        source = self.put(self.p.stage["mid"], "RG/W26-081")
++        match = self.put(self.p.hand, Card("match", traits=("超能力",)))
++        miss = self.put(self.p.hand, Card("miss"))
++        powers = []
++        for other in (match, miss, match, match):
++            self.resolve(self.eng.fire("OnOtherPlacedOnStageFromHand", self.p, source=source, other=other))
++            powers.append(source.power())
++        self.assertEqual(powers, [3500, 3500, 4500, 4500])
++
++    def test_real_static_sources_are_independent_and_survive_clone(self):
++        first = self.put(self.p.stage["leftback"], "OS09/R09-020")
++        self.put(self.p.stage["rightback"], "OS09/R09-020")
++        target = self.put(self.p.stage["mid"], Card("target", name="黄金の時間 ヤミィ"))
++        for i in range(8):
++            self.put(self.p.stock, Card(f"stock-{i}"))
++            self.put(self.p.hand, Card(f"hand-{i}"))
++            card = self.gs.spawn(Card(f"op-{i}"), self.op.idx)
++            self.gs.move(card, self.op.deck)
++        self.eng.recompute_static()
++        self.assertEqual(len(target.static_grants), 2)
++        self.assertIsNot(target.static_grants[0], target.static_grants[1])
++        self.resolve(self.eng.fire("OnDamageCancel", self.p, source=target))
++        self.assertEqual(sum(used for _, used in target.auto_uses.values()), 2)
++        self.eng._static_stamp = None
++        self.eng.recompute_static()
++        self.assertEqual(self.resolve(self.eng.fire("OnDamageCancel", self.p, source=target)), [])
++        clone = deepcopy(self.gs)
++        clone_engine = Engine(clone, None, seed=7)
++        clone_engine.recompute_static()
++        clone_target = clone.players[0].stage["mid"].top
++        self.assertEqual(self.resolve(clone_engine.fire("OnDamageCancel", clone.players[0], source=clone_target)), [])
++        self.gs.move(first, self.p.wr)
++        self.eng.recompute_static()
++        self.assertEqual(len(target.static_grants), 1)
++        self.gs.move(first, self.p.stage["leftback"])
++        self.eng.recompute_static()
++        self.resolve(self.eng.fire("OnDamageCancel", self.p, source=target))
++        self.assertEqual(sum(used for _, used in target.auto_uses.values()), 3)
++
++    def test_semantics_signature_tracks_nested_limit_and_legacy_is_unknown(self):
++        nested = Block("Auto", "OnAttack", [], uses_per_turn=1)
++        source = Card("signature", blocks=[Block("Cont", "GiveAll", [], grants={0: [nested]})])
++        db = {source.id: source}
++        legacy = arena.deck_fingerprint(db, [source.id])
++        before = arena.effect_fingerprint(db, {"test": [source.id]})
++        nested.uses_per_turn = 2
++        after = arena.effect_fingerprint(db, {"test": [source.id]})
++        self.assertEqual(arena.deck_fingerprint(db, [source.id]), legacy)
++        self.assertNotEqual(before, after)
++        self.assertIsNone(arena.effect_signature_matches({}, after))
++        self.assertTrue(arena.effect_signature_matches({"effect_signature_version": 1, "effect_signature": after}, after))
++
++    def test_evaluation_fields_and_unresolved_denominator(self):
++        with patch("arena.rollout_job", side_effect=[(1, []), (None, [])]):
++            result = arena.evaluate(None, [], None, None, 7, 1)
++        self.assertEqual((result["learner_wins"], result["learner_losses"], result["decisive_games"]), (1, 0, 1))
++        self.assertEqual(result["learner_win_rate"], 1.0)
++        with patch("arena.rollout_job", return_value=(None, [])):
++            self.assertIsNone(arena.evaluate(None, [], None, None, 7, 1)["learner_win_rate"])
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--game-root", type=Path, default=GAME_ROOT)
++    args, rest = parser.parse_known_args()
++    GAME_ROOT = args.game_root
++    unittest.main(argv=[__file__, *rest])
+--- before/trainer/sim/rebaseline.py
++++ after/trainer/sim/rebaseline.py
+@@ -0,0 +1,101 @@
++"""Evaluate preserved checkpoints against a frozen local engine baseline."""
++import argparse
++from hashlib import sha256
++import json
++import platform
++from pathlib import Path
++import shutil
++import time
++
++import torch
++import arena
++import cards
++
++
++def file_hash(path):
++    return sha256(path.read_bytes()).hexdigest()
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--game-root", type=Path, required=True)
++    parser.add_argument("--checkpoint", type=Path, action="append", required=True)
++    parser.add_argument("--out", type=Path, required=True)
++    parser.add_argument("--deck", action="append")
++    parser.add_argument("--pairs", type=int, default=32)
++    parser.add_argument("--seed", type=int, default=20261210)
++    parser.add_argument("--workers", type=int, default=2)
++    args = parser.parse_args()
++    if args.pairs < 1 or args.workers < 1 or args.seed < 0:
++        parser.error("require positive pairs/workers and a nonnegative seed")
++    args.out.mkdir(parents=True, exist_ok=False)
++    torch.set_num_threads(1)
++    db = cards.CardDB(args.game_root / "Weiss Schwarz_Data/StreamingAssets/Cards")
++    source_hashes = {}
++    source_dir = args.out / "source"
++    for name in (*arena.ENGINE_FILES, "rebaseline.py", "test_recovery.py"):
++        source = (arena.SIM / name).resolve()
++        relative = Path("trainer") / "sim" / name
++        target = source_dir / relative
++        target.parent.mkdir(parents=True, exist_ok=True)
++        shutil.copy2(source, target)
++        source_hashes[str(relative)] = file_hash(source)
++    native = args.game_root / "Weiss Schwarz_Data/Managed/Assembly-CSharp.dll"
++    manifest = {"status": "running", "scope": "offline engine versus heuristic, paired seats",
++                "seed": args.seed, "pairs_per_ordered_matchup": args.pairs, "workers": args.workers,
++                "python": platform.python_version(), "torch": torch.__version__,
++                "game_root": str(args.game_root.resolve()), "native_assembly_sha256": file_hash(native),
++                "engine_signature": arena.engine_fingerprint(), "source_sha256": source_hashes, "runs": []}
++
++    def save():
++        (args.out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
++
++    save()
++    try:
++        for index, path in enumerate(args.checkpoint):
++            checkpoint = arena.load_checkpoint(path)
++            selectors = args.deck or checkpoint.get("deck_pool", [arena.DECK_NAME])
++            decks = arena.load_decks(db, args.game_root, selectors)
++            signatures = [(name, arena.deck_fingerprint(db, deck)) for name, deck in decks.items()]
++            legacy = signatures[0][1] if len(signatures) == 1 else sha256(repr(signatures).encode("utf-8")).hexdigest()
++            semantics = arena.effect_fingerprint(db, decks)
++            model = arena.ArenaNet(checkpoint.get("card_vocab", []))
++            model.load_state_dict(checkpoint["model"])
++            model.eval()
++            entry = {"checkpoint": str(path.resolve()), "checkpoint_sha256": file_hash(path),
++                     "training_games": checkpoint.get("games"), "deck_pool": list(decks),
++                     "training_deck_signature": checkpoint.get("deck_signature"), "deck_signature": legacy,
++                     "training_pool_matches": checkpoint.get("deck_signature") == legacy,
++                     "training_engine_signature": checkpoint.get("engine_signature"),
++                     "training_engine_matches": (checkpoint["engine_signature"] == manifest["engine_signature"]
++                                                  if checkpoint.get("engine_signature") else None),
++                     "effect_signature_version": arena.EFFECT_SIGNATURE_VERSION, "effect_signature": semantics,
++                     "training_effect_matches": arena.effect_signature_matches(checkpoint, semantics),
++                     "decks": {name: {"ids": deck, "sha256": sha256(json.dumps(deck).encode()).hexdigest()}
++                               for name, deck in decks.items()}}
++            start = time.perf_counter()
++            pool = arena.RolloutPool(args.workers, db, decks) if args.workers > 1 else None
++            try:
++                result = arena.evaluate(db, decks, model, None, args.seed, args.pairs,
++                                        parallel=pool, audit_rules=True)
++            finally:
++                if pool is not None:
++                    pool.executor.shutdown()
++            entry["seconds"] = round(time.perf_counter() - start, 3)
++            entry["result"] = result
++            manifest["runs"].append(entry)
++            save()
++            print(json.dumps({"checkpoint": path.name, "games": result["games"],
++                              "wins": result["learner_wins"], "losses": result["learner_losses"],
++                              "timeouts": result["timeouts"], "win_rate": result["learner_win_rate"]}), flush=True)
++        manifest["status"] = "complete"
++    except Exception as exc:
++        manifest["status"] = "failed"
++        manifest["error"] = f"{type(exc).__name__}: {exc}"
++        raise
++    finally:
++        save()
++
++
++if __name__ == "__main__":
++    main()
