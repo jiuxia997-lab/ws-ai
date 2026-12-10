@@ -7,7 +7,7 @@
 - 原入口 `D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay` 是指向仓库根目录的 Windows 目录联接。从两个入口进入都会访问同一份文件，并发现同一个 `.git`。
 - `emilia_selfplay/` 保留 2026-12-09 的历史快照。根目录的 `fixed_engine/`、`sim/`、`python/` 和 `models/` 保留旧实验内容，开发使用 `trainer/` 下的主项目代码。
 
-此次迁移由用户于 2026-12-10 授权，主项目直接纳入 Git 的分支提交和自动存档流程。
+此次迁移由用户于 2026-12-10 授权，主项目直接纳入 Git 的分支提交流程。用户随后明确选择关闭定时自动提交，本机 `WS-AI autosave` 已禁用并停止；AI 在完成修改与验证后提交、推送，用户在网页创建和合并 PR。
 
 ## 迁移校验
 
@@ -48,3 +48,5 @@ python -B -X utf8 trainer\sim\test_engine.py --game-root "D:\CyberWS CH-0.7"
 ```
 
 其他电脑克隆后可直接使用仓库内的相对路径，并通过参数指定游戏资源目录。Windows 目录联接是本机的兼容入口，在其他电脑上可以按需要配置。
+
+后续复查与启动修复见 `reports/migration-audit-2026-12-10/README.md`。原迁移校验和 4224 局恢复基线继续作为历史记录保留。本轮修正了 `selfplay.py` 的入口路径，源码指纹随之变化；旧版本检查点不能直接绕过 `--resume` 校验，应使用 `--init` 另建输出。

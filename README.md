@@ -8,11 +8,22 @@ GitHub 私有仓库 `jiuxia997-lab/ws-ai` 的本地目录为 `D:\Weiss Schwarz C
 
 主项目本轮修复和基线报告位于 `reports/recovery-baseline-2026-12-10/README.md`。`emilia_selfplay/` 保留迁移前只读快照，`fixed_engine/` 和根目录的 `sim/` 保留历史副本。迁移与恢复信息见 `MIGRATION.md`，事故记录见 `RECOVERY.md`，代码审查见 `REVIEW-fixed_engine.md`。
 
-2026-12-10 清理了四个旧协作辅助文件，分别为 `tools/codex-prompts.md`、`tools/next-session.md`、`tools/eval_ours_in_her_engine.py` 和 `tools/autosave.ps1`。它们包含过时目录、失效接续判断或重复脚本。计划任务实际调用的自动存档脚本位于游戏目录的 `.tools/autosave.ps1`。
+2026-12-10 清理了四个旧协作辅助文件，分别为 `tools/codex-prompts.md`、`tools/next-session.md`、`tools/eval_ours_in_her_engine.py` 和 `tools/autosave.ps1`。它们包含过时目录、失效接续判断或重复脚本。用户已选择关闭 `WS-AI autosave` 计划任务；代码完成验证后由 AI 提交、推送，用户在网页创建和合并 PR。
+
+迁移复查见 `reports/migration-audit-2026-12-10/README.md`。当前 `trainer/python/bridge_server.py` 可采集或回传教师动作（`collect/echo`）；其余模式缺少配套模块，会在启动前明确报错。Arena 权重接入真实游戏、完整回放及胜过 V6 的验收尚未完成。
+
+从本仓库根目录可运行：
+
+```powershell
+python -B -X utf8 trainer\sim\test_engine.py --game-root "D:\CyberWS CH-0.7"
+python -B -X utf8 trainer\sim\test_startup.py
+python -B -X utf8 trainer\sim\selfplay.py --game-root "D:\CyberWS CH-0.7" --games 2
+.\tools\selfcheck.ps1
+```
 
 ## 历史 CH-0.6 桥接实验说明
 
-以下命令与实验记录用于历史追溯。后续开发按上面的主项目路径执行，旧模型使用前需要确认接口并重新评测。
+以下命令与实验记录用于历史追溯，历史相对路径以游戏目录 `D:\Weiss Schwarz CH-0.6` 为工作目录。其中 `trainer/python/` 指现在仓库根下的旧 `python/`，不能当成当前主项目 `trainer/python/` 的功能清单。后续开发按上面的主项目路径执行，旧模型使用前需要确认接口并重新评测。
 
 目标：在游戏内接管 AI 的决策，采集教师数据、训练策略模型并评估。
 

@@ -1,4 +1,5 @@
 # Read-only checks for the unified development checkout.
+param([string]$BaselineManifest = 'reports\migration-audit-2026-12-10\baseline\manifest.json')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
@@ -16,6 +17,10 @@ Write-Host ('Branch ' + (& $git branch --show-current))
 Write-Host ('HEAD ' + (& $git log -1 --oneline))
 $dirty = @(& $git status --porcelain)
 if ($dirty.Count) { Warn ("Uncommitted paths: $($dirty.Count)") } else { Ok 'Working tree clean' }
+$mainCounts = & $git rev-list --left-right --count main...origin/main
+if ($LASTEXITCODE -ne 0) { Warn 'Cannot compare main with origin/main' }
+elseif ($mainCounts.Trim() -match '^0\s+0$') { Ok 'Local main matches fetched origin/main' }
+else { Warn ("main versus fetched origin/main (ahead behind): $mainCounts") }
 
 Section '2. Engine locations and fingerprints (relative-path scheme v2)'
 foreach ($relative in @('trainer\sim','fixed_engine\sim','sim','emilia_selfplay\trainer\sim')) {
@@ -51,21 +56,53 @@ if (Test-Path -LiteralPath $aliasPath) {
 } else { Warn 'Original local entry is absent (canonical checkout remains usable)' }
 
 Section '5. Frozen baseline source hashes'
-$baselinePath = Join-Path $root 'reports\recovery-baseline-2026-12-10\manifest.json'
+$baselinePath = if ([IO.Path]::IsPathRooted($BaselineManifest)) { $BaselineManifest } else { Join-Path $root $BaselineManifest }
 if (Test-Path -LiteralPath $baselinePath) {
     $baseline = Get-Content -LiteralPath $baselinePath -Raw -Encoding UTF8 | ConvertFrom-Json
     $mismatch = 0
+    $frozenMismatch = 0
     foreach ($entry in $baseline.source_sha256.PSObject.Properties) {
         $file = [IO.Path]::GetFullPath((Join-Path $root $entry.Name))
         if (!$file.StartsWith($root.TrimEnd('\')+'\')) { throw 'Unexpected baseline path' }
         if (!(Test-Path -LiteralPath $file) -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $entry.Value) { $mismatch++ }
+        $frozenRoot = Join-Path (Split-Path -Parent $baselinePath) 'source'
+        $frozen = [IO.Path]::GetFullPath((Join-Path $frozenRoot $entry.Name))
+        if (!$frozen.StartsWith($frozenRoot.TrimEnd('\')+'\')) { throw 'Unexpected frozen source path' }
+        if (!(Test-Path -LiteralPath $frozen) -or (Get-FileHash -LiteralPath $frozen -Algorithm SHA256).Hash -ne $entry.Value) { $frozenMismatch++ }
     }
+    if ($frozenMismatch) { Warn ("Frozen baseline source damaged: $frozenMismatch files") }
+    else { Ok 'Frozen baseline source intact' }
     if ($baseline.status -eq 'complete' -and !$mismatch) { Ok 'Baseline complete and current source hashes match' }
     else { Warn ("Baseline status=$($baseline.status), changed source files=$mismatch (re-evaluate after code changes)") }
 } else { Warn 'Baseline manifest missing' }
 
 Section '6. Development instructions'
 $agents = Get-Content -LiteralPath (Join-Path $root 'AGENTS.md') -Raw -Encoding UTF8
-if ($agents.Contains('trainer/sim/') -and $agents.Contains('目录联接')) { Ok 'Unified development entry documented' }
+if ($agents.Contains('trainer/sim/') -and $agents.Contains('Windows') -and $agents.Contains('EmiliaSelfPlay')) { Ok 'Unified development entry documented' }
 else { Warn 'Development instructions need review' }
+
+Section '7. Scheduled autosave'
+if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
+    $task = Get-ScheduledTask -TaskName 'WS-AI autosave' -ErrorAction SilentlyContinue
+    if (!$task -or $task.State -eq 'Disabled') { Ok 'Scheduled autosave disabled or absent' }
+    else { Warn 'WS-AI autosave is enabled; it can commit and push main' }
+} else { Write-Host 'Scheduled task checks unavailable on this host' }
+
+Section '8. Tracked file safety'
+$unsafe = 0
+foreach ($name in @(& $git -c core.quotePath=false ls-files)) {
+    if ($name -match '(^|/)(data|__pycache__|\.tools|bin|obj|train_client[^/]*|Weiss Schwarz_Data)(/|$)|\.(exe|dll|pyc|pstats)$') {
+        Warn ("Forbidden tracked path: $name"); $unsafe++
+    }
+    $tracked = Join-Path $root $name
+    if ((Test-Path -LiteralPath $tracked -PathType Leaf) -and (Get-Item -LiteralPath $tracked).Length -gt 50MB) {
+        Warn ("Tracked file exceeds 50 MB: $name"); $unsafe++
+    }
+}
+if (!$unsafe) { Ok 'No forbidden or oversized tracked files' }
+foreach ($name in @('trainer/data/probe.jsonl','.tools/probe.txt','train_client9/probe.txt','trainer/plugin/bin/probe.dll','Weiss Schwarz_Data/probe.txt','probe.exe','probe.pstats')) {
+    & $git check-ignore --no-index -q -- $name
+    if ($LASTEXITCODE -ne 0) { Warn ("Missing ignore protection: $name") }
+}
 Write-Host ("`nWarnings: $script:warnings")
+if ($script:warnings) { exit 1 }

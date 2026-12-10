@@ -82,9 +82,9 @@ function Read-Evaluation([string]$Path) {
 
 try {
     Write-ProgressRow @{ phase = 'validation_started'; directory = $run }
-    foreach ($test in 'test_engine.py', 'test_level_selection.py', 'test_arena.py') {
+    foreach ($test in 'test_engine.py', 'test_level_selection.py', 'test_arena.py', 'test_recovery.py', 'test_startup.py') {
         $arguments = @(Join-Path $snapshot "trainer/sim/$test")
-        if ($test -eq 'test_engine.py') { $arguments += @('--game-root', $game) }
+        if ($test -in @('test_engine.py', 'test_recovery.py')) { $arguments += @('--game-root', $game) }
         Invoke-PythonLog (Join-Path $run "$test.log") $arguments
     }
     $baselinePath = Join-Path $run 'initial-vs-heuristic.json'
