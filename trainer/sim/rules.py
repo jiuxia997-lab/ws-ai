@@ -42,7 +42,8 @@ TRIGGER_EFFECTS = {
 
 
 class Engine:
-    def __init__(self, gs: GameState, decider, seed: int = 0, *, main_acts: bool = True, stage_moves: bool = False):
+    def __init__(self, gs: GameState, decider, seed: int = 0, *, main_acts: bool = True,
+                 stage_moves: bool = False, legacy_acts: bool = False):
         self.gs = gs
         self.decider = decider
         self.rng = random.Random(seed)
@@ -54,6 +55,7 @@ class Engine:
         self.attack_trigger_checks = 1
         self.main_acts = main_acts
         self.stage_moves = stage_moves
+        self.legacy_acts = legacy_acts
         self.main_act_uses = Counter()
         self.main_act_cards_added = Counter()
         self._static_stamp = None
@@ -449,11 +451,10 @@ class Engine:
                 or p.memory.size + sum(c.marker_count for c in p.all_stage_cards()) > 1):
             return []
         indexes = list(act_map.supported_blocks().get(source.id, ()))
-        # Python self-play and synthetic tests may build a card with reordered
-        # blocks. The legacy cost table keeps those Python-only paths working;
-        # native mapping never uses this fallback.
+        # Legacy card/cost support is explicit opt-in (tests and old evaluation).
+        # Formal training candidates only use verified act_map entries.
         cost = SUPPORTED_MAIN_ACTS.get(source.id)
-        if cost is not None:
+        if self.legacy_acts and cost is not None:
             indexes.extend(i for i, b in enumerate(source.card.blocks)
                            if b.label == "Act" and b.arg == cost and i not in indexes)
         out = []

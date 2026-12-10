@@ -98,6 +98,7 @@ namespace WsTrain
     public partial class RemoteAI
     {
         private static readonly string[] NativeSlots = { "left", "mid", "right", "leftback", "rightback" };
+        private const string ActMapSha256 = "a231a0ceed0e3d220c9df42bbc2ce11cd16854321508cf5f9e988ed98ba13bde";
         private int Seat => player.isPlayer2 ? 2 : 1;
 
         private NativeDecision Decide(string kind, List<NativeAction> actions, bool optional, int amount)
@@ -115,7 +116,8 @@ namespace WsTrain
                 .Append(",\"t\":\"").Append(kind).Append("\",\"amt\":").Append(amount)
                 .Append(",\"opt\":").Append(optional ? 1 : 0);
             if (hasAct)
-                _sb.Append(",\"contract\":\"act_v1\",\"act_map\":\"act_map_v1\"");
+                _sb.Append(",\"contract\":\"act_v1\",\"act_map\":\"act_map_v1\"")
+                    .Append(",\"map_sha256\":\"").Append(ActMapSha256).Append('"');
             _sb.Append(",\"scope\":\"native_rule_candidates\",\"teacher_candidates\":null,\"actions\":[");
             for (int i = 0; i < actions.Count; i++)
             {

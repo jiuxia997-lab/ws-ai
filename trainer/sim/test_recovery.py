@@ -113,6 +113,15 @@ class RecoveryTests(unittest.TestCase):
         self.assertIn(second.body, ran)
         self.assertNotIn(first.body, ran)
 
+    def test_formal_engine_excludes_legacy_cost_matches(self):
+        source = self.put(self.p.stage["mid"], Card(
+            "OSK/S133-P01", blocks=[Block("Act", "1 RestSelf", [])]))
+        self.put(self.p.stock, Card("stock"))
+        source.pos = Pos.STAND
+        self.assertEqual(Engine(self.gs, None, seed=7).supported_main_acts(self.p, source), [])
+        legacy = Engine(self.gs, None, seed=7, legacy_acts=True)
+        self.assertTrue(legacy.supported_main_acts(self.p, source))
+
     def test_refund_parameter_does_not_erase_prior_success(self):
         source = self.put(self.p.stage["mid"], "RG/W26-081")
         match = self.put(self.p.hand, Card("match", traits=("超能力",)))

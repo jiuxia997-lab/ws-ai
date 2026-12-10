@@ -25,7 +25,7 @@ def new_game(seed=0):
         DB = cards_db.CardDB(root / "Weiss Schwarz_Data" / "StreamingAssets" / "Cards")
     decks = [load_deck(name, GAME_ROOT) for name in ("AI_Emilia Book", "AI_Mushoku")]
     gs = GameState(DB, decks, seed=seed)
-    eng = Engine(gs, None, seed)
+    eng = Engine(gs, None, seed, legacy_acts=True)
     return gs, eng
 
 
@@ -171,7 +171,7 @@ def main_act_fixture(card_id, deck_ids):
         gs.move(gs.spawn(DB.get(cid), p.idx), p.deck)
     paid = gs.spawn(DB.get("RZ/SE35-E02"), p.idx)
     gs.move(paid, p.stock)
-    return gs, Engine(gs, None, seed=7), p, source, paid
+    return gs, Engine(gs, None, seed=7, legacy_acts=True), p, source, paid
 
 
 def test_emilia_brainstorm_searches_once_per_climax():
@@ -329,7 +329,7 @@ def test_puck_alarm_activates_from_clock_top_instead_of_stage():
 
 def test_replay_stage_swap_preserves_positions_and_markers():
     gs, _, p, _ = empty_game()
-    eng = Engine(gs, None, stage_moves=True)
+    eng = Engine(gs, None, stage_moves=True, legacy_acts=True)
     a = put(gs, p, p.stage["left"], cards_db.Card(id="first"))
     b = put(gs, p, p.stage["mid"], cards_db.Card(id="second"))
     a.pos = Pos.REST
@@ -348,7 +348,7 @@ def test_replay_stage_swap_preserves_positions_and_markers():
 def empty_game():
     new_game()
     gs = GameState(DB, [[], []], seed=7)
-    return gs, Engine(gs, None, seed=7), *gs.players
+    return gs, Engine(gs, None, seed=7, legacy_acts=True), *gs.players
 
 
 def put(gs, player, zone, card):

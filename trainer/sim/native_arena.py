@@ -53,6 +53,8 @@ def project(frame):
             raise ValueError("native ACT contract is missing or incompatible")
         if frame.get("act_map") != arena.ACT_MAP_VERSION:
             raise ValueError("native ACT map version is incompatible")
+        if frame.get("map_sha256") != act_map.describe()["sha256"]:
+            raise ValueError("native ACT map hash is incompatible")
     else:
         raise ValueError("native decision protocol is incompatible")
     if (frame["encoding"] != arena.ACTION_ENCODING_VERSION
@@ -90,6 +92,23 @@ def project(frame):
                 raise ValueError("legacy protocol cannot carry native ACT")
             if not isinstance(ability_ref, dict):
                 raise ValueError("native ACT has no mapped ability")
+            ordinal = ability_ref.get("ordinal")
+            expected_id = "nact:{}:{}:{}:{}:{}".format(
+                frame["session"], frame["episode"], frame["decision"],
+                item["instance"], ordinal)
+            if ability_ref.get("id") != expected_id:
+                raise ValueError("native ACT decision identity mismatch")
+            if ability_ref.get("slot") != slot:
+                raise ValueError("native ACT slot mismatch")
+            if ability_ref.get("category") != "Act":
+                raise ValueError("native ACT category mismatch")
+            granted = ability_ref.get("granted")
+            origin = ability_ref.get("origin")
+            if type(granted) is not bool or granted != (origin is not None):
+                raise ValueError("native ACT grant origin mismatch")
+            if granted and (not isinstance(origin, dict) or not origin.get("id")
+                            or type(origin.get("effectNumber")) is not int):
+                raise ValueError("native ACT grant origin is invalid")
             try:
                 ability_index = act_map.resolve(card["id"] if card is not None else None,
                                                 ability_ref, card_instance=item["instance"])
@@ -220,7 +239,8 @@ def shadow(model, trace, predictions, policy_sha):
             continue
         try:
             reproduced = infer(model, frame)
-            for field in ("state", "candidates", "mask", "logits", "index", "action"):
+            for field in ("state", "candidates", "mask", "logits", "index", "action",
+                          "wire_protocol", "act_map_sha256"):
                 if reproduced[field] != expected[field]:
                     raise ValueError(f"wire replay differs at {field}")
             count = len(frame["actions"])
@@ -309,9 +329,12 @@ def audit(trace, predictions):
             frame_counts[frame["t"], frame["p"]] += 1
             response, executed = proposals.get(key), episode["receipts"].get(key)
             expected_source = "forced" if len(frame["actions"]) == 1 else "model"
+            expected_map = act_map.describe()["sha256"] if frame["protocol"] != 1 else None
             if (key in duplicates or response is None or executed is None
                     or executed["seat"] != frame["p"] or response["seat"] != frame["p"]
                     or response["kind"] != frame["t"] or executed["source"] != expected_source
+                    or response.get("wire_protocol") != frame["protocol"]
+                    or response.get("act_map_sha256") != expected_map
                     or executed["index"] != response["index"]
                     or not 0 <= response["index"] < len(frame["actions"])
                     or executed["action"] != response["action"]

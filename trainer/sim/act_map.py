@@ -86,12 +86,22 @@ _RAW_ENTRIES = (
                       0, False, None, None), 0),
 )
 
+# Python rule execution was verified for these blocks in controlled games
+# (enumerated + body ran without exceptions or unsupported commands).
+VERIFIED_BLOCKS = {
+    ("BRD/W139-001", 0), ("BRD/W139-001", 1),
+    ("STS/W140-008", 2), ("STS/W140-013", 1), ("STS/W140-019", 1),
+    ("STS/W140-024", 0), ("STS/W140-077", 0),
+}
+
 ENTRIES = {}
 for _card_id, _key, _block in _RAW_ENTRIES:
+    _verified = (_card_id, _block) in VERIFIED_BLOCKS
     ENTRIES[(_card_id, _key)] = {
         "card_id": _card_id,
         "block_index": _block,
-        "supported": True,
+        "states": ["identified", "mapped"] + (["verified_executable"] if _verified else []),
+        "status": "verified_executable" if _verified else "mapped",
         "schema": ENTRY_SCHEMA,
     }
 
@@ -100,12 +110,20 @@ for _card_id, _key, _block in _RAW_ENTRIES:
 def supported_blocks():
     out = {}
     for (card_id, _), entry in ENTRIES.items():
-        if entry["supported"]:
+        if entry["status"] == "verified_executable":
             out.setdefault(card_id, set()).add(entry["block_index"])
     return {card_id: tuple(sorted(blocks)) for card_id, blocks in out.items()}
 
 
-def resolve(card_id, ability, *, card_instance=None, entries=None):
+@lru_cache(maxsize=1)
+def mapped_blocks():
+    out = {}
+    for (card_id, _), entry in ENTRIES.items():
+        out.setdefault(card_id, set()).add(entry["block_index"])
+    return {card_id: tuple(sorted(blocks)) for card_id, blocks in out.items()}
+
+
+def resolve(card_id, ability, *, card_instance=None, entries=None, require_verified=True):
     if not isinstance(ability, dict):
         raise MappingError("invalid_ability")
     if ability.get("schema") != ENTRY_SCHEMA or ability.get("kind") != "act":
@@ -115,12 +133,17 @@ def resolve(card_id, ability, *, card_instance=None, entries=None):
         raise MappingError("ability_card_mismatch")
     if card_instance is not None and card.get("instance") != card_instance:
         raise MappingError("ability_instance_mismatch")
+    if ability.get("map") != ACT_MAP_VERSION:
+        raise MappingError("ability_map_version_mismatch")
+    ordinal = ability.get("ordinal")
+    if type(ordinal) is not int or ordinal <= 0:
+        raise MappingError("invalid_ability_ordinal")
     key = semantic_key(ability)
     entry = (ENTRIES if entries is None else entries).get((card_id, key))
     if entry is None:
         raise MappingError("unmapped_act")
-    if not entry.get("supported"):
-        raise MappingError("unsupported_act")
+    if require_verified and entry["status"] != "verified_executable":
+        raise MappingError("unverified_act")
     return entry["block_index"]
 
 
@@ -139,8 +162,12 @@ def describe():
     encoded = json.dumps(
         {"version": ACT_MAP_VERSION, "entries": [
             {"card_id": card_id, "semantic": list(key), "block_index": entry["block_index"],
-             "supported": entry["supported"]}
+             "status": entry["status"], "states": entry["states"]}
             for (card_id, key), entry in sorted(ENTRIES.items())]},
         sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    counts = {}
+    for entry in ENTRIES.values():
+        counts[entry["status"]] = counts.get(entry["status"], 0) + 1
     return {"version": ACT_MAP_VERSION, "sha256": sha256(encoded).hexdigest(),
-            "cards": len(supported_blocks()), "entries": len(ENTRIES)}
+            "cards": len(supported_blocks()), "mapped_cards": len(mapped_blocks()),
+            "entries": len(ENTRIES), "status_counts": counts}

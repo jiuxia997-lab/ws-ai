@@ -1,8 +1,38 @@
 """Tests for the evidence-backed native ACT map."""
 
+from collections import Counter
+from pathlib import Path
 import unittest
 
 import act_map
+import cards
+from cards import Card
+from rules import Engine
+from state import GameState, Pos
+
+
+GAME_ROOT = Path(r"D:\CyberWS CH-0.7")
+
+
+def _engine_with(card_id):
+    db = cards.CardDB(GAME_ROOT / "Weiss Schwarz_Data" / "StreamingAssets" / "Cards")
+    gs = GameState(db, [[], []], seed=1)
+    p = gs.players[0]
+    source = gs.spawn(db.get(card_id), 0)
+    gs.move(source, p.stage["mid"])
+    source.pos = Pos.STAND
+    for i in range(5):
+        gs.move(gs.spawn(Card(f"stock{i}"), 0), p.stock)
+    for i in range(4):
+        gs.move(gs.spawn(Card(f"hand{i}", cat="Character"), 0), p.hand)
+    for i in range(40):
+        gs.move(gs.spawn(Card(f"deck{i}", cat="Character"), 0), p.deck)
+        gs.move(gs.spawn(Card(f"opdeck{i}", cat="Character"), 1), gs.players[1].deck)
+    for i in range(4):
+        gs.move(gs.spawn(Card(f"wr{i}", cat="Character"), 0), p.wr)
+    engine = Engine(gs, None, seed=1)
+    engine.rule_audit = Counter()
+    return gs, engine, p, source
 
 
 def ability_from_entry(card_id, key, instance=1):
@@ -12,7 +42,8 @@ def ability_from_entry(card_id, key, instance=1):
     return {
         "schema": 1, "kind": "act", "id": f"nact:{card_id}:{instance}",
         "card": {"template": card_id, "instance": instance},
-        "category": key[0], "granted": key[6], "origin": origin,
+        "slot": "mid", "ordinal": 1, "category": key[0], "granted": key[6],
+        "origin": origin, "map": act_map.ACT_MAP_VERSION,
         "semantic": {"cost": key[1], "text_sha256": key[2],
                      "lines_sha256": key[3], "requirement_sha256": key[4],
                      "activation_limit": key[5]},
@@ -23,8 +54,33 @@ class ActMapTests(unittest.TestCase):
     def test_evidence_entries_resolve_to_declared_blocks(self):
         for (card_id, key), entry in act_map.ENTRIES.items():
             with self.subTest(card_id=card_id, block=entry["block_index"]):
-                self.assertEqual(act_map.resolve(card_id, ability_from_entry(card_id, key)),
+                ability = ability_from_entry(card_id, key)
+                self.assertEqual(act_map.resolve(card_id, ability, require_verified=False),
                                  entry["block_index"])
+                if entry["status"] == "verified_executable":
+                    self.assertEqual(act_map.resolve(card_id, ability), entry["block_index"])
+                else:
+                    with self.assertRaisesRegex(act_map.MappingError, "unverified_act"):
+                        act_map.resolve(card_id, ability)
+
+    def test_only_verified_blocks_are_formal_candidates(self):
+        self.assertNotIn(2, act_map.supported_blocks().get("STS/W140-001", ()))
+        statuses = [entry["status"] for (card_id, _), entry in act_map.ENTRIES.items()
+                    if card_id == "STS/W140-001"]
+        self.assertEqual(statuses, ["mapped"])
+
+    def test_verified_blocks_enumerate_and_execute(self):
+        for card_id, blocks in act_map.supported_blocks().items():
+            for block_index in blocks:
+                with self.subTest(card_id=card_id, block=block_index):
+                    gs, engine, p, source = _engine_with(card_id)
+                    acts = engine.supported_main_acts(p, source)
+                    self.assertIn(block_index, [index for index, _ in acts])
+                    block = source.card.blocks[block_index]
+                    list(engine.fx.run(block.body, source, p, targets=[source]))
+                    self.assertFalse(gs.game_over)
+                    self.assertFalse([key for key in engine.rule_audit
+                                      if "command:" in key])
 
     def test_cost_alone_is_not_a_mapping(self):
         card_id, key = next(iter(act_map.ENTRIES))

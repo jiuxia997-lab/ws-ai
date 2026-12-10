@@ -5,6 +5,7 @@ import unittest
 
 import torch
 
+import act_map
 import arena
 from cards import Card
 from native_arena import audit, infer, project, shadow
@@ -34,11 +35,11 @@ def frame_for_clock():
     return Engine(gs, None), req, wire
 
 
-def ability_for_brd(ability_id="nact:probe:1:2:77:2"):
+def ability_for_brd(ability_id="nact:probe:1:2:77:2", ordinal=2):
     return {
         "schema": 1, "kind": "act", "id": ability_id,
         "card": {"template": "BRD/W139-001", "instance": 77},
-        "slot": "left", "ordinal": 2, "effect_number": 2, "category": "Act",
+        "slot": "left", "ordinal": ordinal, "effect_number": 2, "category": "Act",
         "granted": False, "origin": None,
         "semantic": {
             "cost": "1 RestSelf",
@@ -64,7 +65,7 @@ def frame_for_act(protocol=2, contract="act_v1", act_map_name="act_map_v1",
     actions = [action, pass_action]
     cards = [dict(card), None]
     if duplicate:
-        second = dict(action, ability=ability_for_brd("nact:probe:1:2:77:3"))
+        second = dict(action, ability=ability_for_brd("nact:probe:1:2:77:3", ordinal=3))
         actions.insert(1, second)
         cards.insert(1, dict(card, i=1))
     frame = dict(base, protocol=protocol, t="main_action", amt=0, opt=0,
@@ -72,6 +73,7 @@ def frame_for_act(protocol=2, contract="act_v1", act_map_name="act_map_v1",
     if protocol == 2:
         frame["contract"] = contract
         frame["act_map"] = act_map_name
+        frame["map_sha256"] = act_map.describe()["sha256"]
     return frame
 
 
@@ -113,6 +115,12 @@ class NativeArenaTests(unittest.TestCase):
                 episode = audit(broken, [response])["episodes"][0]
                 self.assertEqual(episode["status"], "quarantined")
                 self.assertEqual(episode["transitions"], [])
+        for bad_response in (dict(response, wire_protocol=2),
+                             dict(response, act_map_sha256="0" * 64)):
+            with self.subTest(response=bad_response.get("wire_protocol")):
+                episode = audit(run, [bad_response])["episodes"][0]
+                self.assertEqual(episode["status"], "quarantined")
+                self.assertEqual(episode["transitions"], [])
 
     def test_wire_rejects_duplicate_semantics_and_version_mismatch(self):
         _, _, frame = frame_for_clock()
@@ -141,6 +149,24 @@ class NativeArenaTests(unittest.TestCase):
             project(frame_for_act(contract="wrong"))
         with self.assertRaisesRegex(ValueError, "map version"):
             project(frame_for_act(act_map_name="act_map_v2"))
+        frame = frame_for_act()
+        frame["map_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "map hash"):
+            project(frame)
+
+    def test_v2_act_checks_identity_slot_and_origin(self):
+        frame = frame_for_act()
+        frame["actions"][0]["ability"]["id"] = "nact:wrong"
+        with self.assertRaisesRegex(ValueError, "decision identity"):
+            project(frame)
+        frame = frame_for_act()
+        frame["actions"][0]["ability"]["slot"] = "right"
+        with self.assertRaisesRegex(ValueError, "slot mismatch"):
+            project(frame)
+        frame = frame_for_act()
+        frame["actions"][0]["ability"]["granted"] = True
+        with self.assertRaisesRegex(ValueError, "grant origin"):
+            project(frame)
 
     def test_v2_rejects_cost_only_or_unknown_ability(self):
         bad = ability_for_brd()

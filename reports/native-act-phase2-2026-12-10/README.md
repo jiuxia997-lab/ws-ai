@@ -16,10 +16,12 @@
 ## 阶段 2 实现
 
 - **协议与权重解耦**（`trainer/sim/arena.py`）：新增 `CHECKPOINT_PROTOCOL_VERSION = 1`、`WIRE_PROTOCOL_VERSION = 2`；`DECISION_PROTOCOL_VERSION` 保持为 checkpoint 元数据 1。`load_checkpoint` 检查未删除、未修改历史权重。
-- **协议 v2**（`native_arena.py`）：v2 帧要求 `contract=act_v1`、`act_map=act_map_v1` 与结构化 `ability`；v1 仅接受非 ACT 帧，v1+ACT 明确拒绝。服务端 READY 输出协议/契约/地图哈希；预测日志记录 wire protocol 与地图哈希。旧服务器会把 v2 帧按版本拒绝，插件回退教师；旧插件 v1 帧由新服务以 legacy 模式处理。
-- **AbilityRef**（`NativeAbility.cs`、`NativeArena.cs`）：包含实例、slot、ordinal、`effect.number`、类别、granted、origin、费用、效果/行/激活条件哈希、`activation_limit`。动作 JSON 在决策前缓存，避免移动后实例 ID 变化导致回执不一致。
-- **`act_map_v1`**（`trainer/sim/act_map.py`）：8 条证据条目、7 张卡；键 = 类别 + 规范化费用 + 效果文本哈希 + 行哈希 + 激活条件哈希 + 次数限制 + granted + origin 来源。映射不按费用、卡名或位置匹配；`resolve()` 未命中/歧义/版本不符即拒绝。
-- **Python 多 ACT**（`rules.py`、`arena.py`）：`supported_main_acts()` 返回全部受支持 `(block_index, block)`；候选携带 `ability`；执行时按所选 block_index 精确运行，不再重新调用单匹配。Python 合成/重排卡保留 legacy 成本回退，原生映射不使用该回退。
+- **协议 v2**（`native_arena.py`）：v2 帧要求 `contract=act_v1`、`act_map=act_map_v1`、`map_sha256` 与结构化 `ability`；v1 仅接受非 ACT 帧，v1+ACT 明确拒绝。服务端 READY 输出协议/契约/地图哈希；预测日志记录 wire protocol 与地图哈希。旧服务器会把 v2 帧按版本拒绝，插件回退教师；旧插件 v1 帧由新服务以 legacy 模式处理。
+- **AbilityRef**（`NativeAbility.cs`、`NativeArena.cs`）：包含实例、slot、ordinal、`effect.number`、类别、granted、origin、费用、效果/行/激活条件哈希、`activation_limit`；`project()` 强制校验决策 ID（session/episode/decision/instance/ordinal）、slot、实例、授予来源与地图版本/哈希。动作 JSON 在决策前缓存，避免移动后实例 ID 变化导致回执不一致。
+- **Audit/Shadow 校验**：`shadow` 对比 `wire_protocol`/`act_map_sha256`；`audit` 对每个决策校验预测的协议与地图哈希，不一致即隔离。
+- **`act_map_v1`**（`trainer/sim/act_map.py`）：8 条证据条目、7 张卡；键 = 类别 + 规范化费用 + 效果文本哈希 + 行哈希 + 激活条件哈希 + 次数限制 + granted + origin 来源。映射不按费用、卡名或位置匹配；`resolve()` 未命中/歧义/版本不符/未验证即拒绝。
+- **映射三态**：每条记录保存 `identified → mapped → verified_executable` 状态。当前 7 条 `verified_executable`，STS/W140-001 为 `mapped`（Python 费用计划不支持 `With RECALL` 组合，未通过规则验证），不进入正式训练候选。地图 SHA256 `a231a0ce…`。
+- **Python 多 ACT**（`rules.py`、`arena.py`）：`supported_main_acts()` 只返回 `verified_executable` 的 `(block_index, block)`；候选携带 `ability`；执行时按所选 block_index 精确运行。legacy 费用匹配改为 `Engine(legacy_acts=True)` 显式 opt-in，仅供测试/旧评测，正式训练默认关闭。
 - **模型编码歧义**：`project()` 在编码前检查 `(kind, instance, source, slot, destination, ability_index, target, amount)` 唯一性；两条原生能力映射到同一 Python 块时整帧拒绝。`act_map.assert_injective()` 同时拒绝非单射表。
 
 ## 协议兼容矩阵
@@ -37,19 +39,19 @@
 
 | 检查 | 结果 |
 |---|---|
-| Python unittest | **67/67** |
+| Python unittest | **71/71** |
 | CH-0.7 引擎回归 | **67/67** |
 | PowerShell 路径测试 | **13/13** |
-| 插件构建 | 成功；最终 SHA256 `58395653ebe7f704125e2678817f689e1a8c797d8afde8a6e61d899410d1811d` |
+| 插件构建 | 成功；最终 SHA256 `2adf21dc287c7e6031cd0bb4f083c67896c0ab6e570bbb46a32719e53f7e95e3` |
 | 交接权重加载 | `protocol-fixture.pt`（`5a21f5b9…`）与 `semantic-smoke.pt`（`8450b744…`）均成功；前后哈希不变 |
-| 默认原生局 audit/shadow | `verified_mixed`，121 帧 / 100 transitions，0 failures；shadow 0 失败；六类决策齐全 |
-| v2 实帧（ActEnumerate） | 35 个 v2 决策、72 条 ACT 候选、0 预测错误、9 次模型 ACT 选择按设计回退；地图哈希 `8fd763a0…` 一致 |
+| 默认原生局 audit/shadow | `verified_mixed`，148 帧 / 121 transitions，0 failures；shadow 0 失败；六类决策齐全 |
+| v2 实帧（ActEnumerate） | 13 个 v2 决策、21 条 ACT 候选；2 次 `unverified_act` 明确拒绝、5 次模型 ACT 选择按设计回退；地图哈希 `a231a0ce…` 一致 |
 
-同实例授予证据在运行 6（插件构建 `5184c226…`）采集；最终构建 `58395653…` 仅增加动作身份缓存与 `activation_limit` 字段，运行 12 已验证默认探针 audit、运行 13 已验证 v2。
+同实例授予证据在运行 6（插件构建 `5184c226…`）采集；最终构建 `2adf21dc…` 增加动作身份缓存、`activation_limit`、地图 SHA 强制校验与三态映射。运行 14 已验证默认探针 audit，运行 15 已验证 v2/地图哈希/未验证拒绝。
 
 关键证据：
 
-- 最终 v2 运行中服务端 0 错误，`predictions` 的 `wire_protocol` 同时包含 1/2；v2 帧的 `ability` 结构化对象被 `project()` 完整解析。
+- 最终 v2 运行中已验证能力的结构化 `ability` 被 `project()` 完整解析；仅 2 条 STS/W140-001 `unverified_act` 被明确拒绝。`predictions` 的 `wire_protocol` 同时包含 1/2，地图哈希一致。
 - 同实例授予前后：阶段 2 运行 6，STS/W140-001 实例 74 `Hand→StageLeft`，before `[]`、after 授予 Act；同一生命周期的后续 `StageLeft→WaitingRoom` 记录 before 有 Act、after `[]`。
 - 同卡双 ACT：BRD/W139-001 原生 act#1 空费用、act#2 `1 RestSelf`；Python 块 0（`1 RestSelf`）对应原生 act#2，两端顺序不同，映射表按指纹而非位置。
 - 模型不可区分：`test_v2_rejects_two_abilities_that_encode_identically` 与 `act_map` 单射测试均拒绝。
@@ -59,7 +61,7 @@
 ## 失败与限制
 
 - **原生撤销联动未触发**：ALL/S127-029 撤销卡在 2 局中上场但未满足其高潮/Lily 条件；观测与合成测试已完成，自然撤销证据待后续定向夹具。
-- `ActEnumerate` 模式没有执行回执，audit 会隔离（最终运行 9 条 `unverified_execution`），因此仅用于诊断；默认关闭，正式筛选/审计仍走整帧教师。
+- `ActEnumerate` 模式没有执行回执，audit 会隔离（运行 15 共 9 项失败：2 条地图/未验证拒绝、7 条模型 ACT 无执行回执），因此仅用于诊断；默认关闭，正式筛选/审计仍走整帧教师。
 - 同费用多 ACT 的自然样本仍缺，使用合成/现有 BRD 夹具覆盖。
 - 阶段 2 未实现 ACT 实际执行与回执状态机（阶段 3）；未改动作编码 v2、权重 v3、ArenaNet 架构；未启动训练。
 - 原始 trace、move/apply/audit 日志保留在本机隔离目录 `act-evidence-phase2-20261210-*`，未上传。
