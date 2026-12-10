@@ -1,5 +1,7 @@
 # fixed_engine 八项改动逐项审查（2026-12-10）
 
+> 后续状态：必要修复已回灌主项目并记录基线。用户随后要求移除三份旧副本，当前只保留 `trainer/sim/` 开发引擎。本文保留原审查证据；原副本可从提交 `1038002` 读取，见 `LEGACY_REMOVAL.md`。
+
 > 前提（按你的要求）：**B2 成立**——主项目 = `D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay`，
 > `fixed_engine/` 只读参考。本文只做对照与实跑，不移动、不删除、不改任何主项目文件。
 > 所有实验都在 `D:\temp\review-*` 的副本上跑（`python -B -X utf8`），主项目目录零写入。

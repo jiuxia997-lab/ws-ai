@@ -6,7 +6,7 @@ GitHub 私有仓库 `jiuxia997-lab/ws-ai` 的本地目录为 `D:\Weiss Schwarz C
 
 主项目已经直接纳入本仓库，当前引擎入口为 `trainer/sim/`，模型在 `trainer/models/`，报告在 `reports/`。原入口 `D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay` 是指向本仓库根目录的 Windows 目录联接，两条路径访问同一份开发文件。
 
-主项目本轮修复和基线报告位于 `reports/recovery-baseline-2026-12-10/README.md`。`emilia_selfplay/` 保留迁移前只读快照，`fixed_engine/` 和根目录的 `sim/` 保留历史副本。迁移与恢复信息见 `MIGRATION.md`，事故记录见 `RECOVERY.md`，代码审查见 `REVIEW-fixed_engine.md`。
+主项目修复和基线报告位于 `reports/recovery-baseline-2026-12-10/README.md`。按用户要求，`emilia_selfplay/`、`fixed_engine/` 和根目录 `sim/` 已移除，只保留 `trainer/sim/` 开发引擎。历史内容仍在 Git 中，实验报告中的冻结源码继续保留用于核验。见 `LEGACY_REMOVAL.md`、`MIGRATION.md`、`RECOVERY.md` 和 `REVIEW-fixed_engine.md`。
 
 2026-12-10 清理了四个旧协作辅助文件，分别为 `tools/codex-prompts.md`、`tools/next-session.md`、`tools/eval_ours_in_her_engine.py` 和 `tools/autosave.ps1`。它们包含过时目录、失效接续判断或重复脚本。用户已选择关闭 `WS-AI autosave` 计划任务；代码完成验证后由 AI 提交、推送，用户在网页创建和合并 PR。
 

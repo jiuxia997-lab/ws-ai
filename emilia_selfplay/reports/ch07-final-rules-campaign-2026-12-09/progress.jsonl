@@ -1,7 +1,0 @@
-{"time":"2026-12-09T08:51:35.9292561+08:00","phase":"validation_started","directory":"D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaSelfPlay\\reports\\ch07-final-rules-campaign-2026-12-09"}
-{"games":512,"phase":"baseline_completed","time":"2026-12-09T08:52:05.3947619+08:00","engine_signature":"80a70068b87256ed997f48b479d333b32ebe9271d7597469f7933ca5549c15c2","learner_wins":184}
-{"time":"2026-12-09T08:52:05.3984545+08:00","phase":"training_started","seed":2917,"target_games":8192}
-{"model":"D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaSelfPlay\\reports\\ch07-final-rules-campaign-2026-12-09\\models\\seed-2917-games-8192.pt","phase":"milestone_completed","heuristic_wins":204,"head_to_head_wins":260,"time":"2026-12-09T09:00:11.2875454+08:00","seed":2917,"total_training_games":8192,"eval_games":512}
-{"time":"2026-12-09T09:00:11.2899797+08:00","phase":"training_started","seed":2917,"target_games":32768}
-{"model":"D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaSelfPlay\\reports\\ch07-final-rules-campaign-2026-12-09\\models\\seed-2917-games-32768.pt","phase":"milestone_completed","heuristic_wins":228,"head_to_head_wins":309,"time":"2026-12-09T09:23:19.7949471+08:00","seed":2917,"total_training_games":32768,"eval_games":512}
-{"time":"2026-12-09T09:23:19.7962897+08:00","phase":"completed","directory":"D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaSelfPlay\\reports\\ch07-final-rules-campaign-2026-12-09"}
