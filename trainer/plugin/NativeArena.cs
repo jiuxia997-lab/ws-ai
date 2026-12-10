@@ -171,13 +171,17 @@ namespace WsTrain
         {
             var actions = new List<NativeAction>();
             var slots = Slots(player);
+            bool unsupported = false;
+            NativeActProbe.Frame probe = NativeActProbe.Enabled ? new NativeActProbe.Frame(player) : null;
             var visible = player.hand.GetContents().Concat(player.GetCardsInLocation(GameLocation.Stage))
                 .Concat(player.clock.GetContents()).Concat(player.levelZone.GetContents())
                 .Concat(player.waitingRoom.GetContents()).Concat(player.memory.GetContents().Where(c => c.faceUp));
             foreach (var card in visible.Distinct())
             {
                 int slot = Array.IndexOf(slots, card.location);
-                foreach (var action in card.GetActionList(false, player))
+                var cardActions = card.GetActionList(false, player);
+                if (probe != null) probe.ObserveCard(card, slot, cardActions);
+                foreach (var action in cardActions)
                 {
                     switch (action.actionType)
                     {
@@ -192,12 +196,24 @@ namespace WsTrain
                             }
                             break;
                         case CardActionType.PlayEvent:
-                            if (card.location != player.hand) return null;
+                            if (card.location != player.hand)
+                            {
+                                if (probe == null) return null;
+                                unsupported = true;
+                                probe.UnsupportedAction(card, slot, action, "play_event_not_in_hand");
+                                continue;
+                            }
                             if (!actions.Any(a => a.Kind == "play_event" && a.Card == card))
                                 actions.Add(new NativeAction { Kind = "play_event", Card = card, Source = "hand" });
                             break;
                         case CardActionType.MoveCard:
-                            if (slot < 0) return null;
+                            if (slot < 0)
+                            {
+                                if (probe == null) return null;
+                                unsupported = true;
+                                probe.UnsupportedAction(card, slot, action, "move_card_slot_invalid");
+                                continue;
+                            }
                             foreach (var zone in player.GetStageSlots(false, true, true, false))
                             {
                                 int destination = Array.IndexOf(slots, zone);
@@ -209,10 +225,15 @@ namespace WsTrain
                         // ACT numbers in C# and Python block indices are not interchangeable.
                         // HandAction and other unmapped commands also delegate the entire frame.
                         default:
-                            return null;
+                            if (probe == null) return null;
+                            unsupported = true;
+                            probe.UnsupportedAction(card, slot, action, "unsupported_action");
+                            continue;
                     }
                 }
             }
+            probe?.Finish();
+            if (unsupported) return null;
             actions.Add(Skip("pass"));
             return actions;
         }

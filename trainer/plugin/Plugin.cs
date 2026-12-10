@@ -26,6 +26,7 @@ namespace WsTrain
         public static ConfigEntry<bool> TraceEffects;
         public static ConfigEntry<bool> RecordReplay;
         public static ConfigEntry<bool> LogDecisions;
+        public static ConfigEntry<bool> ActProbe;
 
         public static ConfigEntry<bool> FastRender;
         public static ConfigEntry<bool> DisableRender;
@@ -65,6 +66,7 @@ namespace WsTrain
             TraceEffects = Config.Bind("General", "TraceEffects", false, "Record public effect and attack observations");
             RecordReplay = Config.Bind("General", "RecordReplay", false, "Record a private native V6 replay for rule testing");
             LogDecisions = Config.Bind("General", "LogDecisions", false, "Log every AI decision");
+            ActProbe = Config.Bind("General", "ActProbe", false, "Write ACT evidence probes (teacher behavior unchanged)");
             FastRender = Config.Bind("General", "FastRender", true, "Unlock framerate + disable vsync/audio");
             DisableRender = Config.Bind("General", "DisableRender", false, "Disable cameras and canvases in Duel (experimental)");
             UseTeacher = Config.Bind("General", "UseTeacher", true, "Ask the stock AIVersion6 for its choice and include it as the teacher action");

@@ -15,7 +15,8 @@ param(
     [ValidateRange(1024,65535)][int]$NetworkPort = 17901,
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck1 = 'bd2',
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck2 = 'tuizi',
-    [ValidateRange(10,7200)][int]$TimeoutSeconds = 240
+    [ValidateRange(10,7200)][int]$TimeoutSeconds = 240,
+    [switch]$ActProbe
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -87,6 +88,7 @@ OfflineDeckV6 = true
 TraceEffects = false
 RecordReplay = false
 LogDecisions = false
+ActProbe = $($ActProbe.IsPresent.ToString().ToLower())
 FastRender = false
 DisableRender = false
 UseTeacher = true
