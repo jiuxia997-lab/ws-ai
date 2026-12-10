@@ -81,8 +81,9 @@ $live = "D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay"
 if (-not (Test-Path $snap)) { Warn "仓库里没有 emilia_selfplay 快照" }
 elseif (-not (Test-Path $live)) { Warn ("找不到你的活目录: " + $live) }
 else {
-    $a = @{}; Get-ChildItem $snap -Recurse -File | Where-Object { $_.FullName -notmatch '__pycache__|\.pyc$|\.pstats$|\.log$|README\.md$' } | ForEach-Object { $a[$_.FullName.Substring($snap.Length+1)] = (Get-FileHash $_.FullName).Hash }
-    $b = @{}; Get-ChildItem $live -Recurse -File | Where-Object { $_.FullName -notmatch '__pycache__|\.pyc$|\.pstats$|\.log$|README\.md$' } | ForEach-Object { $b[$_.FullName.Substring($live.Length+1)] = (Get-FileHash $_.FullName).Hash }
+    $skip = '__pycache__|\.pyc$|\.pstats$|\.log$|README\.md$|SNAPSHOT\.md$'
+    $a = @{}; Get-ChildItem $snap -Recurse -File | Where-Object { $_.FullName -notmatch $skip } | ForEach-Object { $a[$_.FullName.Substring($snap.Length+1)] = (Get-FileHash $_.FullName).Hash }
+    $b = @{}; Get-ChildItem $live -Recurse -File | Where-Object { $_.FullName -notmatch $skip } | ForEach-Object { $b[$_.FullName.Substring($live.Length+1)] = (Get-FileHash $_.FullName).Hash }
     $onlyLive = @($b.Keys | Where-Object { -not $a.ContainsKey($_) -and $_ -notmatch '__pycache__|\.pyc$' })
     $onlySnap = @($a.Keys | Where-Object { -not $b.ContainsKey($_) })
     $changed  = @($b.Keys | Where-Object { $a.ContainsKey($_) -and $a[$_] -ne $b[$_] })
