@@ -5,7 +5,7 @@
 - Git 仓库与主项目根目录为 `D:\Weiss Schwarz CH-0.6\trainer`。
 - 当前规则引擎位于根目录下的 `trainer/sim/`，特征与桥接代码位于 `trainer/python/`，模型位于 `trainer/models/`，实验报告位于 `reports/`，牌表位于 `decks/`。
 - 原入口 `D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay` 是指向仓库根目录的 Windows 目录联接。从两个入口进入都会访问同一份文件，并发现同一个 `.git`。
-- `emilia_selfplay/` 保留 2026-12-09 的历史快照。根目录的 `fixed_engine/`、`sim/`、`python/` 和 `models/` 保留旧实验内容，开发使用 `trainer/` 下的主项目代码。
+- 按用户后续要求，`emilia_selfplay/`、`fixed_engine/` 和根目录 `sim/` 已从工作区与后续版本移除，旧内容可从 Git 历史读取。根目录 `python/`、`models/`、`plugin/` 保留历史桥接内容；唯一开发引擎为 `trainer/sim/`，清理清单见 `LEGACY_REMOVAL.md`。
 
 此次迁移由用户于 2026-12-10 授权，主项目直接纳入 Git 的分支提交流程。用户随后明确选择关闭定时自动提交，本机 `WS-AI autosave` 已禁用并停止；AI 在完成修改与验证后提交、推送，用户在网页创建和合并 PR。
 

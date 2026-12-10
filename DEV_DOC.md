@@ -1,6 +1,6 @@
 # Weiss Schwarz 博弈实验 · 开发文档
 
-> 2026-12-10 归档修正：开发目录与 Git 根目录已统一为 `D:\Weiss Schwarz CH-0.6\trainer`，当前引擎在其 `trainer/sim/`；原 `EmiliaSelfPlay` 路径是该目录的 Junction。根目录的 `fixed_engine/`、`sim/`、`python/` 保留只读历史；本文的旧实验数字和命令用于追溯。自动提交已按用户选择禁用。当前使用说明见 `README.md`、`MIGRATION.md` 和 `reports/migration-audit-2026-12-10/README.md`。
+> 2026-12-10 归档修正：开发目录与 Git 根目录已统一为 `D:\Weiss Schwarz CH-0.6\trainer`，唯一开发引擎在其 `trainer/sim/`；原 `EmiliaSelfPlay` 路径是该目录的 Junction。`fixed_engine/`、`sim/` 和 `emilia_selfplay/` 已按用户要求移除，历史内容可从 Git 读取；本文旧实验数字和命令用于追溯。自动提交已禁用。当前使用说明见 `README.md`、`MIGRATION.md`、`LEGACY_REMOVAL.md` 和 `reports/migration-audit-2026-12-10/README.md`。
 
 > 版本：2026-12-08 · 工作区 `D:\Weiss Schwarz CH-0.6`
 > 一句话：给《Weiss Schwarz CH-0.6》做了一套「插件采集 + 行为克隆/门控 + 无头引擎自对弈」的实验平台，

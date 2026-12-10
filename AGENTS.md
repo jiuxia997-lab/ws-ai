@@ -6,7 +6,8 @@
 
 - **唯一开发目录是本 Git 仓库根目录 `D:\Weiss Schwarz CH-0.6\trainer`**，当前引擎位于根目录下的 `trainer/sim/`，模型位于 `trainer/models/`，实验记录位于 `reports/`。
 - 原入口 `D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay` 已设为指向仓库根目录的 Windows 目录联接，两条路径访问同一份文件。从任一入口运行 Git 均应识别本仓库。
-- `emilia_selfplay/` 保留迁移前快照，根目录的 `fixed_engine/`、`sim/`、`python/`、`models/` 保留历史内容。开发和新训练使用 `trainer/` 下的主项目代码。
+- 用户于 2026-12-10 要求只保留唯一引擎，已移除 `sim/`、`fixed_engine/` 和 `emilia_selfplay/` 三份旧副本；需要追溯时读取 Git 历史，不要恢复为开发入口。`reports/**/source/` 是不可变的实验取证快照，不作为运行入口。
+- 根目录 `python/`、`models/`、`plugin/` 仍是历史桥接材料，当前开发和新训练使用 `trainer/` 下的主项目代码。删除说明见 `LEGACY_REMOVAL.md`。
 - 本次用户授权完成主项目入库与路径统一。后续代码与实验按本仓库分支流程提交，数据集、游戏本体、缓存及单文件大小限制继续适用。
 - 迁移验证和恢复位置见 `MIGRATION.md`；早期事故记录见 `RECOVERY.md`。
 
@@ -75,9 +76,7 @@ git branch -d feat/<刚合并的分支>   # 删不掉就跳过，不报错
 | `trainer/python/` | 当前主项目特征代码与桥接接口 |
 | `trainer/models/` | 主项目权重，需按匹配规则和版本评测 |
 | `reports/`、`decks/` | 主项目实验报告、冻结源码和牌组 |
-| `emilia_selfplay/` | 迁移前快照，只读历史参考 |
-| `fixed_engine/sim/` | 历史副本（曾被我当主引擎改过 8 个 PR），**只读，禁止在其上开发** |
-| `sim/` | 更早的归档引擎，仅用于追溯旧实验；见 `sim/FROZEN.md` |
+| `reports/**/source/` | 冻结实验源码，供复现与哈希核验，禁止在其上开发 |
 | `python/` | bridge（`bridge_server.py`）、BC 训练（`train_bc.py`）、策略（`policy.py`）、奖励（`reward.py`） |
 | `plugin/` | BepInEx C# 插件源码（`Plugin.cs` `RemoteAI.cs` `Bridge.cs`），构建产物不入库 |
 | `models/` | 旧桥接实验的权重，历史参考；使用前需确认接口并重新评测 |
@@ -101,8 +100,8 @@ git branch -d feat/<刚合并的分支>   # 删不掉就跳过，不报错
 
 ## 背景
 
-项目归属与恢复审查见 `RECOVERY.md`、`REVIEW-fixed_engine.md` 和 `emilia_selfplay/SNAPSHOT.md`。
-`DEV_DOC.md`、`sim/ENGINE_REPORT.md` 和根目录的长期计划保留历史信息，其中的旧引擎路径不能作为当前开发入口。
+项目归属与恢复审查见 `RECOVERY.md`、`REVIEW-fixed_engine.md` 和 `LEGACY_REMOVAL.md`。旧 `emilia_selfplay/SNAPSHOT.md`、`sim/ENGINE_REPORT.md` 可从清理前提交 `1038002` 读取。
+`DEV_DOC.md` 和根目录的长期计划保留历史信息，其中的旧引擎路径不能作为当前开发入口。
 实际执行以 `trainer/` 中的代码、`reports/` 中的报告和用户确认的同局面对照验收为准。
 
 当前主项目 `trainer/python/bridge_server.py` 的 `collect/echo` 可用；模型、启发式、RL 模式缺少配套模块，启动时会明确拒绝。不能通过导入根目录历史 `python/` 来冒充 Arena 模型原生适配。完整原生回放与对 V6 验收仍未完成。启动检查见 `trainer/sim/test_startup.py` 和 `reports/migration-audit-2026-12-10/README.md`。

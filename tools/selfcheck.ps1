@@ -23,7 +23,7 @@ elseif ($mainCounts.Trim() -match '^0\s+0$') { Ok 'Local main matches fetched or
 else { Warn ("main versus fetched origin/main (ahead behind): $mainCounts") }
 
 Section '2. Engine locations and fingerprints (relative-path scheme v2)'
-foreach ($relative in @('trainer\sim','fixed_engine\sim','sim','emilia_selfplay\trainer\sim')) {
+foreach ($relative in @('trainer\sim')) {
     $dir = Join-Path $root $relative
     if (!(Test-Path -LiteralPath $dir)) { Warn ("Missing $relative"); continue }
     $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.py' -File -Recurse | Sort-Object FullName)
@@ -32,6 +32,9 @@ foreach ($relative in @('trainer\sim','fixed_engine\sim','sim','emilia_selfplay\
     try { $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($lines -join "`n")))).Replace('-','').ToLower() } finally { $sha.Dispose() }
     $role = if ($relative -eq 'trainer\sim') { 'ACTIVE' } else { 'ARCHIVE' }
     Write-Host ("$role $relative files=$($files.Count) sha256=$hash")
+}
+foreach ($legacy in @('sim','fixed_engine','emilia_selfplay')) {
+    if (Test-Path -LiteralPath (Join-Path $root $legacy)) { Warn ("Removed legacy copy reappeared: $legacy") }
 }
 
 Section '3. Decks versus training manifest'
