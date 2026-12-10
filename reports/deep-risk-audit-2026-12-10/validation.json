@@ -1,0 +1,64 @@
+{
+  "python": "C:\\Users\\九夏\\AppData\\Local\\Programs\\Python\\Python311\\python.exe",
+  "results": [
+    {
+      "test": "test_engine.py",
+      "exit": 0,
+      "log": "D:\\temp\\ws-deep-risk-audit-logs-20261210\\test_engine.py.log",
+      "sha256": "a4a7657d45532c4cf9e280fc1d5f961388d6764e1ac4673e0ad14277beeda030"
+    },
+    {
+      "test": "test_level_selection.py",
+      "exit": 0,
+      "log": "D:\\temp\\ws-deep-risk-audit-logs-20261210\\test_level_selection.py.log",
+      "sha256": "6c184b19f949697ac005039c24010fd616f813b2e0fd61c8667d0ec4dcb83e41"
+    },
+    {
+      "test": "test_arena.py",
+      "exit": 0,
+      "log": "D:\\temp\\ws-deep-risk-audit-logs-20261210\\test_arena.py.log",
+      "sha256": "9abfc669e5fb341e59cb34c16883e27c3e1ed49bf627b2c8e7dc623cd32372ae"
+    },
+    {
+      "test": "test_recovery.py",
+      "exit": 0,
+      "log": "D:\\temp\\ws-deep-risk-audit-logs-20261210\\test_recovery.py.log",
+      "sha256": "6bd98604c3f1e008b17e9420b0915fab1dc999aca50c0327b542a58d542c7992"
+    },
+    {
+      "test": "test_startup.py",
+      "exit": 0,
+      "log": "D:\\temp\\ws-deep-risk-audit-logs-20261210\\test_startup.py.log",
+      "sha256": "4fd3286815b310783e1e8fbbe4c351e67989e3ecf4e812992a58bcaa0eda3d0a"
+    },
+    {
+      "test": "test_deep_risks.py",
+      "exit": 0,
+      "log": "D:\\temp\\ws-deep-risk-audit-logs-20261210\\test_deep_risks.py.log",
+      "sha256": "aaaddf68c203a9833b2daf7ee7a7cdfe8f9166c12eeb52b256167d2b3bb3ac18"
+    }
+  ],
+  "base_commit": "74fe3c5",
+  "tests_passed": 99,
+  "engine_tests_skipped": 0,
+  "seeded_continuous_vs_resumed_training": "8 games versus 4+4, model/optimizer/league tensors identical; partial batch resume rejected",
+  "baseline_status": "complete",
+  "evaluation_games": 264,
+  "evaluation_timeouts": 0,
+  "all_weights_unchanged": true,
+  "all_effect_definitions_unchanged": true,
+  "engine_signature": "f60b7adfaec1ba9f06c93db4a20e1de9050b139383b0f11dcc85f0318fc81398",
+  "git_fsck_exit": 0,
+  "history_over_50mb_objects": 0,
+  "common_secret_pattern_matches": 0,
+  "native_capture_dll_matches_source": "unknown",
+  "github_branch_protection": "not queried",
+  "recovery_stash": "8e9d0e57505ec62f600b6a328a93f682cc7a0d74",
+  "powershell_version": "Windows PowerShell 5.1",
+  "campaign_checks_passed": 6,
+  "campaign_logs": "C:\\Users\\九夏\\AppData\\Local\\Temp\\ws-campaign-checks-01eb1a569ce34d6d96b5b61c8a84443b",
+  "campaign_snapshot_sha256": {
+    "Run-CH07Campaign.ps1": "49c58194aed94e704e17c9bef0dcc70c1c29bf951d6b2aadc6cc867ba7faf97e",
+    "tools/test_campaign.ps1": "947926886c04b8509b8fa9d235ca5db763e75cdc0aaa909f906629eb3dec95c3"
+  }
+}

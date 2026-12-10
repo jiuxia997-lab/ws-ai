@@ -1,5 +1,5 @@
 # Read-only checks for the unified development checkout.
-param([string]$BaselineManifest = 'reports\migration-audit-2026-12-10\baseline\manifest.json')
+param([string]$BaselineManifest = 'reports\deep-risk-audit-2026-12-10\baseline\manifest.json')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
@@ -94,7 +94,7 @@ if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
 Section '8. Tracked file safety'
 $unsafe = 0
 foreach ($name in @(& $git -c core.quotePath=false ls-files)) {
-    if ($name -match '(^|/)(data|__pycache__|\.tools|bin|obj|train_client[^/]*|Weiss Schwarz_Data)(/|$)|\.(exe|dll|pyc|pstats)$') {
+    if ($name -match '(^|/)(data|__pycache__|\.tools|bin|obj|train_client[^/]*|Weiss Schwarz_Data)(/|$)|\.(exe|dll|pyc|pstats)$|\.pt\.lock$') {
         Warn ("Forbidden tracked path: $name"); $unsafe++
     }
     $tracked = Join-Path $root $name
@@ -103,7 +103,7 @@ foreach ($name in @(& $git -c core.quotePath=false ls-files)) {
     }
 }
 if (!$unsafe) { Ok 'No forbidden or oversized tracked files' }
-foreach ($name in @('trainer/data/probe.jsonl','.tools/probe.txt','train_client9/probe.txt','trainer/plugin/bin/probe.dll','Weiss Schwarz_Data/probe.txt','probe.exe','probe.pstats')) {
+foreach ($name in @('trainer/data/probe.jsonl','.tools/probe.txt','train_client9/probe.txt','trainer/plugin/bin/probe.dll','Weiss Schwarz_Data/probe.txt','probe.exe','probe.pstats','trainer/models/probe.pt.lock')) {
     & $git check-ignore --no-index -q -- $name
     if ($LASTEXITCODE -ne 0) { Warn ("Missing ignore protection: $name") }
 }

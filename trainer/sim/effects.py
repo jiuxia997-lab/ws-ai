@@ -435,8 +435,9 @@ class EffectRuntime:
             elif cmd == "MultipleChoiceQuestion":
                 if mode == "static":
                     continue
+                question, *choices = rest.split("|")
                 ans = yield from self.eng.ask({"t": "multi", "p": ctx.owner.idx + 1,
-                                               "amt": 1, "meta": rest[:60],
+                                               "amt": 1, "meta": question[:60], "choices": choices,
                                                "ids": []})
                 ctx.answer = ans[0] if ans else 0
             elif cmd == "ChooseNumber" and mode != "static":
