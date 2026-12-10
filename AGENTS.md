@@ -105,3 +105,5 @@ git branch -d feat/<刚合并的分支>   # 删不掉就跳过，不报错
 实际执行以 `trainer/` 中的代码、`reports/` 中的报告和用户确认的同局面对照验收为准。
 
 当前主项目 `trainer/python/bridge_server.py` 的 `collect/echo` 可用；模型、启发式、RL 模式缺少配套模块，启动时会明确拒绝。不能通过导入根目录历史 `python/` 来冒充 Arena 模型原生适配。完整原生回放与对 V6 验收仍未完成。启动检查见 `trainer/sim/test_startup.py` 和 `reports/migration-audit-2026-12-10/README.md`。
+
+续训与风险检查见 `reports/deep-risk-audit-2026-12-10/README.md` 和 `trainer/sim/test_deep_risks.py`。新训练不能覆盖已有输出；`--resume` 核对源码、效果元数据、训练配置及保存边界，缺失时使用 `--init` 新实验。输出锁需先确认所属进程，不自动清除。执行保护导致的截断不能报成正常胜负。多个界面共用本工作区时，在修改、提交和切换分支前重新核验当前分支与工作区状态。

@@ -12,6 +12,8 @@ GitHub 私有仓库 `jiuxia997-lab/ws-ai` 的本地目录为 `D:\Weiss Schwarz C
 
 迁移复查见 `reports/migration-audit-2026-12-10/README.md`。当前 `trainer/python/bridge_server.py` 可采集或回传教师动作（`collect/echo`）；其余模式缺少配套模块，会在启动前明确报错。Arena 权重接入真实游戏、完整回放及胜过 V6 的验收尚未完成。
 
+深入风险检查见 `reports/deep-risk-audit-2026-12-10/README.md`：训练输出有已有文件保护和独占锁，续训保存并核对训练配置，执行上限作为截断记录，回放核对候选并防止覆盖或重复计算输入。新增测试为 `trainer/sim/test_deep_risks.py`。旧检查点可显式评估或 `--init` 新实验，不能跳过新的 `--resume` 校验；独占 `.pt.lock` 残留时先核验进程，不自动删除。
+
 从本仓库根目录可运行：
 
 ```powershell

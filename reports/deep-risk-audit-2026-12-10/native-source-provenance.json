@@ -1,0 +1,30 @@
+{
+  "scope": "on-disk capture source only; installed DLL equivalence not verified",
+  "files": [
+    {
+      "source": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\plugin-source\\Bridge.cs",
+      "snapshot": "reports\\deep-risk-audit-2026-12-10\\source\\native-capture\\Bridge.cs",
+      "sha256": "ec71bcd8ef3fe649a8b426db8e207e968e47dac9b260a816eaf8f46df9108d77"
+    },
+    {
+      "source": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\plugin-source\\Plugin.cs",
+      "snapshot": "reports\\deep-risk-audit-2026-12-10\\source\\native-capture\\Plugin.cs",
+      "sha256": "a283d40f9db3c7c2a59c54103a70628a37b3c9fc849a970635a48490b0711289"
+    },
+    {
+      "source": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\plugin-source\\RemoteAI.cs",
+      "snapshot": "reports\\deep-risk-audit-2026-12-10\\source\\native-capture\\RemoteAI.cs",
+      "sha256": "59cb1c866967736f2dbe16b7e1c8cd71ddec6aca15c85d525d95e635de1ebcbb"
+    },
+    {
+      "source": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\plugin-source\\ReplayTrace.cs",
+      "snapshot": "reports\\deep-risk-audit-2026-12-10\\source\\native-capture\\ReplayTrace.cs",
+      "sha256": "1c8942957bd6e994142bd8d93ce5938db079d1ee0e542a7a7e52c0d6c8d6f433"
+    },
+    {
+      "source": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\plugin-source\\WsTrainPlugin.csproj",
+      "snapshot": "reports\\deep-risk-audit-2026-12-10\\source\\native-capture\\WsTrainPlugin.csproj",
+      "sha256": "ad2f5933da6905bc2dad9eee0a4206446d66429554307437899586b64a7e7d21"
+    }
+  ]
+}

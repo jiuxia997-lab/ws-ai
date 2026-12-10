@@ -1,0 +1,11 @@
+{
+  "nonfinite_model_was_accepted": true,
+  "yesno_candidate_mismatch_was_accepted": true,
+  "multi_candidate_mismatch_was_accepted": true,
+  "main_limit_silently_ended_phase": true,
+  "resume_default_output_was_unrelated_to_input": true,
+  "resume_default_output_example": "D:\\temp\\ws-deep-risk-before-20261210\\trainer\\models\\emilia_arena.pt",
+  "baseline_commit": "74fe3c5",
+  "powershell51_successful_stderr_caused_failure": true,
+  "powershell_probe_log": "D:\\temp\\ws-deep-risk-audit-logs-20261210\\probe-campaign.ps1"
+}

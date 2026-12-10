@@ -1,0 +1,448 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using HarmonyLib;
+
+namespace WsTrain
+{
+    // The offline tape contains hidden cards. It is written directly to disk, outside the policy bridge.
+    internal static class ReplayTrace
+    {
+        private static int startedGame;
+        private static int sequence;
+        private static readonly object WriteLock = new object();
+        public static bool Enabled => Plugin.RecordReplay != null && Plugin.RecordReplay.Value;
+        private static bool Active => Enabled && startedGame == Plugin.GameCount + 1;
+
+        private sealed class Choice
+        {
+            public string Kind;
+            public string State;
+            public string Options;
+            public string Detail;
+        }
+
+        private static readonly string[] SlotNames = { "left", "mid", "right", "leftback", "rightback" };
+
+        private static CardZone[] Slots(Player p) => new[] { p.leftCenterStage, p.middleCenterStage,
+            p.rightCenterStage, p.leftBackstage, p.rightBackstage };
+
+        private static string Q(string value)
+        {
+            if (value == null) return "null";
+            return "\"" + string.Concat(value.Select(c => c == '"' ? "\\\"" : c == '\\' ? "\\\\"
+                : c < 32 ? "\\u" + ((int)c).ToString("x4", CultureInfo.InvariantCulture) : c.ToString())) + "\"";
+        }
+
+        private static string Key(DeckCard card) => card == null ? "null" : card.GetInstanceID().ToString(CultureInfo.InvariantCulture);
+        private static string Keys(IEnumerable<DeckCard> cards) => Arr(cards.Select(Key));
+        private static string Arr(IEnumerable<string> values) => "[" + string.Join(",", values) + "]";
+        private static string Obj(IEnumerable<string> values) => "{" + string.Join(",", values) + "}";
+        private static string Field(string name, string value) => Q(name) + ":" + value;
+        private static int Seat(Player p) => p.isPlayer2 ? 2 : 1;
+        private static string Slot(Player p, CardZone zone)
+        {
+            int i = Array.IndexOf(Slots(p), zone);
+            return i < 0 ? null : SlotNames[i];
+        }
+
+        private static string Zone(CardZone zone) => zone == null ? "[]" : Keys(zone.GetContents());
+
+        private static string Inventory(Player p)
+        {
+            var zones = new[] { p.deck, p.hand, p.stock, p.clock, p.levelZone, p.waitingRoom,
+                p.memory, p.climax, p.trigger, p.damageZone, p.scryArea, p.flippedCards, p.eventResolution };
+            var names = new[] { "deck", "hand", "stock", "clock", "level", "wr", "memory", "climax",
+                "trigger", "damage", "scry", "flipped", "effect" };
+            var values = names.Zip(zones, (name, zone) => Field(name, Zone(zone))).ToList();
+            values.Add(Field("seat", Seat(p).ToString()));
+            values.Add(Field("lv", p.level.ToString()));
+            values.Add(Field("stage", Obj(SlotNames.Zip(Slots(p), (name, zone) => Field(name, Obj(new[] {
+                Field("cards", Zone(zone)), Field("pos", zone?.topCard == null ? "null" : ((int)zone.topCard.battlePosition).ToString())
+            }))))));
+            return Obj(values);
+        }
+
+        private static string Snapshot(Player p) => Arr(new[] { p, p.opponent }.OrderBy(Seat).Select(Inventory));
+
+        private static void Write(string type, Player p, params string[] fields)
+        {
+            if (p == null || p.game == null || p.opponent == null) return;
+            try
+            {
+                lock (WriteLock)
+                {
+                    var common = new[] { Field("schema", "1"), Field("seq", (++sequence).ToString()),
+                        Field("game", (Plugin.GameCount + 1).ToString()), Field("type", Q(type)),
+                        Field("seat", Seat(p).ToString()), Field("turn", p.game.turnCounter.ToString()),
+                        Field("phase", Q(p.game.phase.ToString())) };
+                    var path = Path.Combine(BepInEx.Paths.GameRootPath, "native_replay.jsonl");
+                    File.AppendAllText(path, Obj(common.Concat(fields)) + "\n");
+                }
+            }
+            catch (Exception ex) { Plugin.Log("REPLAY_WRITE_FAIL " + ex.GetType().Name); }
+        }
+
+        private static Choice Before(Player p, string kind, string options, string detail = null)
+        {
+            if (!Active || p == null || p.opponent == null || p.game.gameEnded) return null;
+            return new Choice { Kind = kind, State = Snapshot(p), Options = options, Detail = detail };
+        }
+
+        private static void Answer(Player p, Choice choice, string answer)
+        {
+            if (choice == null) return;
+            Write("decision", p, Field("decision", Q(choice.Kind)), Field("state", choice.State),
+                Field("options", choice.Options), Field("answer", answer), Field("detail", choice.Detail ?? "null"));
+        }
+
+        private static void Mark(Player p, string kind) => Write("boundary", p, Field("name", Q(kind)), Field("state", Snapshot(p)));
+
+        private static Player Of(AI ai) => ai.GetComponent<Player>();
+
+        [HarmonyPatch(typeof(Player), nameof(Player.DrawCard))]
+        [HarmonyPrefix]
+        private static void BeforeFirstDraw(Player __instance)
+        {
+            if (!Enabled || Active || __instance.game == null || __instance.opponent == null
+                || __instance.game.phase.ToString() != "StartingHand") return;
+            startedGame = Plugin.GameCount + 1;
+            Write("initial", __instance, Field("first", Seat(__instance.game.turnPlayer).ToString()),
+                Field("state", Snapshot(__instance)), Field("cards", Arr(new[] { __instance, __instance.opponent }
+                    .SelectMany(p => p.deck.GetContents().Select(card => Obj(new[] {
+                        Field("uid", Key(card)), Field("id", Q(card.id)), Field("owner", Seat(p).ToString()) }))))));
+        }
+
+        [HarmonyPatch(typeof(CardZone), nameof(CardZone.Shuffle))]
+        [HarmonyPostfix]
+        private static void AfterShuffle(CardZone __instance)
+        {
+            if (Active && __instance.owner != null && __instance == __instance.owner.deck)
+                Write("shuffle", __instance.owner, Field("order", Zone(__instance)));
+        }
+
+        [HarmonyPatch(typeof(Player), nameof(Player.StandPhase))]
+        [HarmonyPrefix]
+        private static void StartTurn(Player __instance)
+        {
+            if (Active) Mark(__instance, "start_turn");
+        }
+
+        internal static void Winner(Player winner)
+        {
+            if (Active) Write("winner", winner, Field("winner", Seat(winner).ToString()), Field("state", Snapshot(winner)));
+        }
+
+        [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ChooseCardsToDiscardAtStart))]
+        private static class Mulligan
+        {
+            private static void Prefix(AIVersion6 __instance, List<DeckCard> options, out Choice __state)
+            {
+                __state = Active ? Before(Of(__instance), "mulligan", Keys(options)) : null;
+            }
+
+            private static void Postfix(AIVersion6 __instance, List<DeckCard> __result, Choice __state)
+            {
+                if (__state != null) Answer(Of(__instance), __state, Keys(__result));
+            }
+        }
+
+        [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ChooseCardToClock))]
+        private static class Clock
+        {
+            private static void Prefix(AIVersion6 __instance, List<DeckCard> options, bool clockPhase, out Choice __state)
+            {
+                __state = Active && clockPhase ? Before(Of(__instance), "clock", Keys(options)) : null;
+            }
+
+            private static void Postfix(AIVersion6 __instance, DeckCard __result, Choice __state)
+            {
+                if (__state != null) Answer(Of(__instance), __state, __result == null ? "[]" : Keys(new[] { __result }));
+            }
+        }
+
+        [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ChooseCardToLevel))]
+        private static class Level
+        {
+            private static void Prefix(AIVersion6 __instance, List<DeckCard> options, out Choice __state)
+            {
+                __state = Active ? Before(Of(__instance), "level", Keys(options)) : null;
+            }
+
+            private static void Postfix(AIVersion6 __instance, DeckCard __result, Choice __state)
+            {
+                if (__state != null) Answer(Of(__instance), __state, __result == null ? "[]" : Keys(new[] { __result }));
+            }
+        }
+
+        [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ChooseEffectTargets))]
+        private static class SelectTargets
+        {
+            private static void Prefix(AIVersion6 __instance, List<DeckCard> options, bool optional, int amount, DeckCard effectOwner, out Choice __state)
+            {
+                __state = Active ? Before(Of(__instance), "choose", Keys(options), Obj(new[] {
+                    Field("optional", optional ? "true" : "false"), Field("amount", amount.ToString()), Field("source", Key(effectOwner))
+                })) : null;
+            }
+
+            private static void Postfix(AIVersion6 __instance, Choice __state)
+            {
+                if (__state != null) Answer(Of(__instance), __state, Keys(Of(__instance).selectedCards));
+            }
+        }
+
+        [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ChooseCardsToDiscard))]
+        private static class Discard
+        {
+            private static void Prefix(AIVersion6 __instance, List<DeckCard> options, int amount, out Choice __state)
+            {
+                __state = null;
+                if (!Active || options.Count <= amount) return;
+                var player = Of(__instance);
+                bool handLimit = player.game.phase.ToString() == "End" && player.hand.size - 7 == amount;
+                __state = Before(player, handLimit ? "end_discard" : "choose", Keys(options), Obj(new[] {
+                    Field("optional", "false"), Field("amount", amount.ToString()), Field("prompt", Q("Discard"))
+                }));
+            }
+
+            private static void Postfix(AIVersion6 __instance, List<DeckCard> __result, Choice __state)
+            {
+                if (__state != null) Answer(Of(__instance), __state, Keys(__result));
+            }
+        }
+
+        [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ShouldUseEncore))]
+        private static class Encore
+        {
+            private static void Prefix(AIVersion6 __instance, DeckCard card, CardEffect effect, out Choice __state)
+            {
+                __state = null;
+                if (!Active || effect.stringParam.Trim() != "3") return;
+                var player = Of(__instance);
+                if (card.location == player.waitingRoom && player.stock.size >= 3)
+                    __state = Before(player, "encore", "[false,true]", Obj(new[] { Field("source", Key(card)) }));
+            }
+
+            private static void Postfix(AIVersion6 __instance, bool __result, Choice __state)
+            {
+                if (__state != null) Answer(Of(__instance), __state, __result ? "true" : "false");
+            }
+        }
+
+        [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ShouldUseAutoEffect))]
+        private static class UseOptionalEffect
+        {
+            private static void Prefix(AIVersion6 __instance, DeckCard card, CardEffect effect, out Choice __state)
+            {
+                __state = Active ? Before(Of(__instance), "yesno", "[false,true]", Obj(new[] {
+                    Field("source", Key(card)), Field("effect", effect.number.ToString()),
+                    Field("prompt", Q(effect.text))
+                })) : null;
+            }
+
+            private static void Postfix(AIVersion6 __instance, bool __result, Choice __state)
+            {
+                if (__state != null) Answer(Of(__instance), __state, __result ? "true" : "false");
+            }
+        }
+
+        [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ChooseSlotToPlaceCard))]
+        private static class PlaceSlot
+        {
+            private static void Prefix(AIVersion6 __instance, DeckCard card, List<CardZone> choices, out Choice __state)
+            {
+                __state = null;
+                if (!Active || choices.Count < 2) return;
+                var player = Of(__instance);
+                __state = Before(player, "slot_place", Arr(choices.Select(zone => Q(Slot(player, zone)))),
+                    Obj(new[] { Field("source", Key(card)) }));
+            }
+
+            private static void Postfix(AIVersion6 __instance, CardZone __result, Choice __state)
+            {
+                if (__state == null) return;
+                var p = Of(__instance);
+                Answer(p, __state, Q(Slot(p, __result)));
+            }
+        }
+
+        [HarmonyPatch(typeof(Player), nameof(Player.AskYesNoQuestion))]
+        [HarmonyPostfix]
+        private static void Question(Player __instance, string question, DeckCard card, ref IEnumerator __result)
+        {
+            if (Active && __result != null) __result = RecordQuestion(__result, __instance, "yesno", "[false,true]", question, card);
+        }
+
+        [HarmonyPatch(typeof(Player), nameof(Player.AskMultipleChoiceQuestion))]
+        [HarmonyPostfix]
+        private static void MultipleChoice(Player __instance, string question, string[] choices, DeckCard card, ref IEnumerator __result)
+        {
+            if (Active && __result != null) __result = RecordQuestion(__result, __instance, "multi", Arr(choices.Select(Q)), question, card);
+        }
+
+        private static IEnumerator RecordQuestion(IEnumerator inner, Player player, string kind, string choices, string text, DeckCard card)
+        {
+            var choice = Before(player, kind, choices, Obj(new[] { Field("prompt", Q(text)), Field("source", Key(card)) }));
+            while (inner.MoveNext()) yield return inner.Current;
+            Answer(player, choice, kind == "yesno" ? (player.yesNoAnswer ? "true" : "false") : player.multipleChoiceAnswer.ToString());
+        }
+
+        private static string Action(string kind, DeckCard card = null, string slot = null, string destination = null) => Obj(new[] {
+            Field("kind", Q(kind)), Field("card", Key(card)), Field("slot", Q(slot)), Field("destination", Q(destination))
+        });
+
+        private static IEnumerable<string> MainOptions(Player p)
+        {
+            foreach (var card in p.hand.GetContents())
+            {
+                if (!card.CanPlayFromHand()) continue;
+                if (card.IsEvent()) yield return Action("play_event", card);
+                else if (card.IsCharacter())
+                    foreach (string slot in SlotNames) yield return Action("play_char", card, slot);
+            }
+            foreach (var zone in Slots(p))
+            {
+                var card = zone.topCard;
+                if (card == null) continue;
+                var native = card.GetActionList(searchOnly: false, p);
+                if (native == null) continue;
+                if (native.Any(action => action.actionType == CardActionType.UseAct))
+                    yield return Action("use_act", card, Slot(p, zone));
+                if (native.Any(action => action.actionType == CardActionType.MoveCard))
+                    foreach (var dest in SlotNames.Where(name => name != Slot(p, zone)))
+                        yield return Action("move", card, Slot(p, zone), dest);
+            }
+            yield return Action("pass");
+        }
+
+        private static void Main(Player p, string answer)
+        {
+            if (!Active || p.game.gameEnded) return;
+            Answer(p, Before(p, "main_action", Arr(MainOptions(p))), answer);
+        }
+
+        [HarmonyPatch(typeof(AIVersion6), "PlayCharacterFromHand")]
+        [HarmonyPrefix]
+        private static void PlayCharacter(AIVersion6 __instance, DeckCard card, CardZone destination)
+        {
+            if (Active) Main(Of(__instance), Action("play_char", card, Slot(Of(__instance), destination)));
+        }
+
+        [HarmonyPatch(typeof(Player), nameof(Player.PlayEvent))]
+        [HarmonyPrefix]
+        private static void PlayEvent(Player __instance, DeckCard card)
+        {
+            if (Active && __instance.game.phase.ToString() == "Main") Main(__instance, Action("play_event", card));
+        }
+
+        [HarmonyPatch(typeof(Player), nameof(Player.UseAct))]
+        [HarmonyPrefix]
+        private static void UseAct(Player __instance, DeckCard card, CardEffect effect)
+        {
+            if (Active && __instance.game.phase.ToString() == "Main")
+            {
+                var detail = Obj(new[] { Field("cost", Q(effect.stringParam)), Field("effect", effect.number.ToString()) });
+                Answer(__instance, Before(__instance, "main_action", Arr(MainOptions(__instance)), detail),
+                    Action("use_act", card, Slot(__instance, card.location)));
+            }
+        }
+
+        [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.AIMainPhase))]
+        [HarmonyPostfix]
+        private static void EndMain(AIVersion6 __instance, ref IEnumerator __result)
+        {
+            if (Active && __result != null) __result = FinishMain(__result, Of(__instance));
+        }
+
+        private static IEnumerator FinishMain(IEnumerator inner, Player p)
+        {
+            while (inner.MoveNext()) yield return inner.Current;
+            Main(p, Action("pass"));
+        }
+
+        [HarmonyPatch(typeof(CardZone), nameof(CardZone.SwapContents))]
+        [HarmonyPrefix]
+        private static void StageSwap(CardZone zone1, CardZone zone2)
+        {
+            if (!Active || zone1?.owner == null || zone2?.owner != zone1.owner) return;
+            var p = zone1.owner;
+            string from = Slot(p, zone1), to = Slot(p, zone2);
+            if (from != null && to != null)
+            {
+                if (p.game.turnPlayer == p && p.game.phase.ToString() == "Main")
+                {
+                    var card = zone1.topCard ?? zone2.topCard;
+                    if (card != null) Main(p, Action("move", card, zone1.topCard != null ? from : to,
+                        zone1.topCard != null ? to : from));
+                }
+                else Write("stage_swap", p, Field("from", Q(from)), Field("to", Q(to)), Field("state", Snapshot(p)));
+            }
+        }
+
+        [HarmonyPatch(typeof(Player), nameof(Player.PlayClimax))]
+        [HarmonyPrefix]
+        private static void PlayClimax(Player __instance, DeckCard cx, bool byEffect)
+        {
+            if (Active && !byEffect && __instance.game.phase.ToString() == "Climax")
+                Climax(__instance, Keys(new[] { cx }));
+        }
+
+        [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.AIClimaxPhase))]
+        [HarmonyPostfix]
+        private static void EndClimax(AIVersion6 __instance, ref IEnumerator __result)
+        {
+            if (Active && __result != null) __result = FinishClimax(__result, Of(__instance));
+        }
+
+        private static void Climax(Player p, string selected) => Answer(p, Before(p, "climax_play",
+            Keys(p.hand.GetContents().Where(card => card.IsClimax() && card.CanPlayFromHand()))), selected);
+
+        private static IEnumerator FinishClimax(IEnumerator inner, Player p)
+        {
+            while (inner.MoveNext()) yield return inner.Current;
+            if (p.climax.size == 0 && p.hand.GetContents().Any(card => card.IsClimax() && card.CanPlayFromHand()))
+                Climax(p, "[]");
+        }
+
+        private static IEnumerable<DeckCard> Attackers(Player p) => Slots(p).Select(zone => zone.topCard)
+            .Where(card => card != null && AttackModes(p, card).Count != 0);
+
+        private static List<string> AttackModes(Player p, DeckCard card)
+        {
+            var choices = card.GetActionList(searchOnly: false, p);
+            if (choices == null) return new List<string>();
+            return choices.Select(action => action.actionType.ToString()).Where(action =>
+                action == "SideAttack" || action == "DirectAttack" || action.StartsWith("FrontalAttack"))
+                .Select(action => action == "SideAttack" ? "side" : action == "DirectAttack" ? "direct" :
+                action == "FrontalAttack" ? "frontal" : action).Distinct().ToList();
+        }
+
+        internal static void Attack(Player player, DeckCard card, string mode)
+        {
+            if (!Active || player.game.gameEnded) return;
+            Answer(player, Before(player, "attack_choice", Keys(Attackers(player))), Keys(new[] { card }));
+            var modes = AttackModes(player, card);
+            if (modes.Count > 1) Answer(player, Before(player, "attack_mode", Arr(modes.Select(Q))), Q(mode));
+        }
+
+        [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.AIAttackPhase))]
+        [HarmonyPostfix]
+        private static void EndAttack(AIVersion6 __instance, ref IEnumerator __result)
+        {
+            if (Active && __result != null) __result = FinishAttack(__result, Of(__instance));
+        }
+
+        private static IEnumerator FinishAttack(IEnumerator inner, Player p)
+        {
+            while (inner.MoveNext()) yield return inner.Current;
+            if (!p.game.firstTurn && !p.game.gameEnded)
+            {
+                var attackers = Attackers(p).ToList();
+                if (attackers.Count != 0) Answer(p, Before(p, "attack_choice", Keys(attackers)), "[]");
+            }
+        }
+    }
+}

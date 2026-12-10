@@ -1,0 +1,250 @@
+{
+  "engine_signature": "f60b7adfaec1ba9f06c93db4a20e1de9050b139383b0f11dcc85f0318fc81398",
+  "completed": 0,
+  "replays": 5,
+  "matched_prefix_decisions": 123,
+  "native_decisions": 885,
+  "runs": [
+    {
+      "tape": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-replay-diagnostic\\native_replay.jsonl",
+      "tape_sha256": "66188e2208151d81d1f4ed38b4bfa890a9ee6c1a2e3a67cbb29e68d4514052e3",
+      "games": [
+        {
+          "game": 1,
+          "native_events": 222,
+          "native_decisions": 188,
+          "matched_decisions": {
+            "mulligan": 2,
+            "clock": 3,
+            "main_action": 11,
+            "attack_choice": 5,
+            "choose": 2,
+            "climax_play": 1,
+            "attack_mode": 1,
+            "level": 1
+          },
+          "matched_boundaries": {
+            "start_turn": 3,
+            "shuffle": 3
+          },
+          "first_difference": {
+            "kind": "different_event",
+            "native_location": {
+              "seq": 34,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 3,
+              "phase": "Attack",
+              "decision": "choose"
+            },
+            "python_location": {
+              "turn": 4,
+              "phase": "End"
+            },
+            "expected": "boundary",
+            "native_options": [
+              -13596,
+              -11440,
+              -12028
+            ],
+            "native_answer": [
+              -11440
+            ]
+          }
+        },
+        {
+          "game": 2,
+          "native_events": 226,
+          "native_decisions": 196,
+          "matched_decisions": {
+            "mulligan": 2,
+            "clock": 2,
+            "main_action": 9,
+            "attack_choice": 2,
+            "choose": 2,
+            "climax_play": 1,
+            "yesno": 2
+          },
+          "matched_boundaries": {
+            "start_turn": 2
+          },
+          "first_difference": {
+            "kind": "decision_difference",
+            "native_location": {
+              "seq": 246,
+              "game": 2,
+              "type": "decision",
+              "seat": 2,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "attack_choice"
+            },
+            "python_location": {
+              "turn": 2,
+              "phase": "Attack"
+            },
+            "python_decision": "choose",
+            "python_seat": 2,
+            "python_prompt": "Discard",
+            "python_cards": [
+              "RZ/SE35-E20",
+              "RZ/SE35-E08",
+              "RZ/S46-E061"
+            ],
+            "native_options": [
+              -40382,
+              -42734
+            ],
+            "native_answer": [
+              -40382
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "tape": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-replay-expanded\\native_replay.jsonl",
+      "tape_sha256": "a96e4267c69f5792347672d087df4a30148770c09b14aa1ef4c43f9042795a0e",
+      "games": [
+        {
+          "game": 1,
+          "native_events": 143,
+          "native_decisions": 123,
+          "matched_decisions": {
+            "mulligan": 2,
+            "clock": 3,
+            "main_action": 12,
+            "climax_play": 3,
+            "attack_choice": 6,
+            "attack_mode": 3,
+            "yesno": 2,
+            "level": 1
+          },
+          "matched_boundaries": {
+            "start_turn": 3,
+            "recorded_forced_choices": 1
+          },
+          "first_difference": {
+            "kind": "decision_difference",
+            "native_location": {
+              "seq": 38,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 3,
+              "phase": "Attack",
+              "decision": "attack_choice"
+            },
+            "python_location": {
+              "turn": 3,
+              "phase": "Attack"
+            },
+            "python_decision": "yesno",
+            "python_seat": 1,
+            "python_prompt": "Pay 1?",
+            "python_cards": null,
+            "native_options": [
+              -5346
+            ],
+            "native_answer": [
+              -5346
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "tape": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-replay-paychoices\\native_replay.jsonl",
+      "tape_sha256": "a8fbe0f95d52686f443b8bc73e54be76b9aabfdee40a6a7c6ce5f887ec9a7db5",
+      "games": [
+        {
+          "game": 1,
+          "native_events": 239,
+          "native_decisions": 215,
+          "matched_decisions": {
+            "mulligan": 2,
+            "clock": 2,
+            "main_action": 8,
+            "attack_choice": 4,
+            "yesno": 1,
+            "climax_play": 1,
+            "attack_mode": 1
+          },
+          "matched_boundaries": {
+            "start_turn": 2
+          },
+          "first_difference": {
+            "kind": "different_event",
+            "native_location": {
+              "seq": 23,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "choose"
+            },
+            "python_location": {
+              "turn": 3,
+              "phase": "End"
+            },
+            "expected": "boundary",
+            "native_options": [
+              -13792,
+              -11636,
+              -13400
+            ],
+            "native_answer": [
+              -13400
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "tape": "D:\\wsgcwj\\WS-CN-CARDDATA-master\\EmiliaViewer\\ch07-replay-smoke\\native_replay.jsonl",
+      "tape_sha256": "fdc47d7d10272c198f2b291c8398e85c877202fe785d48e6667da16f5bdf4935",
+      "games": [
+        {
+          "game": 1,
+          "native_events": 205,
+          "native_decisions": 163,
+          "matched_decisions": {
+            "mulligan": 2,
+            "clock": 3,
+            "main_action": 10,
+            "climax_play": 2,
+            "attack_choice": 5,
+            "choose": 1,
+            "attack_mode": 2,
+            "yesno": 1
+          },
+          "matched_boundaries": {
+            "start_turn": 3
+          },
+          "first_difference": {
+            "kind": "different_event",
+            "native_location": {
+              "seq": 31,
+              "game": 1,
+              "type": "boundary",
+              "seat": 1,
+              "turn": 4,
+              "phase": "Stand",
+              "name": "start_turn"
+            },
+            "python_location": {
+              "turn": 3,
+              "phase": "Encore"
+            },
+            "expected": "decision",
+            "python_decision": "encore",
+            "python_seat": 1,
+            "python_prompt": "Pay three stock to encore"
+          }
+        }
+      ]
+    }
+  ]
+}
