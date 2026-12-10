@@ -35,6 +35,38 @@ def forced_choice(row):
             and row["answer"] == row["options"])
 
 
+def preplay_swap(intent, swap, following):
+    """Return the observed movement only when both surrounding frames corroborate it."""
+    if swap.get("phase") != "Main":
+        return None
+    if swap.get("type") == "stage_swap":
+        source, destination = swap["from"], swap["to"]
+    elif (swap.get("type") == "decision" and swap.get("decision") == "main_action"
+          and swap["answer"].get("kind") == "move"):
+        source, destination = swap["answer"]["slot"], swap["answer"]["destination"]
+    else:
+        return None
+    if any(swap.get(key) != intent.get(key) for key in ("seat", "turn", "game")):
+        return None
+    if any(following.get(key) != intent.get(key) for key in ("turn", "game", "phase")):
+        return None
+    if (source != intent["answer"]["slot"] or destination not in STAGE_ORDER
+            or destination == source or intent["state"] != swap["state"]):
+        return None
+    before = next(s for s in swap["state"] if s["seat"] == swap["seat"])
+    after = next((s for s in following.get("state", ()) if s["seat"] == swap["seat"]), None)
+    if after is None:
+        return None
+    incoming = intent["answer"]["card"]
+    displaced = before["stage"][source]["cards"]
+    new_slot = after["stage"][source]["cards"]
+    if (displaced and incoming in before["hand"] and incoming not in after["hand"]
+            and new_slot and new_slot[-1] == incoming
+            and after["stage"][destination] == before["stage"][source]):
+        return source, destination
+    return None
+
+
 class Tape:
     def __init__(self, db, rows):
         self.rows = rows
@@ -45,6 +77,7 @@ class Tape:
         self.by_native = {}
         self.native_keys = {}
         self.ids = {}
+        self.pending_main_play = None
         start = self.take("initial")
         self.first = start["first"] - 1
         definitions = {card["uid"]: card for card in start["cards"]}
@@ -166,7 +199,44 @@ class Tape:
         action = options.get(canonical_action(row["answer"]))
         if action is None:
             self.fail("native_answer_not_legal", row, answer=row["answer"])
+        # Schema 1 can log the V6 iterator's intent before its first
+        # SwapContents call. Replay the observed primitives in their order.
+        if action["kind"] == "play_char" and self.cursor + 1 < len(self.rows):
+            swap, following = self.rows[self.cursor:self.cursor + 2]
+            movement = preplay_swap(row, swap, following)
+            if movement is not None:
+                source, destination = movement
+                occupant = p.stage[source].top
+                replacement = p.stage[destination].top
+                move_key = ("move", self.native_keys[occupant.uid], source, destination)
+                move = options.get(move_key)
+                if move is None or (replacement is not None and replacement.bonus("cannot_move")):
+                    self.fail("preplay_swap_not_legal", swap, native_intent=row["answer"],
+                              python_options=list(options))
+                if swap["type"] == "decision":
+                    self.compare_options(swap, map(canonical_action, swap["options"]), options.keys())
+                    if canonical_action(swap["answer"]) != move_key:
+                        self.fail("preplay_swap_actor_difference", swap, python_action=move_key)
+                    self.matched["main_action"] += 1
+                self.compare_state(swap)
+                self.cursor += 1
+                self.pending_main_play = row
+                self.boundaries["normalized_preplay_swaps"] += 1
+                return move
         return action
+
+    def finish_preplay(self, req):
+        row = self.pending_main_play
+        intent = row["answer"]
+        if req["t"] == "main_action" and req["p"] == row["seat"]:
+            p = self.gs.players[req["p"] - 1]
+            for action in req["acts"]:
+                if (action["kind"] == "play_char" and action["slot"] == intent["slot"]
+                        and self.native_keys[p.hand.cards[action["hand"]].uid] == intent["card"]):
+                    self.pending_main_play = None
+                    return action
+        self.fail("preplay_card_no_longer_legal", row, python_decision=req["t"],
+                  python_options=req.get("acts"))
 
     def card_choice(self, req, row):
         options = [self.native_keys.get(uid) for uid in req.get("uids", ())]
@@ -182,6 +252,8 @@ class Tape:
         return [options.index(uid) for uid in selected]
 
     def answer(self, req):
+        if self.pending_main_play is not None:
+            return self.finish_preplay(req)
         kind = req["t"]
         self.skip_forced()
         if (kind == "yesno" and req.get("meta", "").startswith("Pay ")
@@ -411,7 +483,7 @@ def main():
     games = [game for run in runs for game in run["games"]]
     matched = sum(sum(game["matched_decisions"].values()) for game in games)
     inferred_keys = ("inferred_unlogged_discards", "inferred_declined_encore", "inferred_unlogged_stock_cost",
-                     "inferred_unlogged_stock_clock_cost")
+                     "inferred_unlogged_stock_clock_cost", "normalized_preplay_swaps")
     complete = sum(game["first_difference"] is None and not any(
         game["matched_boundaries"].get(key, 0) for key in inferred_keys) for game in games)
     reconciled = sum(game["first_difference"] is None and any(

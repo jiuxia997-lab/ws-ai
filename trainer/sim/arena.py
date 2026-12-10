@@ -38,11 +38,17 @@ DECISIONS = ("clock", "level", "main_action", "climax_play", "attack_choice",
 LIVE_DECISIONS = frozenset(("clock", "level", "main_action", "climax_play",
                             "attack_choice", "attack_mode"))
 STATE_DIM = features.STATE_DIM + len(DECISIONS) + 12
-ACTION_DIM = features.CARD_DIM + 10
+LEGACY_ACTION_DIM = features.CARD_DIM + 10
+DECISION_PROTOCOL_VERSION = 1
+LEGACY_ACTION_ENCODING = 1
+ACTION_ENCODING_VERSION = 2
+MAIN_ACTION_KINDS = ("play_char", "play_event", "move", "use_act", "pass")
+ACTION_DIM = LEGACY_ACTION_DIM + len(STAGE_ORDER) + len(MAIN_ACTION_KINDS) + 3
 DECK_NAME = "AI_Emilia Book"
 CH07_DECKS = SIM.parents[1] / "decks" / "ch07"
 FORMAT_VERSION = 1
 CARD_ID_FORMAT_VERSION = 2
+SEMANTIC_FORMAT_VERSION = 3
 ENGINE_FILES = ("arena.py", "cards.py", "effects.py", "encode.py", "players.py", "rules.py",
                 "selfplay.py", "state.py", "../python/features.py")
 
@@ -53,26 +59,64 @@ class Action:
     card: dict | None = None
     slot: str | None = None
     skip: bool = False
+    kind: str | None = None
+    instance: int | None = None
+    source: str | None = None
+    destination: str | None = None
+    ability_index: int | None = None
+    target: int | None = None
+    amount: int = 1
+
+    @property
+    def semantic_key(self):
+        """Decision-local identity, independent of the presentation index."""
+        return (self.kind, self.instance, self.source, self.slot, self.destination,
+                self.ability_index, self.target, self.amount)
 
 
 def enumerate_actions(eng, req):
+    """Return Arena-controllable candidates in the request's execution order.
+
+    The rule request is authoritative for legality. V6 considerations are
+    separate and must come from an instrumented V6 decision.
+    """
     kind = req["t"]
     if kind == "main_action":
-        return [Action(a, c, a.get("slot"), a["kind"] == "pass")
-                for a, c in zip(req["acts"], req["cards"], strict=True)]
+        p = eng.gs.players[req["p"] - 1]
+        actions = []
+        for answer, encoded in zip(req["acts"], req["cards"], strict=True):
+            action_kind, slot = answer["kind"], answer.get("slot")
+            source = (p.hand.cards[answer["hand"]] if "hand" in answer else
+                      p.stage[slot].top if slot is not None else None)
+            effect = eng.supported_main_act(p, source) if action_kind == "use_act" else None
+            ability = next(i for i, block in enumerate(source.card.blocks) if block is effect) if effect else None
+            actions.append(Action(answer, encoded, slot, action_kind == "pass",
+                                  kind=action_kind, instance=source.uid if source else None,
+                                  source="hand" if "hand" in answer else slot,
+                                  destination=answer.get("destination", slot if action_kind == "play_char" else None),
+                                  ability_index=ability))
+        return actions
     if kind == "attack_mode":
-        return [Action(mode, card, req["slot"])
+        attacker = eng.gs.players[req["p"] - 1].stage[req["slot"]].top
+        return [Action(mode, card, req["slot"], kind=mode, source=req["slot"],
+                       instance=attacker.uid if attacker else None)
                 for mode, card in zip(req["modes"], req["cards"], strict=True)]
     if kind == "yesno":
-        return [Action(False, skip=True), Action(True)]
+        return [Action(False, skip=True, kind="decline", amount=0), Action(True, kind="accept")]
+    if kind == "choose" and req.get("amt", 1) != 1:
+        return None
     if kind in DECISIONS and req.get("uids"):
         visible = players.uid_map(eng)
         encoded = [encode.card_json(visible[uid], i) for i, uid in enumerate(req["uids"])]
         slots = req.get("slots") or [None] * len(encoded)
-        actions = [Action([i], c, slot) for i, (c, slot) in
-                   enumerate(zip(encoded, slots, strict=True))]
+        actions = []
+        for i, (card, slot, uid) in enumerate(zip(encoded, slots, req["uids"], strict=True)):
+            if kind == "attack_choice":
+                actions.append(Action([i], card, slot, kind=kind, source=slot, instance=uid))
+            else:
+                actions.append(Action([i], card, slot, kind=kind, target=uid))
         if req.get("opt") or kind == "attack_choice":
-            actions.append(Action([], skip=True))
+            actions.append(Action([], skip=True, kind="skip", amount=0))
         return actions
     return None
 
@@ -88,7 +132,7 @@ def public_snapshot(p, own):
     }, sum(c.is_climax for c in visible)
 
 
-def observe(eng, req, actions):
+def observe(eng, req, actions, *, action_encoding=ACTION_ENCODING_VERSION):
     seat = req["p"] - 1
     p, opp = eng.gs.players[seat], eng.gs.players[1 - seat]
     me, known_me = public_snapshot(p, own=True)
@@ -109,17 +153,24 @@ def observe(eng, req, actions):
         extras += [float(occupied), float(facing is not None),
                    max(0, facing.level()) / 4 if facing else 0.0,
                    min(facing.power(), 16000) / 16000 if facing else 0.0]
+        if action_encoding == ACTION_ENCODING_VERSION:
+            extras += [float(action.destination == slot) for slot in STAGE_ORDER]
+            extras += [float(action.kind == kind) for kind in MAIN_ACTION_KINDS]
+            extras += [0.0 if action.ability_index is None else float(action.ability_index + 1),
+                       float(req.get("amt", 1)), float(bool(req.get("opt")))]
         candidates.append(vector + extras)
     return torch.tensor(state, dtype=torch.float32), torch.tensor(candidates, dtype=torch.float32)
 
 
 class ArenaNet(nn.Module):
-    def __init__(self, card_vocab=()):
+    def __init__(self, card_vocab=(), *, action_encoding=ACTION_ENCODING_VERSION):
         super().__init__()
+        self.action_encoding = action_encoding
         self.card_vocab = tuple(card_vocab)
         self.card_lookup = {cid: index for index, cid in enumerate(self.card_vocab, start=1)}
         self.state_encoder = nn.Sequential(nn.Linear(STATE_DIM, 96), nn.Tanh())
-        self.action_encoder = nn.Sequential(nn.Linear(ACTION_DIM, 96), nn.Tanh())
+        action_dim = LEGACY_ACTION_DIM if action_encoding == LEGACY_ACTION_ENCODING else ACTION_DIM
+        self.action_encoder = nn.Sequential(nn.Linear(action_dim, 96), nn.Tanh())
         self.action_bias = nn.Linear(96, 1)
         self.critic = nn.Sequential(nn.Linear(96, 64), nn.Tanh(), nn.Linear(64, 1))
         self.card_embedding = None
@@ -147,7 +198,8 @@ class Decision:
 
 
 class ArenaDriver:
-    def __init__(self, eng, model, rng, *, record=False, greedy=False, model_decisions=None, record_lookup=None):
+    def __init__(self, eng, model, rng, *, record=False, greedy=False, model_decisions=None,
+                 record_lookup=None, action_encoding=ACTION_ENCODING_VERSION):
         self.eng = eng
         self.model = model
         self.rng = rng
@@ -157,25 +209,34 @@ class ArenaDriver:
         self.heuristic = players.HeuristicDriver(eng)
         self.trajectory = []
         self.card_lookup = model.card_lookup if model is not None else record_lookup
+        self.action_encoding = model.action_encoding if model is not None else action_encoding
+        self.decision_sources = Counter()
 
     def answer(self, req):
         if self.model is None and not self.record:
+            self.decision_sources[req["t"], "heuristic"] += 1
             return self.heuristic.answer(req)
         if self.model_decisions is not None and req["t"] not in self.model_decisions:
+            self.decision_sources[req["t"], "fallback"] += 1
             return self.heuristic.answer(req)
         actions = enumerate_actions(self.eng, req)
         if not actions:
+            self.decision_sources[req["t"], "fallback"] += 1
             return self.heuristic.answer(req)
         if len(actions) == 1:
+            self.decision_sources[req["t"], "forced"] += 1
             return actions[0].answer
-        state, candidates = observe(self.eng, req, actions)
+        state, candidates = observe(self.eng, req, actions, action_encoding=self.action_encoding)
         card_ids = None
         if self.card_lookup:
             card_ids = torch.tensor([self.card_lookup.get((action.card or {}).get("id"), 0)
                                      for action in actions], dtype=torch.long)
         if self.model is None:
             answer = self.heuristic.answer(req)
-            index = next((i for i, a in enumerate(actions) if a.answer == answer), 0)
+            index = next((i for i, a in enumerate(actions) if a.answer == answer), None)
+            if index is None:
+                self.decision_sources[req["t"], "unrepresented_teacher"] += 1
+                return answer
         else:
             with torch.inference_mode():
                 encoded_state = self.model.state_encoder(state.unsqueeze(0))
@@ -185,6 +246,7 @@ class ArenaDriver:
                     index = int(logits[0].argmax())
                 else:
                     index = int(torch.multinomial(logits[0].softmax(0), 1, generator=self.rng))
+        self.decision_sources[req["t"], "teacher" if self.model is None else "model"] += 1
         if self.record:
             self.trajectory.append(Decision(state, candidates, index, card_ids))
         return actions[index].answer
@@ -192,7 +254,7 @@ class ArenaDriver:
 
 def rollout(db, deck, seed, seat, learner, opponent, *, record=False, greedy=False,
             model_decisions=None, main_acts=True, act_stats=None, opponent_deck=None,
-            rule_audit=None, record_lookup=None):
+            rule_audit=None, record_lookup=None, action_encoding=ACTION_ENCODING_VERSION):
     other_deck = deck if opponent_deck is None else opponent_deck
     seat_decks = (deck, other_deck) if seat == 1 else (other_deck, deck)
     gs = GameState(db, seat_decks, seed=seed)
@@ -200,7 +262,8 @@ def rollout(db, deck, seed, seat, learner, opponent, *, record=False, greedy=Fal
     eng.rule_audit = rule_audit
     rng = torch.Generator().manual_seed(seed)
     left = ArenaDriver(eng, learner, rng, record=record, greedy=greedy,
-                       model_decisions=model_decisions, record_lookup=record_lookup)
+                       model_decisions=model_decisions, record_lookup=record_lookup,
+                       action_encoding=action_encoding)
     right = ArenaDriver(eng, opponent, rng, greedy=greedy)
     drivers = {seat: left, 3 - seat: right}
     game = eng.play_game()
@@ -213,6 +276,9 @@ def rollout(db, deck, seed, seat, learner, opponent, *, record=False, greedy=Fal
     if selfplay.conservation(gs) != {idx: len(cards) for idx, cards in enumerate(seat_decks)}:
         raise RuntimeError(f"deck conservation failed on seed {seed}, seat {seat}")
     if act_stats is not None:
+        for role, driver in (("learner", left), ("opponent", right)):
+            act_stats[role]["decision_sources"].update(
+                {f"{kind}/{source}": count for (kind, source), count in driver.decision_sources.items()})
         for (idx, cid), count in eng.main_act_uses.items():
             role = "learner" if idx == seat - 1 else "opponent"
             act_stats[role]["uses"][cid] += count
@@ -222,7 +288,7 @@ def rollout(db, deck, seed, seat, learner, opponent, *, record=False, greedy=Fal
 
 
 def new_act_stats():
-    return {role: {"uses": Counter(), "cards_added": Counter()}
+    return {role: {"uses": Counter(), "cards_added": Counter(), "decision_sources": Counter()}
             for role in ("learner", "opponent")}
 
 
@@ -246,14 +312,15 @@ def init_worker(definitions, decks):
 def snapshot_weights(model):
     if model is None:
         return None
-    return model.card_vocab, {name: value.detach().numpy() for name, value in model.state_dict().items()}
+    return (model.card_vocab, model.action_encoding,
+            {name: value.detach().numpy() for name, value in model.state_dict().items()})
 
 
 def load_snapshot(snapshot):
     if snapshot is None:
         return None
-    vocab, weights = snapshot
-    model = ArenaNet(vocab).eval()
+    vocab, action_encoding, weights = snapshot
+    model = ArenaNet(vocab, action_encoding=action_encoding).eval()
     model.load_state_dict({k: torch.from_numpy(v) for k, v in weights.items()})
     return model
 
@@ -317,7 +384,7 @@ class RolloutPool:
                     card_ids = torch.from_numpy(ids).split(counts)
                 decisions = [Decision(state, actions, index, ids) for state, actions, index, ids in
                              zip(torch.from_numpy(states).reshape(-1, STATE_DIM),
-                                 torch.from_numpy(candidates).reshape(-1, ACTION_DIM).split(counts),
+                                 torch.from_numpy(candidates).reshape(sum(counts), -1).split(counts),
                                  indices, card_ids, strict=True)]
             start = 0
             for result, count in results:
@@ -401,6 +468,8 @@ def evaluate(db, deck, model, opponent, seed, pairs, *, model_decisions=None,
                           "games", "timeouts", "first_seat_wins", "second_seat_wins")}
     report["learner_win_rate"] = report["learner_wins"] / report["decisive_games"] if report["decisive_games"] else None
     report["main_acts"] = act_stats
+    report["decision_protocol_version"] = DECISION_PROTOCOL_VERSION
+    report["action_encoding_version"] = model.action_encoding if model is not None else None
     if len(decks) > 1:
         report["matchups"] = list(breakdown.values())
     if rule_audit is not None:
@@ -412,7 +481,7 @@ def load_checkpoint(path, deck_signature=None):
     data = torch.load(path, map_location="cpu", weights_only=True)
     if not isinstance(data, dict):
         raise ValueError("checkpoint must be a dictionary")
-    if data.get("arena_version") not in (FORMAT_VERSION, CARD_ID_FORMAT_VERSION):
+    if data.get("arena_version") not in (FORMAT_VERSION, CARD_ID_FORMAT_VERSION, SEMANTIC_FORMAT_VERSION):
         raise ValueError("checkpoint format is not compatible with this arena")
     if not isinstance(data.get("deck_signature"), str) or not data["deck_signature"]:
         raise ValueError("checkpoint requires a deck signature")
@@ -427,7 +496,18 @@ def load_checkpoint(path, deck_signature=None):
         raise ValueError("checkpoint requires a nonempty list of deck selectors")
     if len(set(pool)) != len(pool):
         raise ValueError("checkpoint has duplicate deck selectors")
-    if data["arena_version"] == CARD_ID_FORMAT_VERSION:
+    if data["arena_version"] == SEMANTIC_FORMAT_VERSION:
+        if (data.get("decision_protocol_version") != DECISION_PROTOCOL_VERSION
+                or data.get("action_encoding_version") != ACTION_ENCODING_VERSION):
+            raise ValueError("checkpoint decision protocol or action encoding is incompatible")
+    else:
+        if ("decision_protocol_version" in data or "action_encoding_version" in data):
+            raise ValueError("legacy checkpoint must use the original action encoding")
+    width = ACTION_DIM if checkpoint_action_encoding(data) == ACTION_ENCODING_VERSION else LEGACY_ACTION_DIM
+    action_weights = weights.get("action_encoder.0.weight")
+    if action_weights is None or tuple(action_weights.shape) != (96, width):
+        raise ValueError("checkpoint action encoder shape does not match its declared format")
+    if data["arena_version"] == CARD_ID_FORMAT_VERSION or data.get("card_vocab"):
         vocab = data.get("card_vocab")
         if not isinstance(vocab, list) or not vocab or any(not isinstance(cid, str) or not cid for cid in vocab):
             raise ValueError("card ID checkpoint requires a nonempty vocabulary")
@@ -436,6 +516,12 @@ def load_checkpoint(path, deck_signature=None):
     if deck_signature is not None and data["deck_signature"] != deck_signature:
         raise ValueError("checkpoint was produced with different deck or card data")
     return data
+
+
+def checkpoint_action_encoding(checkpoint):
+    if checkpoint is None or checkpoint["arena_version"] == SEMANTIC_FORMAT_VERSION:
+        return ACTION_ENCODING_VERSION
+    return LEGACY_ACTION_ENCODING
 
 
 TRAINING_CONFIG_VERSION = 1
@@ -660,9 +746,10 @@ def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel
     vocab = checkpoint.get("card_vocab", []) if checkpoint is not None else []
     if args.card_id_embedding and not vocab:
         vocab = sorted({db.get(cid).id for deck in decks.values() for cid in deck})
-    model = ArenaNet(vocab)
+    action_encoding = checkpoint_action_encoding(checkpoint)
+    model = ArenaNet(vocab, action_encoding=action_encoding)
     if checkpoint is not None:
-        initial_embedding = bool(vocab) and checkpoint["arena_version"] == FORMAT_VERSION
+        initial_embedding = bool(vocab) and not checkpoint.get("card_vocab")
         loaded = model.load_state_dict(checkpoint["model"], strict=not initial_embedding)
         if initial_embedding and (loaded.missing_keys != ["card_embedding.weight"] or loaded.unexpected_keys):
             raise ValueError("source checkpoint does not match the base Arena model")
@@ -670,7 +757,8 @@ def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel
         opponent = None
         if args.opponent:
             opponent_checkpoint = load_checkpoint(args.opponent, None if args.deck else signature)
-            opponent = ArenaNet(opponent_checkpoint.get("card_vocab", []))
+            opponent = ArenaNet(opponent_checkpoint.get("card_vocab", []),
+                                action_encoding=checkpoint_action_encoding(opponent_checkpoint))
             opponent.load_state_dict(opponent_checkpoint["model"])
         model_decisions = LIVE_DECISIONS if args.eval_live_decisions else None
         options = {"model_decisions": model_decisions, "main_acts": not args.eval_disable_main_acts,
@@ -713,7 +801,7 @@ def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel
         for group in optimizer.param_groups:
             group["lr"] = args.lr
         for state in checkpoint["league"]:
-            snapshot = ArenaNet(vocab)
+            snapshot = ArenaNet(vocab, action_encoding=action_encoding)
             snapshot.load_state_dict(state)
             league.append(snapshot)
 
@@ -727,7 +815,11 @@ def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel
             "resume_safe_boundary": resume_safe_boundary,
             "effect_signature_version": EFFECT_SIGNATURE_VERSION,
             "effect_signature": effect_signature,
-            "arena_version": CARD_ID_FORMAT_VERSION if vocab else FORMAT_VERSION,
+            **({"arena_version": SEMANTIC_FORMAT_VERSION,
+                "decision_protocol_version": DECISION_PROTOCOL_VERSION,
+                "action_encoding_version": ACTION_ENCODING_VERSION}
+               if action_encoding == ACTION_ENCODING_VERSION else
+               {"arena_version": CARD_ID_FORMAT_VERSION if vocab else FORMAT_VERSION}),
             "card_vocab": vocab, "deck_signature": signature, "deck_pool": list(decks), "games": done,
             "engine_signature": engine_signature,
             "seed": args.seed, "model": model.state_dict(), "optimizer": optimizer.state_dict(),
@@ -744,7 +836,7 @@ def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel
         end = min(args.games, scheduled_end)
         resume_safe_boundary = end == scheduled_end
         if not imitation and not league:
-            snapshot = ArenaNet(vocab)
+            snapshot = ArenaNet(vocab, action_encoding=action_encoding)
             snapshot.load_state_dict(model.state_dict())
             league.append(snapshot)
         opponents = [None, *league]
@@ -756,7 +848,8 @@ def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel
             opponent_index = 1 + (i // 4) % len(league) if league and use_history else 0
             jobs.append(RolloutJob(args.seed + i, 1 + i % 2, own, other, opponent_index))
         learner = None if imitation else model
-        options = {"record": True, "record_lookup": model.card_lookup if imitation and vocab else None}
+        options = {"record": True, "record_lookup": model.card_lookup if imitation and vocab else None,
+                   "action_encoding": action_encoding}
         batch_start = time.perf_counter()
         if parallel is None:
             episodes = [rollout_job(db, decks, job, learner, opponents, **options) for job in jobs]
@@ -773,7 +866,7 @@ def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel
                           "training_games_per_second": round(len(jobs) / batch_elapsed, 2)}), flush=True)
         if done == boundary or done == args.games:
             if not imitation and done == boundary:
-                snapshot = ArenaNet(vocab)
+                snapshot = ArenaNet(vocab, action_encoding=action_encoding)
                 snapshot.load_state_dict(model.state_dict())
                 league.append(snapshot)
             evaluate_and_save()

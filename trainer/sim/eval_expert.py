@@ -12,7 +12,7 @@ from pathlib import Path
 
 import cards
 import torch
-from arena import ArenaDriver, ArenaNet, engine_fingerprint, load_checkpoint, load_decks
+from arena import ArenaDriver, ArenaNet, checkpoint_action_encoding, engine_fingerprint, load_checkpoint, load_decks
 from players import HeuristicDriver
 from rules import Engine
 from selfplay import conservation
@@ -80,7 +80,7 @@ def load_policy(path):
         return None
     torch.set_num_threads(1)
     checkpoint = load_checkpoint(path)
-    model = ArenaNet(checkpoint.get("card_vocab", [])).eval()
+    model = ArenaNet(checkpoint.get("card_vocab", []), action_encoding=checkpoint_action_encoding(checkpoint)).eval()
     model.load_state_dict(checkpoint["model"])
     return model
 
