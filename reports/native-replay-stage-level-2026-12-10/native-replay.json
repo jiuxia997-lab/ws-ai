@@ -3,7 +3,7 @@
   "completed": 0,
   "completed_with_inferences": 0,
   "replays": 5,
-  "matched_prefix_decisions": 181,
+  "matched_prefix_decisions": 183,
   "native_decisions": 885,
   "runs": [
     {
@@ -457,54 +457,37 @@
           "matched_decisions": {
             "mulligan": 2,
             "clock": 4,
-            "main_action": 12,
+            "main_action": 13,
             "climax_play": 2,
             "attack_choice": 5,
-            "choose": 1,
+            "choose": 2,
             "attack_mode": 2,
             "yesno": 1
           },
           "matched_boundaries": {
             "start_turn": 4,
-            "inferred_declined_encore": 1
+            "inferred_declined_encore": 1,
+            "inferred_unlogged_stock_clock_cost": 1,
+            "shuffle": 1
           },
           "first_difference": {
-            "kind": "decision_difference",
+            "kind": "different_event",
             "native_location": {
-              "seq": 35,
+              "seq": 38,
               "game": 1,
-              "type": "decision",
+              "type": "stage_swap",
               "seat": 1,
               "turn": 4,
-              "phase": "Main",
-              "decision": "choose"
+              "phase": "Main"
             },
             "python_location": {
               "turn": 4,
               "phase": "Main"
             },
-            "python_decision": "yesno",
+            "expected": "decision",
+            "python_decision": "choose",
             "python_seat": 1,
-            "python_prompt": "Pay 1 Clock?",
-            "python_cards": null,
-            "native_options": [
-              -3378,
-              -4556,
-              -2002,
-              -7312,
-              -4164,
-              -8494,
-              -7904,
-              -3574,
-              -5346,
-              -3770,
-              -6328,
-              -5542,
-              -9084
-            ],
-            "native_answer": [
-              -3770
-            ]
+            "python_prompt": "ChooseCharacterFromTargets"
           }
         }
       ]
