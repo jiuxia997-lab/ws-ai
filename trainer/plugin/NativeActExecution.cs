@@ -93,9 +93,22 @@ namespace WsTrain
             activeExperimentalAct = decision;
             try
             {
+                var run = new NativeActSettlement(player, decision, Slots(player));
                 NativeSession.ActObservation(decision, "invoking_use_act");
-                yield return StartCoroutine(player.UseAct(decision.Action.Card, decision.Action.Effect));
-                NativeSession.ActObservation(decision, "coroutine_returned_unverified");
+                yield return StartCoroutine(run.Start());
+                string outcome = run.Result();
+                if (!player.game.gameEnded && Plugin.GameCount + 1 == decision.Episode
+                    && (outcome == "settled" || outcome == "declined"))
+                {
+                    NativeSession.ActSettlement(decision, run.ActionJson, run.Evidence(outcome));
+                }
+                else
+                {
+                    NativeSession.ActFailure(decision, run.Evidence(outcome));
+                    if (!player.game.gameEnded && Plugin.GameCount + 1 == decision.Episode)
+                        NativeSession.Fallback(decision.Episode, decision.Seat, "main_action",
+                            "act_experiment_unverified", decision.Id);
+                }
             }
             finally
             {

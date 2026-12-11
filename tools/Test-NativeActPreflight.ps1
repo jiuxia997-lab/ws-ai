@@ -59,3 +59,45 @@ Assert-Equal ($revalidate.Invoke($offer, [object[]]@($otherPlayer, $null, 1, 1))
 $canUse = $offerType.GetField('CanUseAct', $all).GetValue($null)
 Assert-Equal $canUse.ReturnType.FullName 'System.Boolean' 'native CanUseAct signature'
 Assert-Equal $canUse.GetParameters()[0].ParameterType.FullName 'CardEffect' 'native CanUseAct effect argument'
+
+# Exercise the settlement classifier with a native CardEffect-shaped fixture.
+$settlementType = $assembly.GetType('WsTrain.NativeActSettlement')
+$costType = $settlementType.GetNestedType('CostEvidence', [Reflection.BindingFlags]::NonPublic)
+$result = $settlementType.GetMethod('Result', $all)
+$actType = $assembly.GetType('WsTrain.NativeAction')
+$effectType = $native.GetType('CardEffect')
+$effect = [Runtime.Serialization.FormatterServices]::GetUninitializedObject($effectType)
+$linesField = $effectType.GetField('lines', $all)
+$lines = [Activator]::CreateInstance($linesField.FieldType)
+$linesField.SetValue($effect, $lines)
+$action = [Activator]::CreateInstance($actType, $true)
+$actType.GetField('Kind').SetValue($action, 'use_act')
+$actType.GetField('Effect').SetValue($action, $effect)
+$decision = New-Decision 1
+$decisionType.GetField('Action').SetValue($decision, $action)
+$constructor = $settlementType.GetConstructors($all)[0]
+$run = $constructor.Invoke([object[]]@($null, $decision, $null))
+
+Assert-Equal ($result.Invoke($run, @())) 'evidence_missing' 'a return without evidence cannot settle'
+$root = [Runtime.Serialization.FormatterServices]::GetUninitializedObject($costType)
+$costType.GetField('Supported').SetValue($root, $true)
+$costType.GetField('StockPaid').SetValue($root, 1)
+$costType.GetField('ExpectedStock').SetValue($root, 1)
+$costs = $settlementType.GetField('costs', $all).GetValue($run)
+$costs.Add($root)
+Assert-Equal ($result.Invoke($run, @())) 'failed_after_payment' 'payment moved resources without engine commit'
+$costType.GetField('Committed').SetValue($root, $true)
+$costType.GetField('Finished').SetValue($root, $true)
+$settlementType.GetField('actual', $all).SetValue($run, 'fixture')
+$settlementType.GetField('effectFinished', $all).SetValue($run, $true)
+Assert-Equal ($result.Invoke($run, @())) 'evidence_missing' 'missing queue completion'
+$settlementType.GetField('queueFinished', $all).SetValue($run, $true)
+Assert-Equal ($result.Invoke($run, @())) 'settled' 'independent payment, effect exit and queue evidence'
+$lines.Add('PayCost fixture')
+Assert-Equal ($result.Invoke($run, @())) 'evidence_missing' 'optional payment choice not observed'
+$settlementType.GetField('optionalAnswer', $all).SetValue($run, $false)
+Assert-Equal ($result.Invoke($run, @())) 'declined' 'observed refusal without nested payment'
+$settlementType.GetField('pendingIterators', $all).SetValue($run, 1)
+Assert-Equal ($result.Invoke($run, @())) 'evidence_missing' 'pending child prevents settlement'
+$settlementType.GetField('faulted', $all).SetValue($run, $true)
+Assert-Equal ($result.Invoke($run, @())) 'failed_after_payment' 'effect fault after observed payment'

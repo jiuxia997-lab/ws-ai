@@ -18,11 +18,19 @@ param(
     [ValidateRange(10,7200)][int]$TimeoutSeconds = 240,
     [switch]$ActProbe,
     [switch]$ActEnumerate,
-    [switch]$ActExecuteExperiment
+    [switch]$ActExecuteExperiment,
+    [ValidateRange(0,2)][int]$FixtureBrdAct = 0,
+    [ValidateSet('native','accept','decline')][string]$FixtureBrdAnswer = 'native'
 )
 $ErrorActionPreference = 'Stop'
 if ($ActExecuteExperiment -and (!$ActEnumerate -or $Seat -eq 0)) {
     throw 'ActExecuteExperiment requires ActEnumerate and a model seat.'
+}
+if ($FixtureBrdAct -and (!$ActExecuteExperiment -or $Deck1 -ne 'bd2' -or $Seat -ne 1)) {
+    throw 'FixtureBrdAct requires an experimental bd2 model on seat 1.'
+}
+if ($FixtureBrdAnswer -ne 'native' -and $FixtureBrdAct -ne 1) {
+    throw 'A scripted cost choice requires the experimental BRD ordinal 1 fixture.'
 }
 $repo = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'NativeProbePaths.ps1')
@@ -96,6 +104,8 @@ LogDecisions = false
 ActProbe = $($ActProbe.IsPresent.ToString().ToLower())
 ActEnumerate = $($ActEnumerate.IsPresent.ToString().ToLower())
 ActExecuteExperiment = $($ActExecuteExperiment.IsPresent.ToString().ToLower())
+FixtureBrdAct = $FixtureBrdAct
+FixtureBrdAnswer = $FixtureBrdAnswer
 FastRender = false
 DisableRender = false
 UseTeacher = true
@@ -121,6 +131,7 @@ NetworkPort = $NetworkPort
         $serverOut = Join-Path $out 'server.log'
         $serverArgs = @('-B','-X','utf8',(QuotePath $adapter),'serve','--checkpoint',(QuotePath $Checkpoint),
             '--port',$Port,'--output',(QuotePath (Join-Path $out 'predictions.jsonl')))
+        if ($FixtureBrdAct) { $serverArgs += @('--fixture-brd-act', $FixtureBrdAct) }
         $server = Start-Process -FilePath $Python -ArgumentList $serverArgs -WorkingDirectory $out -WindowStyle Hidden -PassThru -RedirectStandardOutput $serverOut -RedirectStandardError (Join-Path $out 'server.err')
         $ready = [Diagnostics.Stopwatch]::StartNew()
         while (!(Select-String -Quiet -LiteralPath $serverOut -Pattern '^READY ')) {

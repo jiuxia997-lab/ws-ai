@@ -29,6 +29,8 @@ namespace WsTrain
         public static ConfigEntry<bool> ActProbe;
         public static ConfigEntry<bool> ActEnumerate;
         public static ConfigEntry<bool> ActExecuteExperiment;
+        public static ConfigEntry<int> FixtureBrdAct;
+        public static ConfigEntry<string> FixtureBrdAnswer;
 
         internal static bool ExperimentalActEnabled =>
             NativeProtocol != null && NativeProtocol.Value
@@ -77,7 +79,11 @@ namespace WsTrain
             ActEnumerate = Config.Bind("General", "ActEnumerate", false,
                 "Send ACT candidates to the policy");
             ActExecuteExperiment = Config.Bind("General", "ActExecuteExperiment", false,
-                "Isolated phase 3A UseAct trials. These games are excluded from training.");
+                "Isolated ACT execution trials. These games are excluded from training.");
+            FixtureBrdAct = Config.Bind("General", "FixtureBrdAct", 0,
+                "Prepare an actual BRD stage state once for an isolated directed fixture.");
+            FixtureBrdAnswer = Config.Bind("General", "FixtureBrdAnswer", "native",
+                "Optional BRD cost response for a directed fixture only.");
             FastRender = Config.Bind("General", "FastRender", true, "Unlock framerate + disable vsync/audio");
             DisableRender = Config.Bind("General", "DisableRender", false, "Disable cameras and canvases in Duel (experimental)");
             UseTeacher = Config.Bind("General", "UseTeacher", true, "Ask the stock AIVersion6 for its choice and include it as the teacher action");
@@ -108,6 +114,7 @@ namespace WsTrain
                 h.PatchAll(typeof(NativeActProbeMove));
                 h.PatchAll(typeof(NativeActProbePlace));
                 h.PatchAll(typeof(NativeActProbeApply));
+                if (ExperimentalActEnabled) NativeActSettlement.Install();
             }
             if (RecordReplay.Value)
             {

@@ -187,10 +187,11 @@ def infer(model, frame):
             "action": frame["actions"][index]}
 
 
-def serve(checkpoint, port, output):
+def serve(checkpoint, port, output, *, fixture_brd_act=None):
     torch.set_num_threads(1)
     model = load_policy(checkpoint)
     policy = sha256(checkpoint.read_bytes()).hexdigest()
+    fixture_games = set()
     with output.open("x", encoding="utf-8") as log:
         class Handler(socketserver.StreamRequestHandler):
             def report_connection(self, stage, replies, error=None):
@@ -217,7 +218,18 @@ def serve(checkpoint, port, output):
                     try:
                         frame = json.loads(line)
                         result = infer(model, frame)
-                        response = "pick {} {} {} {}".format(*result["identity"], result["index"])
+                        index = result["index"]
+                        game = tuple(result["identity"][:2])
+                        if fixture_brd_act is not None and game not in fixture_games:
+                            fixture_index = next((i for i, item in enumerate(frame["actions"])
+                                                  if item["kind"] == "use_act"
+                                                  and item["ability"]["card"]["template"] == "BRD/W139-001"
+                                                  and item["ability"]["ordinal"] == fixture_brd_act), None)
+                            if fixture_index is not None:
+                                index = fixture_index
+                                result["fixture_index"] = index
+                                fixture_games.add(game)
+                        response = "pick {} {} {} {}".format(*result["identity"], index)
                         result["policy_sha256"] = policy
                         result["policy_ms"] = (perf_counter() - start) * 1000
                     except (ValueError, KeyError, TypeError, RuntimeError, IndexError) as exc:
@@ -468,6 +480,8 @@ def _same_tensor_values(actual, expected):
 def _checked_prediction(frame, row, projected, *, legacy_v1, policy_sha=None):
     if "error" in row:
         raise ValueError("prediction_rejected")
+    if "fixture_index" in row:
+        raise ValueError("fixture_selection_requires_independent_audit")
     if (type(row["seat"]) is not int or row["seat"] != frame["p"] or row["kind"] != frame["t"]):
         raise ValueError("prediction_identity_mismatch")
     policy = row["policy_sha256"]
@@ -504,12 +518,50 @@ def _checked_prediction(frame, row, projected, *, legacy_v1, policy_sha=None):
     return result, historical
 
 
+def _act_settlement(receipt):
+    evidence = receipt.get("act_evidence") if receipt else None
+    if not isinstance(evidence, dict) or type(evidence.get("schema")) is not int or evidence["schema"] != 1:
+        return None
+    outcome = evidence.get("outcome")
+    costs, targets = evidence.get("costs"), evidence.get("target_counts")
+    optional = evidence.get("optional_answer")
+    if (outcome not in ("settled", "declined") or evidence.get("effect_completed") is not True
+            or evidence.get("queue_completed") is not True or optional is not None and type(optional) is not bool
+            or not isinstance(costs, list) or not costs
+            or not isinstance(targets, list) or any(type(n) is not int or n < 0 for n in targets)
+            or any(type(evidence.get(k)) is not int or evidence[k] < 0 for k in ("slot_choices", "effect_moves"))):
+        return None
+    selections, moves = evidence.get("targets"), evidence.get("effect_move_tokens")
+    if (not isinstance(selections, list) or len(selections) != len(targets)
+            or any(not isinstance(row, list) or len(row) != count for row, count in zip(selections, targets))
+            or not isinstance(moves, list) or len(moves) != evidence["effect_moves"]
+            or any(type(token) is not int or token <= 0 for row in [*selections, moves] for token in row)):
+        return None
+    fields = (("stock_paid", "expected_stock"), ("rested", "expected_rested"), ("sent", "expected_sent"))
+    for index, cost in enumerate(costs):
+        if (not isinstance(cost, dict) or cost.get("scope") != ("activation" if index == 0 else "effect")
+                or cost.get("engine_committed") is not True or cost.get("verified") is not True
+                or not isinstance(cost.get("parts"), list) or not cost["parts"]
+                or any(not isinstance(part, str) or not part for part in cost["parts"])
+                or type(cost.get("moves")) is not int or cost["moves"] < 0
+                or any(type(cost.get(key)) is not int or cost[key] < 0 for names in fields for key in names)
+                or any(cost[actual] != cost[expected] for actual, expected in fields)):
+            return None
+    if outcome == "declined" and (optional is not False or len(costs) != 1):
+        return None
+    if outcome == "settled" and (optional is False or optional is True and len(costs) == 1):
+        return None
+    return outcome
+
+
 def _matches_receipt(receipt, frame, verified):
     source = "forced" if len(frame["actions"]) == 1 else "model"
     return (receipt is not None and receipt.get("seat") == frame["p"]
             and receipt.get("source") == source and type(receipt.get("index")) is int
             and receipt["index"] == verified["index"]
-            and _same_wire_value(receipt.get("action"), verified["action"]))
+            and _same_wire_value(receipt.get("action"), verified["action"])
+            and (_act_settlement(receipt) is not None if verified["action"]["kind"] == "use_act"
+                 else "act_evidence" not in receipt))
 
 
 def _diagnostic_delegation(fallback, receipt, verified):
@@ -653,8 +705,13 @@ def audit(trace, predictions, *, legacy_v1=False, model=None, policy_sha=None):
                     failures.append(f"{reason}:{decision}")
                 continue
             if trusted["action"]["kind"] == "use_act":
-                outcomes["abnormal_execution"] += 1
-                failures.append(f"act_execution_without_settlement_contract:{decision}")
+                if not fallback and _matches_receipt(receipt, frame, trusted):
+                    outcomes["experimental_act_" + _act_settlement(receipt)] += 1
+                    if "act_experimental_episode" not in failures:
+                        failures.append(f"act_settlement_outside_experimental_episode:{decision}")
+                else:
+                    outcomes["abnormal_execution"] += 1
+                    failures.append(f"act_execution_without_settlement_contract:{decision}")
                 continue
             if (not receipt or fallback or receipt.get("seat") != frame["p"] or receipt.get("source") != source
                     or type(receipt.get("index")) is not int or receipt["index"] != trusted["index"]
@@ -702,6 +759,8 @@ def main():
     server.add_argument("--checkpoint", required=True, type=Path)
     server.add_argument("--port", required=True, type=int)
     server.add_argument("--output", required=True, type=Path)
+    server.add_argument("--fixture-brd-act", type=int, choices=(1, 2),
+                        help="isolated native fixture: choose this BRD ordinal once per game")
     verify = commands.add_parser("audit")
     verify.add_argument("--trace", required=True, type=Path)
     verify.add_argument("--predictions", required=True, type=Path)
@@ -717,7 +776,7 @@ def main():
                              help="accept historical v1 predictions missing both version fields")
     args = parser.parse_args()
     if args.command == "serve":
-        serve(args.checkpoint, args.port, args.output)
+        serve(args.checkpoint, args.port, args.output, fixture_brd_act=args.fixture_brd_act)
         return 0
 
     try:

@@ -321,6 +321,42 @@ class NativeArenaTests(unittest.TestCase):
             self.assertEqual(report["decision_outcomes"], {outcome: 1})
             self.assertEqual(report["transitions"], [])
 
+    def test_act_settlement_requires_independent_paid_effect_and_queue_evidence(self):
+        frame = frame_for_act()
+        model, trace, row = self.evidence_run(frame)
+        row.update(index=0, logits=[1.0, 0.0], action=frame["actions"][0])
+        cost = {"scope": "activation", "parts": ["Stock", "RestSelf"], "stock_paid": 1,
+                "expected_stock": 1, "rested": 1, "expected_rested": 1,
+                "sent": 0, "expected_sent": 0, "moves": 1, "engine_committed": True,
+                "verified": True}
+        evidence = {"schema": 1, "outcome": "settled", "effect_completed": True,
+                    "queue_completed": True, "optional_answer": None, "costs": [cost],
+                    "target_counts": [1], "targets": [[1]], "slot_choices": 0,
+                    "effect_moves": 1, "effect_move_tokens": [1]}
+        receipt = dict(trace[2], index=0, action=row["action"], act_evidence=evidence)
+        experimental = [dict(trace[0], act_experiment=True), frame, receipt, trace[-1]]
+        from unittest.mock import patch
+        with patch("native_arena.infer", return_value=row):
+            verified = audit(experimental, [row], model=model, policy_sha="fixture")["episodes"][0]
+            self.assertEqual(verified["decision_outcomes"], {"experimental_act_settled": 1})
+            self.assertFalse(verified["training_eligible"])
+        without_flag = audit([trace[0], *experimental[1:]], [row])["episodes"][0]
+        self.assertIn("act_settlement_outside_experimental_episode:2", without_flag["failures"])
+        for changed in (dict(evidence, effect_completed=False), dict(evidence, queue_completed=False),
+                        dict(evidence, costs=[dict(cost, stock_paid=0)]),
+                        dict(evidence, effect_move_tokens=[])):
+            bad = audit([*experimental[:2], dict(receipt, act_evidence=changed), experimental[-1]],
+                        [row])["episodes"][0]
+            self.assertIn("act_execution_without_settlement_contract:2", bad["failures"])
+            self.assertEqual(bad["transitions"], [])
+
+    def test_fixture_pick_is_not_a_model_prediction(self):
+        model, trace, row = self.evidence_run()
+        evidence = audit(trace, [dict(row, fixture_index=row["index"])],
+                         model=model, policy_sha="fixture")["episodes"][0]
+        self.assertIn("invalid_prediction:2:fixture_selection_requires_independent_audit", evidence["failures"])
+        self.assertFalse(evidence["training_eligible"])
+
     def test_cli_returns_failure_and_preserves_report(self):
         _, trace, response = self.evidence_run()
         with tempfile.TemporaryDirectory() as temp:
