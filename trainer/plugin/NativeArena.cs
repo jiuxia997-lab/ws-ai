@@ -46,6 +46,21 @@ namespace WsTrain
             decision.Confirmed = true;
         }
 
+        public static void RecallFixture(NativeDecision decision, string nativeAction, string evidence,
+                                         bool wrongPayment, bool memoryCap, bool sameName, bool oldEpisode, bool sameTurn,
+                                         bool replacementCanPay, bool staleAfterUse)
+        {
+            string JsonBool(bool value) => value ? "true" : "false";
+            Write(Event("act_recall_fixture", decision.Episode) + ",\"seat\":" + decision.Seat
+                + ",\"decision\":" + decision.Id + ",\"action\":" + (nativeAction ?? "null") + ",\"evidence\":" + evidence
+                + ",\"wrong_payment_rejected\":" + JsonBool(wrongPayment)
+                + ",\"memory_cap_rejected\":" + JsonBool(memoryCap)
+                + ",\"same_name_rejected\":" + JsonBool(sameName) + ",\"old_episode_rejected\":" + JsonBool(oldEpisode)
+                + ",\"same_turn_locked\":" + JsonBool(sameTurn)
+                + ",\"replacement_can_pay\":" + JsonBool(replacementCanPay)
+                + ",\"stale_after_use\":" + JsonBool(staleAfterUse) + "}");
+        }
+
         public static void ActFailure(NativeDecision decision, string evidence)
         {
             Write(Event("act_execution", decision.Episode) + ",\"decision\":" + decision.Id
@@ -339,6 +354,16 @@ namespace WsTrain
                 if (Plugin.FixtureBrdAct.Value != 0) yield return StartCoroutine(PrepareBrdFixture());
                 else if (!string.IsNullOrEmpty(Plugin.FixtureRecoveryCard.Value))
                     yield return StartCoroutine(PrepareRecoveryFixture());
+                else if (Plugin.FixtureRecall.Value)
+                {
+                    yield return StartCoroutine(CheckRecallFixture());
+                    if (recallAttemptUnverified) yield break;
+                }
+                else if (Plugin.FixtureActRevoke.Value && preparedRevokeEpisode != Plugin.GameCount + 1)
+                {
+                    yield return StartCoroutine(PrepareRevokeFixture());
+                    if (RunRevokeFixture) yield break;
+                }
             }
             for (int step = 0; step < 60 && !player.game.gameEnded; step++)
             {
@@ -424,6 +449,12 @@ namespace WsTrain
 
         private IEnumerator SemanticClimax()
         {
+            if (RunRevokeFixture && revokeClimax.GetActionList(false, player)
+                .Any(action => action.actionType == CardActionType.PlayClimax))
+            {
+                yield return StartCoroutine(player.PlayClimax(revokeClimax, false));
+                yield break;
+            }
             var actions = player.hand.GetContents()
                 .Where(c => c.IsClimax() && c.GetActionList(false, player).Any(a => a.actionType == CardActionType.PlayClimax))
                 .Select(c => new NativeAction { Kind = "climax_play", Target = c, Source = "hand" }).ToList();
@@ -449,6 +480,11 @@ namespace WsTrain
 
         private IEnumerator SemanticAttack()
         {
+            if (RunRevokeFixture)
+            {
+                yield return StartCoroutine(RevokeFixtureAttack());
+                if (player.game.firstTurn) yield break;
+            }
             var slots = Slots(player);
             for (int step = 0; step < 20 && !player.game.gameEnded; step++)
             {

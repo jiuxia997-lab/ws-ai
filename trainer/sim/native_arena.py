@@ -277,7 +277,7 @@ def records(path):
     return records
 
 
-TRACE_DIAGNOSTICS = frozenset(("act_probe", "act_move", "act_apply", "act_execution"))
+TRACE_DIAGNOSTICS = frozenset(("act_probe", "act_move", "act_apply", "act_execution", "act_recall_fixture"))
 ACT_DELEGATION = frozenset(("teacher_act_execution_disabled", "act_experiment_rejected",
                             "act_experiment_unverified"))
 TEACHER_WITHOUT_REQUEST = frozenset((
@@ -573,13 +573,14 @@ def _act_settlement(receipt):
             return None
         choices = contract.get("choices")
         prompts = contract.get("prompts")
-        if (type(prompts) is not int or prompts < 0 or not isinstance(choices, list)
+        if (type(prompts) is not int or prompts < 0 or not _same_wire_value(prompts, contract.get("selection_points"))
+                or not isinstance(choices, list)
                 or len(choices) > prompts or any(type(token) is not int or token <= 0 for token in choices)
                 or not _same_wire_value(choices, contract.get("moved_to_hand"))
                 or not _same_wire_value(choices, contract.get("final_in_hand")) or any(token not in moves for token in choices)):
             return None
         if card_id == "STS/W140-024":
-            if block != 0 or paid != [(["Stock", "SendSelf"], 0, 0, 1)] or prompts != 1 or contract.get("source_in_memory") is not True:
+            if block != 0 or paid != [(["Stock", "SendSelf"], 0, 0, 1)] or prompts != 1 or len(choices) != 1 or contract.get("source_in_memory") is not True:
                 return None
         else:
             hits = brd.get("hits")
@@ -588,6 +589,8 @@ def _act_settlement(receipt):
                     or not _same_wire_value(brd.get("brainstorm_count"), 4) or not _same_wire_value(brd.get("flips"), 4)):
                 return None
         return outcome
+    if card_id in ("STS/W140-013", "STS/W140-019", "STS/W140-077"):
+        return outcome if outcome == "settled" and optional is None and _verified_sts(card_id, block, paid, evidence) else None
     if card_id != "BRD/W139-001":
         return None
     if block == 1:
@@ -623,6 +626,35 @@ def _act_settlement(receipt):
     else:
         return None
     return outcome
+
+
+def _verified_sts(card_id, block, paid, evidence):
+    proof = evidence.get("sts")
+    if not isinstance(proof, dict) or proof.get("source_sent") is not True:
+        return False
+    choices = proof.get("choices")
+    if not isinstance(choices, list) or any(type(token) is not int or token <= 0 for token in choices):
+        return False
+    if card_id == "STS/W140-013":
+        hits = proof.get("climaxes")
+        return (block == 1 and paid == [(["Stock", "SendSelf"], 0, 0, 1)]
+                and _same_wire_value(proof.get("own_mill"), 2)
+                and _same_wire_value(proof.get("opponent_mill"), 2)
+                and type(hits) is int and 0 <= hits <= 4
+                and (len(choices) in (1, 2) if hits else not choices)
+                and _same_wire_value(choices, proof.get("bounced")))
+    if card_id == "STS/W140-019":
+        slot = proof.get("original_slot")
+        return (block == 1 and paid == [(["Stock", "SendSelf"], 0, 0, 1)]
+                and len(choices) == 1 and _same_wire_value(choices[0], proof.get("changed_token"))
+                and type(slot) is int and 0 <= slot < 5 and _same_wire_value(slot, proof.get("final_slot"))
+                and type(proof.get("level")) is int and proof["level"] >= 3
+                and proof.get("standing") is True and proof.get("power_2000") is True)
+    discarded = proof.get("discarded_token")
+    return (block == 0 and paid == [(["Stock", "Stock", "Discard", "Stock", "SendSelf"], 0, 0, 2)]
+            and type(discarded) is int and discarded > 0 and len(choices) == 2 and discarded != choices[0]
+            and _same_wire_value([choices[0]], proof.get("recovered"))
+            and _same_wire_value(choices[1], proof.get("memory_token")))
 
 
 def _matches_receipt(receipt, frame, verified):
@@ -832,7 +864,8 @@ def main():
     server.add_argument("--output", required=True, type=Path)
     server.add_argument("--fixture-brd-act", type=int, choices=(1, 2),
                         help="isolated native fixture: choose this BRD ordinal once per game")
-    server.add_argument("--fixture-recovery-card", choices=("STS/W140-008", "STS/W140-024"))
+    server.add_argument("--fixture-recovery-card", choices=(
+        "STS/W140-008", "STS/W140-013", "STS/W140-019", "STS/W140-024", "STS/W140-077"))
     verify = commands.add_parser("audit")
     verify.add_argument("--trace", required=True, type=Path)
     verify.add_argument("--predictions", required=True, type=Path)

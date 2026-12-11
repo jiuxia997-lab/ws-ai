@@ -146,7 +146,7 @@ namespace WsTrain
             "PlayCharacterFromHand", BindingFlags.Instance | BindingFlags.NonPublic,
             null, new[] { typeof(DeckCard), typeof(CardZone), typeof(bool) }, null);
 
-        private static CardZone[] Slots(Player p)
+        internal static CardZone[] Slots(Player p)
         {
             return new[] { p.leftCenterStage, p.middleCenterStage, p.rightCenterStage,
                            p.leftBackstage, p.rightBackstage };
@@ -947,12 +947,15 @@ namespace WsTrain
         {
             try
             {
-                if (NativeActSettlement.ChooseBrdFixtureTarget(effectOwner, options, player)) return;
+                if (ChooseRevokeFixtureTarget(effectOwner, options)
+                    || NativeActSettlement.ChooseBrdFixtureTarget(effectOwner, options, player)
+                    || NativeActSettlement.ChooseStsFixtureTarget(effectOwner, options, player, amount)) return;
                 ChooseEffectTargetsCore(options, settings, optional, amount, effectOwner);
             }
             finally
             {
                 NativeActSettlement.ObserveRecoveryChoice(effectOwner, options, player, amount);
+                NativeActSettlement.ObserveExtendedChoice(effectOwner, options, player);
             }
         }
 

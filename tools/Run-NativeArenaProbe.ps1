@@ -22,7 +22,9 @@ param(
     [ValidateRange(0,2)][int]$FixtureBrdAct = 0,
     [ValidateSet('native','accept','decline')][string]$FixtureBrdAnswer = 'native',
     [switch]$FixtureActFault,
-    [ValidateSet('STS/W140-008','STS/W140-024')][string]$FixtureRecoveryCard
+    [ValidateSet('STS/W140-008','STS/W140-013','STS/W140-019','STS/W140-024','STS/W140-077')][string]$FixtureRecoveryCard,
+    [switch]$FixtureRecall,
+    [switch]$FixtureActRevoke
 )
 $ErrorActionPreference = 'Stop'
 if ($ActExecuteExperiment -and (!$ActEnumerate -or $Seat -eq 0)) {
@@ -39,6 +41,12 @@ if ($FixtureActFault -and ($FixtureBrdAct -ne 1 -or $FixtureBrdAnswer -ne 'accep
 }
 if ($FixtureRecoveryCard -and (!$ActExecuteExperiment -or $Deck1 -notin @('xingta','xingta_actprobe','act_grant_probe') -or $Seat -ne 1 -or $FixtureBrdAct)) {
     throw 'FixtureRecoveryCard requires an experimental xingta model on seat 1.'
+}
+if ($FixtureRecall -and (!$ActExecuteExperiment -or $Deck1 -ne 'act_grant_probe' -or $Seat -ne 1 -or $FixtureBrdAct -or $FixtureRecoveryCard)) {
+    throw 'FixtureRecall requires the experimental act_grant_probe deck on seat 1.'
+}
+if ($FixtureActRevoke -and (!$ActExecuteExperiment -or !$ActProbe -or $Deck1 -ne 'act_revoke_probe' -or $Deck2 -ne 'bd2' -or $Seat -ne 3 -or $FixtureBrdAct -or $FixtureRecoveryCard -or $FixtureRecall)) {
+    throw 'FixtureActRevoke requires act_revoke_probe versus bd2 with both model seats and the ACT probe.'
 }
 $repo = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'NativeProbePaths.ps1')
@@ -115,6 +123,8 @@ ActExecuteExperiment = $($ActExecuteExperiment.IsPresent.ToString().ToLower())
 FixtureBrdAct = $FixtureBrdAct
 FixtureBrdAnswer = $FixtureBrdAnswer
 FixtureRecoveryCard = $FixtureRecoveryCard
+FixtureRecall = $($FixtureRecall.IsPresent.ToString().ToLower())
+FixtureActRevoke = $($FixtureActRevoke.IsPresent.ToString().ToLower())
 FixtureActFault = $($FixtureActFault.IsPresent.ToString().ToLower())
 FastRender = false
 DisableRender = false

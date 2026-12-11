@@ -80,7 +80,7 @@ namespace WsTrain
             {
                 if (decision.ActOffer == null) return "missing_offer";
                 if (decision.Action.Card.id != "BRD/W139-001"
-                    && (!decision.FixtureAct || !NativeActSettlement.IsRecovery(decision.Action.Card, decision.Action.Effect)))
+                    && (!decision.FixtureAct || !NativeActSettlement.IsDirectedSts(decision.Action.Card, decision.Action.Effect)))
                     return "unsupported_settlement";
                 return decision.ActOffer.Revalidate(player, Slots(player), decision.Episode, decision.Seat);
             }

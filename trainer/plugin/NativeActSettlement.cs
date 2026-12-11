@@ -10,7 +10,7 @@ namespace WsTrain
 {
     // A scope is active only while advancing its own native iterator. A queued
     // trigger or a different Unity coroutine cannot borrow the ACT's identity.
-    internal sealed class NativeActSettlement
+    internal sealed partial class NativeActSettlement
     {
         private enum Segment { Calling, Use, Cost, Effect, Queue, Child }
         [ThreadStatic] private static NativeActSettlement current;
@@ -34,8 +34,20 @@ namespace WsTrain
         private readonly List<int> recoveryChoices = new List<int>();
         private readonly List<DeckCard> recovered = new List<DeckCard>();
         private readonly Dictionary<DeckCard, CardZone> stagedRecovery = new Dictionary<DeckCard, CardZone>();
-        private int recoveryPrompts;
-        private readonly bool recovery;
+        private int recoveryPrompts, recoverySelections;
+        private readonly bool recovery, recall;
+        private DeckCard recallPayment, recallTop;
+        private bool recallTopMoved;
+        private CardZone recallStage;
+
+        internal static bool IsRecall(DeckCard card, CardEffect effect) => card != null && card.id == "STS/W140-001"
+            && effect != null && ReferenceEquals(effect.originCard, card) && effect.originEffectNumber == 0
+            && effect.category.ToString() == "Act"
+            && NativeActProbe.Norm(effect.stringParam) == "Send 1 Memory Other && With RECALL"
+            && NativeActProbe.Hash(NativeActProbe.NormLines(effect.lines))
+                == "3db35eac0bf6d872ae69b89d5858ab7e8a25bd865398e262be5b038d722bedd2"
+            && NativeActProbe.Hash(effect.activationRequirement + "||" + effect.activationRequirement_Other)
+                == "c97e0866c003f0f2ec3057c068e10d99f3a58f6d454deecc67f8ca2fb2a9876b";
 
         internal static bool IsRecovery(DeckCard card, CardEffect effect)
         {
@@ -114,6 +126,8 @@ namespace WsTrain
             this.decision = decision;
             this.slots = slots;
             recovery = decision.Action != null && IsRecovery(decision.Action.Card, decision.Action.Effect);
+            recall = decision.Action != null && IsRecall(decision.Action.Card, decision.Action.Effect);
+            extended = decision.Action == null ? Extended.None : ExtendedContract(decision.Action.Card, decision.Action.Effect);
         }
 
         private static string Bool(bool value) => value ? "true" : "false";
@@ -150,7 +164,22 @@ namespace WsTrain
             if ((hasOptionalCost && optionalAnswer != true && nested == 0)
                 || (optionalAnswer == true && nested == 0) || optionalAnswer == false)
                 return "evidence_missing";
-            return (recovery ? VerifiedRecovery() : VerifiedBrdEffect()) ? "settled" : "evidence_missing";
+            return (recall ? VerifiedRecall() : recovery ? VerifiedRecovery()
+                : extended != Extended.None ? VerifiedExtended() : VerifiedBrdEffect())
+                ? "settled" : "evidence_missing";
+        }
+
+        private bool VerifiedRecall()
+        {
+            // The positive fixture uses a known RECALL bearer and a level-0
+            // character on top. Unobserved and alternate branches stay closed.
+            return costs.Count == 1 && optionalAnswer == null && costs[0].StockPaid == 0
+                && costs[0].Rested == 0 && costs[0].Sent == 1
+                && costs[0].Parts.Length == 2 && costs[0].Parts[0] == "Stock"
+                && costs[0].Parts[1] == "Send"
+                && recallPayment != null && recallPayment.id == "STS/W140-024" && recallPayment.location == player.memory
+                && recallStage != null && decision.Action.Card.location == recallStage
+                && recallTopMoved && recallTop != null && recallTop.location == player.hand;
         }
 
         private bool VerifiedRecovery()
@@ -160,10 +189,11 @@ namespace WsTrain
                 return false;
             if (decision.Action.Card.id == "STS/W140-024")
                 return ExactCost(costs[0], 0, 0, 1, "Stock", "SendSelf") && sourceInMemory
-                    && recoveryPrompts == 1 && recoveryChoices.Count <= 1;
+                    && recoveryPrompts == 1 && recoverySelections == 1 && recoveryChoices.Count == 1;
             return ExactCost(costs[0], 1, 1, 0, "Stock", "RestSelf") && sourceRested
                 && brainstormCount == 4 && brainstormFlips == 4 && brainstormHits >= 0 && brainstormHits <= 4
-                && recoveryPrompts == brainstormHits && recoveryChoices.Count <= brainstormHits;
+                && recoveryPrompts == brainstormHits && recoverySelections == brainstormHits
+                && recoveryChoices.Count <= brainstormHits;
         }
 
         private bool VerifiedBrdEffect()
@@ -213,11 +243,15 @@ namespace WsTrain
             + ",\"hits\":" + brainstormHits + ",\"peeked\":" + peeked
             + ",\"kept\":" + kept + ",\"discarded\":" + discarded + "}"
             + (recovery ? ",\"recovery\":{\"source_in_memory\":" + Bool(sourceInMemory)
-                + ",\"prompts\":" + recoveryPrompts
+                + ",\"prompts\":" + recoveryPrompts + ",\"selection_points\":" + recoverySelections
                 + ",\"choices\":[" + string.Join(",", recoveryChoices) + "]"
                 + ",\"moved_to_hand\":[" + string.Join(",", recovered.Select(LocalToken)) + "]"
                 + ",\"final_in_hand\":[" + string.Join(",", recovered.Where(card => card.location == player.hand).Select(LocalToken))
                 + "]}" : "")
+            + (recall ? ",\"recall\":{\"other_to_memory\":" + Bool(recallPayment != null && recallPayment.location == player.memory)
+                + ",\"level_zero_top_to_hand\":" + Bool(recallTopMoved && recallTop != null && recallTop.location == player.hand)
+                + ",\"source_stayed_on_stage\":" + Bool(decision.Action.Card.location == recallStage) + "}" : "")
+            + ExtendedEvidence()
             + (faultInjected ? ",\"fault_injected\":\"after_stock_before_remaining_cost\"" : "") + "}";
 
         private int LocalToken(DeckCard card)
@@ -252,7 +286,11 @@ namespace WsTrain
                         {
                             // This SearchLocationForTargets state consumes the native choice.
                             if (brdOrdinal == 1) placementTargets = player.selectedCards.Select(LocalToken).ToArray();
-                            else recoveryChoices.AddRange(player.selectedCards.Select(LocalToken));
+                            else
+                            {
+                                recoverySelections++;
+                                recoveryChoices.AddRange(player.selectedCards.Select(LocalToken));
+                            }
                         }
                         next = routine.MoveNext();
                         value = next ? routine.Current : null;
@@ -320,6 +358,7 @@ namespace WsTrain
                 if (json != offered.Json(run.decision)) return;
                 run.actual = json;
                 if (card.id == "BRD/W139-001") run.brdOrdinal = ordinal;
+                if (run.recall || run.extended != Extended.None) run.recallStage = card.location;
                 __result = run.Wrap(__result, Segment.Use);
             }
             catch { run.faulted = true; }
@@ -361,6 +400,7 @@ namespace WsTrain
                 {
                     run.sourceRested = source.battlePosition == CardPosition.Rest;
                     run.sourceInMemory = source.location == run.player.memory;
+                    run.sourceSent = source.location == run.player.waitingRoom;
                 }
             }
             catch { run.faulted = true; }
@@ -382,6 +422,11 @@ namespace WsTrain
                 return;
             }
             run.effectStarted = true;
+            if (run.recall)
+            {
+                var top = run.player.deck.topCard;
+                if (top != null && top.IsCharacter() && top.GetLevel() == 0) run.recallTop = top;
+            }
             var interpreter = __result;
             __result = run.Wrap(interpreter, Segment.Effect, () => run.effectFinished =
                 (int)effectLine.GetValue(interpreter) >= effect.lines.Count());
@@ -458,6 +503,13 @@ namespace WsTrain
                     if (payment != null)
                     {
                         payment.Moves++;
+                        if (run.extended != Extended.None) run.ExtendedCostMove(card, origin, destination);
+                        if (run.recall && destination == run.player.memory && run.slots.Contains(origin)
+                            && card != run.decision.Action.Card)
+                        {
+                            if (run.recallPayment != null) run.faulted = true;
+                            run.recallPayment = card;
+                        }
                         // The native coroutine completes its own cleanup. The injected
                         // observer failure must still suppress receipts and retries.
                         if (run.decision.FixtureAct && Plugin.FixtureActFault.Value && origin == run.player.stock
@@ -472,7 +524,10 @@ namespace WsTrain
                     else
                     {
                         run.movedByEffect.Add(run.LocalToken(card));
-                        if (run.recovery) run.ObserveRecoveryMove(card, origin, destination);
+                        if (run.extended != Extended.None) run.ExtendedEffectMove(card, origin, destination);
+                        if (run.recovery || run.extended == Extended.DiscardSearch) run.ObserveRecoveryMove(card, origin, destination);
+                        if (run.recall && card == run.recallTop && origin == run.player.deck
+                            && destination == run.player.hand) run.recallTopMoved = true;
                         if (origin == run.player.deck && destination == run.player.flippedCards)
                             run.brainstormFlips++;
                         if (origin == run.player.deck && destination.ToString().StartsWith("FaceDownCheckedCards"))
@@ -494,6 +549,7 @@ namespace WsTrain
             // Capture the native placement's source, observed entry, and the
             // final slot after queued effects as three distinct observations.
             bool fromWaitingRoom = card.location == run.player.waitingRoom;
+            bool fromHand = card.location == run.player.hand;
             __result = run.Wrap(__result, Segment.Effect, () =>
             {
                 if (card.location == slot && slot.topCard == card)
@@ -501,6 +557,8 @@ namespace WsTrain
                     run.movedFromWaitingRoom = fromWaitingRoom;
                     run.placedCard = card;
                     run.placedSlot = slot;
+                    if (run.extended == Extended.Change && fromHand && slot == run.recallStage
+                        && card.name == "爽風の才媛 ナツカ") run.changed = card;
                 }
             });
         }
@@ -537,6 +595,7 @@ namespace WsTrain
                 // W140-008 consumes the selection on interpreter resume. The
                 // callback's temporary selection can still differ at this point.
                 if (owner.id == "STS/W140-008") return;
+                run.recoverySelections++;
                 var chosen = chooser.selectedCards;
                 if (chosen.Count > 1 || chosen.Any(card => !options.Contains(card) || !card.IsCharacter()
                     || (card.location != chooser.waitingRoom
@@ -609,6 +668,8 @@ namespace WsTrain
                 Observe(typeof(CardZone), "MoveCard", "Moved");
                 Observe(typeof(Player), "PlaceCardOnStage", "Placed");
                 Observe(typeof(Player), "Brainstorm", "Brainstorm");
+                harmony.Patch(AccessTools.Method(typeof(DeckCard), nameof(DeckCard.ApplyEffect)),
+                    postfix: Hook(nameof(ExtendedApplied)));
                 ready = true;
                 Plugin.Log("ACT_SETTLEMENT_READY");
             }

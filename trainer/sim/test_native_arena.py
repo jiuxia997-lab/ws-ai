@@ -396,7 +396,7 @@ class NativeArenaTests(unittest.TestCase):
         cost = {"scope": "activation", "parts": ["Stock", "SendSelf"], "stock_paid": 0, "expected_stock": 0,
                 "rested": 0, "expected_rested": 0, "sent": 1, "expected_sent": 1,
                 "moves": 1, "engine_committed": True, "verified": True}
-        recovery = {"source_in_memory": True, "prompts": 1, "choices": [3],
+        recovery = {"source_in_memory": True, "prompts": 1, "selection_points": 1, "choices": [3],
                     "moved_to_hand": [3], "final_in_hand": [3]}
         proof = {"schema": 2, "outcome": "settled", "effect_completed": True, "queue_completed": True,
                  "optional_answer": None, "target_counts": [1], "targets": [[3]], "slot_choices": 0,
@@ -412,6 +412,29 @@ class NativeArenaTests(unittest.TestCase):
         self.assertIsNone(_act_settlement(dict(receipt, act_evidence=dict(proof, costs=[false_cost]))))
         self.assertIsNone(_act_settlement(dict(receipt, act_evidence=dict(
             proof, fault_injected="after_stock_before_remaining_cost"))))
+
+    def test_extended_sts_contracts_reject_incomplete_moves_and_effects(self):
+        from native_arena import _verified_sts
+        sacrifice = [(["Stock", "SendSelf"], 0, 0, 1)]
+        pairs = [
+            ("STS/W140-013", 1, sacrifice,
+             {"choices": [2], "own_mill": 2, "opponent_mill": 2, "climaxes": 1, "bounced": [2]},
+             ({"opponent_mill": 1}, {"bounced": []}, {"climaxes": 0})),
+            ("STS/W140-019", 1, sacrifice,
+             {"choices": [2], "changed_token": 2, "original_slot": 0, "final_slot": 0,
+              "level": 3, "standing": True, "power_2000": True},
+             ({"changed_token": 3}, {"final_slot": 1}, {"power_2000": False}, {"standing": False})),
+            ("STS/W140-077", 0, [(["Stock", "Stock", "Discard", "Stock", "SendSelf"], 0, 0, 2)],
+             {"choices": [2, 3], "discarded_token": 1, "recovered": [2], "memory_token": 3},
+             ({"discarded_token": 2}, {"recovered": []}, {"memory_token": 0})),
+        ]
+        for card, block, costs, body, variants in pairs:
+            with self.subTest(card=card):
+                proof = dict(body, source_sent=True)
+                self.assertTrue(_verified_sts(card, block, costs, {"sts": proof}))
+                for variant in variants:
+                    self.assertFalse(_verified_sts(card, block, costs, {"sts": dict(proof, **variant)}))
+                self.assertFalse(_verified_sts(card, block, [], {"sts": proof}))
 
     def test_fixture_pick_is_not_a_model_prediction(self):
         model, trace, row = self.evidence_run()
