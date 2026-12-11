@@ -3,11 +3,13 @@
 from argparse import ArgumentParser
 from collections import Counter, defaultdict
 from copy import deepcopy
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 from math import isfinite
 from pathlib import Path
 import socketserver
+import sys
 from time import perf_counter
 
 import torch
@@ -191,8 +193,25 @@ def serve(checkpoint, port, output):
     policy = sha256(checkpoint.read_bytes()).hexdigest()
     with output.open("x", encoding="utf-8") as log:
         class Handler(socketserver.StreamRequestHandler):
+            def report_connection(self, stage, replies, error=None):
+                event = {"event": "policy_connection", "stage": stage, "replies": replies,
+                         "utc": datetime.now(timezone.utc).isoformat()}
+                if error is not None:
+                    event.update(error=type(error).__name__, winerror=getattr(error, "winerror", None),
+                                 errno=error.errno)
+                print(json.dumps(event), file=sys.stderr, flush=True)
+
             def handle(self):
-                for line in self.rfile:
+                replies = 0
+                while True:
+                    try:
+                        line = self.rfile.readline()
+                    except (ConnectionResetError, ConnectionAbortedError) as exc:
+                        self.report_connection("read_waiting_request", replies, exc)
+                        return
+                    if not line:
+                        self.report_connection("eof", replies)
+                        return
                     start = perf_counter()
                     frame = None
                     try:
@@ -208,7 +227,12 @@ def serve(checkpoint, port, output):
                         response = "reject"
                     log.write(json.dumps(result, ensure_ascii=False) + "\n")
                     log.flush()
-                    self.wfile.write((response + "\n").encode("ascii"))
+                    try:
+                        self.wfile.write((response + "\n").encode("ascii"))
+                    except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError) as exc:
+                        self.report_connection("write_reply", replies, exc)
+                        return
+                    replies += 1
 
         with socketserver.TCPServer(("127.0.0.1", port), Handler) as server:
             map_info = act_map.describe()
@@ -240,7 +264,9 @@ def records(path):
     return records
 
 
-TRACE_DIAGNOSTICS = frozenset(("act_probe", "act_move", "act_apply"))
+TRACE_DIAGNOSTICS = frozenset(("act_probe", "act_move", "act_apply", "act_execution"))
+ACT_DELEGATION = frozenset(("teacher_act_execution_disabled", "act_experiment_rejected",
+                            "act_experiment_unverified"))
 TEACHER_WITHOUT_REQUEST = frozenset((
     "teacher_unsupported", "teacher_unrepresented_native_action",
     "teacher_unrepresented_attack_target", "teacher_after_incomplete_attack",
@@ -282,6 +308,8 @@ def _index_evidence(trace, predictions, *, lifecycle):
                 fail(game, "event_before_reset")
             items.append(row)
             if event == "reset":
+                if "act_experiment" in row and type(row["act_experiment"]) is not bool:
+                    fail(game, "invalid_act_experiment_mode")
                 if len(items) != 1:
                     fail(game, "duplicate_or_late_reset")
             elif event == "terminal":
@@ -485,7 +513,7 @@ def _matches_receipt(receipt, frame, verified):
 
 
 def _diagnostic_delegation(fallback, receipt, verified):
-    return (fallback is not None and fallback["reason"] == "teacher_act_execution_disabled"
+    return (fallback is not None and fallback["reason"] in ACT_DELEGATION
             and receipt is None and verified["action"]["kind"] == "use_act")
 
 
@@ -560,6 +588,8 @@ def audit(trace, predictions, *, legacy_v1=False, model=None, policy_sha=None):
     migrated = 0
     for (session, number), rows in episodes.items():
         failures = episode_failures[session, number]
+        if any(row["event"] == "reset" and row.get("act_experiment") is True for row in rows):
+            failures.append("act_experimental_episode")
         winner = next((row.get("winner") for row in rows if row["event"] == "terminal"), None)
         terminated = winner in ("p1", "p2", "draw")
         if not terminated:
@@ -614,6 +644,10 @@ def audit(trace, predictions, *, legacy_v1=False, model=None, policy_sha=None):
             if _diagnostic_delegation(fallback, receipt, trusted):
                 outcomes["teacher_after_model_choice"] += 1
                 failures.append(f"diagnostic_act_fallback:{decision}")
+                continue
+            if trusted["action"]["kind"] == "use_act":
+                outcomes["abnormal_execution"] += 1
+                failures.append(f"act_execution_without_settlement_contract:{decision}")
                 continue
             if (not receipt or fallback or receipt.get("seat") != frame["p"] or receipt.get("source") != source
                     or type(receipt.get("index")) is not int or receipt["index"] != trusted["index"]

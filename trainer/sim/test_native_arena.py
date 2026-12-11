@@ -290,6 +290,35 @@ class NativeArenaTests(unittest.TestCase):
         self.assertEqual(result["decision_outcomes"], {"teacher_after_model_choice": 1})
         self.assertEqual(result["transitions"], [])
 
+    def test_experimental_episode_is_never_admitted_even_without_an_act(self):
+        model, trace, row = self.evidence_run()
+        args = {"model": model, "policy_sha": "fixture"}
+        experiment = [dict(trace[0], act_experiment=True), *trace[1:]]
+        self.assertTrue(audit(trace, [row], **args)["episodes"][0]["training_eligible"])
+        result = audit(experiment, [row], **args)["episodes"][0]
+        self.assertIn("act_experimental_episode", result["failures"])
+        self.assertFalse(result["training_eligible"])
+        self.assertEqual(result["transitions"], [])
+        self.assertEqual(shadow(model, experiment, [row], "fixture", full_trace=True)["failed"], [])
+
+    def test_unsettled_act_cannot_be_admitted_with_an_apparently_valid_receipt(self):
+        frame = frame_for_act()
+        model, trace, row = self.evidence_run(frame)
+        # Deterministically select the ACT without changing its projected features.
+        row.update(index=0, logits=[1.0, 0.0], action=frame["actions"][0])
+        actual = dict(trace[2], index=0, action=row["action"])
+        from unittest.mock import patch
+        with patch("native_arena.infer", return_value=row):
+            result = audit([*trace[:2], actual, trace[-1]], [row],
+                           model=model, policy_sha="fixture")["episodes"][0]
+        self.assertIn("act_execution_without_settlement_contract:2", result["failures"])
+        self.assertEqual(result["transitions"], [])
+        for reason in ("act_experiment_rejected", "act_experiment_unverified"):
+            fallback = dict(actual, event="fallback", kind="main_action", reason=reason)
+            report = audit([*trace[:2], fallback, trace[-1]], [row])["episodes"][0]
+            self.assertTrue(report["failures"])
+            self.assertEqual(report["transitions"], [])
+
     def test_cli_returns_failure_and_preserves_report(self):
         _, trace, response = self.evidence_run()
         with tempfile.TemporaryDirectory() as temp:

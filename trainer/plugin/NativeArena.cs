@@ -21,7 +21,21 @@ namespace WsTrain
         private static string Event(string kind, int episode) =>
             "{\"event\":\"" + kind + "\",\"session\":\"" + Id + "\",\"episode\":" + episode;
 
-        public static void Reset(int episode) => Write(Event("reset", episode) + "}");
+        public static void Reset(int episode) => Write(Event("reset", episode)
+            + (Plugin.ExperimentalActEnabled ? ",\"act_experiment\":true" : "") + "}");
+
+        public static void ActObservation(NativeDecision decision, string stage)
+        {
+            try
+            {
+                Write(Event("act_execution", decision.Episode) + ",\"decision\":" + decision.Id
+                    + ",\"seat\":" + decision.Seat + ",\"stage\":" + NativeActProbe.Q(stage) + "}");
+            }
+            catch (Exception error)
+            {
+                try { Plugin.Log("ACT_OBSERVATION_ERROR " + error.GetType().Name); } catch { }
+            }
+        }
 
         public static void Finish(int episode, string winner) =>
             Write(Event("terminal", episode) + ",\"winner\":\"" + winner + "\"}");
@@ -93,6 +107,8 @@ namespace WsTrain
         public string Source;
         public NativeAction Action;
         public bool Confirmed;
+        public NativeActOffer ActOffer;
+        public bool ActAttempted;
     }
 
     public partial class RemoteAI
@@ -105,6 +121,20 @@ namespace WsTrain
         {
             var decision = new NativeDecision { Episode = Plugin.GameCount + 1, Seat = Seat,
                 Id = NativeSession.NextDecision(), Index = -1 };
+            NativeActOffer[] actOffers = null;
+            if (Plugin.ExperimentalActEnabled)
+            {
+                try
+                {
+                    actOffers = actions.Select(action => action.Kind == "use_act"
+                        ? new NativeActOffer(player, action) : null).ToArray();
+                }
+                catch (Exception error)
+                {
+                    NativeSession.ActObservation(decision, "offer_" + error.GetType().Name);
+                    return null;
+                }
+            }
             bool hasAct = actions.Any(a => a.Kind == "use_act");
             int protocol = hasAct ? 2 : 1;
             _sb.Length = 0;
@@ -150,6 +180,7 @@ namespace WsTrain
             }
             decision.Index = index;
             decision.Action = actions[index];
+            decision.ActOffer = actOffers?[index];
             decision.Source = actions.Count == 1 ? "forced" : "model";
             return decision;
         }
@@ -305,9 +336,34 @@ namespace WsTrain
                 }
                 if (action.Kind == "use_act")
                 {
+                    if (!Plugin.ExperimentalActEnabled)
+                    {
+                        NativeSession.Fallback(decision.Episode, Seat, "main_action",
+                            "teacher_act_execution_disabled", decision.Id);
+                        yield return base.AIMainPhase();
+                        yield break;
+                    }
+
+                    string rejection = ValidateAct(decision);
+                    if (rejection == "duplicate_request") yield break;
+                    if (rejection != null)
+                    {
+                        NativeSession.Fallback(decision.Episode, Seat, "main_action",
+                            "act_experiment_rejected", decision.Id);
+                        NativeSession.ActObservation(decision, rejection);
+                        // Duplicate/reentrant requests may overlap a call already in progress.
+                        if (rejection != "active_execution" && rejection != "stale_turn_or_phase"
+                            && !player.game.gameEnded && player.game.turnPlayer == player
+                            && player.game.phase.ToString() == "Main")
+                            yield return base.AIMainPhase();
+                        yield break;
+                    }
+
+                    // Persist the exclusion before calling the game. A successful coroutine
+                    // return is not a payment, effect or settlement receipt.
                     NativeSession.Fallback(decision.Episode, Seat, "main_action",
-                        "teacher_act_execution_disabled", decision.Id);
-                    yield return base.AIMainPhase();
+                        "act_experiment_unverified", decision.Id);
+                    yield return StartCoroutine(ExecuteExperimentalAct(decision));
                     yield break;
                 }
                 if (action.Kind == "move")

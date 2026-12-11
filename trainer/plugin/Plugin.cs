@@ -28,6 +28,12 @@ namespace WsTrain
         public static ConfigEntry<bool> LogDecisions;
         public static ConfigEntry<bool> ActProbe;
         public static ConfigEntry<bool> ActEnumerate;
+        public static ConfigEntry<bool> ActExecuteExperiment;
+
+        internal static bool ExperimentalActEnabled =>
+            NativeProtocol != null && NativeProtocol.Value
+            && ActEnumerate != null && ActEnumerate.Value
+            && ActExecuteExperiment != null && ActExecuteExperiment.Value;
 
         public static ConfigEntry<bool> FastRender;
         public static ConfigEntry<bool> DisableRender;
@@ -69,7 +75,9 @@ namespace WsTrain
             LogDecisions = Config.Bind("General", "LogDecisions", false, "Log every AI decision");
             ActProbe = Config.Bind("General", "ActProbe", false, "Write ACT evidence probes (teacher behavior unchanged)");
             ActEnumerate = Config.Bind("General", "ActEnumerate", false,
-                "Send ACT candidates to the policy; model ACT execution stays disabled in phase 2");
+                "Send ACT candidates to the policy");
+            ActExecuteExperiment = Config.Bind("General", "ActExecuteExperiment", false,
+                "Isolated phase 3A UseAct trials. These games are excluded from training.");
             FastRender = Config.Bind("General", "FastRender", true, "Unlock framerate + disable vsync/audio");
             DisableRender = Config.Bind("General", "DisableRender", false, "Disable cameras and canvases in Duel (experimental)");
             UseTeacher = Config.Bind("General", "UseTeacher", true, "Ask the stock AIVersion6 for its choice and include it as the teacher action");

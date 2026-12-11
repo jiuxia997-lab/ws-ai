@@ -17,9 +17,13 @@ param(
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck2 = 'tuizi',
     [ValidateRange(10,7200)][int]$TimeoutSeconds = 240,
     [switch]$ActProbe,
-    [switch]$ActEnumerate
+    [switch]$ActEnumerate,
+    [switch]$ActExecuteExperiment
 )
 $ErrorActionPreference = 'Stop'
+if ($ActExecuteExperiment -and (!$ActEnumerate -or $Seat -eq 0)) {
+    throw 'ActExecuteExperiment requires ActEnumerate and a model seat.'
+}
 $repo = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'NativeProbePaths.ps1')
 $paths = Get-NativeProbePaths $IsolationRoot $SourceClient $Client $Output
@@ -91,6 +95,7 @@ RecordReplay = false
 LogDecisions = false
 ActProbe = $($ActProbe.IsPresent.ToString().ToLower())
 ActEnumerate = $($ActEnumerate.IsPresent.ToString().ToLower())
+ActExecuteExperiment = $($ActExecuteExperiment.IsPresent.ToString().ToLower())
 FastRender = false
 DisableRender = false
 UseTeacher = true
@@ -141,6 +146,8 @@ NetworkPort = $NetworkPort
         }
         if ($terminals -ge $Games) {
             $status = 'requested_terminals'
+            [ordered]@{event='terminal_observed'; utc=[DateTimeOffset]::UtcNow.ToString('o')} |
+                ConvertTo-Json -Compress | Add-Content -LiteralPath (Join-Path $out 'lifecycle.jsonl')
             Start-Sleep -Seconds 2
             break
         }
@@ -156,7 +163,14 @@ NetworkPort = $NetworkPort
         ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $out 'summary.json')
     Write-Output "$status $terminals/$Games games $($clock.Elapsed.TotalSeconds)s ($out)"
 } finally {
-    if ($process -and !$process.HasExited) { Stop-Process -Id $process.Id; $process.WaitForExit() }
+    if ($process -and !$process.HasExited) {
+        [ordered]@{event='stop_client'; utc=[DateTimeOffset]::UtcNow.ToString('o')} |
+            ConvertTo-Json -Compress | Add-Content -LiteralPath (Join-Path $out 'lifecycle.jsonl')
+        Stop-Process -Id $process.Id
+        $process.WaitForExit()
+        # Keep the bridge alive briefly so it records the peer disconnect.
+        if ($server -and !$server.HasExited) { Start-Sleep -Milliseconds 500 }
+    }
     if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id; $server.WaitForExit() }
     foreach ($name in @('ws_train.log','native_policy.jsonl','BepInEx\LogOutput.log')) {
         $file = Join-Path $game $name
