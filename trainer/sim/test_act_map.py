@@ -234,12 +234,59 @@ class ActMapTests(unittest.TestCase):
     def test_sts_memory_cost_and_trait_filtered_recovery(self):
         source = self.fixture("STS/W140-024")
         target = self.put(self.p.wr, "STS/W140-055")
+        other = self.put(self.p.wr, "STS/W140-055")
         miss = self.put(self.p.wr, Card("no-matching-trait"))
         main, request = self.begin(0)
         self.assertEqual(self.p.memory.cards, [source])
-        self.finish(main, self.choose(main, request, target, [target]))
+        self.assertFalse(request["opt"])
+        self.finish(main, self.choose(main, request, target, [target, other]))
         self.assertEqual(self.p.hand.cards, [target])
+        self.assertIs(other.zone, self.p.wr)
         self.assertIs(miss.zone, self.p.wr)
+
+    def test_mandatory_recovery_still_activates_without_a_matching_card(self):
+        source = self.fixture("STS/W140-024")
+        miss = self.put(self.p.wr, Card("wrong-trait"))
+        main, request = self.begin(0)
+        self.finish(main, request)
+        self.assertEqual(self.p.memory.cards, [source])
+        self.assertEqual(self.p.wr.cards, [miss])
+        self.assertFalse(self.p.hand.cards)
+
+    def test_named_recovery_rechecks_after_payment_and_after_a_stale_reply(self):
+        source = self.fixture("SFN/S108-017", stock=1)
+        name = "“勇者”ヒンメル"
+        paid = self.p.stock.top
+        paid.card = Card("valid-stock", name=name)
+        other = self.put(self.p.wr, Card("valid-wr", name="“故郷の花” フリーレン＆ヒンメル"))
+        miss = self.put(self.p.wr, Card("wrong-name"))
+        main, request = self.begin(2)
+        self.assertEqual(self.p.memory.cards, [source])
+        self.assertEqual(self.p.stock.size, 0)
+        self.assertFalse(request["opt"])
+        stale_index = request["uids"].index(other.uid)
+        self.gs.move(other, self.p.memory)
+        request = main.send([stale_index])
+        self.assertEqual(request["uids"], [paid.uid])
+        self.assertFalse(request["opt"])
+        # An empty response cannot decline a mandatory pick with a legal target.
+        self.finish(main, main.send([]))
+        self.assertEqual(self.p.hand.cards, [paid])
+        self.assertIn(miss, self.p.wr.cards)
+        self.assertIn(other, self.p.memory.cards)
+
+    def test_optional_recovery_preserves_the_empty_choice(self):
+        source = self.fixture("STS/W140-008", stock=1)
+        target = self.put(self.p.wr, Card("can-decline"))
+        self.put(self.p.deck, Card("one-cx", cat="Climax"))
+        main, request = self.begin(2)
+        self.assertTrue(request["opt"])
+        self.assertIn(target.uid, request["uids"])
+        self.finish(main, main.send([]))
+        self.assertEqual(source.pos, Pos.REST)
+        self.assertEqual(self.p.stock.size, 0)
+        self.assertIn(target, self.p.wr.cards)
+        self.assertFalse(self.p.hand.cards)
 
     def test_sts_discard_then_sacrifice_and_resolves_both_searches(self):
         source = self.fixture("STS/W140-077")

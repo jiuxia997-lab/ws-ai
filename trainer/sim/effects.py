@@ -213,7 +213,8 @@ class EffectRuntime:
                 names = part.split(maxsplit=1)[1].split("|")
                 ok = target is not None and any(n in target.card.name for n in names)
             elif head == "NameEquals":
-                ok = target is not None and target.card.name == part.partition(" ")[2]
+                names = part.partition(" ")[2].split("|")
+                ok = target is not None and target.card.name in (name.strip() for name in names)
             elif head in ("StageContains", "StageContainsOrLess"):
                 parsed = stage_condition(part)
                 if parsed is None:
@@ -818,23 +819,48 @@ class EffectRuntime:
         return end - 1
 
     # ------------------------------------------------------------------
-    def _choose(self, ctx, options, minimum, maximum, label, *, chooser=None):
+    def _choose(self, ctx, options, minimum, maximum, label, *, chooser=None, refresh_options=None):
         chooser = ctx.owner if chooser is None else chooser
-        pool = [card for card in options
-                if card.owner == ctx.owner.idx or not card.on_stage or not card.bonus("cannot_be_chosen")]
+
+        def selectable(cards):
+            return [card for card in cards
+                    if card.owner == ctx.owner.idx or not card.on_stage or not card.bonus("cannot_be_chosen")]
+
+        pool = selectable(options)
         picked = []
-        for _ in range(min(len(pool), maximum)):
+        retry = False
+        while pool and len(picked) < maximum:
             optional = len(picked) >= minimum
-            if len(pool) == 1 and not optional:
+            if len(pool) == 1 and not optional and not retry:
                 picked.append(pool.pop())
                 break
             ans = yield from self.eng.ask({
                 "t": "choose", "p": chooser.idx + 1, "amt": 1, "opt": optional,
                 "meta": label, "ids": [c.id for c in pool], "uids": [c.uid for c in pool],
             })
-            if not ans and optional:
+            if refresh_options is None:
+                if not ans and optional:
+                    break
+                picked.append(pool.pop(ans[0] if ans else 0))
+                continue
+
+            index = ans[0] if ans else None
+            selected = pool[index] if type(index) is int and 0 <= index < len(pool) else None
+            live = selectable(refresh_options())
+            picked = [card for card in picked if card in live]
+            optional = len(picked) >= minimum
+            current = [card for card in live if card not in picked]
+            if selected is not None and selected not in current:
+                # The answer refers to the offered instance, not the same index in the new list.
+                pool = current
+                retry = True
+                continue
+            retry = False
+            if not current or (selected is None and optional):
                 break
-            picked.append(pool.pop(ans[0] if ans else 0))
+            selected = selected if selected is not None else current[0]
+            picked.append(selected)
+            pool = [card for card in current if card is not selected]
         return picked
 
     def cost_plan(self, spec, ctx):
@@ -930,9 +956,12 @@ class EffectRuntime:
             limits.append(int(parts.pop(0)))
         lo, hi = (limits[0], limits[-1]) if limits else (0, 1)
         req = " ".join(parts)
-        pool = self.owned_cards(chooser, loc)
-        matches = [c for c in pool if self.cond(req, ctx, c)]
-        ctx.targets = yield from self._choose(ctx, matches, lo, hi, cmd, chooser=chooser)
+        def matches():
+            return [card for card in self.owned_cards(chooser, loc) if self.cond(req, ctx, card)]
+
+        refresh_options = matches if self.zone_of(chooser, loc) is chooser.wr else None
+        ctx.targets = yield from self._choose(ctx, matches(), lo, hi, cmd, chooser=chooser,
+                                             refresh_options=refresh_options)
         if command != "SearchLocationForTargets":
             for card in ctx.targets:
                 self.gs.move(card, chooser.hand)

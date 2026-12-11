@@ -580,7 +580,12 @@ def _act_settlement(receipt):
                 or not _same_wire_value(choices, contract.get("final_in_hand")) or any(token not in moves for token in choices)):
             return None
         if card_id == "STS/W140-024":
-            if block != 0 or paid != [(["Stock", "SendSelf"], 0, 0, 1)] or prompts != 1 or len(choices) != 1 or contract.get("source_in_memory") is not True:
+            # Older receipts only established the positive one-target path.
+            eligible = contract.get("eligible_count", 1)
+            if (block != 0 or paid != [(["Stock", "SendSelf"], 0, 0, 1)]
+                    or prompts != 1 or type(eligible) is not int or eligible < 0
+                    or len(choices) != min(1, eligible) or contract.get("source_in_memory") is not True
+                    or ("eligible_count" in contract and not _same_wire_value(choices, list(dict.fromkeys(moves))))):
                 return None
         else:
             hits = brd.get("hits")

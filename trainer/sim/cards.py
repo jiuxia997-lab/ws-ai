@@ -51,6 +51,7 @@ class Block:
     uses_per_turn: int = 0
     alarm: bool = False
     activation_requirement: str = ""
+    rules_text: str = ""
 
     def __repr__(self) -> str:
         return f"<{self.label}: {self.arg} ({len(self.body)} lines)>"
@@ -161,6 +162,7 @@ def parse_carddata(path: Path) -> list[Card]:
             if block is not None:
                 cur.blocks.append(block)
                 cur.text += text
+                block.rules_text = text
                 i = j
             else:
                 i += 1
@@ -202,6 +204,8 @@ def parse_carddata(path: Path) -> list[Card]:
             cur.kws = cur.kws + (s[1:],)
         elif key == "Text":
             cur.text += val
+            if cur.blocks:
+                cur.blocks[-1].rules_text += val
         i += 1
     if cur is not None:
         cards.append(cur)

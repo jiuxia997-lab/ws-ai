@@ -34,8 +34,8 @@ namespace WsTrain
         private readonly List<int> recoveryChoices = new List<int>();
         private readonly List<DeckCard> recovered = new List<DeckCard>();
         private readonly Dictionary<DeckCard, CardZone> stagedRecovery = new Dictionary<DeckCard, CardZone>();
-        private int recoveryPrompts, recoverySelections;
-        private readonly bool recovery, recall;
+        private int recoveryPrompts, recoverySelections, directRecoveryOptions = -1;
+        private readonly bool recovery, directRecovery, recall;
         private DeckCard recallPayment, recallTop;
         private bool recallTopMoved;
         private CardZone recallStage;
@@ -126,6 +126,11 @@ namespace WsTrain
             this.decision = decision;
             this.slots = slots;
             recovery = decision.Action != null && IsRecovery(decision.Action.Card, decision.Action.Effect);
+            if (recovery)
+            {
+                directRecovery = decision.Action.Effect.lines.Count(line =>
+                    NativeActProbe.Norm(line).StartsWith("SearchWaitingRoom ", StringComparison.OrdinalIgnoreCase)) == 1;
+            }
             recall = decision.Action != null && IsRecall(decision.Action.Card, decision.Action.Effect);
             extended = decision.Action == null ? Extended.None : ExtendedContract(decision.Action.Card, decision.Action.Effect);
         }
@@ -187,9 +192,11 @@ namespace WsTrain
             if (costs.Count != 1 || optionalAnswer.HasValue || recovered.Any(card => card.location != player.hand)
                 || !recovered.Select(LocalToken).SequenceEqual(recoveryChoices))
                 return false;
-            if (decision.Action.Card.id == "STS/W140-024")
+            if (directRecovery)
                 return ExactCost(costs[0], 0, 0, 1, "Stock", "SendSelf") && sourceInMemory
-                    && recoveryPrompts == 1 && recoverySelections == 1 && recoveryChoices.Count == 1;
+                    && recoveryPrompts == 1 && recoverySelections == 1 && directRecoveryOptions >= 0
+                    && recoveryChoices.Count == Math.Min(1, directRecoveryOptions)
+                    && movedByEffect.Distinct().SequenceEqual(recoveryChoices);
             return ExactCost(costs[0], 1, 1, 0, "Stock", "RestSelf") && sourceRested
                 && brainstormCount == 4 && brainstormFlips == 4 && brainstormHits >= 0 && brainstormHits <= 4
                 && recoveryPrompts == brainstormHits && recoverySelections == brainstormHits
@@ -244,6 +251,7 @@ namespace WsTrain
             + ",\"kept\":" + kept + ",\"discarded\":" + discarded + "}"
             + (recovery ? ",\"recovery\":{\"source_in_memory\":" + Bool(sourceInMemory)
                 + ",\"prompts\":" + recoveryPrompts + ",\"selection_points\":" + recoverySelections
+                + (directRecovery ? ",\"eligible_count\":" + directRecoveryOptions : "")
                 + ",\"choices\":[" + string.Join(",", recoveryChoices) + "]"
                 + ",\"moved_to_hand\":[" + string.Join(",", recovered.Select(LocalToken)) + "]"
                 + ",\"final_in_hand\":[" + string.Join(",", recovered.Where(card => card.location == player.hand).Select(LocalToken))
@@ -594,7 +602,8 @@ namespace WsTrain
                 run.recoveryPrompts++;
                 // W140-008 consumes the selection on interpreter resume. The
                 // callback's temporary selection can still differ at this point.
-                if (owner.id == "STS/W140-008") return;
+                if (!run.directRecovery) return;
+                run.directRecoveryOptions = options.Count;
                 run.recoverySelections++;
                 var chosen = chooser.selectedCards;
                 if (chosen.Count > 1 || chosen.Any(card => !options.Contains(card) || !card.IsCharacter()

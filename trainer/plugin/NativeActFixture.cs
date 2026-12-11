@@ -20,7 +20,9 @@ namespace WsTrain
             var target = available.FirstOrDefault(card => card.id == "STS/W140-004")
                 ?? available.FirstOrDefault(card => card != source && card.IsCharacter()
                     && card.GetTraits().Any(trait => trait == "巡遊者" || trait == "魔王"));
-            if (source == null || slot == null || target == null)
+            bool emptyRecovery = Plugin.FixtureRecoveryEmpty.Value;
+            if (source == null || slot == null || target == null
+                || emptyRecovery && source.id != "STS/W140-024")
             {
                 Plugin.Log("ACT_RECOVERY_FIXTURE_NOT_PREPARED");
                 yield break;
@@ -47,6 +49,12 @@ namespace WsTrain
                     yield return StartCoroutine(CardZone.MoveCard(climax, player.waitingRoom, forceFaceUp: true));
                     yield return StartCoroutine(CardZone.MoveCard(climax, player.deck, forceFaceDown: true));
                 }
+            }
+            else if (emptyRecovery)
+            {
+                foreach (var card in player.waitingRoom.GetContents().ToArray())
+                    yield return StartCoroutine(CardZone.MoveCard(card, player.deck, forceFaceDown: true));
+                Plugin.Log("ACT_RECOVERY_EMPTY_CONTROL waiting_room=" + player.waitingRoom.size);
             }
             else
             {

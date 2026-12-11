@@ -1,0 +1,161 @@
+{
+  "source": {
+    "file": "native_policy.jsonl",
+    "sha256": "11d5997916df0214b97f03578f0d5deea0a3a21cfc326421eee04ea1d7fc2cef",
+    "lines": 775
+  },
+  "fingerprints": {
+    "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+    "plugin": "78A1E66AF94E443A6840E0D5D54740936A8A6C030495A9E10E19FCB0FC201C57",
+    "p1": "D31ECA661B5B381882CF42BC1AAB94CE26CB99BDA1EF9A8340B64406BC9EE942",
+    "p2": "3784F3E49F47D7DC9258E811D9BA77087E5561B782D68E689D731B6072F6F63D",
+    "config": "3086AFA3385E404A486FD232B8DBEAEA706E75C2408F551787FFE90758101B27",
+    "weights": "5A21F5B91DD51A87A9E983EF2BE179E5666B54B4350CB7BB859878867D1CDB74"
+  },
+  "summary": {
+    "seat": 1,
+    "p1_deck": "xingta_actprobe",
+    "p2_deck": "tuizi",
+    "games_requested": 1,
+    "terminal_count": 1,
+    "status": "requested_terminals",
+    "seconds": 28.7950944,
+    "peak_working_bytes": 405073920,
+    "peak_private_bytes": 492294144,
+    "cpu_seconds": 34.4375,
+    "port": 18630,
+    "network_port": 18631
+  },
+  "records": [
+    {
+      "line": 156,
+      "record": {
+        "event": "act_execution",
+        "session": "85dae04d5d3a46f4aaa2732d5574385d",
+        "episode": 1,
+        "decision": 2,
+        "seat": 1,
+        "stage": "invoking_use_act"
+      }
+    },
+    {
+      "line": 158,
+      "record": {
+        "event": "execution",
+        "session": "85dae04d5d3a46f4aaa2732d5574385d",
+        "episode": 1,
+        "seat": 1,
+        "decision": 2,
+        "index": 15,
+        "source": "model",
+        "action": {
+          "kind": "use_act",
+          "instance": 36,
+          "source": "left",
+          "slot": 0,
+          "destination": -1,
+          "ability": {
+            "schema": 1,
+            "kind": "act",
+            "id": "nact:85dae04d5d3a46f4aaa2732d5574385d:1:2:36:1",
+            "card": {
+              "template": "STS/W140-024",
+              "instance": 36
+            },
+            "slot": "left",
+            "ordinal": 1,
+            "effect_number": 1,
+            "category": "Act",
+            "granted": false,
+            "origin": null,
+            "semantic": {
+              "cost": "SendSelf Memory",
+              "text_sha256": "0f49ae627ddbffbbd70de574358a953d8f25cabc0f3bd4576b68bd7ea55a3532",
+              "lines_sha256": "b92692f62405a3d77948a6edd2db5f443ed24cbb57c7cdb2efa59819576c448c",
+              "requirement_sha256": "edc9879912e0b17d52f694630e065f0a5aa53d5535598d4959119c0ee5462e82",
+              "activation_limit": 0
+            },
+            "map": "act_map_v1"
+          },
+          "target": null,
+          "amount": 1,
+          "skip": false
+        },
+        "act_evidence": {
+          "schema": 2,
+          "outcome": "settled",
+          "effect_completed": true,
+          "queue_completed": true,
+          "optional_answer": null,
+          "costs": [
+            {
+              "scope": "activation",
+              "parts": [
+                "Stock",
+                "SendSelf"
+              ],
+              "stock_paid": 0,
+              "rested": 0,
+              "sent": 1,
+              "expected_stock": 0,
+              "expected_rested": 0,
+              "expected_sent": 1,
+              "moves": 1,
+              "engine_committed": true,
+              "verified": true
+            }
+          ],
+          "target_counts": [],
+          "targets": [],
+          "slot_choices": 0,
+          "effect_moves": 0,
+          "effect_move_tokens": [],
+          "brd": {
+            "source_sent": false,
+            "source_rested": false,
+            "placement_targets": null,
+            "placed_token": 0,
+            "moved_from_waiting_room": false,
+            "entered_slot": -1,
+            "final_slot": -1,
+            "brainstorm_count": -1,
+            "flips": 0,
+            "hits": -1,
+            "peeked": 0,
+            "kept": 0,
+            "discarded": 0
+          },
+          "recovery": {
+            "source_in_memory": true,
+            "prompts": 1,
+            "selection_points": 1,
+            "eligible_count": 0,
+            "choices": [],
+            "moved_to_hand": [],
+            "final_in_hand": []
+          }
+        }
+      }
+    },
+    {
+      "line": 404,
+      "record": {
+        "event": "act_execution",
+        "session": "85dae04d5d3a46f4aaa2732d5574385d",
+        "episode": 1,
+        "decision": 28,
+        "seat": 1,
+        "stage": "unsupported_settlement"
+      }
+    },
+    {
+      "line": 775,
+      "record": {
+        "event": "terminal",
+        "session": "85dae04d5d3a46f4aaa2732d5574385d",
+        "episode": 1,
+        "winner": "p2"
+      }
+    }
+  ]
+}

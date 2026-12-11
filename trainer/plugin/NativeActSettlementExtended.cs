@@ -109,7 +109,12 @@ namespace WsTrain
             var run = current;
             if (run == null || !(run.recovery || run.extended != Extended.None) || !run.decision.FixtureAct
                 || !run.effectStarted || run.effectFinished || owner != run.decision.Action.Card
-                || chooser != run.player || amount < 1 || options.Count == 0) return false;
+                || chooser != run.player || amount < 1) return false;
+            if (options.Count == 0 && run.directRecovery)
+            {
+                chooser.ClearSelectedCards();
+                return true;
+            }
             var target = options.FirstOrDefault(card => card.IsCharacter());
             if (target == null) return false;
             chooser.ClearSelectedCards();

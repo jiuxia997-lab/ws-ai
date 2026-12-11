@@ -24,7 +24,7 @@
 ## 协作状态
 
 - [#28 本机基线](https://github.com/jiuxia997-lab/ws-ai/issues/28) 已验收关闭，探针路径修复及[复现报告](reports/native-probe-portability-issue28.md)已进入主线。特殊路径边界和不完整的 socket 异常栈仍待观察。
-- [#29](https://github.com/jiuxia997-lab/ws-ai/issues/29) 已在远程 `feat/native-act-mapping` 保存 3C 验证源码及报告，待独立验收。最新远程 SHA、写入权和边界以 Issue 交接记录为准。这个分支的 3C 实验状态尚未合并到主线。[#30](https://github.com/jiuxia997-lab/ws-ai/issues/30) 及正式训练尚未启动。
+- [#29](https://github.com/jiuxia997-lab/ws-ai/issues/29) 接续分支为 `feat/native-act-mapping`。D1.1 任务 A（休息室检索目标与空选语义）开发结束，待同伴独立验收。Python 正式模式 104/104、完整规则入口 67/67。STS/W140-024 有目标及无目标两场定向实测各有一条实际 UseAct 请求与独立成功结算回执。见 [D1.1 A 交接及证据](reports/native-act-d11-a/README.md)。本轮未复验自然模型，正式训练准入为 0，FixtureAct 门禁保持不变。D1.1 任务 B（复合费用整体预检）和 C（集中后的分轮选择与结算）尚未开始。原会话收尾后以 Issue 最新交接评论为准核对远程 SHA、写入权和接续边界。3C 整体仍待独立验收，[#30](https://github.com/jiuxia997-lab/ws-ai/issues/30) 及正式训练尚未启动。
 - 远程 `feat/native-replay-first-divergence`（[`6edf954`](https://github.com/jiuxia997-lab/ws-ai/commit/6edf954df8ee7001d8f5db4a676982fdea15a206)）用于回放首差和费用证据，不作为 #29 的接续分支。
 
 ### 换机或额度中断后从哪里继续

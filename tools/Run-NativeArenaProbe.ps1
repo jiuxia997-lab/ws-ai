@@ -23,6 +23,7 @@ param(
     [ValidateSet('native','accept','decline')][string]$FixtureBrdAnswer = 'native',
     [switch]$FixtureActFault,
     [ValidateSet('STS/W140-008','STS/W140-013','STS/W140-019','STS/W140-024','STS/W140-077')][string]$FixtureRecoveryCard,
+    [switch]$FixtureRecoveryEmpty,
     [switch]$FixtureRecall,
     [switch]$FixtureActRevoke
 )
@@ -41,6 +42,9 @@ if ($FixtureActFault -and ($FixtureBrdAct -ne 1 -or $FixtureBrdAnswer -ne 'accep
 }
 if ($FixtureRecoveryCard -and (!$ActExecuteExperiment -or $Deck1 -notin @('xingta','xingta_actprobe','act_grant_probe') -or $Seat -ne 1 -or $FixtureBrdAct)) {
     throw 'FixtureRecoveryCard requires an experimental xingta model on seat 1.'
+}
+if ($FixtureRecoveryEmpty -and $FixtureRecoveryCard -ne 'STS/W140-024') {
+    throw 'FixtureRecoveryEmpty requires the directed single-recovery contract.'
 }
 if ($FixtureRecall -and (!$ActExecuteExperiment -or $Deck1 -ne 'act_grant_probe' -or $Seat -ne 1 -or $FixtureBrdAct -or $FixtureRecoveryCard)) {
     throw 'FixtureRecall requires the experimental act_grant_probe deck on seat 1.'
@@ -123,6 +127,7 @@ ActExecuteExperiment = $($ActExecuteExperiment.IsPresent.ToString().ToLower())
 FixtureBrdAct = $FixtureBrdAct
 FixtureBrdAnswer = $FixtureBrdAnswer
 FixtureRecoveryCard = $FixtureRecoveryCard
+FixtureRecoveryEmpty = $($FixtureRecoveryEmpty.IsPresent.ToString().ToLower())
 FixtureRecall = $($FixtureRecall.IsPresent.ToString().ToLower())
 FixtureActRevoke = $($FixtureActRevoke.IsPresent.ToString().ToLower())
 FixtureActFault = $($FixtureActFault.IsPresent.ToString().ToLower())

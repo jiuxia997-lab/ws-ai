@@ -6,6 +6,7 @@ Player_Phases.cs / Player_Attacks.cs / GameManager.cs).
 from __future__ import annotations
 
 import random
+import re
 from collections import Counter
 
 from state import (ZONE_NAMES, STAGE_ORDER, CardInst, GameState, Pos,
@@ -593,7 +594,18 @@ class Engine:
                 self.main_act_uses[key] += 1
                 hand_before = p.hand.size
                 self.recompute_static()
-                yield from self.fx.run(effect.body, source, p, grants=effect.grants, usage_key=usage_key)
+                body = effect.body
+                # The frozen SearchWaitingRoom opcode requests an optional pick.
+                # A standalone ACT may explicitly require one pick in its printed text.
+                if len(body) == 1 and re.search(
+                    r"从自己的休息室选择\s*1\s*张[^。]*返回手牌", effect.rules_text
+                ):
+                    command, _, selector = body[0].strip().partition(" ")
+                    if command == "SearchWaitingRoom" and selector and not selector[0].isdigit():
+                        if "角色卡" in effect.rules_text:
+                            selector = f"{selector} &&& IsCharacter"
+                        body = [f"SearchWaitingRoom WaitingRoom 1 1 {selector}"]
+                yield from self.fx.run(body, source, p, grants=effect.grants, usage_key=usage_key)
                 self.main_act_cards_added[key] += p.hand.size - hand_before
                 if self.gs.game_over:
                     return
