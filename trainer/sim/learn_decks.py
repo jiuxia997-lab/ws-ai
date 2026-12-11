@@ -118,7 +118,7 @@ class DeckStrategy(HeuristicDriver):
             return 0.0
         if kind == "use_act":
             source = player.stage[action["slot"]].top
-            effect = self.eng.supported_main_act(player, source)
+            effect = self.eng.supported_main_act(player, source, action.get("ability"))
             if (effect is None or player.deck.size < 3
                     or not any(line.strip().startswith("Brainstorm ") for line in effect.body)):
                 return -1.0

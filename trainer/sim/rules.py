@@ -11,7 +11,7 @@ from collections import Counter
 from state import (ZONE_NAMES, STAGE_ORDER, CardInst, GameState, Pos,
                    PlayerState, Zone)
 from effects import Ctx, EffectRuntime, stage_only_continuous
-import act_map
+import python_acts
 import encode
 
 MAX_LEVEL = 3
@@ -28,7 +28,6 @@ SUPPORTED_MAIN_ACTS = {
     "STS/W140-024": "SendSelf Memory",
     "STS/W140-077": "Discard 1 Any &&& SendSelf WaitingRoom",
 }
-STANDING_MAIN_ACTS = frozenset(("SFN/S108-017", "STS/W140-024", "STS/W140-077"))
 AUTO_TIMING_ALIASES = {"OnOpponentReverse": "OnReverseOpponent", "OnOtherAttacks": "OnOtherCharacterAttacks"}
 TRIGGER_EFFECTS = {
     "Door": ["SearchLocationForTargets WaitingRoom 0 1 IsCharacter", "MoveCard Hand"],
@@ -426,9 +425,9 @@ class Engine:
         if self.main_acts:
             for slot in STAGE_ORDER:
                 source = p.stage[slot].top
-                for block_index, _ in self.supported_main_acts(p, source):
+                for ability_id, _ in self.supported_main_acts(p, source):
                     acts.append({"kind": "use_act", "slot": slot, "uid": source.uid,
-                                 "ability": block_index})
+                                 "ability": ability_id})
         if self.stage_moves:
             for slot in STAGE_ORDER:
                 source = p.stage[slot].top
@@ -439,45 +438,41 @@ class Engine:
         return acts
 
     def supported_main_acts(self, p: PlayerState, source: CardInst | None):
-        """Return every supported (block_index, block) pair for a source card."""
-        if source is None:
+        """Return legal (encoding identity, current block) pairs for a source."""
+        if source is None or source.owner != p.idx or not source.on_stage:
             return []
-        if source.id in STANDING_MAIN_ACTS and source.pos != Pos.STAND:
-            return []
-        # The card parser hoists granted effects. Keep Emilia's grant condition at activation.
+        # CH-0.7 macros hoist Emilia's ACT. The source's grant requires an all-Spirit stage.
         if source.id == "RZ/S55-E065" and any("精霊" not in c.card.traits for c in p.all_stage_cards()):
             return []
-        if source.id == "STS/W140-001" and (source.temp_labels.get("Turn1") == self.gs.turn_no
-                or p.memory.size + sum(c.marker_count for c in p.all_stage_cards()) > 1):
+        # The self-grant on this card counts both memory and allied markers.
+        if source.id == "STS/W140-001" and p.memory.size + sum(c.marker_count for c in p.all_stage_cards()) > 1:
             return []
-        indexes = list(act_map.supported_blocks().get(source.id, ()))
-        # Legacy card/cost support is explicit opt-in (tests and old evaluation).
-        # Formal training candidates only use verified act_map entries.
-        cost = SUPPORTED_MAIN_ACTS.get(source.id)
-        if self.legacy_acts and cost is not None:
-            indexes.extend(i for i, b in enumerate(source.card.blocks)
-                           if b.label == "Act" and b.arg == cost and i not in indexes)
+        candidates = list(python_acts.bound_blocks(source.card))
+        if self.legacy_acts and (cost := SUPPORTED_MAIN_ACTS.get(source.id)) is not None:
+            indices = {index for index, _ in candidates}
+            blocks = {id(effect) for _, effect in candidates}
+            candidates.extend((index, effect) for index, effect in enumerate(source.card.blocks)
+                              if effect.label == "Act" and effect.arg == cost
+                              and index not in indices and id(effect) not in blocks)
         out = []
-        for index in indexes:
-            if not 0 <= index < len(source.card.blocks):
+        context = Ctx(source, p)
+        for ability_id, effect in candidates:
+            if (effect.activation_requirement
+                    and not self.fx.cond(effect.activation_requirement, context, source)):
                 continue
-            effect = source.card.blocks[index]
-            if effect.label != "Act":
-                continue
-            if self.fx.cost_plan(effect.arg, Ctx(source, p)) is None:
+            if self.fx.cost_plan(effect.arg, context) is None:
                 continue
             if effect.uses_per_turn:
-                turn, used = source.auto_uses.get(source.effect_usage_key(effect),
-                                                  (self.gs.turn_no, 0))
+                turn, used = source.auto_uses.get(source.effect_usage_key(effect), (self.gs.turn_no, 0))
                 if turn == self.gs.turn_no and used >= effect.uses_per_turn:
                     continue
-            out.append((index, effect))
+            out.append((ability_id, effect))
         return out
 
-    def supported_main_act(self, p: PlayerState, source: CardInst | None):
-        """Single-ACT compatibility wrapper; new code uses supported_main_acts()."""
-        acts = self.supported_main_acts(p, source)
-        return acts[0][1] if acts else None
+    def supported_main_act(self, p: PlayerState, source: CardInst | None, ability_id=None):
+        """Look up an offered ACT. Calls without an identity use the first legal ACT."""
+        return next((effect for index, effect in self.supported_main_acts(p, source)
+                     if ability_id is None or index == ability_id), None)
 
     def pay_cost(self, p: PlayerState, amount: int) -> bool:
         if p.stock.size < amount:
@@ -577,11 +572,13 @@ class Engine:
                 self.recompute_static()
             elif ans["kind"] == "use_act":
                 source = p.stage[ans["slot"]].top
-                chosen = next(((index, block) for index, block in self.supported_main_acts(p, source)
-                               if index == ans.get("ability")), None)
-                if chosen is None or source.uid != ans["uid"]:
+                ability_id = ans["ability"]
+                if (source is None or type(ans["uid"]) is not int or source.uid != ans["uid"]
+                        or type(ability_id) is not int):
                     return
-                effect = chosen[1]
+                effect = self.supported_main_act(p, source, ability_id)
+                if effect is None:
+                    return
                 paid = yield from self.fx._pay_effect_cost(effect.arg, Ctx(source, p), optional=False)
                 if self.gs.game_over:
                     return
@@ -596,7 +593,7 @@ class Engine:
                 self.main_act_uses[key] += 1
                 hand_before = p.hand.size
                 self.recompute_static()
-                yield from self.fx.run(effect.body, source, p, usage_key=usage_key)
+                yield from self.fx.run(effect.body, source, p, grants=effect.grants, usage_key=usage_key)
                 self.main_act_cards_added[key] += p.hand.size - hand_before
                 if self.gs.game_over:
                     return

@@ -53,7 +53,7 @@ CH07_DECKS = SIM.parents[1] / "decks" / "ch07"
 FORMAT_VERSION = 1
 CARD_ID_FORMAT_VERSION = 2
 SEMANTIC_FORMAT_VERSION = 3
-ENGINE_FILES = ("arena.py", "cards.py", "effects.py", "encode.py", "players.py", "rules.py",
+ENGINE_FILES = ("arena.py", "cards.py", "effects.py", "encode.py", "players.py", "python_acts.py", "rules.py",
                 "selfplay.py", "state.py", "../python/features.py")
 
 
@@ -97,12 +97,10 @@ def enumerate_actions(eng, req):
             ability = None
             if action_kind == "use_act":
                 ability = answer.get("ability")
+                legal = eng.supported_main_acts(p, source)
                 if ability is None:
-                    effect = eng.supported_main_act(p, source)
-                    ability = (next((i for i, block in enumerate(source.card.blocks)
-                                     if block is effect), None) if effect else None)
-                elif (source is None or not 0 <= ability < len(source.card.blocks)
-                      or source.card.blocks[ability].label != "Act"):
+                    ability = legal[0][0] if legal else None
+                elif type(ability) is not int or all(index != ability for index, _ in legal):
                     ability = None
             actions.append(Action(answer, encoded, slot, action_kind == "pass",
                                   kind=action_kind, instance=source.uid if source else None,

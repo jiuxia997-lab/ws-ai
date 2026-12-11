@@ -766,7 +766,14 @@ class EffectRuntime:
                 if mode != "static" and ctx.targets:
                     ctx.targets = yield from self._choose(ctx, ctx.targets, 0, 1, rest or cmd)
             elif cmd == "Change":
-                ctx.unsupported.append("Change")
+                # This ACT pays by leaving the stage. CH-0.7 places the selected card
+                # standing in its source's last stage slot before resolving the buff.
+                if mode != "static" and ctx.source is not None and ctx.source.id == "STS/W140-019":
+                    slot = ctx.source.previous_stage_slot
+                    if ctx.targets and slot in ctx.owner.stage:
+                        yield from self._put_on_stage(ctx.targets[0], ctx.owner, slot, rested=False)
+                else:
+                    ctx.unsupported.append(line)
             else:
                 ctx.unsupported.append(line)
 
@@ -940,7 +947,6 @@ class EffectRuntime:
         ]
         for c in ctx.targets[:1]:
             owner = self.gs.players[c.owner]
-            from_hand = c.zone is owner.hand
             slots = [s for i, s in enumerate(STAGE_ORDER)
                      if (center if i < 3 else back)
                      and (not empty_only or not owner.stage[s].size)]
@@ -955,20 +961,24 @@ class EffectRuntime:
                 slot = ans if ans in slots else slots[0]
             else:
                 slot = slots[0]
-            incumbent = owner.stage[slot].top
-            if incumbent is not None and incumbent is not c:
-                self.gs.move(incumbent, owner.wr, face_up=True)
-            self.gs.move(c, owner.stage[slot], face_up=True)
-            c.pos = Pos.REST if rested else Pos.STAND
-            if from_hand:
-                owner.played_names.add(c.card.name)
-            self.eng.recompute_static()
-            if incumbent is not None and incumbent is not c:
-                yield from self.eng.stage_waiting_triggers(incumbent)
-            if from_hand and not self.gs.game_over:
-                yield from self.eng.fire("OnPlay", owner, source=c)
-            if c.on_stage and not self.gs.game_over:
-                yield from self.eng.stage_entry_triggers(owner, c)
+            yield from self._put_on_stage(c, owner, slot, rested=rested)
+
+    def _put_on_stage(self, card, owner, slot, *, rested):
+        from_hand = card.zone is owner.hand
+        incumbent = owner.stage[slot].top
+        if incumbent is not None and incumbent is not card:
+            self.gs.move(incumbent, owner.wr, face_up=True)
+        self.gs.move(card, owner.stage[slot], face_up=True)
+        card.pos = Pos.REST if rested else Pos.STAND
+        if from_hand:
+            owner.played_names.add(card.card.name)
+        self.eng.recompute_static()
+        if incumbent is not None and incumbent is not card:
+            yield from self.eng.stage_waiting_triggers(incumbent)
+        if from_hand and not self.gs.game_over:
+            yield from self.eng.fire("OnPlay", owner, source=card)
+        if card.on_stage and not self.gs.game_over:
+            yield from self.eng.stage_entry_triggers(owner, card)
 
     def _move_to_open_position(self, rest, ctx: Ctx):
         if not ctx.targets or not ctx.targets[0].on_stage:

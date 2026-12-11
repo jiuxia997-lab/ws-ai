@@ -25,7 +25,7 @@ def new_game(seed=0):
         DB = cards_db.CardDB(root / "Weiss Schwarz_Data" / "StreamingAssets" / "Cards")
     decks = [load_deck(name, GAME_ROOT) for name in ("AI_Emilia Book", "AI_Mushoku")]
     gs = GameState(DB, decks, seed=seed)
-    eng = Engine(gs, None, seed, legacy_acts=True)
+    eng = Engine(gs, None, seed)
     return gs, eng
 
 
@@ -171,7 +171,7 @@ def main_act_fixture(card_id, deck_ids):
         gs.move(gs.spawn(DB.get(cid), p.idx), p.deck)
     paid = gs.spawn(DB.get("RZ/SE35-E02"), p.idx)
     gs.move(paid, p.stock)
-    return gs, Engine(gs, None, seed=7, legacy_acts=True), p, source, paid
+    return gs, Engine(gs, None, seed=7), p, source, paid
 
 
 def test_emilia_brainstorm_searches_once_per_climax():
@@ -329,7 +329,7 @@ def test_puck_alarm_activates_from_clock_top_instead_of_stage():
 
 def test_replay_stage_swap_preserves_positions_and_markers():
     gs, _, p, _ = empty_game()
-    eng = Engine(gs, None, stage_moves=True, legacy_acts=True)
+    eng = Engine(gs, None, stage_moves=True)
     a = put(gs, p, p.stage["left"], cards_db.Card(id="first"))
     b = put(gs, p, p.stage["mid"], cards_db.Card(id="second"))
     a.pos = Pos.REST
@@ -348,7 +348,7 @@ def test_replay_stage_swap_preserves_positions_and_markers():
 def empty_game():
     new_game()
     gs = GameState(DB, [[], []], seed=7)
-    return gs, Engine(gs, None, seed=7, legacy_acts=True), *gs.players
+    return gs, Engine(gs, None, seed=7), *gs.players
 
 
 def put(gs, player, zone, card):
@@ -539,20 +539,31 @@ def test_conditional_else_keeps_next_effects_reachable():
 
 def test_recall_main_act_pays_another_character_and_is_once_per_turn():
     gs, eng, p, _ = empty_game()
-    source = put(gs, p, p.stage["mid"], cards_db.Card(id="STS/W140-001", blocks=[cards_db.Block(
-        "Act", "Send 1 Memory Other && With RECALL", ["TargetSelf", "TempLabel Turn1"], granted=True,
-    )]))
-    recall = cards_db.Card(id="recall", text="【永】回想 RECALL（效果描述。）")
-    partners = [put(gs, p, p.stage[slot], recall) for slot in ("left", "right")]
+    source = put(gs, p, p.stage["mid"], "STS/W140-001")
+    miss = put(gs, p, p.stage["leftback"], "STS/W140-055")
+    assert eng.supported_main_acts(p, source) == []
+    partners = [put(gs, p, p.stage[slot], "STS/W140-024") for slot in ("left", "right")]
+    put(gs, p, p.deck, cards_db.Card("reserve"))
+    revealed = put(gs, p, p.deck, cards_db.Card("eligible"))
     main = eng.main_phase(p)
     request = next(main)
-    action = next(action for action in request["acts"] if action["kind"] == "use_act")
+    action = next(action for action in request["acts"] if action.get("uid") == source.uid)
+    assert action["ability"] == 2
     assert main.send(action)["uids"] == [card.uid for card in partners]
     remaining = main.send([1])
-    assert p.memory.cards == [partners[1]] and source.zone is p.stage["mid"]
-    assert not any(action["kind"] == "use_act" for action in remaining["acts"])
+    assert p.memory.cards == [partners[1]] and source.zone is p.stage["mid"] and miss.on_stage
+    assert p.hand.cards == [revealed] and source.temp_labels["Turn1"] == gs.turn_no
+    assert not any(action.get("uid") == source.uid for action in remaining["acts"])
+    main.close()
     gs.turn_no += 1
-    assert any(action["kind"] == "use_act" for action in eng.legal_main_actions(p))
+    assert eng.supported_main_act(p, source) is not None
+    for label in ("marker-1", "marker-2"):
+        card = put(gs, p, p.wr, cards_db.Card(label))
+        gs.attach_marker(card, miss, face_up=True)
+        if miss.marker_count == 1:
+            assert eng.supported_main_act(p, source) is None  # 1 memory + 1 marker
+    gs.move(partners[1], p.wr)
+    assert eng.supported_main_act(p, source) is None  # 2 markers and no cards in memory
 
 
 def test_milling_opponents_bottom_preserves_targets_and_zone_ownership():

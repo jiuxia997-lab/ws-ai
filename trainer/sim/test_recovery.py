@@ -6,6 +6,7 @@ from unittest.mock import patch
 import unittest
 
 import arena
+import python_acts
 from cards import Block, Card, CardDB, _expand_body
 from rules import Engine
 from state import GameState, Pos
@@ -71,9 +72,15 @@ class RecoveryTests(unittest.TestCase):
         ])}, 0)
         self.assertEqual(blocks[0].uses_per_turn, 3)
 
+    def bind_fixture_acts(self, source):
+        bindings = {index: python_acts.fingerprint(source.card, block)
+                    for index, block in enumerate(source.card.blocks)}
+        self.enterContext(patch.dict(python_acts.FINGERPRINTS, {source.id: bindings}))
+
     def test_act_limit_counts_execution_and_removes_action(self):
         block = Block("Act", "1 RestSelf", [], uses_per_turn=2)
-        source = self.put(self.p.stage["mid"], Card("BRD/W139-001", blocks=[block]))
+        source = self.put(self.p.stage["mid"], Card("test-limited-act", blocks=[block]))
+        self.bind_fixture_acts(source)
         for i in range(4):
             self.put(self.p.stock, Card(f"stock-{i}"))
         for used in range(2):
@@ -93,7 +100,8 @@ class RecoveryTests(unittest.TestCase):
     def test_second_act_block_is_executed_by_selected_index(self):
         first = Block("Act", "1 RestSelf", ["Message first"])
         second = Block("Act", "1 RestSelf", ["Message second"])
-        source = self.put(self.p.stage["mid"], Card("BRD/W139-001", blocks=[first, second]))
+        source = self.put(self.p.stage["mid"], Card("test-two-acts", blocks=[first, second]))
+        self.bind_fixture_acts(source)
         self.put(self.p.stock, Card("stock"))
         source.pos = Pos.STAND
         ran = []
