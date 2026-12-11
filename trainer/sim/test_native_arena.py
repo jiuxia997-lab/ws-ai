@@ -313,10 +313,12 @@ class NativeArenaTests(unittest.TestCase):
                            model=model, policy_sha="fixture")["episodes"][0]
         self.assertIn("act_execution_without_settlement_contract:2", result["failures"])
         self.assertEqual(result["transitions"], [])
-        for reason in ("act_experiment_rejected", "act_experiment_unverified"):
+        for reason, outcome in (("act_experiment_rejected", "rejected_before_execution"),
+                                ("act_experiment_unverified", "experimental_act_unverified")):
             fallback = dict(actual, event="fallback", kind="main_action", reason=reason)
             report = audit([*trace[:2], fallback, trace[-1]], [row])["episodes"][0]
-            self.assertTrue(report["failures"])
+            self.assertIn(f"{reason}:2", report["failures"])
+            self.assertEqual(report["decision_outcomes"], {outcome: 1})
             self.assertEqual(report["transitions"], [])
 
     def test_cli_returns_failure_and_preserves_report(self):

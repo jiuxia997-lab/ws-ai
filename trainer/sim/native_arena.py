@@ -642,8 +642,15 @@ def audit(trace, predictions, *, legacy_v1=False, model=None, policy_sha=None):
             policies.add(trusted["policy_sha256"])
             source = "forced" if len(projected[2]) == 1 else "model"
             if _diagnostic_delegation(fallback, receipt, trusted):
-                outcomes["teacher_after_model_choice"] += 1
-                failures.append(f"diagnostic_act_fallback:{decision}")
+                reason = fallback["reason"]
+                if reason == "teacher_act_execution_disabled":
+                    outcomes["teacher_after_model_choice"] += 1
+                    failures.append(f"diagnostic_act_fallback:{decision}")
+                else:
+                    outcome = ("rejected_before_execution" if reason == "act_experiment_rejected"
+                               else "experimental_act_unverified")
+                    outcomes[outcome] += 1
+                    failures.append(f"{reason}:{decision}")
                 continue
             if trusted["action"]["kind"] == "use_act":
                 outcomes["abnormal_execution"] += 1
