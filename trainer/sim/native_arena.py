@@ -266,6 +266,7 @@ def _index_evidence(trace, predictions, *, lifecycle):
         failures.append({"identity": key, "reason": reason})
 
     finished = set()
+    last_decision = {}
     for row in trace:
         key = None
         try:
@@ -292,6 +293,11 @@ def _index_evidence(trace, predictions, *, lifecycle):
                 key = _log_identity(*game, decision, allow_zero=event == "fallback")
                 if len(key) != 3:
                     raise ValueError("missing decision number")
+                if event == "decision":
+                    if decision <= last_decision.get(game, 0):
+                        fail(key, "decision_out_of_order")
+                    else:
+                        last_decision[game] = decision
                 if event in ("fallback", "execution"):
                     if type(row["seat"]) is not int or row["seat"] not in (1, 2):
                         raise ValueError("invalid event seat")
@@ -536,7 +542,7 @@ def shadow(model, trace, predictions, policy_sha, *, legacy_v1=False, full_trace
 
 
 def audit(trace, predictions, *, legacy_v1=False, model=None, policy_sha=None):
-    """Verify provenance, projected inputs and execution before retaining any episode samples."""
+    """Audit evidence and admit samples only after checkpoint inference is reproduced."""
     if (model is None) != (policy_sha is None):
         raise ValueError("model and policy hash must be provided together")
     episodes, tables, proposals, ledger_failures = _index_evidence(trace, predictions, lifecycle=True)
@@ -617,12 +623,9 @@ def audit(trace, predictions, *, legacy_v1=False, model=None, policy_sha=None):
                 continue
             outcomes[source] += 1
             game_executions[frame["t"], source, frame["p"]] += 1
-            if source == "model":
+            if source == "model" and model is not None:
                 last_by_seat[frame["p"]] = len(transitions)
-                # Scores and timing are not training evidence without checkpoint recomputation.
                 trusted.pop("policy_ms", None)
-                if model is None:
-                    trusted.pop("logits", None)
                 transitions.append(dict(trusted, actions=frame["actions"], episode=number, reward=0,
                                         terminated=False, truncated=False))
         if len(policies) > 1:
@@ -638,11 +641,13 @@ def audit(trace, predictions, *, legacy_v1=False, model=None, policy_sha=None):
                        "status": "quarantined" if quarantined else "verified_mixed" if delegated else "verified",
                        "failures": failures, "observed_frames": sum(row["event"] == "decision" for row in rows),
                        "decision_outcomes": dict(outcomes),
+                       "structural_model_actions": 0 if quarantined else outcomes["model"],
+                       "training_eligible": not quarantined and bool(transitions),
                        "fallbacks": [{"kind": k, "reason": r, "seat": s, "count": count}
                                      for (k, r, s), count in delegated.items()],
                        "transitions": [] if quarantined else transitions})
     return {"episodes": result, "failures": global_failures, "legacy_v1_predictions": migrated,
-            "policy_recomputed": model is not None,
+            "policy_recomputed": model is not None, "checkpoint_sha256": policy_sha,
             "frames": [{"kind": k, "seat": s, "count": n} for (k, s), n in decision_counts.items()],
             "executions": [{"kind": k, "source": source, "seat": s, "count": n}
                            for (k, source, s), n in execution_counts.items()]}
@@ -660,7 +665,7 @@ def main():
     verify.add_argument("--trace", required=True, type=Path)
     verify.add_argument("--predictions", required=True, type=Path)
     verify.add_argument("--output", required=True, type=Path)
-    verify.add_argument("--checkpoint", type=Path, help="recompute scores with the declared policy")
+    verify.add_argument("--checkpoint", type=Path, help="recompute policy scores to admit training transitions")
     replay = commands.add_parser("shadow")
     replay.add_argument("--trace", required=True, type=Path)
     replay.add_argument("--predictions", required=True, type=Path)

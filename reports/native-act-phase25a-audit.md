@@ -46,3 +46,20 @@ python -B -X utf8 trainer/sim/native_arena.py shadow --trace $Trace --prediction
 - 上一负责人运行 15 的原始日志未共享，不能复算历史 5 次回退和 7 条缺回执的差异。本机诊断批次是独立证据。
 - ACT 正式候选退化、授予撤销证据、完整原生 ACT 执行和结算仍属后续范围。此次没有更改动作编码 v2、权重 v3、ArenaNet 或 ACT 执行入口。
 - 当前待独立验收。未启动阶段 2.5B、阶段 3、Issue #30 或训练。主线未合并，Issue #29 保持开放。
+
+## 独立审查后的 2.5A 收尾
+
+从 `fab6a0804daa1280e32be3e09c6887cd2a3c8ee1` 接续。本节更新上文训练样本的导出条件。
+
+- `verified` 和 `verified_mixed` 表示结构、候选投影和回执通过。无 checkpoint 时 `policy_recomputed=false`、无 `checkpoint_sha256`、所有对局 `training_eligible=false`、`transitions=[]`。执行规模仍可通过 `structural_model_actions` 读取。
+- 提供 checkpoint 后，先核对哈希并逐帧重算 logits。只有未隔离且含模型执行的对局才标为 `training_eligible=true` 并导出样本。Shadow 验证与筛选汇总均不产生准入凭证。仓库内的下游消费者 `native_curve.py` 只用结构审计计数计算筛选分母，并标明 `audit_scope=structure_only`。旧审计产物需以当前审核器和原 checkpoint 重算。
+- 同一 session 和 episode 的决策请求编号必须递增。回执和回退仍按身份关联，允许内层先回执。新增完整请求与回执成组乱序、合法嵌套、预测分数等幅改写和筛选分母的回归。
+
+| 本机保留证据 | 结构通过 / 模型动作 | 提供原 checkpoint 后准入 |
+| --- | --- | --- |
+| #28 历史 v1，显式兼容 | 44 帧 / 36 动作 | 1 局、36 样本 |
+| #28 历史 v1，严格 | 隔离，44 条缺旧预测版本字段 | 0 样本 |
+| #29 2.5A 默认原生局 | 50 帧 / 38 动作 | 1 局、38 样本 |
+| #29 v2 枚举诊断局 | 158 帧，6 次模型 ACT 选择交教师，整局隔离 | 0 样本 |
+
+上表全部证据的无 checkpoint 审计均导出 0 样本。Shadow 在兼容历史局、默认局与诊断局无失败，严格历史模式拒绝 44 帧。复用了本机原始记录与上文夹具，没有启动新原生对局。按上文命令执行聚焦 unittest 21/21 和完整发现套件 81/81，均无失败或跳过。原负责人运行 15 原始记录仍缺失。

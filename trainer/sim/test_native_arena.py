@@ -14,6 +14,7 @@ import act_map
 import arena
 from cards import Card
 from native_arena import audit, infer, project, shadow
+from native_curve import native_result
 from rules import Engine
 from state import GameState
 
@@ -103,14 +104,15 @@ class NativeArenaTests(unittest.TestCase):
 
     def test_audit_isolates_missing_duplicate_and_mismatching_execution(self):
         _, _, frame = frame_for_clock()
-        response = dict(infer(arena.ArenaNet(), frame), policy_sha256="frozen")
+        model = arena.ArenaNet()
+        response = dict(infer(model, frame), policy_sha256="frozen")
         header = {"session": "probe", "episode": 1}
         start = dict(header, event="reset")
         terminal = dict(header, event="terminal", winner="p2")
         receipt = dict(header, event="execution", decision=2, seat=1, source="model",
                        action=response["action"], index=response["index"])
         run = [start, frame, receipt, terminal]
-        trusted = audit(run, [response])["episodes"][0]
+        trusted = audit(run, [response], model=model, policy_sha="frozen")["episodes"][0]
         self.assertEqual(trusted["status"], "verified")
         self.assertEqual(trusted["transitions"][0]["reward"], -1)
         self.assertTrue(trusted["transitions"][0]["terminated"])
@@ -160,13 +162,69 @@ class NativeArenaTests(unittest.TestCase):
                 game = audit(trace, [dict(response, **{field: bad})])["episodes"][0]
                 self.assertEqual(game["status"], "quarantined")
                 self.assertEqual(game["transitions"], [])
-        transition = audit(trace, [dict(response, private_field={"hidden": 1})])["episodes"][0]["transitions"][0]
+        with_private = dict(response, private_field={"hidden": 1})
+        verified = audit(trace, [with_private], model=model, policy_sha="fixture")
+        transition = verified["episodes"][0]["transitions"][0]
         self.assertEqual(transition["state"], response["state"])
         self.assertNotIn("private_field", transition)
-        self.assertNotIn("logits", transition)
+        self.assertEqual(transition["logits"], response["logits"])
+
+    def test_audit_requires_checkpoint_recomputation_for_training_admission(self):
+        model, trace, response = self.evidence_run()
         shifted = dict(response, logits=[value + 10.0 for value in response["logits"]])
-        rejected = audit(trace, [shifted], model=model, policy_sha="fixture")["episodes"][0]
-        self.assertEqual(rejected["status"], "quarantined")
+        structure = audit(trace, [shifted])
+        accepted = audit(trace, [response], model=model, policy_sha="fixture")
+        self.assertFalse(structure["policy_recomputed"])
+        self.assertIsNone(structure["checkpoint_sha256"])
+        self.assertTrue(accepted["policy_recomputed"])
+        self.assertEqual(accepted["checkpoint_sha256"], "fixture")
+        self.assertEqual(structure["episodes"][0]["status"], "verified")
+        self.assertEqual(structure["episodes"][0]["structural_model_actions"], 1)
+        self.assertFalse(structure["episodes"][0]["training_eligible"])
+        self.assertEqual(structure["episodes"][0]["transitions"], [])
+        self.assertTrue(accepted["episodes"][0]["training_eligible"])
+        for prediction, policy_sha in ((shifted, "fixture"), (response, "another-checkpoint")):
+            rejected = audit(trace, [prediction], model=model, policy_sha=policy_sha)["episodes"][0]
+            self.assertEqual(rejected["status"], "quarantined")
+            self.assertFalse(rejected["training_eligible"])
+            self.assertEqual(rejected["transitions"], [])
+
+    def test_curve_counts_screening_episodes_without_training_admission(self):
+        _, trace, response = self.evidence_run()
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            docs = {
+                "summary.json": {"seat": 1, "p1_deck": "alpha", "p2_deck": "beta", "games_requested": 1},
+                "fingerprints.json": {"weights": "fixture", "assembly": "asm", "plugin": "plugin"},
+            }
+            for filename, content in docs.items():
+                (directory / filename).write_text(json.dumps(content), encoding="utf-8")
+            for filename, rows in (("native_policy.jsonl", trace), ("predictions.jsonl", [response])):
+                (directory / filename).write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+            screening = native_result(directory, "fixture")
+        self.assertEqual(screening["audited"], 1)
+        self.assertEqual(screening["audit_scope"], "structure_only")
+
+    def test_decision_order_rejects_reordered_pairs_and_allows_nested_receipts(self):
+        model, (start, frame, receipt, terminal), first = self.evidence_run()
+        nested = dict(frame, decision=frame["decision"] + 1)
+        second = dict(infer(model, nested), policy_sha256="fixture")
+        inner_receipt = dict(receipt, decision=nested["decision"], index=second["index"],
+                             action=second["action"])
+        predictions = [second, first]  # Prediction rows are joined by identity.
+        args = {"model": model, "policy_sha": "fixture"}
+        in_order = [start, frame, nested, inner_receipt, receipt, terminal]
+        chronological = audit(in_order, predictions, **args)["episodes"][0]
+        self.assertTrue(chronological["training_eligible"])
+        self.assertEqual([sample["identity"][2] for sample in chronological["transitions"]], [2, 3])
+        self.assertEqual(shadow(model, in_order, predictions, "fixture", full_trace=True)["failed"], [])
+        reordered = [start, nested, inner_receipt, frame, receipt, terminal]
+        bad = audit(reordered, predictions, **args)["episodes"][0]
+        self.assertIn("decision_out_of_order:2", bad["failures"])
+        self.assertFalse(bad["training_eligible"])
+        self.assertEqual(bad["transitions"], [])
+        shadow_failures = shadow(model, reordered, predictions, "fixture", full_trace=True)["failed"]
+        self.assertIn("decision_out_of_order", [failure["reason"] for failure in shadow_failures])
 
     def test_duplicate_orphan_missing_and_late_evidence_fails(self):
         model, trace, response = self.evidence_run()
