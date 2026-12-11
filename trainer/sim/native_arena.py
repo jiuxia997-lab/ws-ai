@@ -520,7 +520,7 @@ def _checked_prediction(frame, row, projected, *, legacy_v1, policy_sha=None):
 
 def _act_settlement(receipt):
     evidence = receipt.get("act_evidence") if receipt else None
-    if not isinstance(evidence, dict) or type(evidence.get("schema")) is not int or evidence["schema"] != 1:
+    if not isinstance(evidence, dict) or type(evidence.get("schema")) is not int or evidence["schema"] != 2:
         return None
     outcome = evidence.get("outcome")
     costs, targets = evidence.get("costs"), evidence.get("target_counts")
@@ -550,6 +550,49 @@ def _act_settlement(receipt):
     if outcome == "declined" and (optional is not False or len(costs) != 1):
         return None
     if outcome == "settled" and (optional is False or optional is True and len(costs) == 1):
+        return None
+    # Derive the plan from the verified ability map, never from the receipt's
+    # copies of actual and expected fields. BRD is the only admitted contract.
+    try:
+        action = receipt["action"]
+        ability = action["ability"]
+        if ability["card"]["template"] != "BRD/W139-001":
+            return None
+        block = act_map.resolve("BRD/W139-001", ability, card_instance=action["instance"])
+    except (KeyError, TypeError, AttributeError, ValueError):
+        return None
+    brd = evidence.get("brd")
+    if not isinstance(brd, dict):
+        return None
+    paid = [(cost["parts"], cost["stock_paid"], cost["rested"], cost["sent"]) for cost in costs]
+    if block == 1:
+        expected = [(["Stock"], 0, 0, 0)]
+        if outcome == "declined":
+            if paid != expected or any(targets) or moves or brd.get("placed_token") != 0:
+                return None
+        else:
+            expected.append((["Stock", "SendSelf"], 1, 0, 1))
+            selection = brd.get("placement_targets")
+            token, slot = brd.get("placed_token"), brd.get("final_slot")
+            if (optional is not True or brd.get("source_sent") is not True or paid != expected
+                    or type(token) is not int or type(slot) is not int
+                    or not isinstance(selection, list) or len(selection) > 1):
+                return None
+            if selection:
+                if type(selection[0]) is not int or token != selection[0] or token <= 0 or not 0 <= slot < 5:
+                    return None
+            elif token != 0 or slot != -1 or any(targets):
+                return None
+    elif block == 0:
+        if outcome != "settled" or optional is not None or paid != [(["Stock", "RestSelf"], 1, 1, 0)]:
+            return None
+        keys = ("brainstorm_count", "flips", "hits", "peeked", "kept", "discarded")
+        if any(type(brd.get(key)) is not int for key in keys) or brd.get("source_rested") is not True:
+            return None
+        count, flips, hits, peeked, kept, discarded = (brd[key] for key in keys)
+        if count != 4 or flips != 4 or not 0 <= hits <= 4 or (peeked, kept, discarded) != (3*hits, hits, 2*hits):
+            return None
+    else:
         return None
     return outcome
 

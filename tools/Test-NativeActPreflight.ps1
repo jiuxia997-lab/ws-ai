@@ -92,12 +92,27 @@ $settlementType.GetField('actual', $all).SetValue($run, 'fixture')
 $settlementType.GetField('effectFinished', $all).SetValue($run, $true)
 Assert-Equal ($result.Invoke($run, @())) 'evidence_missing' 'missing queue completion'
 $settlementType.GetField('queueFinished', $all).SetValue($run, $true)
+$costType.GetField('Parts').SetValue($root, [string[]]@('Stock','RestSelf'))
+$costType.GetField('Rested').SetValue($root, 1)
+$costType.GetField('ExpectedRest').SetValue($root, 1)
+$settlementType.GetField('brdOrdinal', $all).SetValue($run, 2)
+$settlementType.GetField('sourceRested', $all).SetValue($run, $true)
+$settlementType.GetField('brainstormCount', $all).SetValue($run, 4)
+$settlementType.GetField('brainstormFlips', $all).SetValue($run, 4)
+$settlementType.GetField('brainstormHits', $all).SetValue($run, 0)
+
 Assert-Equal ($result.Invoke($run, @())) 'settled' 'independent payment, effect exit and queue evidence'
 $lines.Add('PayCost fixture')
+$settlementType.GetField('brdOrdinal', $all).SetValue($run, 1)
+$costType.GetField('Parts').SetValue($root, [string[]]@('Stock'))
+foreach ($field in @('StockPaid','ExpectedStock','Rested','ExpectedRest')) {
+    $costType.GetField($field).SetValue($root, 0)
+}
 Assert-Equal ($result.Invoke($run, @())) 'evidence_missing' 'optional payment choice not observed'
 $settlementType.GetField('optionalAnswer', $all).SetValue($run, $false)
 Assert-Equal ($result.Invoke($run, @())) 'declined' 'observed refusal without nested payment'
 $settlementType.GetField('pendingIterators', $all).SetValue($run, 1)
 Assert-Equal ($result.Invoke($run, @())) 'evidence_missing' 'pending child prevents settlement'
+$costType.GetField('StockPaid').SetValue($root, 1)
 $settlementType.GetField('faulted', $all).SetValue($run, $true)
 Assert-Equal ($result.Invoke($run, @())) 'failed_after_payment' 'effect fault after observed payment'

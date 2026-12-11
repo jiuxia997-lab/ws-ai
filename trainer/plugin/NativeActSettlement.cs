@@ -3,7 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Reflection.Emit;
 using System.Security.Cryptography;
 using HarmonyLib;
 
@@ -26,6 +25,14 @@ namespace WsTrain
         private readonly List<DeckCard> localIdentities = new List<DeckCard>();
         private int slotChoices;
         private int pendingIterators;
+        private int brdOrdinal;
+        private int[] placementTargets;
+        private DeckCard placedCard;
+        private CardZone placedSlot;
+        private bool sourceSent, sourceRested;
+        private int brainstormCount = -1, brainstormHits = -1, brainstormFlips;
+        private int peeked, kept, discarded;
+        private static FieldInfo effectState, effectLine, paymentState, paymentDone;
         private bool effectStarted, effectFinished, queueStarted, queueFinished, faulted;
         private bool? optionalAnswer;
         private string actual;
@@ -117,23 +124,59 @@ namespace WsTrain
                 (line ?? "").TrimStart().StartsWith("PayCost ", StringComparison.Ordinal));
             int nested = costs.Count(item => item.Nested);
             if (hasOptionalCost && optionalAnswer == false && nested == 0)
-                return "declined";
+                return brdOrdinal == 1
+                    && ExactCost(costs[0], 0, 0, 0, "Stock") && selected.All(choice => choice.Length == 0)
+                    && placedCard == null && movedByEffect.Count == 0 ? "declined" : "evidence_missing";
             if ((hasOptionalCost && optionalAnswer != true && nested == 0)
                 || (optionalAnswer == true && nested == 0) || optionalAnswer == false)
                 return "evidence_missing";
-            return "settled";
+            return VerifiedBrdEffect() ? "settled" : "evidence_missing";
         }
+
+        private bool VerifiedBrdEffect()
+        {
+            if (brdOrdinal == 1)
+            {
+                if (optionalAnswer != true || costs.Count != 2 || !sourceSent
+                    || !ExactCost(costs[0], 0, 0, 0, "Stock")
+                    || !ExactCost(costs[1], 1, 0, 1, "Stock", "SendSelf")
+                    || placementTargets == null || placementTargets.Length > 1)
+                    return false;
+                if (placementTargets.Length == 0)
+                    return placedCard == null && selected.All(choice => choice.Length == 0);
+                return FinalPlacementSlot() >= 0 && placementTargets[0] == LocalToken(placedCard);
+            }
+            return brdOrdinal == 2 && costs.Count == 1 && ExactCost(costs[0], 1, 1, 0, "Stock", "RestSelf")
+                && sourceRested && brainstormCount == 4 && brainstormFlips == 4 && brainstormHits >= 0
+                && brainstormHits <= brainstormFlips && peeked == 3 * brainstormHits
+                && kept == brainstormHits && discarded == 2 * brainstormHits;
+        }
+
+        private static bool ExactCost(CostEvidence cost, int stock, int rest, int sent, params string[] parts) =>
+            cost.Parts != null && cost.Parts.SequenceEqual(parts)
+            && cost.StockPaid == stock && cost.Rested == rest && cost.Sent == sent;
+
+        private int FinalPlacementSlot() => placedCard == null || placedSlot == null
+            || placedCard.location != placedSlot || placedSlot.topCard != placedCard
+            ? -1 : Array.IndexOf(slots, placedSlot);
 
         internal string ActionJson => actual;
 
-        internal string Evidence(string outcome) => "{\"schema\":1,\"outcome\":" + NativeActProbe.Q(outcome)
+        internal string Evidence(string outcome) => "{\"schema\":2,\"outcome\":" + NativeActProbe.Q(outcome)
             + ",\"effect_completed\":" + Bool(effectFinished) + ",\"queue_completed\":" + Bool(queueFinished)
             + ",\"optional_answer\":" + (optionalAnswer.HasValue ? Bool(optionalAnswer.Value) : "null")
             + ",\"costs\":[" + string.Join(",", costs.Select(item => item.Json())) + "]"
             + ",\"target_counts\":[" + string.Join(",", selected.Select(choice => choice.Length)) + "]"
             + ",\"targets\":[" + string.Join(",", selected.Select(choice => "[" + string.Join(",", choice) + "]")) + "]"
             + ",\"slot_choices\":" + slotChoices + ",\"effect_moves\":" + movedByEffect.Count
-            + ",\"effect_move_tokens\":[" + string.Join(",", movedByEffect) + "]}";
+            + ",\"effect_move_tokens\":[" + string.Join(",", movedByEffect) + "]"
+            + ",\"brd\":{\"source_sent\":" + Bool(sourceSent) + ",\"source_rested\":" + Bool(sourceRested)
+            + ",\"placement_targets\":" + (placementTargets == null ? "null" : "[" + string.Join(",", placementTargets) + "]")
+            + ",\"placed_token\":" + (placedCard == null ? 0 : LocalToken(placedCard))
+            + ",\"final_slot\":" + FinalPlacementSlot()
+            + ",\"brainstorm_count\":" + brainstormCount + ",\"flips\":" + brainstormFlips
+            + ",\"hits\":" + brainstormHits + ",\"peeked\":" + peeked
+            + ",\"kept\":" + kept + ",\"discarded\":" + discarded + "}}";
 
         private int LocalToken(DeckCard card)
         {
@@ -159,7 +202,30 @@ namespace WsTrain
                     current = this;
                     segment = kind;
                     costScope = payment;
-                    try { next = routine.MoveNext(); value = next ? routine.Current : null; }
+                    try
+                    {
+                        if (kind == Segment.Effect && routine.GetType() == effectState.DeclaringType
+                            && brdOrdinal == 1 && (int)effectState.GetValue(routine) is 38 or 39)
+                        {
+                            // The frozen SearchLocationForTargets resumes here
+                            // and copies this native choice into its effect targets.
+                            placementTargets = player.selectedCards.Select(LocalToken).ToArray();
+                        }
+                        next = routine.MoveNext();
+                        value = next ? routine.Current : null;
+                        // CH-0.7 exposes state 96 only after the payment loop
+                        // commits, clears currentlyPayingCost, and starts refresh.
+                        if (next && payment != null && !payment.Committed)
+                        {
+                            try
+                            {
+                                if ((int)paymentState.GetValue(routine) == 96
+                                    && (bool)paymentDone.GetValue(routine) && !player.currentlyPayingCost)
+                                    CostCommitted();
+                            }
+                            catch { faulted = true; }
+                        }
+                    }
                     catch { faulted = true; throw; }
                     finally { current = prior; segment = priorSegment; costScope = priorPayment; }
                     if (!next)
@@ -210,6 +276,7 @@ namespace WsTrain
                 string json = observed.Json(run.decision);
                 if (json != offered.Json(run.decision)) return;
                 run.actual = json;
+                if (card.id == "BRD/W139-001") run.brdOrdinal = ordinal;
                 __result = run.Wrap(__result, Segment.Use);
             }
             catch { run.faulted = true; }
@@ -245,6 +312,9 @@ namespace WsTrain
                 proof.Rested = run.player.cardsRestedToPayTheCost.Count;
                 proof.Sent = run.player.cardsSentToPayTheCost.Count;
                 proof.Committed = true;
+                var source = run.decision.Action.Card;
+                if (proof.Nested) run.sourceSent = source.location == run.player.waitingRoom;
+                else run.sourceRested = source.battlePosition == CardPosition.Rest;
             }
             catch { run.faulted = true; }
         }
@@ -265,17 +335,18 @@ namespace WsTrain
                 return;
             }
             run.effectStarted = true;
-            __result = run.Wrap(__result, Segment.Effect);
+            var interpreter = __result;
+            __result = run.Wrap(interpreter, Segment.Effect, () => run.effectFinished =
+                (int)effectLine.GetValue(interpreter) >= effect.lines.Count());
         }
 
-        private static void EffectFinished()
+        internal static bool ObserveBrdPaymentAnswer(DeckCard card, CardEffect effect,
+                                                     AIChoiceSettings settings, bool answer)
         {
-            if (current != null && segment == Segment.Effect) current.effectFinished = true;
-        }
-
-        private static bool AnsweredOptionalCost(bool answer)
-        {
-            if (current == null || segment != Segment.Effect) return answer;
+            if (current == null || segment != Segment.Effect || current.brdOrdinal != 1
+                || !ReferenceEquals(card, current.decision.Action.Card)
+                || !ReferenceEquals(effect, current.decision.Action.Effect)
+                || settings == null || (int)settings.context != 34) return answer;
             if (current.decision.FixtureAct && current.decision.Action.Ability == 1)
             {
                 if (Plugin.FixtureBrdAnswer.Value == "accept") answer = true;
@@ -338,7 +409,19 @@ namespace WsTrain
                 if (card.location != origin && card.location == destination)
                 {
                     if (payment != null) payment.Moves++;
-                    else run.movedByEffect.Add(run.LocalToken(card));
+                    else
+                    {
+                        run.movedByEffect.Add(run.LocalToken(card));
+                        if (origin == run.player.deck && destination == run.player.flippedCards)
+                            run.brainstormFlips++;
+                        if (origin == run.player.deck && destination.ToString().StartsWith("FaceDownCheckedCards"))
+                            run.peeked++;
+                        if (origin != null && origin.ToString().StartsWith("FaceDownCheckedCards"))
+                        {
+                            if (destination == run.player.hand) run.kept++;
+                            if (destination == run.player.waitingRoom) run.discarded++;
+                        }
+                    }
                 }
             });
         }
@@ -349,40 +432,37 @@ namespace WsTrain
             if (run == null || segment != Segment.Effect || card == null || slot == null) return;
             // Preserve the effect scope so the real placement's child MoveCard
             // can link the moved item to an opaque target-selection token.
-            __result = run.Wrap(__result, Segment.Effect);
+            __result = run.Wrap(__result, Segment.Effect, () =>
+            {
+                if (card.location == slot && slot.topCard == card)
+                {
+                    run.placedCard = card;
+                    run.placedSlot = slot;
+                }
+            });
         }
 
-        // Pins are derived from the frozen CH-0.7 MoveNext bodies. They correspond
-        // to the cost loop's commit, the actual AI optional-cost answer, and the
-        // effect interpreter's normal exit after its cleanup (not early returns).
-        private static IEnumerable<CodeInstruction> CostMarkers(IEnumerable<CodeInstruction> original) =>
-            Insert(original.ToList(), 5728, OpCodes.Ldloc_2, "CostCommitted");
-
-        private static IEnumerable<CodeInstruction> EffectMarkers(IEnumerable<CodeInstruction> original)
+        private static void Brainstorm(Player __instance, int __0, ref IEnumerator __result)
         {
-            var instructions = original.ToList();
-            Insert(instructions, 21942, OpCodes.Ldc_I4_0, "EffectFinished");
-            return Insert(instructions, 5891, OpCodes.Stfld, "AnsweredOptionalCost");
+            var run = current;
+            if (run == null || segment != Segment.Effect || !ReferenceEquals(run.player, __instance)) return;
+            if (run.brainstormCount >= 0) run.faulted = true;
+            run.brainstormCount = __0;
+            __result = run.Wrap(__result, Segment.Effect, () => run.brainstormHits = __instance.brainstormedClimaxes);
         }
 
-        private static List<CodeInstruction> Insert(List<CodeInstruction> code, int index, OpCode expected,
-                                                    string hook)
+        internal static bool ChooseBrdFixtureTarget(DeckCard effectOwner, List<DeckCard> options, Player chooser)
         {
-            var anchor = code[index];
-            if (anchor.opcode != expected) throw new InvalidOperationException("Frozen ACT instruction mismatch");
-            var call = new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(NativeActSettlement), hook));
-            var first = call;
-            // Unity's Harmony exposes labels from its Mono mscorlib. Use the
-            // common IList surface so the netstandard build need not bind Label.
-            var labelField = typeof(CodeInstruction).GetField("labels");
-            var labels = (IList)labelField.GetValue(anchor);
-            var targetLabels = (IList)labelField.GetValue(first);
-            foreach (object label in labels) targetLabels.Add(label);
-            labels.Clear();
-            // Do not relocate exception scope boundaries without verifying the pin.
-            if (anchor.blocks.Count != 0) throw new InvalidOperationException("Unexpected ACT exception boundary");
-            code.Insert(index, first);
-            return code;
+            var run = current;
+            if (run == null || !run.effectStarted || run.effectFinished || run.brdOrdinal != 1
+                || !run.decision.FixtureAct || Plugin.FixtureBrdAnswer.Value != "accept"
+                || !ReferenceEquals(run.player, chooser) || !ReferenceEquals(run.decision.Action.Card, effectOwner))
+                return false;
+            var target = options.FirstOrDefault(card => card.id == "BRD/W139-054");
+            if (target == null) return false;
+            chooser.ClearSelectedCards();
+            chooser.selectedCards.Add(target);
+            return true;
         }
 
         private static MethodInfo Iterator(Type owner, string nested, string sha)
@@ -415,8 +495,12 @@ namespace WsTrain
                     "A00FF97BB6E98DE167C44F162EED0C42D0B89DB0590269B2E64A44F480A838AE");
                 var effect = Iterator(typeof(DeckCard), "<DoEffect>d__170",
                     "5EBBDD953D084109A8EC578F1332C0710F282567E1F2A0F2C06A79CAFFBDCFE1");
-                harmony.Patch(cost, transpiler: Hook("CostMarkers"));
-                harmony.Patch(effect, transpiler: Hook("EffectMarkers"));
+                effectState = AccessTools.Field(effect.DeclaringType, "<>1__state");
+                effectLine = AccessTools.Field(effect.DeclaringType, "<lineNum>5__26");
+                if (effectState == null || effectLine == null) throw new MissingFieldException("DoEffect state");
+                paymentState = AccessTools.Field(cost.DeclaringType, "<>1__state");
+                paymentDone = AccessTools.Field(cost.DeclaringType, "<done>5__2");
+                if (paymentState == null || paymentDone == null) throw new MissingFieldException("PayCost state");
                 Observe(typeof(Player), "UseAct", "Use");
                 Observe(typeof(Player), "PayCost", "Pay");
                 Observe(typeof(DeckCard), "DoEffect", "Effect");
@@ -427,6 +511,7 @@ namespace WsTrain
                 Observe(typeof(Player), "ChooseSlot", "SelectedSlot");
                 Observe(typeof(CardZone), "MoveCard", "Moved");
                 Observe(typeof(Player), "PlaceCardOnStage", "Placed");
+                Observe(typeof(Player), "Brainstorm", "Brainstorm");
                 ready = true;
                 Plugin.Log("ACT_SETTLEMENT_READY");
             }

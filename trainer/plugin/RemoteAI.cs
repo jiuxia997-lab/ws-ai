@@ -945,6 +945,7 @@ namespace WsTrain
 
         public override void ChooseEffectTargets(List<DeckCard> options, AIChoiceSettings settings, bool optional, int amount, DeckCard effectOwner)
         {
+            if (NativeActSettlement.ChooseBrdFixtureTarget(effectOwner, options, player)) return;
             var snapshot = new List<DeckCard>(options);
             bool teach = Teach();
             if (!teach && !Plugin.IsModelType("target"))
@@ -1018,10 +1019,13 @@ namespace WsTrain
         public override bool ShouldUseAutoEffect(DeckCard card, CardEffect effect, AIChoiceSettings choiceSettings, DeckCard otherCard = null)
         {
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("use_effect")) return base.ShouldUseAutoEffect(card, effect, choiceSettings, otherCard);
+            if (!teach && !Plugin.IsModelType("use_effect"))
+                return NativeActSettlement.ObserveBrdPaymentAnswer(card, effect, choiceSettings,
+                    base.ShouldUseAutoEffect(card, effect, choiceSettings, otherCard));
             bool teacher = teach && base.ShouldUseAutoEffect(card, effect, choiceSettings, otherCard);
             var r = AskEffectRemote("use_effect", card, effect, otherCard, teacher ? 1 : 0);
-            return r == null ? base.ShouldUseAutoEffect(card, effect, choiceSettings, otherCard) : r.Value != 0;
+            bool answer = r == null ? base.ShouldUseAutoEffect(card, effect, choiceSettings, otherCard) : r.Value != 0;
+            return NativeActSettlement.ObserveBrdPaymentAnswer(card, effect, choiceSettings, answer);
         }
 
         public override bool ShouldUseEncore(DeckCard card, CardEffect effect)
