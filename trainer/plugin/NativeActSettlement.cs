@@ -29,6 +29,7 @@ namespace WsTrain
         private int[] placementTargets;
         private DeckCard placedCard;
         private CardZone placedSlot;
+        private bool movedFromWaitingRoom;
         private bool sourceSent, sourceRested;
         private int brainstormCount = -1, brainstormHits = -1, brainstormFlips;
         private int peeked, kept, discarded;
@@ -144,7 +145,7 @@ namespace WsTrain
                     return false;
                 if (placementTargets.Length == 0)
                     return placedCard == null && selected.All(choice => choice.Length == 0);
-                return FinalPlacementSlot() >= 0 && placementTargets[0] == LocalToken(placedCard);
+                return movedFromWaitingRoom && FinalPlacementSlot() >= 0 && placementTargets[0] == LocalToken(placedCard);
             }
             return brdOrdinal == 2 && costs.Count == 1 && ExactCost(costs[0], 1, 1, 0, "Stock", "RestSelf")
                 && sourceRested && brainstormCount == 4 && brainstormFlips == 4 && brainstormHits >= 0
@@ -173,6 +174,8 @@ namespace WsTrain
             + ",\"brd\":{\"source_sent\":" + Bool(sourceSent) + ",\"source_rested\":" + Bool(sourceRested)
             + ",\"placement_targets\":" + (placementTargets == null ? "null" : "[" + string.Join(",", placementTargets) + "]")
             + ",\"placed_token\":" + (placedCard == null ? 0 : LocalToken(placedCard))
+            + ",\"moved_from_waiting_room\":" + Bool(movedFromWaitingRoom)
+            + ",\"entered_slot\":" + (placedSlot == null ? -1 : Array.IndexOf(slots, placedSlot))
             + ",\"final_slot\":" + FinalPlacementSlot()
             + ",\"brainstorm_count\":" + brainstormCount + ",\"flips\":" + brainstormFlips
             + ",\"hits\":" + brainstormHits + ",\"peeked\":" + peeked
@@ -430,12 +433,14 @@ namespace WsTrain
         {
             var run = current;
             if (run == null || segment != Segment.Effect || card == null || slot == null) return;
-            // Preserve the effect scope so the real placement's child MoveCard
-            // can link the moved item to an opaque target-selection token.
+            // Capture the native placement's source, observed entry, and the
+            // final slot after queued effects as three distinct observations.
+            bool fromWaitingRoom = card.location == run.player.waitingRoom;
             __result = run.Wrap(__result, Segment.Effect, () =>
             {
                 if (card.location == slot && slot.topCard == card)
                 {
+                    run.movedFromWaitingRoom = fromWaitingRoom;
                     run.placedCard = card;
                     run.placedSlot = slot;
                 }

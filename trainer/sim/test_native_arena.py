@@ -370,10 +370,12 @@ class NativeArenaTests(unittest.TestCase):
                  "optional_answer": True, "target_counts": [1], "targets": [[2]], "slot_choices": 1,
                  "effect_moves": 1, "effect_move_tokens": [2],
                  "costs": [cost("activation", ["Stock"], 0, 0), cost("effect", ["Stock", "SendSelf"], 1, 1)],
-                 "brd": {"source_sent": True, "placement_targets": [2], "placed_token": 2, "final_slot": 1}}
+                 "brd": {"source_sent": True, "placement_targets": [2], "placed_token": 2,
+                         "moved_from_waiting_room": True, "entered_slot": 1, "final_slot": 1}}
         receipt = {"action": {"ability": ability, "instance": 77}, "act_evidence": proof}
         self.assertEqual(_act_settlement(receipt), "settled")
-        for changed in ({"placed_token": 0, "final_slot": -1}, {"placed_token": 3}, {"placement_targets": None}):
+        for changed in ({"placed_token": 0, "final_slot": -1}, {"placed_token": 3}, {"placement_targets": None},
+                        {"moved_from_waiting_room": False}, {"entered_slot": 0}):
             bad = dict(proof, brd=dict(proof["brd"], **changed))
             self.assertIsNone(_act_settlement(dict(receipt, act_evidence=bad)))
         empty = dict(proof, target_counts=[], targets=[], effect_moves=0, effect_move_tokens=[],

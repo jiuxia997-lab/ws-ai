@@ -579,7 +579,10 @@ def _act_settlement(receipt):
                     or not isinstance(selection, list) or len(selection) > 1):
                 return None
             if selection:
-                if type(selection[0]) is not int or token != selection[0] or token <= 0 or not 0 <= slot < 5:
+                entered = brd.get("entered_slot")
+                if (type(selection[0]) is not int or token != selection[0] or token <= 0
+                        or not 0 <= slot < 5 or type(entered) is not int or entered != slot
+                        or brd.get("moved_from_waiting_room") is not True):
                     return None
             elif token != 0 or slot != -1 or any(targets):
                 return None
