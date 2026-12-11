@@ -31,6 +31,8 @@ namespace WsTrain
         public static ConfigEntry<bool> ActExecuteExperiment;
         public static ConfigEntry<int> FixtureBrdAct;
         public static ConfigEntry<string> FixtureBrdAnswer;
+        public static ConfigEntry<bool> FixtureActFault;
+        public static ConfigEntry<string> FixtureRecoveryCard;
 
         internal static bool ExperimentalActEnabled =>
             NativeProtocol != null && NativeProtocol.Value
@@ -84,6 +86,10 @@ namespace WsTrain
                 "Prepare an actual BRD stage state once for an isolated directed fixture.");
             FixtureBrdAnswer = Config.Bind("General", "FixtureBrdAnswer", "native",
                 "Optional BRD cost response for a directed fixture only.");
+            FixtureActFault = Config.Bind("General", "FixtureActFault", false,
+                "Inject an observation fault after a real partial payment in a directed BRD fixture.");
+            FixtureRecoveryCard = Config.Bind("General", "FixtureRecoveryCard", "",
+                "Prepare a recovery ACT in a directed native experiment.");
             FastRender = Config.Bind("General", "FastRender", true, "Unlock framerate + disable vsync/audio");
             DisableRender = Config.Bind("General", "DisableRender", false, "Disable cameras and canvases in Duel (experimental)");
             UseTeacher = Config.Bind("General", "UseTeacher", true, "Ask the stock AIVersion6 for its choice and include it as the teacher action");

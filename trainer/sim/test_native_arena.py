@@ -384,6 +384,35 @@ class NativeArenaTests(unittest.TestCase):
         refusal = dict(empty, outcome="declined", optional_answer=False, costs=proof["costs"][:1])
         self.assertEqual(_act_settlement(dict(receipt, act_evidence=refusal)), "declined")
 
+    def test_recovery_receipt_binds_cost_choice_move_and_final_location(self):
+        from native_arena import _act_settlement
+        ability = ability_for_brd()
+        card_id = "STS/W140-024"
+        semantic = next(key for card, key in act_map.ENTRIES if card == card_id)
+        ability["card"]["template"] = card_id
+        ability["semantic"].update(dict(zip(
+            ("cost", "text_sha256", "lines_sha256", "requirement_sha256", "activation_limit"),
+            semantic[1:6], strict=True)))
+        cost = {"scope": "activation", "parts": ["Stock", "SendSelf"], "stock_paid": 0, "expected_stock": 0,
+                "rested": 0, "expected_rested": 0, "sent": 1, "expected_sent": 1,
+                "moves": 1, "engine_committed": True, "verified": True}
+        recovery = {"source_in_memory": True, "prompts": 1, "choices": [3],
+                    "moved_to_hand": [3], "final_in_hand": [3]}
+        proof = {"schema": 2, "outcome": "settled", "effect_completed": True, "queue_completed": True,
+                 "optional_answer": None, "target_counts": [1], "targets": [[3]], "slot_choices": 0,
+                 "effect_moves": 1, "effect_move_tokens": [3], "costs": [cost], "brd": {},
+                 "recovery": recovery}
+        receipt = {"action": {"ability": ability, "instance": 77}, "act_evidence": proof}
+        self.assertEqual(_act_settlement(receipt), "settled")
+        for change in ({"choices": [4]}, {"final_in_hand": []}, {"moved_to_hand": []},
+                       {"source_in_memory": False}, {"prompts": True}):
+            self.assertIsNone(_act_settlement(dict(receipt, act_evidence=dict(
+                proof, recovery=dict(recovery, **change)))))
+        false_cost = dict(cost, sent=0, expected_sent=0)
+        self.assertIsNone(_act_settlement(dict(receipt, act_evidence=dict(proof, costs=[false_cost]))))
+        self.assertIsNone(_act_settlement(dict(receipt, act_evidence=dict(
+            proof, fault_injected="after_stock_before_remaining_cost"))))
+
     def test_fixture_pick_is_not_a_model_prediction(self):
         model, trace, row = self.evidence_run()
         evidence = audit(trace, [dict(row, fixture_index=row["index"])],

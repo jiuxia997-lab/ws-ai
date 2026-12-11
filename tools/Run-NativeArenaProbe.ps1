@@ -20,7 +20,9 @@ param(
     [switch]$ActEnumerate,
     [switch]$ActExecuteExperiment,
     [ValidateRange(0,2)][int]$FixtureBrdAct = 0,
-    [ValidateSet('native','accept','decline')][string]$FixtureBrdAnswer = 'native'
+    [ValidateSet('native','accept','decline')][string]$FixtureBrdAnswer = 'native',
+    [switch]$FixtureActFault,
+    [ValidateSet('STS/W140-008','STS/W140-024')][string]$FixtureRecoveryCard
 )
 $ErrorActionPreference = 'Stop'
 if ($ActExecuteExperiment -and (!$ActEnumerate -or $Seat -eq 0)) {
@@ -31,6 +33,12 @@ if ($FixtureBrdAct -and (!$ActExecuteExperiment -or $Deck1 -ne 'bd2' -or $Seat -
 }
 if ($FixtureBrdAnswer -ne 'native' -and $FixtureBrdAct -ne 1) {
     throw 'A scripted cost choice requires the experimental BRD ordinal 1 fixture.'
+}
+if ($FixtureActFault -and ($FixtureBrdAct -ne 1 -or $FixtureBrdAnswer -ne 'accept')) {
+    throw 'FixtureActFault requires the directed BRD ordinal 1 accepting fixture.'
+}
+if ($FixtureRecoveryCard -and (!$ActExecuteExperiment -or $Deck1 -notin @('xingta','xingta_actprobe','act_grant_probe') -or $Seat -ne 1 -or $FixtureBrdAct)) {
+    throw 'FixtureRecoveryCard requires an experimental xingta model on seat 1.'
 }
 $repo = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'NativeProbePaths.ps1')
@@ -106,6 +114,8 @@ ActEnumerate = $($ActEnumerate.IsPresent.ToString().ToLower())
 ActExecuteExperiment = $($ActExecuteExperiment.IsPresent.ToString().ToLower())
 FixtureBrdAct = $FixtureBrdAct
 FixtureBrdAnswer = $FixtureBrdAnswer
+FixtureRecoveryCard = $FixtureRecoveryCard
+FixtureActFault = $($FixtureActFault.IsPresent.ToString().ToLower())
 FastRender = false
 DisableRender = false
 UseTeacher = true
@@ -132,6 +142,7 @@ NetworkPort = $NetworkPort
         $serverArgs = @('-B','-X','utf8',(QuotePath $adapter),'serve','--checkpoint',(QuotePath $Checkpoint),
             '--port',$Port,'--output',(QuotePath (Join-Path $out 'predictions.jsonl')))
         if ($FixtureBrdAct) { $serverArgs += @('--fixture-brd-act', $FixtureBrdAct) }
+        if ($FixtureRecoveryCard) { $serverArgs += @('--fixture-recovery-card', $FixtureRecoveryCard) }
         $server = Start-Process -FilePath $Python -ArgumentList $serverArgs -WorkingDirectory $out -WindowStyle Hidden -PassThru -RedirectStandardOutput $serverOut -RedirectStandardError (Join-Path $out 'server.err')
         $ready = [Diagnostics.Stopwatch]::StartNew()
         while (!(Select-String -Quiet -LiteralPath $serverOut -Pattern '^READY ')) {

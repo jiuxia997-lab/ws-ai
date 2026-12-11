@@ -945,7 +945,20 @@ namespace WsTrain
 
         public override void ChooseEffectTargets(List<DeckCard> options, AIChoiceSettings settings, bool optional, int amount, DeckCard effectOwner)
         {
-            if (NativeActSettlement.ChooseBrdFixtureTarget(effectOwner, options, player)) return;
+            try
+            {
+                if (NativeActSettlement.ChooseBrdFixtureTarget(effectOwner, options, player)) return;
+                ChooseEffectTargetsCore(options, settings, optional, amount, effectOwner);
+            }
+            finally
+            {
+                NativeActSettlement.ObserveRecoveryChoice(effectOwner, options, player, amount);
+            }
+        }
+
+        private void ChooseEffectTargetsCore(List<DeckCard> options, AIChoiceSettings settings, bool optional,
+                                             int amount, DeckCard effectOwner)
+        {
             var snapshot = new List<DeckCard>(options);
             bool teach = Teach();
             if (!teach && !Plugin.IsModelType("target"))

@@ -198,8 +198,9 @@ namespace WsTrain
             decision.Action = actions[index];
             decision.ActOffer = actOffers?[index];
             decision.FixtureAct = preparedBrdFixture == decision.Episode && decision.Action.Kind == "use_act"
-                && decision.Action.Card.id == "BRD/W139-001" && decision.Action.Ability == Plugin.FixtureBrdAct.Value
-                && !brdFixtureUsed;
+                && !brdFixtureUsed
+                && ((decision.Action.Card.id == "BRD/W139-001" && decision.Action.Ability == Plugin.FixtureBrdAct.Value)
+                    || decision.Action.Card.id == Plugin.FixtureRecoveryCard.Value);
             if (decision.FixtureAct) brdFixtureUsed = true;
             decision.Source = actions.Count == 1 ? "forced" : "model";
             return decision;
@@ -333,8 +334,12 @@ namespace WsTrain
 
         private IEnumerator SemanticMain()
         {
-            if (Plugin.ExperimentalActEnabled && Plugin.FixtureBrdAct.Value != 0 && Seat == 1)
-                yield return StartCoroutine(PrepareBrdFixture());
+            if (Plugin.ExperimentalActEnabled && Seat == 1)
+            {
+                if (Plugin.FixtureBrdAct.Value != 0) yield return StartCoroutine(PrepareBrdFixture());
+                else if (!string.IsNullOrEmpty(Plugin.FixtureRecoveryCard.Value))
+                    yield return StartCoroutine(PrepareRecoveryFixture());
+            }
             for (int step = 0; step < 60 && !player.game.gameEnded; step++)
             {
                 var actions = MainActions();

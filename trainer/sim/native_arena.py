@@ -187,7 +187,7 @@ def infer(model, frame):
             "action": frame["actions"][index]}
 
 
-def serve(checkpoint, port, output, *, fixture_brd_act=None):
+def serve(checkpoint, port, output, *, fixture_brd_act=None, fixture_recovery_card=None):
     torch.set_num_threads(1)
     model = load_policy(checkpoint)
     policy = sha256(checkpoint.read_bytes()).hexdigest()
@@ -220,11 +220,12 @@ def serve(checkpoint, port, output, *, fixture_brd_act=None):
                         result = infer(model, frame)
                         index = result["index"]
                         game = tuple(result["identity"][:2])
-                        if fixture_brd_act is not None and game not in fixture_games:
+                        if (fixture_brd_act is not None or fixture_recovery_card is not None) and game not in fixture_games:
                             fixture_index = next((i for i, item in enumerate(frame["actions"])
                                                   if item["kind"] == "use_act"
-                                                  and item["ability"]["card"]["template"] == "BRD/W139-001"
-                                                  and item["ability"]["ordinal"] == fixture_brd_act), None)
+                                                  and (item["ability"]["card"]["template"] == fixture_recovery_card
+                                                       or (item["ability"]["card"]["template"] == "BRD/W139-001"
+                                                           and item["ability"]["ordinal"] == fixture_brd_act))), None)
                             if fixture_index is not None:
                                 index = fixture_index
                                 result["fixture_index"] = index
@@ -522,6 +523,8 @@ def _act_settlement(receipt):
     evidence = receipt.get("act_evidence") if receipt else None
     if not isinstance(evidence, dict) or type(evidence.get("schema")) is not int or evidence["schema"] != 2:
         return None
+    if "fault_injected" in evidence:
+        return None
     outcome = evidence.get("outcome")
     costs, targets = evidence.get("costs"), evidence.get("target_counts")
     optional = evidence.get("optional_answer")
@@ -552,19 +555,41 @@ def _act_settlement(receipt):
     if outcome == "settled" and (optional is False or optional is True and len(costs) == 1):
         return None
     # Derive the plan from the verified ability map, never from the receipt's
-    # copies of actual and expected fields. BRD is the only admitted contract.
+    # copies of actual and expected fields.
     try:
         action = receipt["action"]
         ability = action["ability"]
-        if ability["card"]["template"] != "BRD/W139-001":
-            return None
-        block = act_map.resolve("BRD/W139-001", ability, card_instance=action["instance"])
+        card_id = ability["card"]["template"]
+        block = act_map.resolve(card_id, ability, card_instance=action["instance"])
     except (KeyError, TypeError, AttributeError, ValueError):
         return None
     brd = evidence.get("brd")
     if not isinstance(brd, dict):
         return None
     paid = [(cost["parts"], cost["stock_paid"], cost["rested"], cost["sent"]) for cost in costs]
+    if card_id in ("STS/W140-008", "STS/W140-024"):
+        contract = evidence.get("recovery")
+        if not isinstance(contract, dict) or outcome != "settled" or optional is not None:
+            return None
+        choices = contract.get("choices")
+        prompts = contract.get("prompts")
+        if (type(prompts) is not int or prompts < 0 or not isinstance(choices, list)
+                or len(choices) > prompts or any(type(token) is not int or token <= 0 for token in choices)
+                or not _same_wire_value(choices, contract.get("moved_to_hand"))
+                or not _same_wire_value(choices, contract.get("final_in_hand")) or any(token not in moves for token in choices)):
+            return None
+        if card_id == "STS/W140-024":
+            if block != 0 or paid != [(["Stock", "SendSelf"], 0, 0, 1)] or prompts != 1 or contract.get("source_in_memory") is not True:
+                return None
+        else:
+            hits = brd.get("hits")
+            if (block != 2 or paid != [(["Stock", "RestSelf"], 1, 1, 0)] or brd.get("source_rested") is not True
+                    or type(hits) is not int or not 0 <= hits <= 4 or prompts != hits
+                    or not _same_wire_value(brd.get("brainstorm_count"), 4) or not _same_wire_value(brd.get("flips"), 4)):
+                return None
+        return outcome
+    if card_id != "BRD/W139-001":
+        return None
     if block == 1:
         expected = [(["Stock"], 0, 0, 0)]
         if outcome == "declined":
@@ -807,6 +832,7 @@ def main():
     server.add_argument("--output", required=True, type=Path)
     server.add_argument("--fixture-brd-act", type=int, choices=(1, 2),
                         help="isolated native fixture: choose this BRD ordinal once per game")
+    server.add_argument("--fixture-recovery-card", choices=("STS/W140-008", "STS/W140-024"))
     verify = commands.add_parser("audit")
     verify.add_argument("--trace", required=True, type=Path)
     verify.add_argument("--predictions", required=True, type=Path)
@@ -822,7 +848,8 @@ def main():
                              help="accept historical v1 predictions missing both version fields")
     args = parser.parse_args()
     if args.command == "serve":
-        serve(args.checkpoint, args.port, args.output, fixture_brd_act=args.fixture_brd_act)
+        serve(args.checkpoint, args.port, args.output, fixture_brd_act=args.fixture_brd_act,
+              fixture_recovery_card=args.fixture_recovery_card)
         return 0
 
     try:
