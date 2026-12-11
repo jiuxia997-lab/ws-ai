@@ -3,8 +3,6 @@
 from collections import Counter
 from copy import deepcopy
 from hashlib import sha256
-import os
-from pathlib import Path
 import unittest
 
 import act_map
@@ -16,7 +14,7 @@ from rules import Engine
 from state import GameState, Pos
 
 
-GAME_ROOT = Path(os.environ.get("WS_GAME_ROOT", DEFAULT_GAME_ROOT))
+GAME_ROOT = DEFAULT_GAME_ROOT
 
 
 def ability_from_entry(card_id, key, instance=1):

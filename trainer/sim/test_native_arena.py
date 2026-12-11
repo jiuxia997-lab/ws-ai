@@ -363,13 +363,54 @@ class NativeArenaTests(unittest.TestCase):
 
     def test_v2_candidate_permutation_preserves_act_identity(self):
         frame = frame_for_act()
-        frame["actions"] = frame["actions"][::-1]
-        frame["cards"] = frame["cards"][::-1]
-        frame["cards"][1]["i"] = 1
-        _, _, actions = project(frame)
-        use_act = next(action for action in actions if action.kind == "use_act")
-        self.assertEqual(use_act.ability_index, 0)
-        self.assertEqual(use_act.ability_ref["card"]["instance"], 77)
+        first = frame["actions"][0]
+        second = deepcopy(first)
+        second["ability"].update(id="nact:probe:1:2:77:1", ordinal=1, effect_number=1)
+        semantic = next(key for (card, key), entry in act_map.ENTRIES.items()
+                        if card == "BRD/W139-001" and entry["block_index"] == 1)
+        second["ability"]["semantic"].update(dict(zip(
+            ("cost", "text_sha256", "lines_sha256", "requirement_sha256", "activation_limit"),
+            semantic[1:6], strict=True)))
+        other = deepcopy(first)
+        other.update(instance=78, slot=1, source="mid")
+        other["ability"].update(id="nact:probe:1:2:78:2", slot="mid")
+        other["ability"]["card"]["instance"] = 78
+        frame["actions"][1:1] = [second, other]
+        frame["cards"][1:1] = [dict(frame["cards"][0], i=i) for i in (1, 2)]
+        state, vectors, actions = project(frame)
+        self.assertEqual([(row.instance, row.ability_index) for row in actions[:3]], [(77, 0), (77, 1), (78, 0)])
+        self.assertEqual((vectors[0] != vectors[1]).nonzero().flatten().tolist(), [arena.ACTION_DIM - 3])
+        self.assertFalse(torch.equal(vectors[0], vectors[2]))
+
+        order = [2, 0, 3, 1]
+        cards = [dict(frame["cards"][j], i=i) if frame["cards"][j] else None
+                 for i, j in enumerate(order)]
+        reordered = dict(frame, actions=[frame["actions"][j] for j in order], cards=cards)
+        new_state, new_vectors, new_actions = project(reordered)
+        torch.testing.assert_close(new_state, state, rtol=0, atol=0)
+        torch.testing.assert_close(new_vectors, vectors[order], rtol=0, atol=0)
+        self.assertEqual([a.semantic_key for a in new_actions], [actions[j].semantic_key for j in order])
+
+    def test_nested_diagnostics_cannot_change_policy_or_admission(self):
+        model, trace, prediction = self.evidence_run()
+        secret = "local-diagnostic-marker"
+        frame = dict(trace[1], act_probe={"deck_order": [secret]}, oracle={"hand": [secret]})
+        nested = dict(frame, decision=3)
+        second = dict(infer(model, nested), policy_sha256="fixture")
+        receipt = dict(trace[2], decision=3, action=second["action"], index=second["index"])
+        events = [trace[0], trace[1], nested, receipt, trace[2], trace[3]]
+        diagnostic = [{"event": kind, "episode": None, "action": secret}
+                      for kind in ("act_probe", "act_apply", "act_move")]
+        instrumented = [trace[0], frame, diagnostic[0], nested, diagnostic[1],
+                        receipt, diagnostic[2], trace[2], trace[3]]
+        self.assertEqual(infer(model, frame), infer(model, trace[1]))
+        predictions = [prediction, second]
+        kwargs = {"model": model, "policy_sha": "fixture"}
+        observed = audit(instrumented, predictions, **kwargs)
+        self.assertEqual(observed, audit(events, predictions, **kwargs))
+        self.assertTrue(observed["episodes"][0]["training_eligible"])
+        self.assertNotIn(secret, json.dumps(observed))
+        self.assertEqual(shadow(model, instrumented, predictions, "fixture", full_trace=True)["failed"], [])
 
 
 if __name__ == "__main__":

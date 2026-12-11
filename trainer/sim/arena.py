@@ -25,6 +25,8 @@ from torch.nn import functional as F
 SIM = Path(__file__).resolve().parent
 sys.path.insert(0, str(SIM.parent / "python"))
 
+import act_map
+import python_acts
 import cards
 import encode
 import features
@@ -53,7 +55,7 @@ CH07_DECKS = SIM.parents[1] / "decks" / "ch07"
 FORMAT_VERSION = 1
 CARD_ID_FORMAT_VERSION = 2
 SEMANTIC_FORMAT_VERSION = 3
-ENGINE_FILES = ("arena.py", "cards.py", "effects.py", "encode.py", "players.py", "python_acts.py", "rules.py",
+ENGINE_FILES = ("act_map.py", "arena.py", "cards.py", "effects.py", "encode.py", "players.py", "python_acts.py", "rules.py",
                 "selfplay.py", "state.py", "../python/features.py")
 
 
@@ -618,7 +620,7 @@ def deck_fingerprint(db, deck):
     return sha256(repr((deck, legacy_definitions)).encode("utf-8")).hexdigest()
 
 
-EFFECT_SIGNATURE_VERSION = 1
+EFFECT_SIGNATURE_VERSION = 2
 
 
 def effect_fingerprint(db, decks):
@@ -626,6 +628,7 @@ def effect_fingerprint(db, decks):
     def block_data(block):
         return {"label": block.label, "arg": block.arg, "body": block.body,
                 "granted": block.granted, "uses_per_turn": block.uses_per_turn, "alarm": block.alarm,
+                "activation_requirement": block.activation_requirement,
                 "grants": [(index, [block_data(child) for child in children])
                            for index, children in sorted(block.grants.items())]}
 
@@ -633,7 +636,11 @@ def effect_fingerprint(db, decks):
     for cid in sorted({cid for deck in decks.values() for cid in deck}):
         card = db.get(cid)
         definitions.append(dict(vars(card), blocks=[block_data(block) for block in card.blocks]))
-    data = {"version": EFFECT_SIGNATURE_VERSION, "decks": decks, "cards": definitions}
+    data = {"version": EFFECT_SIGNATURE_VERSION, "decks": decks, "cards": definitions,
+            "python_act_fingerprints": python_acts.FINGERPRINTS,
+            "native_act_map_sha256": act_map.describe()["sha256"],
+            "native_python_bindings": [(cid, key, entry["block_index"], entry["python_sha256"])
+                                       for (cid, key), entry in sorted(act_map.ENTRIES.items())]}
     return sha256(json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -644,7 +651,7 @@ def effect_signature_matches(checkpoint, signature):
 
 
 def engine_fingerprint():
-    checksums = [(name, sha256((SIM / name).read_bytes()).hexdigest()) for name in ENGINE_FILES]
+    checksums = [(name, sha256((SIM / name).read_text(encoding="utf-8").encode("utf-8")).hexdigest()) for name in ENGINE_FILES]
     return sha256(repr(checksums).encode("utf-8")).hexdigest()
 
 

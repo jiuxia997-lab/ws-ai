@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using HarmonyLib;
 
 namespace WsTrain
@@ -6,28 +5,19 @@ namespace WsTrain
     [HarmonyPatch(typeof(DeckCard), nameof(DeckCard.ApplyEffect))]
     internal static class NativeActProbeApply
     {
-        private static readonly Dictionary<int, string> Before = new Dictionary<int, string>();
-
-        private static void Prefix(DeckCard __instance)
+        private static void Prefix(DeckCard __instance, out string __state)
         {
-            if (!NativeActProbe.Enabled) return;
-            try
-            {
-                lock (Before) Before[__instance.cardInstanceID] = NativeActProbe.StateJson(__instance);
-            }
+            // Harmony keeps this snapshot on the current call, including reentrant calls.
+            __state = null;
+            if (!NativeActProbe.Enabled || __instance == null) return;
+            try { __state = NativeActProbe.StateJson(__instance); }
             catch (System.Exception error) { NativeActProbe.Fail(error); }
         }
 
-        private static void Postfix(DeckCard __instance, AppliedEffect effect)
+        private static void Postfix(DeckCard __instance, AppliedEffect effect, string __state)
         {
-            if (!NativeActProbe.Enabled) return;
-            string before;
-            lock (Before)
-            {
-                if (!Before.TryGetValue(__instance.cardInstanceID, out before)) return;
-                Before.Remove(__instance.cardInstanceID);
-            }
-            NativeActProbe.WriteApply(__instance, effect, before);
+            if (!NativeActProbe.Enabled || __state == null) return;
+            NativeActProbe.WriteApply(__instance, effect, __state);
         }
     }
 }

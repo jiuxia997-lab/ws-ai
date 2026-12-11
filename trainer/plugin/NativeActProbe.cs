@@ -20,7 +20,7 @@ namespace WsTrain
         {
             if (faulted) return;
             faulted = true;
-            try { Plugin.Log("ACT_PROBE_ERROR " + error); } catch { }
+            try { Plugin.Log("ACT_PROBE_ERROR " + error.GetType().Name); } catch { }
         }
 
         public static bool Enabled

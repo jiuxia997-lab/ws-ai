@@ -5,13 +5,18 @@ from pathlib import Path
 from unittest.mock import patch
 import unittest
 
+import torch
+
+import act_map
 import arena
 import python_acts
 from cards import Block, Card, CardDB, _expand_body
 from rules import Engine
 from state import GameState, Pos
 
-GAME_ROOT = Path(r"D:\CyberWS CH-0.7")
+from selfplay import DEFAULT_GAME_ROOT
+
+GAME_ROOT = DEFAULT_GAME_ROOT
 
 
 class RecoveryTests(unittest.TestCase):
@@ -116,6 +121,15 @@ class RecoveryTests(unittest.TestCase):
         request = next(gen)
         acts = [action for action in request["acts"] if action["kind"] == "use_act"]
         self.assertEqual({action["ability"] for action in acts}, {0, 1})
+        offered = arena.enumerate_actions(self.eng, request)
+        state, vectors = arena.observe(self.eng, request, offered)
+        legacy_state, legacy = arena.observe(self.eng, request, offered, action_encoding=1)
+        torch.testing.assert_close(state, legacy_state, rtol=0, atol=0)
+        torch.testing.assert_close(vectors[:, :arena.LEGACY_ACTION_DIM], legacy, rtol=0, atol=0)
+        torch.testing.assert_close(legacy[0], legacy[1], rtol=0, atol=0)
+        different = (vectors[0] != vectors[1]).nonzero().flatten().tolist()
+        self.assertEqual(different, [arena.ACTION_DIM - 3])
+        self.assertEqual(vectors[:2, arena.ACTION_DIM - 3].tolist(), [1, 2])
         gen.send(next(action for action in acts if action["ability"] == 1))
         gen.close()
         self.assertIn(second.body, ran)
@@ -181,7 +195,26 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(arena.deck_fingerprint(db, [source.id]), legacy)
         self.assertNotEqual(before, after)
         self.assertIsNone(arena.effect_signature_matches({}, after))
-        self.assertTrue(arena.effect_signature_matches({"effect_signature_version": 1, "effect_signature": after}, after))
+        self.assertIsNone(arena.effect_signature_matches(
+            {"effect_signature_version": 1, "effect_signature": after}, after))
+        self.assertTrue(arena.effect_signature_matches(
+            {"effect_signature_version": arena.EFFECT_SIGNATURE_VERSION, "effect_signature": after}, after))
+
+    def test_fingerprint_covers_requirements_python_registry_and_native_bindings(self):
+        block = Block("Act", "", [])
+        card = Card("fingerprint", blocks=[block])
+        db, decks = {card.id: card}, {"test": [card.id]}
+        before = arena.effect_fingerprint(db, decks)
+        old_deck_signature = arena.deck_fingerprint(db, [card.id])
+        block.activation_requirement = "CardPosition Stand"
+        changed = arena.effect_fingerprint(db, decks)
+        self.assertNotEqual(before, changed)
+        self.assertEqual(arena.deck_fingerprint(db, [card.id]), old_deck_signature)
+        entry = next(iter(act_map.ENTRIES.values()))
+        with patch.dict(entry, {"python_sha256": "0" * 64}):
+            self.assertNotEqual(changed, arena.effect_fingerprint(db, decks))
+        with patch.dict(python_acts.FINGERPRINTS, {card.id: {0: python_acts.fingerprint(card, block)}}):
+            self.assertNotEqual(changed, arena.effect_fingerprint(db, decks))
 
     def test_evaluation_fields_and_unresolved_denominator(self):
         with patch("arena.rollout_job", side_effect=[(1, []), (None, [])]):
