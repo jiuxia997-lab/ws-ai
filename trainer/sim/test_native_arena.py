@@ -1,6 +1,11 @@
 """Regression cases for the native v1 wire, encoding and execution audit."""
 
 from copy import deepcopy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
 import torch
@@ -121,6 +126,122 @@ class NativeArenaTests(unittest.TestCase):
                 episode = audit(run, [bad_response])["episodes"][0]
                 self.assertEqual(episode["status"], "quarantined")
                 self.assertEqual(episode["transitions"], [])
+
+    def evidence_run(self, frame=None):
+        if frame is None:
+            _, _, frame = frame_for_clock()
+        model = arena.ArenaNet()
+        response = dict(infer(model, frame), policy_sha256="fixture")
+        game = {"session": frame["session"], "episode": frame["episode"]}
+        receipt = dict(game, event="execution", decision=frame["decision"], seat=frame["p"],
+                       source="model" if len(frame["actions"]) > 1 else "forced",
+                       index=response["index"], action=response["action"])
+        trace = [dict(game, event="reset"), frame, receipt, dict(game, event="terminal", winner="p2")]
+        return model, trace, response
+
+    def test_audit_revalidates_raw_v2_header_and_candidate(self):
+        _, _, frame = frame_for_clock()
+        frame.update(protocol=2, contract=arena.ACT_CONTRACT_VERSION, act_map=arena.ACT_MAP_VERSION,
+                     map_sha256=act_map.describe()["sha256"])
+        _, trace, response = self.evidence_run(frame)
+        for key, value in (("map_sha256", "0" * 64), ("contract", "wrong"), ("p", True),
+                           ("protocol", 2.0), ("cards", []), ("actions", [{}])):
+            with self.subTest(field=key):
+                bad = [trace[0], dict(frame, **{key: value}), *trace[2:]]
+                result = audit(bad, [response])["episodes"][0]
+                self.assertEqual(result["status"], "quarantined")
+                self.assertEqual(result["transitions"], [])
+
+    def test_audit_recomputes_inputs_and_does_not_copy_unverified_metadata(self):
+        model, trace, response = self.evidence_run()
+        for field, bad in (("state", [-999]), ("candidates", []), ("mask", [1, True]),
+                           ("logits", [float("nan"), 1])):
+            with self.subTest(field=field):
+                game = audit(trace, [dict(response, **{field: bad})])["episodes"][0]
+                self.assertEqual(game["status"], "quarantined")
+                self.assertEqual(game["transitions"], [])
+        transition = audit(trace, [dict(response, private_field={"hidden": 1})])["episodes"][0]["transitions"][0]
+        self.assertEqual(transition["state"], response["state"])
+        self.assertNotIn("private_field", transition)
+        self.assertNotIn("logits", transition)
+        shifted = dict(response, logits=[value + 10.0 for value in response["logits"]])
+        rejected = audit(trace, [shifted], model=model, policy_sha="fixture")["episodes"][0]
+        self.assertEqual(rejected["status"], "quarantined")
+
+    def test_duplicate_orphan_missing_and_late_evidence_fails(self):
+        model, trace, response = self.evidence_run()
+        orphan = dict(response, identity=["unseen-game", 1, 2])
+        for rows in ([response, dict(response)], [response, orphan], []):
+            with self.subTest(responses=len(rows)):
+                audit_result = audit(trace, rows)
+                self.assertEqual(audit_result["episodes"][0]["transitions"], [])
+                self.assertTrue(shadow(model, trace, rows, "fixture")["failed"])
+        for changed in ([trace[0], trace[2], trace[1], trace[3]],
+                        [trace[0], trace[1], trace[3], trace[2]],
+                        [*trace, dict(trace[1], decision=3)],
+                        [*trace[:2], dict(trace[2], seat=2), trace[3]]):
+            result = audit(changed, [response])["episodes"][0]
+            self.assertEqual(result["status"], "quarantined")
+            self.assertEqual(result["transitions"], [])
+
+    def test_legacy_v1_is_opt_in_and_never_migrates_v2_or_partial_metadata(self):
+        model, trace, response = self.evidence_run()
+        old = {key: value for key, value in response.items()
+               if key not in ("wire_protocol", "act_map_sha256")}
+        self.assertEqual(audit(trace, [old])["episodes"][0]["status"], "quarantined")
+        accepted = audit(trace, [old], legacy_v1=True)
+        self.assertEqual(accepted["episodes"][0]["status"], "verified")
+        self.assertEqual(accepted["legacy_v1_predictions"], 1)
+        self.assertEqual(shadow(model, trace, [old], "fixture", legacy_v1=True)["failed"], [])
+        self.assertTrue(shadow(model, trace, [dict(old, wire_protocol=1)], "fixture", legacy_v1=True)["failed"])
+        frame = frame_for_act()
+        model, trace, response = self.evidence_run(frame)
+        self.assertEqual(audit(trace, [dict(old, **{k: response[k] for k in ("kind", "action", "index",
+                                                                                 "state", "candidates", "mask", "logits")})],
+                               legacy_v1=True)["episodes"][0]["status"], "quarantined")
+        self.assertTrue(shadow(model, trace, [{k: v for k, v in response.items()
+                                               if k not in ("wire_protocol", "act_map_sha256")}],
+                               "fixture", legacy_v1=True)["failed"])
+
+    def test_audit_distinguishes_forced_teacher_and_pre_execution_rejection(self):
+        _, _, frame = frame_for_clock()
+        frame = dict(frame, t="level", opt=0, actions=[dict(frame["actions"][0], kind="level")],
+                     cards=frame["cards"][:1])
+        _, trace, response = self.evidence_run(frame)
+        teacher = dict(trace[2], event="fallback", decision=0, kind="mulligan", reason="teacher_unsupported")
+        result = audit([trace[0], teacher, *trace[1:]], [response])["episodes"][0]
+        self.assertEqual(result["status"], "verified_mixed")
+        self.assertEqual(result["decision_outcomes"], {"forced": 1})
+        self.assertEqual(result["transitions"], [])
+        rejection = dict(teacher, decision=frame["decision"], kind="level", reason="bridge_or_reply")
+        pred_error = {"identity": response["identity"], "error": "projection rejected"}
+        result = audit([trace[0], trace[1], rejection, trace[3]], [pred_error])["episodes"][0]
+        self.assertEqual(result["decision_outcomes"], {"rejected_before_execution": 1})
+        self.assertEqual(result["status"], "quarantined")
+        result = audit([trace[0], trace[1], rejection, trace[3]], [response])["episodes"][0]
+        self.assertEqual(result["decision_outcomes"], {"abnormal_execution": 1})
+
+    def test_audit_diagnostic_act_selection_is_never_a_transition(self):
+        frame = frame_for_act()
+        _, trace, response = self.evidence_run(frame)
+        response.update(index=0, logits=[1.0, 0.0], action=frame["actions"][0])
+        fallback = dict(trace[2], event="fallback", kind="main_action",
+                        reason="teacher_act_execution_disabled")
+        result = audit([trace[0], frame, fallback, trace[3]], [response])["episodes"][0]
+        self.assertEqual(result["status"], "quarantined")
+        self.assertEqual(result["decision_outcomes"], {"teacher_after_model_choice": 1})
+        self.assertEqual(result["transitions"], [])
+
+    def test_cli_returns_failure_and_preserves_report(self):
+        _, trace, response = self.evidence_run()
+        with tempfile.TemporaryDirectory() as temp:
+            trace_path, predictions_path, output = [Path(temp) / p for p in ("trace", "pred", "result")]
+            trace_path.write_text("\n".join(json.dumps(row) for row in trace), encoding="utf-8")
+            predictions_path.write_text(json.dumps(dict(response, mask=[False, False])), encoding="utf-8")
+            cmd = [sys.executable, "-B", str(Path(__file__).with_name("native_arena.py")), "audit",
+                   "--trace", str(trace_path), "--predictions", str(predictions_path), "--output", str(output)]
+            self.assertEqual(subprocess.run(cmd, capture_output=True, timeout=30).returncode, 1)
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["episodes"][0]["status"], "quarantined")
 
     def test_wire_rejects_duplicate_semantics_and_version_mismatch(self):
         _, _, frame = frame_for_clock()
