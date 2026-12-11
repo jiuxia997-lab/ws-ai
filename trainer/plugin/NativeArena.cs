@@ -187,7 +187,7 @@ namespace WsTrain
             var actions = new List<NativeAction>();
             var slots = Slots(player);
             bool unsupported = false;
-            NativeActProbe.Frame probe = NativeActProbe.Enabled ? new NativeActProbe.Frame(player) : null;
+            NativeActProbe.Frame probe = NativeActProbe.BeginFrame(player);
             var visible = player.hand.GetContents().Concat(player.GetCardsInLocation(GameLocation.Stage))
                 .Concat(player.clock.GetContents()).Concat(player.levelZone.GetContents())
                 .Concat(player.waitingRoom.GetContents()).Concat(player.memory.GetContents().Where(c => c.faceUp));

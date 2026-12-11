@@ -33,6 +33,13 @@ namespace WsTrain
             }
         }
 
+        internal static Frame BeginFrame(Player player)
+        {
+            if (!Enabled) return null;
+            try { return new Frame(player); }
+            catch (Exception error) { Fail(error); return null; }
+        }
+
         internal sealed class Frame
         {
             private readonly int frame = NextFrame();
