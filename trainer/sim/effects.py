@@ -97,6 +97,7 @@ class Ctx:
         self.revealed: list[CardInst] = []
         self.brainstormed: list[CardInst] = []
         self.saved: list[CardInst] = []
+        self.stage_payments: list[tuple[CardInst, Zone]] = []
         self.x = 0
         self.brainstormed_climaxes = 0
         self.answer = None
@@ -361,7 +362,7 @@ class EffectRuntime:
                 if mode == "static":
                     continue
                 req = {"t": "yesno", "p": ctx.owner.idx + 1, "amt": 1,
-                       "opt": 1, "meta": rest}
+                       "opt": 1, "meta": rest, "effect_source": ctx.source.uid if ctx.source else None}
                 ans = yield from self.eng.ask(req)
                 ctx.answer = bool(ans)
                 continue
@@ -953,6 +954,7 @@ class EffectRuntime:
             return False
         if optional and not (yield from self.eng.ask({
             "t": "yesno", "p": p.idx + 1, "opt": 1, "meta": f"Pay {spec}?",
+            "effect_source": ctx.source.uid if ctx.source else None,
         })):
             return False
         stock, plan = costs
@@ -981,6 +983,8 @@ class EffectRuntime:
                 for card in chosen:
                     if card.on_stage and destination is p.wr:
                         sent_to_waiting.append(card)
+                        if operation == "stage_send":
+                            ctx.stage_payments.append((card, card.zone))
                     self.gs.move(card, destination, face_up=True)
                     if operation == "bottom":
                         destination.cards.insert(0, destination.cards.pop())

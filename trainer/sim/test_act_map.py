@@ -111,6 +111,24 @@ class ActMapTests(unittest.TestCase):
             with self.assertRaises(act_map.MappingError):
                 replay_index(card, altered, card_instance=9)
 
+    def test_replay_discard_then_self_cost_requires_both_resources(self):
+        from types import SimpleNamespace
+        from native_replay import NativeReplayEngine
+        for cid, stock in (("OSK/S133-046", 2), ("STS/W140-072", 0)):
+            source = self.fixture(cid, stock=stock)
+            replay = NativeReplayEngine(SimpleNamespace(gs=self.gs))
+            self.assertFalse(replay.supported_main_acts(self.p, source))
+            self.put(self.p.hand, Card("discard"))
+            self.assertEqual([i for i, _ in replay.supported_main_acts(self.p, source)], [1])
+            self.assertFalse(self.eng.supported_main_acts(self.p, source))
+            if stock:
+                source.pos = Pos.REST
+                self.assertFalse(replay.supported_main_acts(self.p, source))
+                source.pos = Pos.STAND
+                self.gs.move(self.p.stock.top, self.p.wr)
+                self.assertFalse(replay.supported_main_acts(self.p, source))
+            self.assertEqual(self.p.hand.size, 1)
+
     def test_replay_only_memory_act_keeps_live_candidates_and_cost_gates(self):
         from types import SimpleNamespace
         from native_replay import NativeReplayEngine, replay_blocks

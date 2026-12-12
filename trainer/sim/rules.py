@@ -558,9 +558,11 @@ class Engine:
                     yield from self.stage_waiting_triggers(incumbent)
                     if self.gs.game_over:
                         return
-                yield from self.fire("OnPlay", p, targets=[c], source=c)
+                # Player.MoveCard queues OnCardEntersLocation before
+                # PlaceOnStage checks OnPlay. Follow the unprioritized order.
+                yield from self.stage_entry_triggers(p, c)
                 if not self.gs.game_over and c.on_stage:
-                    yield from self.stage_entry_triggers(p, c)
+                    yield from self.fire("OnPlay", p, targets=[c], source=c)
             elif ans["kind"] == "play_event":
                 c = p.hand.cards[ans["hand"]]
                 yield from self.play_event(p, c)

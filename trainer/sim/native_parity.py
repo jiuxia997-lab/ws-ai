@@ -15,6 +15,22 @@ from state import STAGE_ORDER
 
 # Frozen CH-0.7 natural capture. These identities are for offline comparison only.
 REPLAY_ACTS = {
+    "OSK/S133-046": (
+        *REPLAY_BLOCKS["OSK/S133-046"],
+        ("Act", "2 Discard 1 Any RestSelf",
+         "0d5b049bd28faa2f508604f87c334f528b7b08f14639da4cb4ff9ffc4a8ea1cb",
+         "5f5b9c6ed78196788bf11711b96709c7f017f7a5dad0cc63e807f78699b9ebfa",
+         "565d240f5343e625ae579a4d45a770f1f02c6368b5ed4d06da4fbe6f47c28866",
+         0, False, None, None),
+    ),
+    "STS/W140-072": (
+        *REPLAY_BLOCKS["STS/W140-072"],
+        ("Act", "Discard 1 Any SendSelf WaitingRoom",
+         "93e3b7b67269fc561bb3fbe3a21beae0b8eb288eb67326da427083ad67897dbb",
+         "b341403aebafa0f4678509491cc4d83be415beb4e577ba2ab29013e64db1899e",
+         "565d240f5343e625ae579a4d45a770f1f02c6368b5ed4d06da4fbe6f47c28866",
+         0, False, None, None),
+    ),
     "OSK/S107-070": (
         *REPLAY_BLOCKS["OSK/S107-070"],
         ("Act", "1 SendSelf Memory",

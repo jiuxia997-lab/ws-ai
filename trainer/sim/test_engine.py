@@ -461,6 +461,24 @@ def test_played_event_can_move_to_memory():
     assert event.card.name in p.played_names
 
 
+def test_memory_entry_question_precedes_new_characters_on_play_cost():
+    gs, eng, p, _ = empty_game()
+    marker = put(gs, p, p.memory, "STS/W140-078")
+    p.level = 1
+    put(gs, p, p.level_zone, cards_db.Card(id="green", color="G"))
+    host = put(gs, p, p.hand, "STS/W140-002")
+    put(gs, p, p.hand, cards_db.Card("discard"))
+    main = eng.main_phase(p)
+    req = next(main)
+    play = next(a for a in req["acts"] if a.get("hand") == 0 and a.get("slot") == "mid")
+    assert main.send(play)["effect_source"] == marker.uid
+    pay = main.send(True)
+    assert marker.zone is host.markers and pay["effect_source"] == host.uid
+    assert pay["meta"] == "Pay Discard 1 Any?"
+    assert main.send(False)["t"] == "main_action"
+    main.close()
+
+
 def test_marker_grants_only_its_host_and_returns_to_memory_after_departure():
     gs, eng, p, _ = empty_game()
     host = put(gs, p, p.stage["mid"], cards_db.Card(id="host", power=3000))

@@ -33,6 +33,7 @@ def canonical_action(action):
 
 def forced_choice(row):
     return (row["type"] == "decision" and row["decision"] == "choose" and row.get("detail")
+            and row["detail"].get("cost") not in ("StageSend", "HandClock")
             and not row["detail"]["optional"] and len(row["options"]) == 1
             and row["answer"] == row["options"])
 
@@ -417,6 +418,12 @@ class Tape:
             prompt = (row.get("detail") or {}).get("prompt", "")
             python_prompt = req.get("meta", "")
             detail = row.get("detail") or {}
+            if req.get("effect_source") is not None and "scry" not in detail:
+                source = self.native_keys.get(req["effect_source"])
+                if source is None or detail.get("source") != source:
+                    self.fail("decision_source_difference", row, python_prompt=python_prompt)
+                if python_prompt.startswith("Pay ") != ("effect" in detail):
+                    self.fail("decision_prompt_difference", row, python_prompt=python_prompt)
             if python_prompt.startswith("是否将此卡放到卡组底?") and "scry" not in detail:
                 self.fail("missing_scry_evidence", row)
             if "scry" in detail:
@@ -455,6 +462,35 @@ class Tape:
 
 
 class ReplayEffects(EffectRuntime):
+    def cost_plan(self, spec, ctx):
+        # EffectCost.ParseCost consumes exactly three tokens for Discard N
+        # Any, then parses the remaining self cost. Filtered clauses differ.
+        prefix, _, tail = spec.partition(" ")
+        stock, extra = (prefix + " ", tail) if prefix.isdecimal() else ("", spec)
+        for suffix in ("RestSelf", "SendSelf WaitingRoom"):
+            if extra == "Discard 1 Any " + suffix:
+                spec = stock + "Discard 1 Any &&& " + suffix
+                break
+        return super().cost_plan(spec, ctx)
+
+    def run(self, *args, **kwargs):
+        ctx = yield from super().run(*args, **kwargs)
+        # Player_Actions queues Encore for a stage payment, but it resolves
+        # after the paying effect. Only handle an observed decline here.
+        for card, slot in ctx.stage_payments:
+            player = ctx.owner
+            if self.gs.game_over or card.zone is not player.wr or player.stock.size < 3:
+                continue
+            accepted = yield from self.eng.ask({
+                "t": "encore", "p": player.idx + 1, "opt": 1, "amt": 1,
+                "cards": [card.id], "uids": [card.uid], "meta": "Pay three stock to encore",
+            })
+            if accepted:
+                tape = self.eng.tape
+                tape.fail("stage_payment_encore_return_unsupported", tape.rows[tape.cursor - 1],
+                          destination=slot.name)
+        return ctx
+
     def _deck_reorder(self, ctx):
         tape = self.eng.tape
         tape.skip_forced()
@@ -490,6 +526,13 @@ class ReplayEffects(EffectRuntime):
         tape.matched["deck_reorder"] += 1
 
     def _choose(self, ctx, options, minimum, maximum, label, *, chooser=None, refresh_options=None):
+        if label in ("Pay: StageSend", "Pay: HandClock") and minimum == maximum and maximum > 0:
+            # V6 calls the payment chooser even for one mandatory option.
+            indices = yield from self.eng.ask({
+                "t": "choose", "p": ctx.owner.idx + 1, "amt": maximum, "opt": False,
+                "meta": label, "ids": [c.id for c in options], "uids": [c.uid for c in options],
+            })
+            return [options[i] for i in indices]
         # DeckCard_EffectResolution invokes V6 when the original target list
         # exists, even if its predicate removes every option.
         trigger_search = (label == "SearchLocationForTargets" and ctx.source is not None
@@ -524,6 +567,8 @@ class ReplayEffects(EffectRuntime):
 # Frozen Python block identity. Replay can enumerate it without seeing any
 # native frame. Never register comparison-only blocks in live play.
 REPLAY_BLOCKS = {
+    "OSK/S133-046": (1, "50835d1732fe2911843ae685a420db59be912d0946f318ca17fdb5fdcd5b9bb8"),
+    "STS/W140-072": (1, "b30e573f410d02ecafd180424d8a6f641958f17d1b741541a34eb2193db394f5"),
     "OSK/S107-070": (1, "781bf2f605d859328246331f63dcbb0852d89c86f7b95df3ea42e4f50df31c66"),
 }
 

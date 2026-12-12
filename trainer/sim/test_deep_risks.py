@@ -203,6 +203,43 @@ class ReplaySafetyTests(unittest.TestCase):
             tape.answer({"t": "main_action", "p": 1, "acts": [{"kind": "pass"}]})
         self.assertEqual(error.exception.detail["kind"], "unsupported_hand_action")
 
+    def test_paid_stage_departure_waits_until_effect_resolves_for_encore(self):
+        tape = self.tape("yesno", [False, True], True)
+        eng = native_replay.NativeReplayEngine(tape)
+        gs, p = eng.gs, eng.gs.players[0]
+        def put(zone):
+            card = gs.spawn(Card("target"), p.idx)
+            gs.move(card, zone)
+            return card
+        for _ in range(3):
+            put(p.stock)
+        put(p.deck)
+        top = put(p.deck)
+        source, ally = put(p.stage["left"]), put(p.stage["mid"])
+        fx = eng.fx.run(["PayCost Send 1 WaitingRoom Other", "{", "TargetTop Deck 1",
+                         "MoveCard Hand", "}"], source, p)
+        self.assertEqual(next(fx)["effect_source"], source.uid)
+        pay = fx.send(True)
+        self.assertEqual((pay["meta"], pay["uids"]), ("Pay: StageSend", [ally.uid]))
+        self.assertFalse(native_replay.forced_choice(dict(
+            type="decision", decision="choose", options=[1], answer=[1],
+            detail={"optional": False, "cost": "StageSend"})))
+        encore = fx.send([0])
+        self.assertEqual((encore["t"], encore["uids"]), ("encore", [ally.uid]))
+        self.assertIs(top.zone, p.hand)
+        self.assertIs(ally.zone, p.wr)
+        with self.assertRaises(StopIteration):
+            fx.send(False)
+        self.assertEqual(p.stock.size, 3)
+
+    def test_question_identity_distinguishes_marker_from_on_play_payment(self):
+        for detail in ({"source": 21, "prompt": "marker"}, {"source": 22, "effect": 1}):
+            tape = self.tape("yesno", [False, True], True)
+            tape.native_keys = {1: 21}
+            tape.rows[0]["detail"] = detail
+            with self.assertRaises(native_replay.Divergence):
+                tape.answer({"t": "yesno", "p": 1, "effect_source": 1, "meta": "Pay Discard 1 Any?"})
+
     def test_stage_send_cannot_consume_an_unrelated_later_choice(self):
         tape = self.tape("choose", [21, 22], [22])
         tape.native_keys = {1: 21, 2: 22}
