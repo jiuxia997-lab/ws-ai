@@ -422,8 +422,9 @@ class NativeArenaTests(unittest.TestCase):
             empty_proof, effect_moves=1, effect_move_tokens=[3]))))
         self.assertIsNone(_act_settlement(dict(receipt, act_evidence=dict(
             empty_proof, target_counts=[1], targets=[[3]]))))
-        self.assertIsNone(_act_settlement(dict(receipt, act_evidence=dict(
-            staged, target_counts=[1], targets=[[4]]))))
+        for record in (proof, staged):
+            self.assertIsNone(_act_settlement(dict(receipt, act_evidence=dict(
+                record, target_counts=[1], targets=[[4]]))))
         self.assertEqual(_act_settlement(dict(receipt, act_evidence=dict(
             staged, target_counts=[1], targets=[[3]]))), "settled")
         false_cost = dict(cost, sent=0, expected_sent=0)

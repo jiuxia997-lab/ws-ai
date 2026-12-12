@@ -82,7 +82,15 @@ namespace WsTrain
                 if (decision.Action.Card.id != "BRD/W139-001"
                     && (!decision.FixtureAct || !NativeActSettlement.IsDirectedSts(decision.Action.Card, decision.Action.Effect)))
                     return "unsupported_settlement";
-                return decision.ActOffer.Revalidate(player, Slots(player), decision.Episode, decision.Seat);
+                string rejection = decision.ActOffer.Revalidate(player, Slots(player), decision.Episode, decision.Seat);
+                if (rejection != null) return rejection;
+                // The free activation is legal even when the internal cost cannot
+                // be paid and the native interpreter skips the prompt. Without an
+                // observed prompt, the experimental contract cannot attest settlement.
+                if (decision.Action.Card.id == "BRD/W139-001" && decision.Action.Ability == 1
+                    && player.stock.size == 0)
+                    return "brd_optional_cost_unobserved_at_zero_stock";
+                return null;
             }
             catch (Exception error)
             {

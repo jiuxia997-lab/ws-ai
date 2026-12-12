@@ -585,9 +585,8 @@ def _act_settlement(receipt):
             if (block != 0 or paid != [(["Stock", "SendSelf"], 0, 0, 1)]
                     or prompts != 1 or type(eligible) is not int or eligible < 0
                     or len(choices) != min(1, eligible) or contract.get("source_in_memory") is not True
-                    or ("eligible_count" in contract and (
-                        any(token not in choices for row in selections for token in row)
-                        or not _same_wire_value(choices, list(dict.fromkeys(moves)))))):
+                    or any(token not in choices for row in selections for token in row)
+                    or ("eligible_count" in contract and not _same_wire_value(choices, list(dict.fromkeys(moves))))):
                 return None
         else:
             hits = brd.get("hits")
