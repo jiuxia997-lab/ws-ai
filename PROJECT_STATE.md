@@ -35,7 +35,9 @@
 
 ### #30 独立对照（已启动，未通过）
 
-[第八轮报告](reports/native-parity-issue30/round8.md)及[逐局分层](reports/native-parity-issue30/round8.json)。31 局隔离 5，26 局有效，16 局无推断到胜者，12 局当前协议已检查后继全过。四处指定首差已核到胜者。仍缺自然正向反击、高潮、手牌发动和部分 ACT 映射，#30 未通过。未开启生产或训练。
+[第九轮报告](reports/native-parity-issue30/round9.md)及[逐局分层](reports/native-parity-issue30/round9.json)。33 局自然输入隔离 5，24/28 无推断到胜者，20/28 的现有编码帧后继全过。5 局定向单列，手牌、事件反击、非空重排各有完整回放，助太刀仅有原生执行证据。仍有 R8-5:288、三处旧菜单缺失、两处定向首差和自然正向证据缺口。未通过，训练关闭。
+
+历史基线见[第八轮报告](reports/native-parity-issue30/round8.md)及[逐局分层](reports/native-parity-issue30/round8.json)。31 局隔离 5，26 局有效，16 局无推断到胜者，12 局当前协议已检查后继全过。四处指定首差已核到胜者。仍缺自然正向反击、高潮、手牌发动和部分 ACT 映射，#30 未通过。未开启生产或训练。
 
 [第七轮报告](reports/native-parity-issue30/round7.md)。R6 复验与 R7 新采合计 20 局，4 局隔离，16 局有效，9 局无推断到胜者，6 局已检查后继全过。反击空引用在关闭回放观测时也可复现。未验收，未训练。
 

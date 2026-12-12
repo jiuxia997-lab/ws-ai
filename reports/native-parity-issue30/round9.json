@@ -1,0 +1,1789 @@
+{
+  "engine": "ea1acc4c00c6431bcfd023746970962a59714e00d75dbe26d8f038e46f8051f0",
+  "groups": {
+    "6": {
+      "totals": {
+        "valid": 10,
+        "strict": 7,
+        "checked": 3,
+        "native": 1868,
+        "matched": 1549,
+        "main": 379,
+        "main+execution": 379,
+        "clock": 115,
+        "clock+execution": 115,
+        "attack_choice": 269,
+        "attack_choice+execution": 261,
+        "ChoiceTarget": 7,
+        "ChoiceTarget+execution": 7,
+        "level": 47,
+        "level+execution": 47,
+        "Pay: HandClock": 18,
+        "Pay: HandClock+execution": 18,
+        "hand_menu": 19,
+        "counter": 9,
+        "counter+execution": 9,
+        "counter_False": 9,
+        "Pay: StageSend": 2,
+        "Pay: StageSend+execution": 2
+      },
+      "layers": {
+        "airen@1": {
+          "main": 37,
+          "main+execution": 37,
+          "clock": 10,
+          "clock+execution": 10,
+          "attack_choice": 28,
+          "attack_choice+execution": 27,
+          "ChoiceTarget": 5,
+          "ChoiceTarget+execution": 5,
+          "level": 4,
+          "level+execution": 4,
+          "Pay: HandClock": 3,
+          "Pay: HandClock+execution": 3
+        },
+        "bd2@2": {
+          "main": 112,
+          "main+execution": 112,
+          "clock": 36,
+          "clock+execution": 36,
+          "attack_choice": 92,
+          "attack_choice+execution": 91,
+          "level": 16,
+          "level+execution": 16,
+          "hand_menu": 16,
+          "Pay: HandClock": 12,
+          "Pay: HandClock+execution": 12,
+          "counter": 5,
+          "counter+execution": 5,
+          "counter_False": 5
+        },
+        "bd2@1": {
+          "main": 98,
+          "main+execution": 98,
+          "hand_menu": 3,
+          "clock": 29,
+          "clock+execution": 29,
+          "attack_choice": 58,
+          "attack_choice+execution": 53,
+          "level": 13,
+          "level+execution": 13,
+          "counter": 4,
+          "counter+execution": 4,
+          "counter_False": 4,
+          "Pay: HandClock": 2,
+          "Pay: HandClock+execution": 2
+        },
+        "xingta@2": {
+          "main": 51,
+          "main+execution": 51,
+          "clock": 16,
+          "clock+execution": 16,
+          "attack_choice": 35,
+          "attack_choice+execution": 35,
+          "level": 6,
+          "level+execution": 6,
+          "Pay: StageSend": 1,
+          "Pay: StageSend+execution": 1
+        },
+        "airen@2": {
+          "main": 17,
+          "main+execution": 17,
+          "clock": 5,
+          "clock+execution": 5,
+          "attack_choice": 9,
+          "attack_choice+execution": 9,
+          "Pay: HandClock": 1,
+          "Pay: HandClock+execution": 1,
+          "ChoiceTarget": 2,
+          "ChoiceTarget+execution": 2,
+          "level": 2,
+          "level+execution": 2
+        },
+        "tuizi@1": {
+          "main": 14,
+          "main+execution": 14,
+          "clock": 5,
+          "clock+execution": 5,
+          "attack_choice": 9,
+          "attack_choice+execution": 8,
+          "Pay: StageSend": 1,
+          "Pay: StageSend+execution": 1,
+          "level": 2,
+          "level+execution": 2
+        },
+        "tuizi@2": {
+          "main": 4,
+          "main+execution": 4,
+          "clock": 1,
+          "clock+execution": 1,
+          "attack_choice": 3,
+          "attack_choice+execution": 3
+        },
+        "xingta@1": {
+          "main": 46,
+          "main+execution": 46,
+          "clock": 13,
+          "clock+execution": 13,
+          "attack_choice": 35,
+          "attack_choice+execution": 35,
+          "level": 4,
+          "level+execution": 4
+        }
+      },
+      "games": [
+        {
+          "id": 0,
+          "decks": [
+            "airen",
+            "bd2"
+          ],
+          "sha256": "ac231d14e0500633ba1ae7ce28e8cecdea675e41a59a8a8481a51c14bbb6fc0c",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 87,
+          "native": 205,
+          "first": [
+            "compound_menu_missing",
+            108
+          ],
+          "strict": false,
+          "checked": false,
+          "boundaries": {
+            "start_turn": 8,
+            "recorded_forced_choices": 2,
+            "stage_swap": 2,
+            "empty_choice_trigger": 1,
+            "observed_auto_decline_encore": 5,
+            "shuffle": 2
+          }
+        },
+        {
+          "id": 1,
+          "decks": [
+            "bd2",
+            "xingta"
+          ],
+          "sha256": "9dd0471f78b25d1df50850b0e2513b68eb81f69eddd31c4a767264eee0231a3e",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 218,
+          "native": 218,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 16,
+            "recorded_forced_choices": 3,
+            "stage_swap": 8,
+            "observed_auto_decline_encore": 17,
+            "counter_declined": 4,
+            "shuffle": 8,
+            "winner": 1
+          }
+        },
+        {
+          "id": 2,
+          "decks": [
+            "bd2",
+            "bd2"
+          ],
+          "sha256": "6cecb89415915df9b8fea67a45aa44fe0cabe43d1097eea572b1bf61445be30b",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 158,
+          "native": 158,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": false,
+          "boundaries": {
+            "start_turn": 16,
+            "recorded_forced_choices": 2,
+            "stage_swap": 4,
+            "observed_auto_decline_encore": 15,
+            "shuffle": 3,
+            "winner": 1
+          }
+        },
+        {
+          "id": 3,
+          "decks": [
+            "bd2",
+            "bd2"
+          ],
+          "sha256": "b494abf68b9851e655c498fbab8cb74d9c5d0511a27d124648db4697f97d7cde",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 160,
+          "native": 160,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": false,
+          "boundaries": {
+            "start_turn": 11,
+            "shuffle": 10,
+            "observed_auto_decline_encore": 11,
+            "recorded_forced_choices": 2,
+            "stage_swap": 6,
+            "winner": 1
+          }
+        },
+        {
+          "id": 4,
+          "decks": [
+            "xingta",
+            "tuizi"
+          ],
+          "sha256": "99960526fc5570211cb98ca9e74b791c94a1a493cd075a33501c27af8f082949",
+          "quarantine": [
+            "counter_exception"
+          ]
+        },
+        {
+          "id": 5,
+          "decks": [
+            "tuizi",
+            "airen"
+          ],
+          "sha256": "4a994e2470d52d8c1cc160c9c5019f92e9f555f412429dba8d826efa5f9c8d66",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 107,
+          "native": 154,
+          "first": [
+            "compound_menu_missing",
+            132
+          ],
+          "strict": false,
+          "checked": false,
+          "boundaries": {
+            "start_turn": 10,
+            "empty_optional_search": 2,
+            "shuffle": 2,
+            "observed_auto_decline_encore": 9
+          }
+        },
+        {
+          "id": 6,
+          "decks": [
+            "bd2",
+            "tuizi"
+          ],
+          "sha256": "256c8c1b32ebd29fef690f66c968fdfda4b9c38257427e348bdfd5f3d1de082c",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 32,
+          "native": 184,
+          "first": [
+            "compound_menu_missing",
+            39
+          ],
+          "strict": false,
+          "checked": false,
+          "boundaries": {
+            "start_turn": 3,
+            "recorded_forced_choices": 1,
+            "shuffle": 1
+          }
+        },
+        {
+          "id": 7,
+          "decks": [
+            "xingta",
+            "bd2"
+          ],
+          "sha256": "8ebbce1aba91d851e2d402e8c1b003414be4d4f0b48f9d62d485d9c0e41e58c0",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 179,
+          "native": 180,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": false,
+          "boundaries": {
+            "start_turn": 12,
+            "empty_optional_search": 1,
+            "observed_auto_decline_encore": 16,
+            "shuffle": 6,
+            "winner": 1
+          }
+        },
+        {
+          "id": 8,
+          "decks": [
+            "xingta",
+            "tuizi"
+          ],
+          "sha256": "11d362f0b5c919b00ee63fa4f7d846afdddd6d0319fb6a68cb199fce5f04f85f",
+          "quarantine": [
+            "counter_exception"
+          ]
+        },
+        {
+          "id": 9,
+          "decks": [
+            "tuizi",
+            "airen"
+          ],
+          "sha256": "d7aeb01373e1892bdf0e641959c1fceb60a24f013fc11882cc4515f0c4500708",
+          "quarantine": [
+            "counter_exception"
+          ]
+        },
+        {
+          "id": 10,
+          "decks": [
+            "airen",
+            "bd2"
+          ],
+          "sha256": "11cfca7f9a1844d1503123c84bc407a3e18d078c2eef0d606b3a99622ffc8019",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 195,
+          "native": 196,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 13,
+            "shuffle": 9,
+            "observed_auto_decline_encore": 17,
+            "empty_optional_search": 1,
+            "winner": 1
+          }
+        },
+        {
+          "id": 11,
+          "decks": [
+            "bd2",
+            "xingta"
+          ],
+          "sha256": "884d661ea18e6c4f0eab862b57308499e0cbbec867d945bd2f2fa7846032c1b4",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 187,
+          "native": 187,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": false,
+          "boundaries": {
+            "start_turn": 15,
+            "recorded_forced_choices": 1,
+            "observed_auto_decline_encore": 18,
+            "stage_swap": 4,
+            "shuffle": 4,
+            "winner": 1
+          }
+        },
+        {
+          "id": 12,
+          "decks": [
+            "xingta",
+            "bd2"
+          ],
+          "sha256": "d7e8a09051048cc1da088e4326f974c14c5d9ba5890b0fe164b45f1961a35723",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 226,
+          "native": 226,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 13,
+            "shuffle": 10,
+            "observed_auto_decline_encore": 22,
+            "recorded_forced_choices": 2,
+            "stage_swap": 2,
+            "counter_declined": 5,
+            "winner": 1
+          }
+        }
+      ]
+    },
+    "7": {
+      "totals": {
+        "valid": 6,
+        "strict": 6,
+        "checked": 6,
+        "native": 1058,
+        "matched": 1056,
+        "main": 270,
+        "main+execution": 270,
+        "clock": 73,
+        "clock+execution": 73,
+        "attack_choice": 175,
+        "attack_choice+execution": 175,
+        "Pay: StageSend": 12,
+        "Pay: StageSend+execution": 12,
+        "level": 33,
+        "level+execution": 33,
+        "counter": 8,
+        "counter+execution": 8,
+        "counter_False": 8,
+        "post_swap": 16,
+        "departures": 4,
+        "ChoiceTarget": 4,
+        "ChoiceTarget+execution": 4,
+        "hand_menu": 8,
+        "Pay: HandClock": 12,
+        "Pay: HandClock+execution": 12
+      },
+      "layers": {
+        "xingta@1": {
+          "main": 26,
+          "main+execution": 26,
+          "clock": 6,
+          "clock+execution": 6,
+          "attack_choice": 16,
+          "attack_choice+execution": 16,
+          "Pay: StageSend": 1,
+          "Pay: StageSend+execution": 1,
+          "level": 2,
+          "level+execution": 2
+        },
+        "tuizi@2": {
+          "main": 18,
+          "main+execution": 18,
+          "clock": 5,
+          "clock+execution": 5,
+          "attack_choice": 11,
+          "attack_choice+execution": 11,
+          "Pay: StageSend": 5,
+          "Pay: StageSend+execution": 5,
+          "level": 3,
+          "level+execution": 3,
+          "counter": 2,
+          "counter+execution": 2,
+          "counter_False": 2
+        },
+        "airen@2": {
+          "main": 25,
+          "main+execution": 25,
+          "clock": 6,
+          "clock+execution": 6,
+          "attack_choice": 15,
+          "attack_choice+execution": 15,
+          "level": 3,
+          "level+execution": 3,
+          "ChoiceTarget": 3,
+          "ChoiceTarget+execution": 3
+        },
+        "tuizi@1": {
+          "main": 43,
+          "main+execution": 43,
+          "clock": 12,
+          "clock+execution": 12,
+          "attack_choice": 28,
+          "attack_choice+execution": 28,
+          "Pay: StageSend": 5,
+          "Pay: StageSend+execution": 5,
+          "level": 5,
+          "level+execution": 5
+        },
+        "bd2@2": {
+          "main": 69,
+          "main+execution": 69,
+          "hand_menu": 8,
+          "clock": 19,
+          "clock+execution": 19,
+          "attack_choice": 46,
+          "attack_choice+execution": 46,
+          "level": 9,
+          "level+execution": 9,
+          "Pay: HandClock": 4,
+          "Pay: HandClock+execution": 4,
+          "counter": 3,
+          "counter+execution": 3,
+          "counter_False": 3
+        },
+        "airen@1": {
+          "main": 24,
+          "main+execution": 24,
+          "clock": 7,
+          "clock+execution": 7,
+          "attack_choice": 14,
+          "attack_choice+execution": 14,
+          "level": 2,
+          "level+execution": 2,
+          "Pay: HandClock": 2,
+          "Pay: HandClock+execution": 2,
+          "ChoiceTarget": 1,
+          "ChoiceTarget+execution": 1,
+          "counter": 3,
+          "counter+execution": 3,
+          "counter_False": 3
+        },
+        "bd2@1": {
+          "main": 43,
+          "main+execution": 43,
+          "clock": 12,
+          "clock+execution": 12,
+          "attack_choice": 30,
+          "attack_choice+execution": 30,
+          "Pay: HandClock": 6,
+          "Pay: HandClock+execution": 6,
+          "level": 6,
+          "level+execution": 6
+        },
+        "xingta@2": {
+          "main": 22,
+          "main+execution": 22,
+          "clock": 6,
+          "clock+execution": 6,
+          "attack_choice": 15,
+          "attack_choice+execution": 15,
+          "Pay: StageSend": 1,
+          "Pay: StageSend+execution": 1,
+          "level": 3,
+          "level+execution": 3
+        }
+      },
+      "games": [
+        {
+          "id": 0,
+          "decks": [
+            "xingta",
+            "tuizi"
+          ],
+          "sha256": "b789b3900961643c03911575a2a7599ed937a802ffb6ab7c4f04b70f8e1d444a",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 185,
+          "native": 185,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 11,
+            "attack_rest": 27,
+            "shuffle": 6,
+            "observed_auto_decline_encore": 13,
+            "recorded_forced_choices": 1,
+            "counter_declined": 2,
+            "winner": 1
+          },
+          "post_swap": [
+            73,
+            88,
+            146
+          ],
+          "departures": []
+        },
+        {
+          "id": 1,
+          "decks": [
+            "tuizi",
+            "airen"
+          ],
+          "sha256": "9d761f54e4783eebb3f5861da14df6dc931b5037608177d7d6160b99f6ed41fa",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 168,
+          "native": 168,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 11,
+            "attack_rest": 28,
+            "empty_choice_trigger": 2,
+            "observed_auto_decline_encore": 14,
+            "shuffle": 6,
+            "winner": 1
+          },
+          "post_swap": [
+            72,
+            121,
+            151,
+            173
+          ],
+          "departures": [
+            188
+          ]
+        },
+        {
+          "id": 2,
+          "decks": [
+            "airen",
+            "bd2"
+          ],
+          "sha256": "1b5d305755ed3118a0779ffdca982c3a213d23c27800460fd250bfad1f34d29b",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 179,
+          "native": 179,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 14,
+            "attack_rest": 30,
+            "stage_swap": 7,
+            "observed_auto_decline_encore": 13,
+            "shuffle": 6,
+            "counter_declined": 3,
+            "winner": 1
+          },
+          "post_swap": [
+            92,
+            122,
+            199,
+            213
+          ],
+          "departures": [
+            188
+          ]
+        },
+        {
+          "id": 3,
+          "decks": [
+            "bd2",
+            "xingta"
+          ],
+          "sha256": "49c761a84f9ef62f88e8dd360c1c278f17b9995757fb5749840d04034a65c94e",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 178,
+          "native": 178,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 12,
+            "attack_rest": 31,
+            "recorded_forced_choices": 2,
+            "shuffle": 8,
+            "observed_auto_decline_encore": 18,
+            "winner": 1
+          },
+          "post_swap": [
+            63,
+            159
+          ],
+          "departures": [
+            78
+          ]
+        },
+        {
+          "id": 4,
+          "decks": [
+            "tuizi",
+            "tuizi"
+          ],
+          "sha256": "4dd9800cca8d6ec0a4809c835e21d3af69aa8b712df4712db5667c36cf80973b",
+          "quarantine": [
+            "counter_exception",
+            "probe_or_rule_error"
+          ]
+        },
+        {
+          "id": 5,
+          "decks": [
+            "tuizi",
+            "bd2"
+          ],
+          "sha256": "1c30362466752760b0e4d921eb65c030250bd0b43c8dbfe41cfb88106ea673a7",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 154,
+          "native": 156,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 13,
+            "attack_rest": 28,
+            "shuffle": 4,
+            "observed_auto_decline_encore": 15,
+            "recorded_forced_choices": 4,
+            "stage_swap": 2,
+            "empty_optional_search": 2,
+            "winner": 1
+          },
+          "post_swap": [
+            104
+          ],
+          "departures": []
+        },
+        {
+          "id": 6,
+          "decks": [
+            "bd2",
+            "bd2"
+          ],
+          "sha256": "f6eb96e1e384f0473b5eabb0ef364402d08f133785aef211f5c1494c5143c0c0",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 192,
+          "native": 192,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 12,
+            "attack_rest": 31,
+            "recorded_forced_choices": 1,
+            "shuffle": 12,
+            "observed_auto_decline_encore": 20,
+            "counter_declined": 3,
+            "stage_swap": 4,
+            "winner": 1
+          },
+          "post_swap": [
+            177,
+            268
+          ],
+          "departures": [
+            168
+          ]
+        }
+      ]
+    },
+    "8": {
+      "totals": {
+        "valid": 10,
+        "strict": 9,
+        "checked": 9,
+        "native": 1791,
+        "matched": 1787,
+        "main": 439,
+        "main+execution": 439,
+        "hand_menu": 11,
+        "clock": 128,
+        "clock+execution": 128,
+        "attack_choice": 310,
+        "attack_choice+execution": 310,
+        "ChoiceTarget": 12,
+        "ChoiceTarget+execution": 12,
+        "level": 57,
+        "level+execution": 57,
+        "Pay: HandClock": 19,
+        "Pay: HandClock+execution": 19,
+        "counter": 8,
+        "counter+execution": 8,
+        "counter_False": 8,
+        "post_swap": 28,
+        "departures": 2,
+        "Pay: StageSend": 12,
+        "Pay: StageSend+execution": 12,
+        "attack_mode": 121,
+        "attack_mode+execution": 121,
+        "attack_mode_frontal": 106,
+        "climax_play": 52,
+        "climax_play+execution": 52,
+        "climax_play_False": 52,
+        "attack_mode_side": 15
+      },
+      "layers": {
+        "airen@2": {
+          "main": 42,
+          "main+execution": 42,
+          "clock": 12,
+          "clock+execution": 12,
+          "attack_choice": 33,
+          "attack_choice+execution": 33,
+          "ChoiceTarget": 3,
+          "ChoiceTarget+execution": 3,
+          "level": 6,
+          "level+execution": 6,
+          "Pay: HandClock": 3,
+          "Pay: HandClock+execution": 3,
+          "climax_play": 6,
+          "climax_play+execution": 6,
+          "climax_play_False": 6,
+          "attack_mode": 12,
+          "attack_mode+execution": 12,
+          "attack_mode_frontal": 10,
+          "attack_mode_side": 2
+        },
+        "bd2@1": {
+          "main": 45,
+          "main+execution": 45,
+          "hand_menu": 3,
+          "clock": 12,
+          "clock+execution": 12,
+          "attack_choice": 31,
+          "attack_choice+execution": 31,
+          "level": 6,
+          "level+execution": 6,
+          "counter": 4,
+          "counter+execution": 4,
+          "counter_False": 4,
+          "Pay: HandClock": 10,
+          "Pay: HandClock+execution": 10,
+          "attack_mode": 14,
+          "attack_mode+execution": 14,
+          "attack_mode_side": 7,
+          "climax_play": 4,
+          "climax_play+execution": 4,
+          "climax_play_False": 4,
+          "attack_mode_frontal": 7
+        },
+        "xingta@2": {
+          "main": 43,
+          "main+execution": 43,
+          "clock": 13,
+          "clock+execution": 13,
+          "attack_choice": 36,
+          "attack_choice+execution": 36,
+          "level": 6,
+          "level+execution": 6,
+          "Pay: StageSend": 1,
+          "Pay: StageSend+execution": 1,
+          "climax_play": 5,
+          "climax_play+execution": 5,
+          "climax_play_False": 5,
+          "attack_mode": 9,
+          "attack_mode+execution": 9,
+          "attack_mode_frontal": 9
+        },
+        "airen@1": {
+          "main": 96,
+          "main+execution": 96,
+          "clock": 28,
+          "clock+execution": 28,
+          "attack_choice": 57,
+          "attack_choice+execution": 57,
+          "level": 12,
+          "level+execution": 12,
+          "Pay: HandClock": 6,
+          "Pay: HandClock+execution": 6,
+          "ChoiceTarget": 9,
+          "ChoiceTarget+execution": 9,
+          "climax_play": 17,
+          "climax_play+execution": 17,
+          "climax_play_False": 17,
+          "attack_mode": 23,
+          "attack_mode+execution": 23,
+          "attack_mode_frontal": 20,
+          "attack_mode_side": 3
+        },
+        "tuizi@2": {
+          "main": 84,
+          "main+execution": 84,
+          "clock": 26,
+          "clock+execution": 26,
+          "attack_choice": 64,
+          "attack_choice+execution": 64,
+          "level": 10,
+          "level+execution": 10,
+          "Pay: StageSend": 8,
+          "Pay: StageSend+execution": 8,
+          "counter": 4,
+          "counter+execution": 4,
+          "counter_False": 4,
+          "attack_mode": 25,
+          "attack_mode+execution": 25,
+          "attack_mode_frontal": 24,
+          "climax_play": 7,
+          "climax_play+execution": 7,
+          "climax_play_False": 7,
+          "attack_mode_side": 1
+        },
+        "xingta@1": {
+          "main": 43,
+          "main+execution": 43,
+          "clock": 12,
+          "clock+execution": 12,
+          "attack_choice": 29,
+          "attack_choice+execution": 29,
+          "level": 6,
+          "level+execution": 6,
+          "attack_mode": 10,
+          "attack_mode+execution": 10,
+          "attack_mode_frontal": 10,
+          "climax_play": 2,
+          "climax_play+execution": 2,
+          "climax_play_False": 2
+        },
+        "bd2@2": {
+          "main": 48,
+          "main+execution": 48,
+          "hand_menu": 8,
+          "clock": 14,
+          "clock+execution": 14,
+          "attack_choice": 34,
+          "attack_choice+execution": 34,
+          "level": 6,
+          "level+execution": 6,
+          "attack_mode": 19,
+          "attack_mode+execution": 19,
+          "attack_mode_frontal": 17,
+          "attack_mode_side": 2,
+          "climax_play": 7,
+          "climax_play+execution": 7,
+          "climax_play_False": 7
+        },
+        "tuizi@1": {
+          "main": 38,
+          "main+execution": 38,
+          "clock": 11,
+          "clock+execution": 11,
+          "attack_choice": 26,
+          "attack_choice+execution": 26,
+          "Pay: StageSend": 3,
+          "Pay: StageSend+execution": 3,
+          "level": 5,
+          "level+execution": 5,
+          "attack_mode": 9,
+          "attack_mode+execution": 9,
+          "attack_mode_frontal": 9,
+          "climax_play": 4,
+          "climax_play+execution": 4,
+          "climax_play_False": 4
+        }
+      },
+      "games": [
+        {
+          "id": 0,
+          "decks": [
+            "bd2",
+            "airen"
+          ],
+          "sha256": "cc94c2348a5de71baa87802e5674173d0a29d2ccb02b058ca5513c029252238f",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 166,
+          "native": 167,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 11,
+            "attack_rest": 29,
+            "empty_optional_search": 1,
+            "observed_auto_decline_encore": 15,
+            "shuffle": 10,
+            "counter_declined": 4,
+            "stage_swap": 1,
+            "recorded_forced_choices": 1,
+            "winner": 1
+          },
+          "post_swap": [
+            188
+          ],
+          "departures": []
+        },
+        {
+          "id": 1,
+          "decks": [
+            "airen",
+            "xingta"
+          ],
+          "sha256": "fb37147dc9c7679035ca4f52a6f46d0623a522684a65047f440cc10cd634809d",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 195,
+          "native": 195,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 13,
+            "attack_rest": 32,
+            "observed_auto_decline_encore": 16,
+            "recorded_forced_choices": 2,
+            "shuffle": 4,
+            "stage_swap": 1,
+            "winner": 1
+          },
+          "post_swap": [
+            100,
+            161,
+            183,
+            202,
+            244
+          ],
+          "departures": []
+        },
+        {
+          "id": 2,
+          "decks": [
+            "xingta",
+            "tuizi"
+          ],
+          "sha256": "9106142fea8d21a2e9e2584f1d4f0e3cedd3b18bcd57fefa751b1857e04797d3",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 178,
+          "native": 178,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 13,
+            "attack_rest": 33,
+            "observed_auto_decline_encore": 21,
+            "shuffle": 4,
+            "counter_declined": 1,
+            "winner": 1
+          },
+          "post_swap": [
+            244
+          ],
+          "departures": [
+            22
+          ]
+        },
+        {
+          "id": 3,
+          "decks": [
+            "tuizi",
+            "bd2"
+          ],
+          "sha256": "92b6b44f810cdd9f44a2aea0ef3ba24434d0fd1ef05eaeb860d09bb4f9df5569",
+          "quarantine": [],
+          "phaseMenus": false,
+          "matched": 155,
+          "native": 155,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 10,
+            "attack_rest": 24,
+            "shuffle": 4,
+            "stage_swap": 2,
+            "observed_auto_decline_encore": 10,
+            "winner": 1
+          },
+          "post_swap": [
+            183
+          ],
+          "departures": []
+        },
+        {
+          "id": 4,
+          "decks": [
+            "airen",
+            "bd2"
+          ],
+          "sha256": "1638b0c60303ec568263dc9fc907d87cc163491bdf7f826c37d577bdf84bec97",
+          "quarantine": [],
+          "phaseMenus": true,
+          "matched": 213,
+          "native": 213,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 19,
+            "attack_rest": 37,
+            "recorded_forced_choices": 4,
+            "observed_auto_decline_encore": 15,
+            "shuffle": 6,
+            "stage_swap": 10,
+            "winner": 1
+          },
+          "post_swap": [
+            44,
+            64,
+            124,
+            136,
+            158,
+            229,
+            263,
+            272,
+            294
+          ],
+          "departures": []
+        },
+        {
+          "id": 5,
+          "decks": [
+            "bd2",
+            "xingta"
+          ],
+          "sha256": "3766ead298fd5f7e421eeefb15ff7638115cf53e886573490566a2b808fff898",
+          "quarantine": [],
+          "phaseMenus": true,
+          "matched": 203,
+          "native": 204,
+          "first": [
+            "decision_difference",
+            288
+          ],
+          "strict": false,
+          "checked": false,
+          "boundaries": {
+            "start_turn": 14,
+            "attack_rest": 34,
+            "shuffle": 12,
+            "observed_auto_decline_encore": 17,
+            "stage_swap": 4,
+            "recorded_forced_choices": 2
+          },
+          "post_swap": [
+            28,
+            140
+          ],
+          "departures": []
+        },
+        {
+          "id": 6,
+          "decks": [
+            "xingta",
+            "tuizi"
+          ],
+          "sha256": "3ef9bcc04b11ed48a4b86433db98174d7d8210922199dae94a23300f20c7ba3a",
+          "quarantine": [],
+          "phaseMenus": true,
+          "matched": 169,
+          "native": 170,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 13,
+            "attack_rest": 32,
+            "observed_auto_decline_encore": 15,
+            "recorded_forced_choices": 2,
+            "shuffle": 2,
+            "empty_optional_search": 1,
+            "winner": 1
+          },
+          "post_swap": [
+            50,
+            102
+          ],
+          "departures": []
+        },
+        {
+          "id": 7,
+          "decks": [
+            "tuizi",
+            "airen"
+          ],
+          "sha256": "f1795e20f8079c94f6e28d017d67608db0ebca48e56e0211919582f73687cb13",
+          "quarantine": [
+            "counter_exception",
+            "probe_or_rule_error"
+          ]
+        },
+        {
+          "id": 8,
+          "decks": [
+            "airen",
+            "airen"
+          ],
+          "sha256": "de2d86003336222e2e73501c3ff9f2ad1bde1ee6fbc32a73edb2ccef971a5aa5",
+          "quarantine": [],
+          "phaseMenus": true,
+          "matched": 177,
+          "native": 178,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 12,
+            "attack_rest": 32,
+            "empty_choice_trigger": 2,
+            "shuffle": 6,
+            "observed_auto_decline_encore": 15,
+            "stage_swap": 4,
+            "empty_optional_search": 1,
+            "winner": 1
+          },
+          "post_swap": [
+            179,
+            239
+          ],
+          "departures": [
+            233
+          ]
+        },
+        {
+          "id": 9,
+          "decks": [
+            "airen",
+            "tuizi"
+          ],
+          "sha256": "71798229a15c81714145e78e5b39009e52225b3f0c8381a92c78cc3ff1ca097f",
+          "quarantine": [],
+          "phaseMenus": true,
+          "matched": 172,
+          "native": 172,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 12,
+            "attack_rest": 29,
+            "shuffle": 4,
+            "observed_auto_decline_encore": 15,
+            "recorded_forced_choices": 1,
+            "counter_declined": 2,
+            "winner": 1
+          },
+          "post_swap": [
+            71,
+            169,
+            198
+          ],
+          "departures": []
+        },
+        {
+          "id": 10,
+          "decks": [
+            "tuizi",
+            "tuizi"
+          ],
+          "sha256": "55fae2703460c2ce5ff187aa43c24ec6597f2e3c7a6283ab2d15db916d73a438",
+          "quarantine": [],
+          "phaseMenus": true,
+          "matched": 159,
+          "native": 159,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 12,
+            "attack_rest": 28,
+            "observed_auto_decline_encore": 15,
+            "counter_declined": 1,
+            "shuffle": 4,
+            "winner": 1
+          },
+          "post_swap": [
+            132,
+            191
+          ],
+          "departures": []
+        }
+      ]
+    },
+    "9": {
+      "totals": {
+        "valid": 2,
+        "strict": 2,
+        "checked": 2,
+        "native": 377,
+        "matched": 376,
+        "main": 98,
+        "main+execution": 98,
+        "clock": 26,
+        "clock+execution": 26,
+        "attack_choice": 64,
+        "attack_choice+execution": 64,
+        "climax_play": 17,
+        "climax_play+execution": 17,
+        "climax_play_False": 17,
+        "attack_mode": 38,
+        "attack_mode+execution": 38,
+        "attack_mode_frontal": 35,
+        "level": 12,
+        "level+execution": 12,
+        "Pay: HandClock": 1,
+        "Pay: HandClock+execution": 1,
+        "attack_mode_side": 3,
+        "ChoiceTarget": 2,
+        "ChoiceTarget+execution": 2,
+        "counter": 2,
+        "counter+execution": 2,
+        "counter_False": 2,
+        "post_swap": 7,
+        "departures": 3,
+        "Pay: StageSend": 3,
+        "Pay: StageSend+execution": 3
+      },
+      "layers": {
+        "airen@2": {
+          "main": 29,
+          "main+execution": 29,
+          "clock": 8,
+          "clock+execution": 8,
+          "attack_choice": 17,
+          "attack_choice+execution": 17,
+          "climax_play": 1,
+          "climax_play+execution": 1,
+          "climax_play_False": 1,
+          "attack_mode": 6,
+          "attack_mode+execution": 6,
+          "attack_mode_frontal": 4,
+          "level": 3,
+          "level+execution": 3,
+          "Pay: HandClock": 1,
+          "Pay: HandClock+execution": 1,
+          "attack_mode_side": 2,
+          "ChoiceTarget": 2,
+          "ChoiceTarget+execution": 2
+        },
+        "bd2@1": {
+          "main": 29,
+          "main+execution": 29,
+          "clock": 7,
+          "clock+execution": 7,
+          "climax_play": 7,
+          "climax_play+execution": 7,
+          "climax_play_False": 7,
+          "attack_choice": 17,
+          "attack_choice+execution": 17,
+          "attack_mode": 13,
+          "attack_mode+execution": 13,
+          "attack_mode_frontal": 12,
+          "level": 3,
+          "level+execution": 3,
+          "attack_mode_side": 1,
+          "counter": 2,
+          "counter+execution": 2,
+          "counter_False": 2
+        },
+        "xingta@2": {
+          "main": 20,
+          "main+execution": 20,
+          "clock": 6,
+          "clock+execution": 6,
+          "attack_choice": 16,
+          "attack_choice+execution": 16,
+          "level": 3,
+          "level+execution": 3,
+          "attack_mode": 7,
+          "attack_mode+execution": 7,
+          "attack_mode_frontal": 7,
+          "climax_play": 4,
+          "climax_play+execution": 4,
+          "climax_play_False": 4
+        },
+        "tuizi@1": {
+          "main": 20,
+          "main+execution": 20,
+          "clock": 5,
+          "clock+execution": 5,
+          "climax_play": 5,
+          "climax_play+execution": 5,
+          "climax_play_False": 5,
+          "attack_choice": 14,
+          "attack_choice+execution": 14,
+          "attack_mode": 12,
+          "attack_mode+execution": 12,
+          "attack_mode_frontal": 12,
+          "Pay: StageSend": 3,
+          "Pay: StageSend+execution": 3,
+          "level": 3,
+          "level+execution": 3
+        }
+      },
+      "games": [
+        {
+          "id": 0,
+          "decks": [
+            "bd2",
+            "airen"
+          ],
+          "sha256": "6ca0cbecdaea1e4cd9c082d971f3dfe2ebf15ac9a0608107782f9006ab46cccc",
+          "quarantine": [],
+          "phaseMenus": true,
+          "matched": 204,
+          "native": 205,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 15,
+            "attack_rest": 34,
+            "stage_swap": 10,
+            "recorded_forced_choices": 2,
+            "shuffle": 10,
+            "observed_auto_decline_encore": 15,
+            "counter_declined": 2,
+            "empty_optional_search": 1,
+            "empty_choice_trigger": 2,
+            "winner": 1
+          },
+          "post_swap": [
+            209,
+            222,
+            248,
+            285
+          ],
+          "departures": []
+        },
+        {
+          "id": 1,
+          "decks": [
+            "tuizi",
+            "xingta"
+          ],
+          "sha256": "60da96f0c86c48a149a3432a8c8e7e918c430c39bfd21b7621ea901ff638eebb",
+          "quarantine": [],
+          "phaseMenus": true,
+          "matched": 172,
+          "native": 172,
+          "first": [
+            null,
+            null
+          ],
+          "strict": true,
+          "checked": true,
+          "boundaries": {
+            "start_turn": 11,
+            "attack_rest": 30,
+            "recorded_forced_choices": 1,
+            "observed_auto_decline_encore": 16,
+            "shuffle": 5,
+            "winner": 1
+          },
+          "post_swap": [
+            94,
+            142,
+            220
+          ],
+          "departures": [
+            81,
+            134,
+            211
+          ]
+        }
+      ]
+    }
+  },
+  "main_only": [
+    {
+      "sha256": "ac231d14e0500633ba1ae7ce28e8cecdea675e41a59a8a8481a51c14bbb6fc0c",
+      "matched": 87,
+      "first": "compound_menu_missing"
+    },
+    {
+      "sha256": "9dd0471f78b25d1df50850b0e2513b68eb81f69eddd31c4a767264eee0231a3e",
+      "matched": 218,
+      "first": null
+    },
+    {
+      "sha256": "6cecb89415915df9b8fea67a45aa44fe0cabe43d1097eea572b1bf61445be30b",
+      "matched": 158,
+      "first": null
+    },
+    {
+      "sha256": "b494abf68b9851e655c498fbab8cb74d9c5d0511a27d124648db4697f97d7cde",
+      "matched": 160,
+      "first": null
+    },
+    {
+      "sha256": "4a994e2470d52d8c1cc160c9c5019f92e9f555f412429dba8d826efa5f9c8d66",
+      "matched": 107,
+      "first": "compound_menu_missing"
+    },
+    {
+      "sha256": "256c8c1b32ebd29fef690f66c968fdfda4b9c38257427e348bdfd5f3d1de082c",
+      "matched": 32,
+      "first": "compound_menu_missing"
+    },
+    {
+      "sha256": "8ebbce1aba91d851e2d402e8c1b003414be4d4f0b48f9d62d485d9c0e41e58c0",
+      "matched": 179,
+      "first": null
+    },
+    {
+      "sha256": "11cfca7f9a1844d1503123c84bc407a3e18d078c2eef0d606b3a99622ffc8019",
+      "matched": 195,
+      "first": null
+    },
+    {
+      "sha256": "884d661ea18e6c4f0eab862b57308499e0cbbec867d945bd2f2fa7846032c1b4",
+      "matched": 187,
+      "first": null
+    },
+    {
+      "sha256": "d7e8a09051048cc1da088e4326f974c14c5d9ba5890b0fe164b45f1961a35723",
+      "matched": 226,
+      "first": null
+    },
+    {
+      "sha256": "b789b3900961643c03911575a2a7599ed937a802ffb6ab7c4f04b70f8e1d444a",
+      "matched": 185,
+      "first": null
+    },
+    {
+      "sha256": "9d761f54e4783eebb3f5861da14df6dc931b5037608177d7d6160b99f6ed41fa",
+      "matched": 168,
+      "first": null
+    },
+    {
+      "sha256": "1b5d305755ed3118a0779ffdca982c3a213d23c27800460fd250bfad1f34d29b",
+      "matched": 179,
+      "first": null
+    },
+    {
+      "sha256": "49c761a84f9ef62f88e8dd360c1c278f17b9995757fb5749840d04034a65c94e",
+      "matched": 178,
+      "first": null
+    },
+    {
+      "sha256": "1c30362466752760b0e4d921eb65c030250bd0b43c8dbfe41cfb88106ea673a7",
+      "matched": 154,
+      "first": null
+    },
+    {
+      "sha256": "f6eb96e1e384f0473b5eabb0ef364402d08f133785aef211f5c1494c5143c0c0",
+      "matched": 192,
+      "first": null
+    },
+    {
+      "sha256": "cc94c2348a5de71baa87802e5674173d0a29d2ccb02b058ca5513c029252238f",
+      "matched": 166,
+      "first": null
+    },
+    {
+      "sha256": "fb37147dc9c7679035ca4f52a6f46d0623a522684a65047f440cc10cd634809d",
+      "matched": 195,
+      "first": null
+    },
+    {
+      "sha256": "9106142fea8d21a2e9e2584f1d4f0e3cedd3b18bcd57fefa751b1857e04797d3",
+      "matched": 178,
+      "first": null
+    },
+    {
+      "sha256": "92b6b44f810cdd9f44a2aea0ef3ba24434d0fd1ef05eaeb860d09bb4f9df5569",
+      "matched": 155,
+      "first": null
+    },
+    {
+      "sha256": "1638b0c60303ec568263dc9fc907d87cc163491bdf7f826c37d577bdf84bec97",
+      "matched": 213,
+      "first": null
+    },
+    {
+      "sha256": "3766ead298fd5f7e421eeefb15ff7638115cf53e886573490566a2b808fff898",
+      "matched": 203,
+      "first": "decision_difference"
+    },
+    {
+      "sha256": "3ef9bcc04b11ed48a4b86433db98174d7d8210922199dae94a23300f20c7ba3a",
+      "matched": 169,
+      "first": null
+    },
+    {
+      "sha256": "de2d86003336222e2e73501c3ff9f2ad1bde1ee6fbc32a73edb2ccef971a5aa5",
+      "matched": 177,
+      "first": null
+    },
+    {
+      "sha256": "71798229a15c81714145e78e5b39009e52225b3f0c8381a92c78cc3ff1ca097f",
+      "matched": 172,
+      "first": null
+    },
+    {
+      "sha256": "55fae2703460c2ce5ff187aa43c24ec6597f2e3c7a6283ab2d15db916d73a438",
+      "matched": 159,
+      "first": null
+    },
+    {
+      "sha256": "6ca0cbecdaea1e4cd9c082d971f3dfe2ebf15ac9a0608107782f9006ab46cccc",
+      "matched": 204,
+      "first": null
+    },
+    {
+      "sha256": "60da96f0c86c48a149a3432a8c8e7e918c430c39bfd21b7621ea901ff638eebb",
+      "matched": 172,
+      "first": null
+    }
+  ],
+  "legacy": {
+    "completed": 15,
+    "completed_with_inferences": 2,
+    "replays": 28,
+    "matched_prefix_decisions": 3612
+  },
+  "summary": {
+    "valid": 28,
+    "strict": 24,
+    "checked": 20,
+    "native": 5094,
+    "matched": 4768,
+    "main": 1186,
+    "main+execution": 1186,
+    "clock": 342,
+    "clock+execution": 342,
+    "attack_choice": 818,
+    "attack_choice+execution": 810,
+    "ChoiceTarget": 25,
+    "ChoiceTarget+execution": 25,
+    "level": 149,
+    "level+execution": 149,
+    "Pay: HandClock": 50,
+    "Pay: HandClock+execution": 50,
+    "hand_menu": 38,
+    "counter": 27,
+    "counter+execution": 27,
+    "counter_False": 27,
+    "Pay: StageSend": 29,
+    "Pay: StageSend+execution": 29,
+    "post_swap": 51,
+    "departures": 9,
+    "attack_mode": 159,
+    "attack_mode+execution": 159,
+    "attack_mode_frontal": 141,
+    "climax_play": 69,
+    "climax_play+execution": 69,
+    "climax_play_False": 69,
+    "attack_mode_side": 18
+  },
+  "directed": [
+    {
+      "id": "D0",
+      "sha256": "60d2e33f6f5f967b19c384e50d3f08d3a556633243c3aede2525ff6aad3aa4a7",
+      "matched": 199,
+      "native": 199,
+      "first": [
+        null,
+        null
+      ],
+      "boundaries": {
+        "start_turn": 14,
+        "attack_rest": 32,
+        "shuffle": 10,
+        "recorded_forced_choices": 1,
+        "hand_action_return": 1,
+        "stage_swap": 14,
+        "observed_auto_decline_encore": 13,
+        "counter_declined": 1,
+        "winner": 1
+      }
+    },
+    {
+      "id": "D1",
+      "sha256": "57f1f54eb2a7f1f3125a00f644fad1bef7451e19d92c7fd9502050c3fd0bc9e3",
+      "matched": 81,
+      "native": 187,
+      "first": [
+        "semantic_difference",
+        107
+      ],
+      "boundaries": {
+        "start_turn": 7,
+        "attack_rest": 12,
+        "shuffle": 1,
+        "observed_auto_decline_encore": 4
+      }
+    },
+    {
+      "id": "D2",
+      "sha256": "80f1cc98ec32406845f9920f7e955b43621b7a99d2757500aefb1437c39bca78",
+      "matched": 74,
+      "native": 166,
+      "first": [
+        "candidate_encoding",
+        101
+      ],
+      "boundaries": {
+        "start_turn": 6,
+        "attack_rest": 12,
+        "shuffle": 1,
+        "observed_auto_decline_encore": 5,
+        "recorded_forced_choices": 1
+      }
+    },
+    {
+      "id": "D3",
+      "sha256": "3b7be3bc7169b39723490315dcb7af0f4f4101fa109b02e024dddc98bd87d733",
+      "matched": 184,
+      "native": 184,
+      "first": [
+        null,
+        null
+      ],
+      "boundaries": {
+        "start_turn": 15,
+        "attack_rest": 34,
+        "recorded_forced_choices": 1,
+        "shuffle": 6,
+        "observed_auto_decline_encore": 12,
+        "stage_swap": 11,
+        "counter_used": 1,
+        "winner": 1
+      }
+    },
+    {
+      "id": "D4",
+      "sha256": "1e8f4a81b6bc8f93beaa234f8e0842d912a59567ae63e944463149a8118e9b2b",
+      "matched": 169,
+      "native": 170,
+      "first": [
+        null,
+        null
+      ],
+      "boundaries": {
+        "start_turn": 11,
+        "attack_rest": 29,
+        "empty_optional_search": 1,
+        "shuffle": 6,
+        "observed_auto_decline_encore": 16,
+        "counter_declined": 7,
+        "winner": 1
+      }
+    }
+  ],
+  "code": "5e780397a761bcf5127af0bae0314163e87b7541",
+  "training_samples": 0
+}
