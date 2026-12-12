@@ -164,14 +164,52 @@ class ReplaySafetyTests(unittest.TestCase):
         with self.assertRaises(native_replay.Divergence):
             tape.answer(req)
 
-    def test_unlogged_encore_only_declined_if_complete_state_matches(self):
-        tape = self.tape("yesno", [False, True], True)
-        tape.rows = [{"type": "boundary", "seat": 1, "seq": 1}]
-        self.assertFalse(tape.answer({"t": "encore", "p": 1}))
-        self.assertEqual(tape.boundaries["inferred_declined_encore"], 1)
+    def test_encore_needs_explicit_ai_branch_or_genuine_decision(self):
+        tape = self.tape("encore", [False, True], True)
+        gs, p = tape.gs, tape.gs.players[0]
+        source = gs.spawn(Card("source"), 0)
+        gs.move(source, p.wr)
+        tape.native_keys = {source.uid: 91}
+        req = {"t": "encore", "p": 1, "uids": [source.uid]}
+        asked = dict(tape.rows[0], detail={"source": 91})
+        auto = dict(type="auto_decline", cost="Encore3", source=91, seat=1, turn=0, phase="Main")
+        tape.rows = [auto]
+        with self.assertRaises(native_replay.Divergence):
+            tape.answer(req)
+        for _ in range(3):
+            gs.move(gs.spawn(Card("stock"), 0), p.stock)
+        for bad in (dict(type="boundary", seat=1, seq=1), dict(auto, source=90),
+                    dict(auto, seat=2), dict(auto, cost="other"), dict(asked, detail={})):
+            tape.rows = [bad]
+            with self.assertRaises(native_replay.Divergence):
+                tape.answer(req)
+            self.assertEqual(tape.cursor, 0)
+        tape.rows = [auto, asked]
+        self.assertFalse(tape.answer(req))
+        self.assertEqual(tape.boundaries, {"observed_auto_decline_encore": 1})
+        self.assertFalse(tape.matched)
+        self.assertTrue(tape.answer(req))
+        self.assertEqual(tape.matched["encore"], 1)
+        tape.cursor = 0
         tape.compare_state = lambda row: tape.fail("state_difference", row)
         with self.assertRaises(native_replay.Divergence):
-            tape.answer({"t": "encore", "p": 1})
+            tape.answer(req)
+
+    def test_stage_send_cannot_consume_an_unrelated_later_choice(self):
+        tape = self.tape("choose", [21, 22], [22])
+        tape.native_keys = {1: 21, 2: 22}
+        req = {"t": "choose", "p": 1, "meta": "Pay: StageSend", "uids": [2, 1]}
+        row = tape.rows[0]
+        row["detail"] = {"amount": 1, "optional": False}
+        with self.assertRaises(native_replay.Divergence) as error:
+            tape.answer(req)
+        self.assertEqual(error.exception.detail["kind"], "missing_stage_send_evidence")
+        self.assertEqual(tape.cursor, 0)
+        row["detail"]["cost"] = "StageSend"
+        for bad in ([], [22, 21], [23]):
+            with self.assertRaises(native_replay.Divergence):
+                tape.card_choice(req, dict(row, answer=bad))
+        self.assertEqual(tape.answer(req), [0])
 
     def test_recorded_stage_movement_checks_state_and_destination(self):
         tape = self.tape("yesno", [False, True], True)

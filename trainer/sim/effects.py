@@ -932,7 +932,7 @@ class EffectRuntime:
                     # live waiting room again after earlier costs have moved.
                     plan.append(("bottom", selector, amount, destination))
                 else:
-                    plan.append(("move", options, amount, destination))
+                    plan.append(("stage_send" if cost == "Send" else "move", options, amount, destination))
         return stock, plan
 
     def _pay_effect_cost(self, spec, ctx, optional):
@@ -952,7 +952,8 @@ class EffectRuntime:
             if operation == "bottom":
                 selector = pool
                 pool = [card for card in p.wr.cards if self.cond(selector, ctx, card)]
-            label = "Pay: HandClock" if operation == "hand_clock" else "Pay: select a card"
+            label = {"hand_clock": "Pay: HandClock", "stage_send": "Pay: StageSend"}.get(
+                operation, "Pay: select a card")
             chosen = yield from self._choose(ctx, [card for card in pool if card not in reserved],
                                             amount, amount, label)
             reserved.update(chosen)

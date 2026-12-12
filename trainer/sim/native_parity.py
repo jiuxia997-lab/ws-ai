@@ -269,7 +269,7 @@ def classify(diff):
     if not diff:
         return "complete"
     k = diff["kind"]
-    if k == "missing_reorder_evidence":
+    if k in ("missing_reorder_evidence", "missing_stage_send_evidence", "missing_encore_evidence"):
         return "capture_or_unsupported"
     if k == "menu_unavailable":
         reason = diff["reason"]

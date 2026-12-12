@@ -57,3 +57,11 @@
 - 正式单元 123/123，规则入口 71/71。合成测试覆盖多选、费用与交换指令反例，未计入自然帧。Release 成功，原有 CS0169。重排非空请求、返场实际决策、HandAction、非主阶段独立编码和各类型分层仍待验证。优先查 V6 的 Encore 自动拒绝路径及第 24 局牌库首差，不凭缺事件推断拒绝。
 
 复核时在私有隔离目录按编号核对 tape SHA。依次执行 `python -B trainer/sim/native_parity.py --game-root <client> --tape <file> --output <new-json>` 和相同参数的 `native_replay.py`，每个日志重复提供一次 --tape。详细输出含私有信息，只共享脱敏摘要。重新采集须另列批次。
+
+### #30 第四轮 A · 原生拒绝与舞台费用（未验收）
+
+沿用第三批复核命令，原 26 份日志逐份核对 SHA，另采 26–28 三局专查新采集点。[逐局证据](reports/native-parity-issue30/round4a.json) 中 first 是独立首差，legacy_first 是旧回放首差，matched 为独立工具停止前匹配决策数，自动拒绝只记边界。两工具均退出 1。
+
+- a65d117 的 DeckCard_Effects:1665 检查返场限制，DeckCard_EffectResolution:1311–1412 先检查费用，AI 的 dontAsk 直接写 false，只有肯定才支付。CH-0.7 DoEffect.MoveNext IL_4652 的自动拒绝写入点与 IL_4691 的 ShouldUseEncore 调用分离。仅 RecordReplay 安装观察，限 CardLibrary.encore3，按实例、席位、回合、区域、库存及完整快照复核。旧日志无回答不再推断，第 0 局 48→37。
+- Player_Actions:1596–1624 的 Send 经 ChooseCardsToSacrifice 选择。24:19 确认费用后缺此事件，20 是 OSK/S133-P01 后续选择，届时对手牌库已少两张、时计增加两张。旧 Python 正等费用目标，两个快照不在同一时点，不能认定随机过程有误。5/23/24/25 同类缺证。
+- 同批独立工具匹配数 553→543 / 4682，旧工具前缀 658→618，严格主阶段及下一状态均 169→169，完整 0/26。新三局全终局，独立 70/575，主阶段 21，完整 0/3。57 条自动拒绝、5 条舞台费用是采集计数，仅 28 的 4 次自动拒绝在独立首差前核对。暂未验证真实舞台费用执行。V6 自然样本，未接管策略或训练。单元 124/124、正式规则 71/71、Release 成功。

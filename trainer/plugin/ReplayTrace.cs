@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
 using HarmonyLib;
 
 namespace WsTrain
@@ -301,6 +303,67 @@ namespace WsTrain
             private static void Postfix(AIVersion6 __instance, bool __result, Choice __state)
             {
                 if (__state != null) Answer(Of(__instance), __state, __result ? "true" : "false");
+            }
+        }
+
+        [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ChooseCardsToSacrifice))]
+        private static class Sacrifice
+        {
+            private static void Prefix(AIVersion6 __instance, List<DeckCard> __0, int __1, out Choice __state)
+            {
+                __state = Active ? Before(Of(__instance), "choose", Keys(__0), Obj(new[] {
+                    Field("optional", "false"), Field("amount", __1.ToString()), Field("cost", Q("StageSend"))
+                })) : null;
+            }
+
+            private static void Postfix(AIVersion6 __instance, List<DeckCard> __result, Choice __state)
+            {
+                if (__state != null) Answer(Of(__instance), __state, Keys(__result));
+            }
+        }
+
+        // CH-0.7 DoEffect.MoveNext: the AI dontAsk branch stores false
+        // directly. Observe that store only, never a missing ShouldUseEncore.
+        [HarmonyPatch]
+        private static class AutoEncore
+        {
+            private static MethodBase TargetMethod()
+            {
+                var iterator = typeof(DeckCard).GetNestedTypes(BindingFlags.NonPublic)
+                    .Single(t => t.Name.StartsWith("<DoEffect>", StringComparison.Ordinal));
+                return AccessTools.Method(iterator, "MoveNext");
+            }
+
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions,
+                                                                   MethodBase __originalMethod)
+            {
+                var code = instructions.ToList();
+                var method = AccessTools.Method(typeof(AI), nameof(AI.ShouldUseEncore));
+                var answer = AccessTools.Field(typeof(Player), "yesNoAnswer");
+                int call = code.FindIndex(c => c.Calls(method));
+                int store = call < 0 ? -1 : code.FindLastIndex(call, c => c.StoresField(answer));
+                var type = __originalMethod.DeclaringType;
+                var source = AccessTools.Field(type, "<>4__this");
+                var effect = AccessTools.Field(type, "effect");
+                if (store < 2 || code[store - 1].opcode != OpCodes.Ldc_I4_0
+                    || code[store + 1].opcode.FlowControl != FlowControl.Branch
+                    || source?.FieldType != typeof(DeckCard) || effect?.FieldType != typeof(CardEffect))
+                    throw new InvalidOperationException("Unsupported DoEffect auto-decline trace site");
+                code.InsertRange(store + 1, new[] {
+                    new CodeInstruction(OpCodes.Ldarg_0), new CodeInstruction(OpCodes.Ldfld, source),
+                    new CodeInstruction(OpCodes.Ldarg_0), new CodeInstruction(OpCodes.Ldfld, effect),
+                    new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(AutoEncore), nameof(Observe)))
+                });
+                return code;
+            }
+
+            private static void Observe(DeckCard card, CardEffect effect)
+            {
+                if (!Active || card == null || effect == null || effect != CardLibrary.encore3) return;
+                var player = card.owner;
+                if (player == null || !player.isAI || player.yesNoAnswer) return;
+                Write("auto_decline", player, Field("cost", Q("Encore3")), Field("source", Key(card)),
+                      Field("state", Snapshot(player)));
             }
         }
 

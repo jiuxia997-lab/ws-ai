@@ -249,6 +249,11 @@ class Tape:
                     self.fail("choice_source_identity", row)
                 if len(row["answer"]) > req["amt"]:
                     self.fail("choice_over_limit", row)
+            stage_send = (row.get("detail") or {}).get("cost") == "StageSend"
+            if stage_send != (req.get("meta") == "Pay: StageSend"):
+                self.fail("cost_choice_identity", row, python_prompt=req.get("meta"))
+            if stage_send and len(row["answer"]) != req.get("amt", 1):
+                self.fail("invalid_stage_send_payment", row)
             hand_clock = (row.get("detail") or {}).get("cost") == "HandClock"
             if hand_clock != (req.get("meta") == "Pay: HandClock"):
                 self.fail("cost_choice_identity", row, python_prompt=req.get("meta"))
@@ -344,15 +349,29 @@ class Tape:
                         and len(before) == len(after) + 1 and set(after) == set(before) - set(removed)):
                     self.boundaries["inferred_unlogged_discards"] += 1
                     return [candidates.index(removed[0])]
-        if (kind == "encore" and self.cursor < len(self.rows)
-                and self.rows[self.cursor]["type"] == "boundary"):
-            row = self.rows[self.cursor]
-            try:
+        if kind == "encore":
+            row = self.rows[self.cursor] if self.cursor < len(self.rows) else None
+            automatic = row and row["type"] == "auto_decline" and row.get("cost") == "Encore3"
+            asked = row and row["type"] == "decision" and row.get("decision") == "encore"
+            if not (automatic or asked):
+                self.fail("missing_encore_evidence", row, python_decision=kind)
+            source = row.get("source") if automatic else (row.get("detail") or {}).get("source")
+            player = self.gs.players[req["p"] - 1]
+            if (row["seat"] != req["p"] or row["turn"] != self.gs.turn_no
+                    or row["phase"] != self.gs.phase or player.stock.size < 3
+                    or type(source) is not int or source not in self.native_ids(player.wr.cards)
+                    or [self.native_keys.get(uid) for uid in req.get("uids", ())] != [source]):
+                self.fail("encore_identity_difference", row)
+            if automatic:
                 self.compare_state(row)
-                self.boundaries["inferred_declined_encore"] += 1
+                self.cursor += 1
+                self.boundaries["observed_auto_decline_encore"] += 1
                 return False
-            except Divergence:
-                pass
+        if kind == "choose" and req.get("meta") == "Pay: StageSend":
+            row = self.rows[self.cursor] if self.cursor < len(self.rows) else None
+            if (not row or row.get("decision") != "choose"
+                    or (row.get("detail") or {}).get("cost") != "StageSend"):
+                self.fail("missing_stage_send_evidence", row, python_decision=kind)
         if kind == "slot_place" and self.cursor < len(self.rows) and self.rows[self.cursor]["type"] == "stage_swap":
             row = self.rows[self.cursor]
             if row["seat"] != req["p"] or row["to"] not in req["slots"]:
