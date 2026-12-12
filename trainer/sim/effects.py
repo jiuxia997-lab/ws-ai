@@ -908,6 +908,11 @@ class EffectRuntime:
         normalized = spec.replace("Discard 1 Any Send 1", "Discard 1 Any &&& Send 1")
         first, _, rest = normalized.partition(" ")
         stock, extra = (int(first), rest) if first.isdecimal() else (0, normalized)
+        # EffectCost.ParseCost consumes Discard 1 Any before a separate self cost.
+        for suffix in ("RestSelf", "SendSelf WaitingRoom"):
+            if extra == "Discard 1 Any " + suffix:
+                extra = "Discard 1 Any &&& " + suffix
+                break
         if stock > p.stock.size:
             return None
         plan = []
@@ -1025,6 +1030,10 @@ class EffectRuntime:
         # SearchLocationForTargets only sets targets. Its caller can move
         # them before an explicit ShuffleLocation, unlike SearchDeck.
         if command == "SearchDeck" and loc.lower() == "deck":
+            if ctx.targets and not chooser.deck.size:
+                yield from self.eng.refresh(chooser)
+                if self.gs.game_over:
+                    return
             self.gs.shuffle(chooser.deck, self.gs.rng)
 
     def _place_on_stage(self, rest, ctx: Ctx):

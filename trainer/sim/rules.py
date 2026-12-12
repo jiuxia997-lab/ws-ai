@@ -950,7 +950,9 @@ class Engine:
             # With no other cards to refresh, a revealed climax can still cancel.
             if not p.deck.size and (p.wr.size or not c.is_climax):
                 yield from self.refresh(p)
-                if gs.game_over:
+                # TakeDamage completes the current damage packet after a
+                # refresh penalty levels to four. Deck-out still stops it.
+                if gs.game_over and (p.level <= MAX_LEVEL or not p.deck.size):
                     return
             if c.is_climax:
                 # cancel: all damage zone cards go to waiting room

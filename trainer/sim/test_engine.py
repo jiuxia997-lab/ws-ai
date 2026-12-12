@@ -283,6 +283,55 @@ def test_resume_attack_keeps_prior_actions_and_skips_draw_and_stand():
     assert gs.turn_no == 11 and p.played_names == {"prior event"}
 
 
+def test_terminal_refresh_completes_damage_packet():
+    for cancel in (True, False):
+        gs, eng, p, _ = empty_game()
+        p.level = 3
+        for _ in range(6):
+            put(gs, p, p.clock, cards_db.Card(id="clock"))
+        for _ in range(4):
+            put(gs, p, p.wr, cards_db.Card(id="pool"))
+        gs.replay_shuffle = lambda zone: None
+        second = p.wr.cards[-2]
+        if cancel:
+            second.card = cards_db.Card(id="cx", cat="Climax")
+        first = put(gs, p, p.deck, cards_db.Card(id="last"))
+        assert list(eng.take_damage(p, 2, None)) == []
+        assert gs.game_over and p.level == 4 and not gs.damage_zone.size
+        assert p.deck.size == 2
+        assert (p.wr if cancel else p.clock).cards[-2:] == [first, second]
+
+
+def test_last_search_refreshes_before_explicit_shuffle():
+    gs, eng, p, _ = empty_game()
+    src = put(gs, p, p.stage["mid"], cards_db.Card(id="source"))
+    last = put(gs, p, p.deck, cards_db.Card(id="last"))
+    pool = [put(gs, p, p.wr, cards_db.Card(id=str(n))) for n in range(3)]
+    seen = []
+    gs.replay_shuffle = lambda zone: seen.append(list(zone.cards))
+    search = eng.fx.run(["SearchDeck Any"], src, p)
+    assert next(search)["uids"] == [last.uid]
+    try:
+        search.send([0])
+    except StopIteration:
+        pass
+    assert seen == [pool, pool[:-1]] and p.clock.top is pool[-1] and p.hand.top is last
+
+
+def test_formal_discard_self_cost_constraints():
+    for suffix in ("RestSelf", "SendSelf WaitingRoom"):
+        gs, eng, p, _ = empty_game()
+        src = put(gs, p, p.stage["mid"], cards_db.Card(id="src"))
+        discard = put(gs, p, p.hand, cards_db.Card(id="hand"))
+        ctx = Ctx(src, p)
+        spec = "1 Discard 1 Any " + suffix
+        assert eng.fx.cost_plan(spec, ctx) is None
+        put(gs, p, p.stock, cards_db.Card(id="cost"))
+        assert list(eng.fx._pay_effect_cost(spec, ctx, optional=False)) == []
+        assert p.stock.size == 0 and discard.zone is p.wr
+        assert (src.pos == Pos.REST if suffix == "RestSelf" else src.zone is p.wr)
+
+
 def test_damage_cancel():
     gs, eng = new_game()
     p = gs.players[1]

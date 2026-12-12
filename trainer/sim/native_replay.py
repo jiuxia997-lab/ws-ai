@@ -73,6 +73,7 @@ def preplay_swap(intent, swap, following):
 class Tape:
     def __init__(self, db, rows):
         self.rows = rows
+        self.attack_receipts = any(r.get("name") == "attack_rest" for r in rows)
         self.cursor = 0
         self.matched = Counter()
         self.boundaries = Counter()
@@ -488,17 +489,6 @@ class Tape:
 
 
 class ReplayEffects(EffectRuntime):
-    def cost_plan(self, spec, ctx):
-        # EffectCost.ParseCost consumes exactly three tokens for Discard N
-        # Any, then parses the remaining self cost. Filtered clauses differ.
-        prefix, _, tail = spec.partition(" ")
-        stock, extra = (prefix + " ", tail) if prefix.isdecimal() else ("", spec)
-        for suffix in ("RestSelf", "SendSelf WaitingRoom"):
-            if extra == "Discard 1 Any " + suffix:
-                spec = stock + "Discard 1 Any &&& " + suffix
-                break
-        return super().cost_plan(spec, ctx)
-
     def run(self, *args, **kwargs):
         ctx = yield from super().run(*args, **kwargs)
         # Player_Actions queues Encore for stage departures during payments
@@ -649,6 +639,17 @@ def hand_block(card):
 
 
 class NativeReplayEngine(Engine):
+    def fire(self, label, p, targets=None, source=None, **kwargs):
+        if label == "OnAttack" and self.tape.attack_receipts:
+            row = self.tape.take("boundary")
+            if (row.get("name") != "attack_rest" or row.get("actor") != self.tape.native_keys[source.uid]
+                    or row["seat"] != p.idx + 1 or row["turn"] != self.gs.turn_no
+                    or row["phase"] != self.gs.phase or source.pos != Pos.REST):
+                self.tape.fail("attack_receipt_difference", row)
+            self.tape.compare_state(row)
+            self.tape.boundaries["attack_rest"] += 1
+        yield from super().fire(label, p, targets=targets, source=source, **kwargs)
+
     def counter_step(self, defender, attacker, facing):
         # Let the real engine decide whether a prompt exists, even on old tapes.
         # An absent answer must never be converted into a decline.

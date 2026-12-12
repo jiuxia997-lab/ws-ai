@@ -481,11 +481,63 @@ namespace WsTrain
             Answer(p, Before(p, "main_action", Arr(MainOptions(p))), answer);
         }
 
-        [HarmonyPatch(typeof(AIVersion6), "PlayCharacterFromHand")]
-        [HarmonyPrefix]
-        private static void PlayCharacter(AIVersion6 __instance, DeckCard card, CardZone destination)
+        // V6 can swap before committing to a play. Observe the actual payment or
+        // zero-cost placement call, never the earlier coroutine construction.
+        private sealed class PlayWindow
         {
-            if (Active) Main(Of(__instance), Action("play_char", card, Slot(Of(__instance), destination)));
+            public Player Owner;
+            public DeckCard Card;
+            public CardZone Destination;
+            public bool Recorded;
+        }
+        [ThreadStatic] private static PlayWindow currentPlay;
+
+        [HarmonyPatch(typeof(AIVersion6), "PlayCharacterFromHand")]
+        [HarmonyPostfix]
+        private static void PlayCharacter(AIVersion6 __instance, DeckCard card, CardZone destination,
+                                          ref IEnumerator __result)
+        {
+            if (Active && __result != null)
+                __result = ObservePlay(__result, new PlayWindow {
+                    Owner = Of(__instance), Card = card, Destination = destination });
+        }
+
+        private static IEnumerator ObservePlay(IEnumerator inner, PlayWindow play)
+        {
+            try
+            {
+                while (true)
+                {
+                    var previous = currentPlay;
+                    bool more;
+                    try { currentPlay = play; more = inner.MoveNext(); }
+                    finally { currentPlay = previous; }
+                    if (!more) break;
+                    yield return inner.Current;
+                }
+            }
+            finally { (inner as IDisposable)?.Dispose(); }
+            if (!play.Recorded && Active) Plugin.Log("REPLAY_INVALID play_not_observed");
+        }
+
+        [HarmonyPatch(typeof(Player), nameof(Player.PayStock))]
+        [HarmonyPrefix]
+        private static void BeforePlayPayment(Player __instance) => RecordPlay(__instance);
+
+        [HarmonyPatch(typeof(Player), nameof(Player.PlaceCardOnStage))]
+        [HarmonyPrefix]
+        private static void BeforePlacement(Player __instance, DeckCard __0, CardZone __1)
+        {
+            if (currentPlay?.Card == __0 && currentPlay?.Destination == __1) RecordPlay(__instance);
+        }
+
+        private static void RecordPlay(Player p)
+        {
+            var play = currentPlay;
+            if (!Active || play == null || play.Recorded || play.Owner != p) return;
+            play.Recorded = true;
+            try { Main(p, Action("play_char", play.Card, Slot(p, play.Destination))); }
+            catch (Exception ex) { Plugin.Log("REPLAY_PLAY_FAIL " + ex.GetType().Name); }
         }
 
         [HarmonyPatch(typeof(Player), nameof(Player.PlayEvent))]
@@ -549,6 +601,8 @@ namespace WsTrain
 
         private static IEnumerator ObserveCounter(IEnumerator inner, Player p, DeckCard attacker, DeckCard defender)
         {
+            if (attacker == null || defender == null)
+                Plugin.Log("COUNTER_NULL attacker=" + (attacker == null) + " defender=" + (defender == null));
             CounterWindow window = null;
             try
             {
@@ -724,6 +778,24 @@ namespace WsTrain
                 action == "SideAttack" || action == "DirectAttack" || action.StartsWith("FrontalAttack"))
                 .Select(action => action == "SideAttack" ? "side" : action == "DirectAttack" ? "direct" :
                 action == "FrontalAttack" ? "frontal" : action).Distinct().ToList();
+        }
+
+        // All three attack paths call this after ChangeBattlePosition and
+        // before resolving any attack triggers (including stage departure).
+        [HarmonyPatch(typeof(DeckCard), nameof(DeckCard.CheckForAutoEffects))]
+        [HarmonyPrefix]
+        private static void AttackRest(DeckCard __instance, AutoEffectLabel __0, DeckCard __1)
+        {
+            if (!Active || __0 != AutoEffectLabel.OnAttack || __instance != __1) return;
+            try
+            {
+                var p = __instance.owner;
+                if (p.attackingCharacter != __instance || __instance.battlePosition != CardPosition.Rest)
+                { Plugin.Log("REPLAY_INVALID attack_rest"); return; }
+                Write("boundary", p, Field("name", Q("attack_rest")), Field("actor", Key(__instance)),
+                      Field("state", Snapshot(p)));
+            }
+            catch (Exception ex) { Plugin.Log("REPLAY_ATTACK_FAIL " + ex.GetType().Name); }
         }
 
         internal static void Attack(Player player, DeckCard card, string mode)
