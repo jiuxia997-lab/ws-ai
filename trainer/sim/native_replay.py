@@ -11,6 +11,7 @@ from pathlib import Path
 from arena import engine_fingerprint
 from cards import CardDB
 from rules import Engine
+import python_acts
 from effects import EffectRuntime
 from selfplay import conservation
 from state import GameState, Pos, STAGE_ORDER
@@ -185,6 +186,8 @@ class Tape:
                       python_options=list(actual.elements()))
 
     def main_action(self, req, row):
+        if row.get("menu_failure") == "unsupported_action:HandAction":
+            self.fail("unsupported_hand_action", row)
         p = self.gs.players[req["p"] - 1]
         options = {}
         for act in req["acts"]:
@@ -351,7 +354,8 @@ class Tape:
                     return [candidates.index(removed[0])]
         if kind == "encore":
             row = self.rows[self.cursor] if self.cursor < len(self.rows) else None
-            automatic = row and row["type"] == "auto_decline" and row.get("cost") == "Encore3"
+            automatic = (row and row["type"] == "auto_decline" and row.get("cost") == "Encore3"
+                         and row.get("evidence") == "payable_ai_false")
             asked = row and row["type"] == "decision" and row.get("decision") == "encore"
             if not (automatic or asked):
                 self.fail("missing_encore_evidence", row, python_decision=kind)
@@ -488,7 +492,10 @@ class ReplayEffects(EffectRuntime):
     def _choose(self, ctx, options, minimum, maximum, label, *, chooser=None, refresh_options=None):
         # DeckCard_EffectResolution invokes V6 when the original target list
         # exists, even if its predicate removes every option.
-        if (label == "ChooseCardsFromTargets" and ctx.targets and not options
+        trigger_search = (label == "SearchLocationForTargets" and ctx.source is not None
+                          and ctx.source is self.gs.trigger_zone.top and refresh_options is not None
+                          and ctx.owner.wr.size > 0)
+        if ((label == "ChooseCardsFromTargets" and ctx.targets or trigger_search) and not options
                 and (minimum, maximum) == (0, 1) and ctx.source is not None):
             yield from self.eng.ask({"t": "choose", "p": ctx.owner.idx + 1, "amt": 1,
                                      "opt": True, "meta": label, "source_uid": ctx.source.uid,
@@ -514,7 +521,26 @@ class ReplayEffects(EffectRuntime):
                                           chooser=chooser, refresh_options=refresh_options))
 
 
+# Frozen Python block identity. Replay can enumerate it without seeing any
+# native frame. Never register comparison-only blocks in live play.
+REPLAY_BLOCKS = {
+    "OSK/S107-070": (1, "781bf2f605d859328246331f63dcbb0852d89c86f7b95df3ea42e4f50df31c66"),
+}
+
+
+def replay_blocks(card):
+    bound = python_acts.bound_blocks(card)
+    if bound or card.id not in REPLAY_BLOCKS:
+        return bound
+    index, digest = REPLAY_BLOCKS[card.id]
+    matches = [b for b in card.blocks if b.label == "Act" and python_acts.fingerprint(card, b) == digest]
+    return ((index, matches[0]),) if len(matches) == 1 else ()
+
+
 class NativeReplayEngine(Engine):
+    def main_act_blocks(self, card):
+        return replay_blocks(card)
+
     def __init__(self, tape):
         super().__init__(tape.gs, None, stage_moves=True)
         self.tape = tape

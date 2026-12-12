@@ -1235,6 +1235,22 @@ def test_emilia_book_combo_grants_soul_reduction_only_for_the_next_opponent_turn
     assert [c.soul() for c in enemies] == [2, 2, 2]
 
 
+def test_effect_reverse_fires_other_allies_once_only_for_opposing_target():
+    gs, eng, p, opp = empty_game()
+    source = put(gs, p, p.stage["mid"], cards_db.Card("source", blocks=[
+        cards_db.Block("Auto", "OnReverseOpponent", ["TargetSelf", "GainPower 500"]),
+        cards_db.Block("Auto", "OnOtherOpponentReversed", ["TargetSelf", "GainPower 1000"]),
+    ], power=1000))
+    ally = put(gs, p, p.stage["left"], cards_db.Card("ally", blocks=[
+        cards_db.Block("Auto", "OnOtherOpponentReversed", ["TargetSelf", "GainPower 500"]),
+    ], power=1000))
+    enemy = put(gs, opp, opp.stage["mid"], cards_db.Card("enemy"))
+    for target in (enemy, enemy, ally):
+        assert list(eng.fx.run(["Reverse"], source, p, targets=[target])) == []
+    assert enemy.pos == ally.pos == Pos.REVERSE
+    assert source.power() == ally.power() == 1500
+
+
 def test_defender_can_reverse_the_attacker_and_trigger_its_own_ability():
     gs, eng, p, opp = empty_game()
     attacker = put(gs, p, p.stage["mid"], cards_db.Card("attacker", power=1000))

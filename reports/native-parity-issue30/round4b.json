@@ -1,0 +1,943 @@
+{
+ "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+ "new_plugin": "43D03DAFE91DF7CC342F62A6CF382AE3D0172E6DBB9F9977ED090B27037024DA",
+ "original_count": 26,
+ "runs": [
+  {
+   "run": 0,
+   "tape": "8678cd74a2b3f4461d8d8146b01150e0f95706e239e30f8913411cfe678b73b0",
+   "decks": [
+    "airen",
+    "bd2"
+   ],
+   "terminal": true,
+   "first": [
+    37,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "matched": 31,
+   "total": 175,
+   "strict_main": 10,
+   "execution": 10,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 3,
+    "shuffle": 1
+   },
+   "legacy_first": [
+    37,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "legacy_prefix": 31,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 1,
+   "tape": "8c184633c7cc54107ce98c20250ea676c5d3292d87d5b38d8b7513c160b443d5",
+   "decks": [
+    "bd2",
+    "xingta"
+   ],
+   "terminal": true,
+   "first": [
+    19,
+    "state_difference",
+    "p1.hand"
+   ],
+   "matched": 15,
+   "total": 201,
+   "strict_main": 6,
+   "execution": 6,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 2
+   },
+   "legacy_first": [
+    19,
+    "state_difference",
+    "p1.hand"
+   ],
+   "legacy_prefix": 15,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 2,
+   "tape": "a88da44ea829a8f6d8b41100b99f308eeeee8c01d9f0bbd71e5d6a71ccb9f33d",
+   "decks": [
+    "xingta",
+    "tuizi"
+   ],
+   "terminal": true,
+   "first": [
+    14,
+    "missing_reorder_evidence",
+    null
+   ],
+   "matched": 10,
+   "total": 202,
+   "strict_main": 3,
+   "execution": 3,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 2
+   },
+   "legacy_first": [
+    14,
+    "missing_reorder_evidence",
+    null
+   ],
+   "legacy_prefix": 10,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 3,
+   "tape": "a6d9aa5e08393a28a851944725e8cf213593855fc94d7d864b624c510e0488e0",
+   "decks": [
+    "tuizi",
+    "airen"
+   ],
+   "terminal": true,
+   "first": [
+    9,
+    "missing_reorder_evidence",
+    null
+   ],
+   "matched": 6,
+   "total": 156,
+   "strict_main": 1,
+   "execution": 1,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 1
+   },
+   "legacy_first": [
+    9,
+    "missing_reorder_evidence",
+    null
+   ],
+   "legacy_prefix": 6,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 4,
+   "tape": "4ddaaf433faf7f72db5d1b5f1e3d7f66cb8b1d333a66639d4a028db6d5618ec2",
+   "decks": [
+    "airen",
+    "xingta"
+   ],
+   "terminal": true,
+   "first": [
+    32,
+    "decision_difference",
+    "yesno"
+   ],
+   "matched": 27,
+   "total": 220,
+   "strict_main": 9,
+   "execution": 9,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 3
+   },
+   "legacy_first": [
+    32,
+    "decision_difference",
+    "yesno"
+   ],
+   "legacy_prefix": 27,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 5,
+   "tape": "ed3e644bcf417f0606cc355ee0561ea209d854d07aa7b6ec9d44d890273d88bc",
+   "decks": [
+    "bd2",
+    "tuizi"
+   ],
+   "terminal": true,
+   "first": [
+    18,
+    "missing_stage_send_evidence",
+    "choose"
+   ],
+   "matched": 14,
+   "total": 150,
+   "strict_main": 6,
+   "execution": 6,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 2
+   },
+   "legacy_first": [
+    18,
+    "missing_stage_send_evidence",
+    "choose"
+   ],
+   "legacy_prefix": 14,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 6,
+   "tape": "562f40cf2a17bef35565e8352bc615508aca49f42579b655ae0d762bf5127160",
+   "decks": [
+    "xingta",
+    "airen"
+   ],
+   "terminal": true,
+   "first": [
+    44,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "matched": 39,
+   "total": 186,
+   "strict_main": 9,
+   "execution": 9,
+   "offline": 1,
+   "boundaries": {
+    "start_turn": 3
+   },
+   "legacy_first": [
+    44,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "legacy_prefix": 39,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 7,
+   "tape": "31dd85124ceec992b3bdc544b429b42ce084e25cab98aca16ab0960dbd5f414f",
+   "decks": [
+    "tuizi",
+    "bd2"
+   ],
+   "terminal": true,
+   "first": [
+    29,
+    "missing_reorder_evidence",
+    null
+   ],
+   "matched": 24,
+   "total": 133,
+   "strict_main": 8,
+   "execution": 8,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 3
+   },
+   "legacy_first": [
+    29,
+    "missing_reorder_evidence",
+    null
+   ],
+   "legacy_prefix": 24,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 8,
+   "tape": "413833b10e82110a121beb8d1dcf82829965d8c141997d2bc5725877b7036457",
+   "decks": [
+    "airen",
+    "tuizi"
+   ],
+   "terminal": true,
+   "first": [
+    20,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "matched": 16,
+   "total": 182,
+   "strict_main": 6,
+   "execution": 6,
+   "offline": 2,
+   "boundaries": {
+    "start_turn": 2
+   },
+   "legacy_first": [
+    20,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "legacy_prefix": 16,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 9,
+   "tape": "f724d7b36cd0e9376ebbd252b64bfefe4344feb25c6da030db88f25ccb2cb0bb",
+   "decks": [
+    "bd2",
+    "airen"
+   ],
+   "terminal": true,
+   "first": [
+    41,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "matched": 34,
+   "total": 179,
+   "strict_main": 9,
+   "execution": 9,
+   "offline": 1,
+   "boundaries": {
+    "start_turn": 3,
+    "stage_swap": 2
+   },
+   "legacy_first": [
+    41,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "legacy_prefix": 34,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 10,
+   "tape": "f2d19c4626df3f23c46b03daa5cc9c3501d72b61f2acc9882f8fe18ad3bd004f",
+   "decks": [
+    "xingta",
+    "bd2"
+   ],
+   "terminal": true,
+   "first": [
+    10,
+    "state_difference",
+    "p2.hand"
+   ],
+   "matched": 7,
+   "total": 220,
+   "strict_main": 2,
+   "execution": 2,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 1
+   },
+   "legacy_first": [
+    10,
+    "state_difference",
+    "p2.hand"
+   ],
+   "legacy_prefix": 7,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 11,
+   "tape": "f34bed692e7ef89b06c85e08b15fba046564c6a0fee896366ae83593052c2c68",
+   "decks": [
+    "tuizi",
+    "xingta"
+   ],
+   "terminal": true,
+   "first": [
+    34,
+    "missing_reorder_evidence",
+    null
+   ],
+   "matched": 28,
+   "total": 166,
+   "strict_main": 9,
+   "execution": 9,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 3,
+    "shuffle": 1
+   },
+   "legacy_first": [
+    34,
+    "missing_reorder_evidence",
+    null
+   ],
+   "legacy_prefix": 28,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 12,
+   "tape": "918c75391bcbea62c0ca4d7122c81b63582b539037e0568d8aa8ddec537f6c9c",
+   "decks": [
+    "airen",
+    "bd2"
+   ],
+   "terminal": true,
+   "first": [
+    11,
+    "menu_unavailable",
+    "unsupported_action:HandAction"
+   ],
+   "matched": 7,
+   "total": 209,
+   "strict_main": 2,
+   "execution": 2,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 2
+   },
+   "legacy_first": [
+    11,
+    "unsupported_hand_action",
+    null
+   ],
+   "legacy_prefix": 7,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 13,
+   "tape": "97201135c3a3b7a61995b8dc5ce8934b1d6542c12bdb72b821eeab93e591976e",
+   "decks": [
+    "bd2",
+    "xingta"
+   ],
+   "terminal": true,
+   "first": [
+    20,
+    "state_difference",
+    "p1.hand"
+   ],
+   "matched": 16,
+   "total": 246,
+   "strict_main": 6,
+   "execution": 6,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 2
+   },
+   "legacy_first": [
+    20,
+    "state_difference",
+    "p1.hand"
+   ],
+   "legacy_prefix": 16,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 14,
+   "tape": "102abc89eb85fc0dcf24d5901596f26a4625c18b0e411e9e5f9661d550bd74eb",
+   "decks": [
+    "bd2",
+    "xingta"
+   ],
+   "terminal": true,
+   "first": [
+    6,
+    "menu_unavailable",
+    "unsupported_action:HandAction"
+   ],
+   "matched": 3,
+   "total": 206,
+   "strict_main": 0,
+   "execution": 0,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 1
+   },
+   "legacy_first": [
+    6,
+    "unsupported_hand_action",
+    null
+   ],
+   "legacy_prefix": 3,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 15,
+   "tape": "b918f8dd30ef0b0505c00be1d3c8a4ace58be2333fb2d4c46eeb94d54c6c59c7",
+   "decks": [
+    "xingta",
+    "tuizi"
+   ],
+   "terminal": true,
+   "first": [
+    36,
+    "missing_stage_send_evidence",
+    "choose"
+   ],
+   "matched": 31,
+   "total": 155,
+   "strict_main": 10,
+   "execution": 10,
+   "offline": 2,
+   "boundaries": {
+    "start_turn": 3
+   },
+   "legacy_first": [
+    36,
+    "missing_stage_send_evidence",
+    "choose"
+   ],
+   "legacy_prefix": 31,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 16,
+   "tape": "5dbbd09d3b297d212be9ff713a54a49421d9bc25f39f5b4c06b5ee57f722399f",
+   "decks": [
+    "tuizi",
+    "airen"
+   ],
+   "terminal": true,
+   "first": [
+    51,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "matched": 43,
+   "total": 159,
+   "strict_main": 10,
+   "execution": 10,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 3,
+    "recorded_forced_choices": 1,
+    "shuffle": 1,
+    "stage_swap": 1
+   },
+   "legacy_first": [
+    51,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "legacy_prefix": 43,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 17,
+   "tape": "a471c7a03ef1c51e59da5fce6abec968b404f5aea43133ade401954448adb166",
+   "decks": [
+    "airen",
+    "bd2"
+   ],
+   "terminal": true,
+   "first": [
+    26,
+    "menu_unavailable",
+    "unsupported_action:HandAction"
+   ],
+   "matched": 18,
+   "total": 165,
+   "strict_main": 6,
+   "execution": 6,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 3,
+    "recorded_forced_choices": 2,
+    "stage_swap": 1
+   },
+   "legacy_first": [
+    26,
+    "unsupported_hand_action",
+    null
+   ],
+   "legacy_prefix": 18,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 18,
+   "tape": "16dda6bddfc236ad1428b759162d448393e81682fc9008bbb79220634114cb5c",
+   "decks": [
+    "bd2",
+    "tuizi"
+   ],
+   "terminal": true,
+   "first": [
+    29,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "matched": 23,
+   "total": 112,
+   "strict_main": 6,
+   "execution": 6,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 2,
+    "shuffle": 2
+   },
+   "legacy_first": [
+    29,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "legacy_prefix": 23,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 19,
+   "tape": "3058fb395ce399cf39139a02c51ad5ab1a5368b483850266005f901c3c1ddc94",
+   "decks": [
+    "bd2",
+    "xingta"
+   ],
+   "terminal": true,
+   "first": [
+    64,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "matched": 55,
+   "total": 165,
+   "strict_main": 14,
+   "execution": 14,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 4,
+    "shuffle": 3
+   },
+   "legacy_first": [
+    64,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "legacy_prefix": 55,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 20,
+   "tape": "650deddf69cfae0daafef6e8c847f836974daa900f4759b0d6093da22d24afd9",
+   "decks": [
+    "bd2",
+    "airen"
+   ],
+   "terminal": true,
+   "first": [
+    45,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "matched": 38,
+   "total": 182,
+   "strict_main": 11,
+   "execution": 11,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 3,
+    "shuffle": 1,
+    "stage_swap": 1
+   },
+   "legacy_first": [
+    45,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "legacy_prefix": 38,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 21,
+   "tape": "9b13f5f5126a63ec13d765913521b1f2406f1bec33409bd7fc7463e229935d9e",
+   "decks": [
+    "bd2",
+    "bd2"
+   ],
+   "terminal": true,
+   "first": [
+    6,
+    "menu_unavailable",
+    "unsupported_action:HandAction"
+   ],
+   "matched": 3,
+   "total": 147,
+   "strict_main": 0,
+   "execution": 0,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 1
+   },
+   "legacy_first": [
+    6,
+    "unsupported_hand_action",
+    null
+   ],
+   "legacy_prefix": 3,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 22,
+   "tape": "8a2254aed8842a2923a827951aea0c7f55de6840954ad129ce176d84c1f8d48d",
+   "decks": [
+    "xingta",
+    "tuizi"
+   ],
+   "terminal": true,
+   "first": [
+    43,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "matched": 38,
+   "total": 180,
+   "strict_main": 10,
+   "execution": 10,
+   "offline": 2,
+   "boundaries": {
+    "start_turn": 3
+   },
+   "legacy_first": [
+    43,
+    "missing_encore_evidence",
+    "encore"
+   ],
+   "legacy_prefix": 38,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 23,
+   "tape": "1dc0777c8ec4fba11083bba91d2d4307008513a149917668200db5af6e058998",
+   "decks": [
+    "tuizi",
+    "xingta"
+   ],
+   "terminal": true,
+   "first": [
+    18,
+    "missing_stage_send_evidence",
+    "choose"
+   ],
+   "matched": 14,
+   "total": 196,
+   "strict_main": 6,
+   "execution": 6,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 2
+   },
+   "legacy_first": [
+    18,
+    "missing_stage_send_evidence",
+    "choose"
+   ],
+   "legacy_prefix": 14,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 24,
+   "tape": "d939d00b359f955086eba9fd7b2f0f395563d71862867e17de6818de1a9df257",
+   "decks": [
+    "xingta",
+    "tuizi"
+   ],
+   "terminal": true,
+   "first": [
+    20,
+    "missing_stage_send_evidence",
+    "choose"
+   ],
+   "matched": 16,
+   "total": 190,
+   "strict_main": 6,
+   "execution": 6,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 2
+   },
+   "legacy_first": [
+    20,
+    "missing_stage_send_evidence",
+    "choose"
+   ],
+   "legacy_prefix": 16,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 25,
+   "tape": "c8a983c8396ab1058baabcb8880086e4880c30a1609fd099679381216c5af244",
+   "decks": [
+    "tuizi",
+    "xingta"
+   ],
+   "terminal": true,
+   "first": [
+    19,
+    "missing_stage_send_evidence",
+    "choose"
+   ],
+   "matched": 15,
+   "total": 200,
+   "strict_main": 6,
+   "execution": 6,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 2
+   },
+   "legacy_first": [
+    19,
+    "missing_stage_send_evidence",
+    "choose"
+   ],
+   "legacy_prefix": 15,
+   "auto_events": [],
+   "send_events": []
+  },
+  {
+   "run": 29,
+   "tape": "b88be2076f2a338a25f921520398c816cabf2e818123481feb93e53da9e6835f",
+   "decks": [
+    "xingta",
+    "tuizi"
+   ],
+   "terminal": true,
+   "first": [
+    59,
+    "different_event",
+    "attack_choice"
+   ],
+   "matched": 51,
+   "total": 152,
+   "strict_main": 14,
+   "execution": 14,
+   "offline": 2,
+   "boundaries": {
+    "start_turn": 4,
+    "shuffle": 1,
+    "observed_auto_decline_encore": 1
+   },
+   "legacy_first": [
+    59,
+    "different_event",
+    "attack_choice"
+   ],
+   "legacy_prefix": 51,
+   "auto_events": [
+    43,
+    59,
+    63,
+    64,
+    90,
+    99,
+    113,
+    114,
+    127,
+    143,
+    144,
+    170,
+    171
+   ],
+   "send_events": [
+    21,
+    58,
+    62,
+    97
+   ]
+  },
+  {
+   "run": 30,
+   "tape": "23597cdee6fb8b569db2829ee9a11a61533b70cc21a385fa3d47a49e03696ffd",
+   "decks": [
+    "airen",
+    "bd2"
+   ],
+   "terminal": true,
+   "first": [
+    13,
+    "menu_unavailable",
+    "unsupported_action:HandAction"
+   ],
+   "matched": 7,
+   "total": 203,
+   "strict_main": 2,
+   "execution": 2,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 2,
+    "recorded_forced_choices": 2
+   },
+   "legacy_first": [
+    13,
+    "unsupported_hand_action",
+    null
+   ],
+   "legacy_prefix": 7,
+   "auto_events": [
+    40,
+    69,
+    70,
+    106,
+    107,
+    121,
+    140,
+    141,
+    142,
+    173,
+    201,
+    202,
+    203,
+    229,
+    230,
+    231,
+    249
+   ],
+   "send_events": []
+  },
+  {
+   "run": 31,
+   "tape": "1d70c9eccb59be29f9aed09ded38bac50e1f6ee327eaa645472671e897a497f3",
+   "decks": [
+    "bd2",
+    "xingta"
+   ],
+   "terminal": true,
+   "first": [
+    14,
+    "menu_unavailable",
+    "native ACT mapping rejected: unmapped_act"
+   ],
+   "matched": 10,
+   "total": 186,
+   "strict_main": 4,
+   "execution": 4,
+   "offline": 0,
+   "boundaries": {
+    "start_turn": 2
+   },
+   "legacy_first": [
+    14,
+    "candidate_difference",
+    null
+   ],
+   "legacy_prefix": 10,
+   "auto_events": [
+    39,
+    40,
+    69,
+    91,
+    92,
+    126,
+    127,
+    146,
+    161,
+    162,
+    187,
+    209,
+    210
+   ],
+   "send_events": []
+  }
+ ]
+}

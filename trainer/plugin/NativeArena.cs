@@ -275,7 +275,7 @@ namespace WsTrain
         private List<NativeAction> MainActions() => EnumerateMain(player, NativeActProbe.BeginFrame(player));
 
         internal static List<NativeAction> EnumerateMain(Player player, NativeActProbe.Frame probe,
-            Action<string> onUnsupported = null)
+            Action<string> onUnsupported = null, Action<DeckCard, CardEffect> onHandAction = null)
         {
             var actions = new List<NativeAction>();
             var slots = Slots(player);
@@ -364,6 +364,8 @@ namespace WsTrain
                         // ACT numbers in C# and Python block indices are not interchangeable.
                         // HandAction and other unmapped commands also delegate the entire frame.
                         default:
+                            if (action.actionType == CardActionType.HandAction)
+                                onHandAction?.Invoke(card, action.actEffect);
                             onUnsupported?.Invoke("unsupported_action:" + action.actionType);
                             if (probe == null) return null;
                             unsupported = true;

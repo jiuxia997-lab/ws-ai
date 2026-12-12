@@ -111,6 +111,23 @@ class ActMapTests(unittest.TestCase):
             with self.assertRaises(act_map.MappingError):
                 replay_index(card, altered, card_instance=9)
 
+    def test_replay_only_memory_act_keeps_live_candidates_and_cost_gates(self):
+        from types import SimpleNamespace
+        from native_replay import NativeReplayEngine, replay_blocks
+
+        source = self.fixture("OSK/S107-070")
+        replay = NativeReplayEngine(SimpleNamespace(gs=self.gs))
+        self.assertEqual(replay.supported_main_acts(self.p, source), [])
+        self.put(self.p.stock, Card("payment"))
+        self.assertEqual(self.eng.supported_main_acts(self.p, source), [])
+        self.assertEqual([index for index, _ in replay.supported_main_acts(self.p, source)], [1])
+        changed = deepcopy(source.card)
+        changed.blocks[1].body.append("DrawCard 1")
+        self.assertFalse(replay_blocks(changed))
+        duplicate = deepcopy(source.card)
+        duplicate.blocks.append(deepcopy(duplicate.blocks[1]))
+        self.assertFalse(replay_blocks(duplicate))
+
     def test_replay_only_signatures_do_not_enable_live_projection(self):
         from native_parity import REPLAY_ACTS, replay_index
 

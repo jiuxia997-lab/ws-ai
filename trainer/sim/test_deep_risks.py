@@ -172,14 +172,15 @@ class ReplaySafetyTests(unittest.TestCase):
         tape.native_keys = {source.uid: 91}
         req = {"t": "encore", "p": 1, "uids": [source.uid]}
         asked = dict(tape.rows[0], detail={"source": 91})
-        auto = dict(type="auto_decline", cost="Encore3", source=91, seat=1, turn=0, phase="Main")
+        auto = dict(type="auto_decline", cost="Encore3", source=91, seat=1, turn=0,
+                    phase="Main", evidence="payable_ai_false")
         tape.rows = [auto]
         with self.assertRaises(native_replay.Divergence):
             tape.answer(req)
         for _ in range(3):
             gs.move(gs.spawn(Card("stock"), 0), p.stock)
         for bad in (dict(type="boundary", seat=1, seq=1), dict(auto, source=90),
-                    dict(auto, seat=2), dict(auto, cost="other"), dict(asked, detail={})):
+                    dict(auto, seat=2), dict(auto, cost="other"), dict(auto, evidence=None), dict(asked, detail={})):
             tape.rows = [bad]
             with self.assertRaises(native_replay.Divergence):
                 tape.answer(req)
@@ -194,6 +195,13 @@ class ReplaySafetyTests(unittest.TestCase):
         tape.compare_state = lambda row: tape.fail("state_difference", row)
         with self.assertRaises(native_replay.Divergence):
             tape.answer(req)
+
+    def test_legacy_main_must_not_ignore_missing_hand_action(self):
+        tape = self.tape("main_action", [{"kind": "pass"}], {"kind": "pass"})
+        tape.rows[0]["menu_failure"] = "unsupported_action:HandAction"
+        with self.assertRaises(native_replay.Divergence) as error:
+            tape.answer({"t": "main_action", "p": 1, "acts": [{"kind": "pass"}]})
+        self.assertEqual(error.exception.detail["kind"], "unsupported_hand_action")
 
     def test_stage_send_cannot_consume_an_unrelated_later_choice(self):
         tape = self.tape("choose", [21, 22], [22])

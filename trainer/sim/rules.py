@@ -438,6 +438,9 @@ class Engine:
         acts.append({"kind": "pass"})
         return acts
 
+    def main_act_blocks(self, card):
+        return python_acts.bound_blocks(card)
+
     def supported_main_acts(self, p: PlayerState, source: CardInst | None):
         """Return legal (encoding identity, current block) pairs for a source."""
         if source is None or source.owner != p.idx or not source.on_stage:
@@ -448,7 +451,7 @@ class Engine:
         # The self-grant on this card counts both memory and allied markers.
         if source.id == "STS/W140-001" and p.memory.size + sum(c.marker_count for c in p.all_stage_cards()) > 1:
             return []
-        candidates = list(python_acts.bound_blocks(source.card))
+        candidates = list(self.main_act_blocks(source.card))
         if self.legacy_acts and (cost := SUPPORTED_MAIN_ACTS.get(source.id)) is not None:
             indices = {index for index, _ in candidates}
             blocks = {id(effect) for _, effect in candidates}

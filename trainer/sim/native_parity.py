@@ -9,12 +9,20 @@ import arena
 import act_map
 import python_acts
 import native_arena
-from native_replay import Tape, canonical_action, preplay_swap
+from native_replay import Tape, canonical_action, preplay_swap, replay_blocks, REPLAY_BLOCKS
 from state import STAGE_ORDER
 
 
 # Frozen CH-0.7 natural capture. These identities are for offline comparison only.
 REPLAY_ACTS = {
+    "OSK/S107-070": (
+        *REPLAY_BLOCKS["OSK/S107-070"],
+        ("Act", "1 SendSelf Memory",
+         "b70d0de985b5cf04d88e92a74d531efcfde880f90448ef9864d91fe1da6ba110",
+         "393c4169f83176a13d4362d5dbf7b859cae6589f23c6282ccabaaa2f34424ac1",
+         "565d240f5343e625ae579a4d45a770f1f02c6368b5ed4d06da4fbe6f47c28866",
+         0, False, None, None),
+    ),
     "OSK/S133-P01": (
         0, "6bad7185288920e4a9e53c72e592264c3b17dd734cdaee0efe9d09b2230bdfb7",
         ("Act", "1 RestSelf",
@@ -71,7 +79,7 @@ def replay_index(card, ability, *, card_instance):
             return index
         return act_map.resolve(card.id, ability, card_instance=card_instance)
     index, digest, key = binding
-    blocks = python_acts.bound_blocks(card)
+    blocks = replay_blocks(card)
     if (len(blocks) != 1 or blocks[0][0] != index
             or python_acts.fingerprint(card, blocks[0][1]) != digest
             or ability.get("ordinal") != 1 or ability.get("effect_number") != 1):

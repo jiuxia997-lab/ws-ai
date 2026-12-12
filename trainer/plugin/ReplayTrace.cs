@@ -4,8 +4,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Reflection.Emit;
 using HarmonyLib;
 
 namespace WsTrain
@@ -27,6 +25,7 @@ namespace WsTrain
             public string Detail;
             public string Menu;
             public string MenuFailure;
+            public string HandAction;
         }
 
         private static readonly string[] SlotNames = { "left", "mid", "right", "leftback", "rightback" };
@@ -98,7 +97,16 @@ namespace WsTrain
             {
                 try
                 {
-                    var actions = RemoteAI.EnumerateMain(p, null, reason => choice.MenuFailure = reason);
+                    // Preserve the first blocking hand ability separately. Never
+                    // represent a partial menu as an available policy input.
+                    var actions = RemoteAI.EnumerateMain(p, null, reason => choice.MenuFailure = reason,
+                        (card, effect) => choice.HandAction = Obj(new[] {
+                            Field("source", Key(card)), Field("in_hand", card.location == p.hand ? "true" : "false"),
+                            Field("category", Q(effect.category.ToString())), Field("cost", Q(effect.stringParam)),
+                            Field("lines", Q(NativeActProbe.Hash(NativeActProbe.NormLines(effect.lines)))),
+                            Field("requirement", Q(NativeActProbe.Hash(effect.activationRequirement + "||"
+                                + effect.activationRequirement_Other)))
+                        }));
                     if (actions != null)
                         choice.Menu = Obj(new[] {
                             Field("wire", RemoteAI.ReplayMenu(p, actions, sequence + 1)),
@@ -120,6 +128,7 @@ namespace WsTrain
             Write("decision", p, Field("decision", Q(choice.Kind)), Field("state", choice.State),
                 Field("options", choice.Options), Field("answer", answer), Field("detail", choice.Detail ?? "null"),
                 Field("menu", choice.Menu ?? "null"),
+                Field("blocking_hand_action", choice.HandAction ?? "null"),
                 Field("menu_failure", choice.MenuFailure == null ? "null" : Q(choice.MenuFailure)));
         }
 
@@ -322,48 +331,38 @@ namespace WsTrain
             }
         }
 
-        // CH-0.7 DoEffect.MoveNext: the AI dontAsk branch stores false
-        // directly. Observe that store only, never a missing ShouldUseEncore.
-        [HarmonyPatch]
-        private static class AutoEncore
+        // Do not patch the large MoveNext method. Observe the existing
+        // post-CanPayCost log only during this exact Encore3 iterator step.
+        [HarmonyPatch(typeof(DeckCard), nameof(DeckCard.DoEffect))]
+        [HarmonyPostfix]
+        private static void TraceAutoEncore(DeckCard __instance, CardEffect effect, ref IEnumerator __result)
         {
-            private static MethodBase TargetMethod()
-            {
-                var iterator = typeof(DeckCard).GetNestedTypes(BindingFlags.NonPublic)
-                    .Single(t => t.Name.StartsWith("<DoEffect>", StringComparison.Ordinal));
-                return AccessTools.Method(iterator, "MoveNext");
-            }
+            if (Active && effect != null && effect == CardLibrary.encore3 && __instance.owner.isAI)
+                __result = ObserveEncore(__instance, __result);
+        }
 
-            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions,
-                                                                   MethodBase __originalMethod)
+        private static IEnumerator ObserveEncore(DeckCard card, IEnumerator inner)
+        {
+            var player = card.owner;
+            int checks = 0;
+            UnityEngine.Application.LogCallback observe = (text, stack, type) =>
             {
-                var code = instructions.ToList();
-                var method = AccessTools.Method(typeof(AI), nameof(AI.ShouldUseEncore));
-                var answer = AccessTools.Field(typeof(Player), "yesNoAnswer");
-                int call = code.FindIndex(c => c.Calls(method));
-                int store = call < 0 ? -1 : code.FindLastIndex(call, c => c.StoresField(answer));
-                var type = __originalMethod.DeclaringType;
-                var source = AccessTools.Field(type, "<>4__this");
-                var effect = AccessTools.Field(type, "effect");
-                if (store < 2 || code[store - 1].opcode != OpCodes.Ldc_I4_0
-                    || code[store + 1].opcode.FlowControl != FlowControl.Branch
-                    || source?.FieldType != typeof(DeckCard) || effect?.FieldType != typeof(CardEffect))
-                    throw new InvalidOperationException("Unsupported DoEffect auto-decline trace site");
-                code.InsertRange(store + 1, new[] {
-                    new CodeInstruction(OpCodes.Ldarg_0), new CodeInstruction(OpCodes.Ldfld, source),
-                    new CodeInstruction(OpCodes.Ldarg_0), new CodeInstruction(OpCodes.Ldfld, effect),
-                    new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(AutoEncore), nameof(Observe)))
-                });
-                return code;
-            }
-
-            private static void Observe(DeckCard card, CardEffect effect)
+                if (type == UnityEngine.LogType.Log && text == "using encore") checks++;
+            };
+            while (true)
             {
-                if (!Active || card == null || effect == null || effect != CardLibrary.encore3) return;
-                var player = card.owner;
-                if (player == null || !player.isAI || player.yesNoAnswer) return;
-                Write("auto_decline", player, Field("cost", Q("Encore3")), Field("source", Key(card)),
-                      Field("state", Snapshot(player)));
+                checks = 0;
+                int stock = player.stock.size;
+                bool more;
+                UnityEngine.Application.logMessageReceived += observe;
+                try { more = inner.MoveNext(); }
+                finally { UnityEngine.Application.logMessageReceived -= observe; }
+                if (checks == 1 && Active && player.isAI && !player.yesNoAnswer
+                    && stock >= 3 && player.stock.size == stock && card.location == player.waitingRoom)
+                    Write("auto_decline", player, Field("cost", Q("Encore3")), Field("source", Key(card)),
+                          Field("evidence", Q("payable_ai_false")), Field("state", Snapshot(player)));
+                if (!more) break;
+                yield return inner.Current;
             }
         }
 

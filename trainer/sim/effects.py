@@ -556,6 +556,17 @@ class EffectRuntime:
                             yield from self.eng.fire("OnReversed", self.gs.players[card.owner], source=card)
                             if self.gs.game_over:
                                 return
+                            # Reverse by effect has its own opponent timings,
+                            # independent of the combat power comparison.
+                            if card.owner != ctx.owner.idx and ctx.source is not None:
+                                yield from self.eng.fire("OnReverseOpponent", ctx.owner,
+                                                         targets=[card], source=ctx.source)
+                                if self.gs.game_over:
+                                    return
+                                yield from self.eng.fire("OnOtherOpponentReversed", ctx.owner,
+                                                         targets=[ctx.source], exclude=ctx.source)
+                                if self.gs.game_over:
+                                    return
             elif cmd == "MoveToOpenPosition" and mode != "static":
                 yield from self._move_to_open_position(rest, ctx)
             elif cmd == "Flicker" and mode != "static":
