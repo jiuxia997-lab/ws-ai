@@ -506,9 +506,13 @@ class CardDB:
             series, box, number, suffix = match.groups()
             base = self.cards.get(cid[:-1])
             if base is not None:
-                stem = f"{series}_{box}_{number}{suffix}".lower()
+                stem = f"{series}_{box}_{number}".lower()
                 folder = self._artwork / box
-                if any((folder / (stem + ext)).is_file() for ext in (".png", ".jpg")):
+                # ReadExtraRarities removes all trailing letters for the base,
+                # then appends only the final letter (e.g. 022ofr -> 022r).
+                if any(path.is_file() and path.suffix in (".png", ".jpg")
+                       and re.fullmatch(re.escape(stem) + r"[a-zA-Z]*" + suffix, path.stem)
+                       for path in folder.glob(stem + "*" + suffix + ".*")):
                     self._prints[cid] = replace(base, id=cid)
                     return self._prints[cid]
         c = self._by_base.get(n.rstrip("SFR"))

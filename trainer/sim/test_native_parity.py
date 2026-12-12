@@ -102,6 +102,22 @@ class ParityTests(unittest.TestCase):
             with self.assertRaises(Divergence):
                 tape.card_choice(req, bad)
 
+    def test_multiletter_artwork_requires_exact_number_and_final_letter(self):
+        with TemporaryDirectory() as tmp:
+            cards = Path(tmp) / "Cards"
+            cards.mkdir()
+            art = cards.parent / "AlternateArtwork" / "S108"
+            art.mkdir(parents=True)
+            db = CardDB(cards)
+            base = Card("SFN/S108-022")
+            db.cards[base.id] = base
+            for name in ("sfn_s108_0221ofr.png", "sfn_s108_022ofr.tmp", "sfn_s108_022ofs.png"):
+                (art / name).touch()
+            self.assertIs(db.get(base.id + "r"), base)
+            (art / "sfn_s108_022ofr.png").touch()
+            self.assertEqual(db.get(base.id + "r").id, base.id + "r")
+            self.assertIs(db.get(base.id), base)
+
     def test_print_preserves_vocab_key_without_rebinding_base(self):
         with TemporaryDirectory() as tmp:
             cards = Path(tmp) / "Cards"
