@@ -4,7 +4,7 @@
 
 ## 主线与目标
 
-2026-12-11 核对 GitHub `main` 为 [`8a999eb`](https://github.com/jiuxia997-lab/ws-ai/commit/8a999ebeb9c62af357beb535d8be563b8c280263)，[PR #32](https://github.com/jiuxia997-lab/ws-ai/pull/32) 的跨电脑协作机制已合并。当前处于原生 Arena 决策链路验证之后、ACT 身份映射和双引擎独立对照之前。最终目标是多牌组统一策略，在冻结的 CH-0.7、V6、模型和牌表上独立测试 100 局，平衡先攻与座位，达到至少 60% 胜率且 95% 置信区间下界高于 50%。报告截断、回退和有效分母。
+2026-12-12 核对 GitHub `main` 为 [`8a999eb`](https://github.com/jiuxia997-lab/ws-ai/commit/8a999ebeb9c62af357beb535d8be563b8c280263)，[PR #32](https://github.com/jiuxia997-lab/ws-ai/pull/32) 的跨电脑协作机制已合并。当前处于原生 Arena 决策链路验证之后、ACT 身份映射和双引擎独立对照之前。最终目标是多牌组统一策略，在冻结的 CH-0.7、V6、模型和牌表上独立测试 100 局，平衡先攻与座位，达到至少 60% 胜率且 95% 置信区间下界高于 50%。报告截断、回退和有效分母。
 
 ### 已合并或已有证据
 
@@ -16,16 +16,20 @@
 
 | 顺序 | 任务 | 阻碍与验收 |
 |---|---|---|
-| A | [#29 原生 ACT 身份映射](https://github.com/jiuxia997-lab/ws-ai/issues/29)（本机独立验收通过，待负责人审查） | 任务 A 两条原生结算路径通过。独立自然实盘核对模型选择、原生调用及 BRD 结算，保留未覆盖能力和训练门禁。见 [验收报告](reports/native-act-d12-review/README.md)。 |
-| B | [#30 双引擎独立候选及执行对照](https://github.com/jiuxia997-lab/ws-ai/issues/30)（待 A 验收） | 双方独立产生观测、候选、顺序、Mask 和执行证据。覆盖 bd2、xingta、tuizi、airen、双席位及每类至少 20 个自然帧，包含重排、隐藏信息不变性、升级高潮及复杂能力。按采集、编码、映射、规则归类首差。 |
+| A | [#29 原生 ACT 身份映射](https://github.com/jiuxia997-lab/ws-ai/issues/29)（独立验收通过，待人类审核） | 任务 A 和 3C 按原范围通过验收，含自然 BRD 执行与定向 STS 结算。保留未覆盖能力的回退及实验训练隔离。见 [验收报告](reports/native-act-d12-review/README.md)。 |
+| B | [#30 双引擎独立候选及执行对照](https://github.com/jiuxia997-lab/ws-ai/issues/30)（待负责人明确启动） | 双方独立产生观测、候选、顺序、Mask 和执行证据。覆盖 bd2、xingta、tuizi、airen、双席位及每类至少 20 个自然帧，包含重排、隐藏信息不变性、升级高潮及复杂能力。按采集、编码、映射、规则归类首差。 |
 | D | Trainer 主动训练接口 | A/B 质量门槛通过后验证 reset、observe、legal_actions、step、reward、terminated/truncated。隔离异常轨迹，在新 checkpoint 上做小规模更新验证。 |
 | E/F | 并行性能与宿主优化 | 在质量验证后测 1/2/4/8 Worker，每档三个至少 60 秒的稳态窗口，保留至少 3 GiB 内存余量。记录有效决策吞吐、IPC 和回退等指标，仅按实测瓶颈优化。 |
 
 ## 协作状态
 
 - [#28 本机基线](https://github.com/jiuxia997-lab/ws-ai/issues/28) 已验收关闭，探针路径修复及[复现报告](reports/native-probe-portability-issue28.md)已进入主线。特殊路径边界和不完整的 socket 异常栈仍待观察。
-- [#29](https://github.com/jiuxia997-lab/ws-ai/issues/29) 接续分支仍为 `feat/native-act-mapping`。任务 A 与 3C 已按原要求完成本机独立验收，待负责人和 ChatGPT 审查。原生复跑 23/23 正常终局，所有实验 0 条正式训练样本。两处最小修补分别拒绝矛盾目标回执及在 BRD 零库存时于发动前回退。B 无需重写费用预检，C 暂缓。详见[验收报告](reports/native-act-d12-review/README.md)。远程断点和写入权见 Issue 最新交接。[#30](https://github.com/jiuxia997-lab/ws-ai/issues/30) 及正式训练尚未启动。
+- [#29](https://github.com/jiuxia997-lab/ws-ai/issues/29) 的交付分支为 `feat/native-act-mapping`，已复核的实现及证据断点为 [`4fa502e4e44ddefefad7b8d98c83c767aaaee717`](https://github.com/jiuxia997-lab/ws-ai/commit/4fa502e4e44ddefefad7b8d98c83c767aaaee717)。任务 A 与 3C 已通过独立验收及 ChatGPT 远程复核，交付进入 PR 人审阶段。记录包括 23/23 局正常终局、17 局自然对局中的 5 次自主发动并结算、0 条正式训练准入，以及 Python 104/104、正式规则 67/67、路径 13/13、反射 16/16、历史 Shadow 44/44 和 Release 构建。验收范围见[独立验收报告](reports/native-act-d12-review/README.md)。现有教师回退、调用后隔离及 STS 定向范围继续有效。B 和 C 保持验收结论，[#30](https://github.com/jiuxia997-lab/ws-ai/issues/30) 和正式训练等待负责人明确启动。
 - 远程 `feat/native-replay-first-divergence`（[`6edf954`](https://github.com/jiuxia997-lab/ws-ai/commit/6edf954df8ee7001d8f5db4a676982fdea15a206)）用于回放首差和费用证据，不作为 #29 的接续分支。
+
+### 后续技术债务
+
+- **Python ACT 指纹未覆盖参与执行的规则文本。** [正式主阶段](trainer/sim/rules.py#L594) 使用 `Block.rules_text` 区分休息室回手是否必选，并识别仅角色过滤。[Python ACT 指纹](trainer/sim/python_acts.py#L12) 纳入了效果指令、费用参数、激活条件及授予来源，但未纳入这项文本输入。只改卡文即可改变选择义务或合法目标，同时保留旧指纹和绑定。后续需将相关判定变成参与指纹的规范化结构，或对参与判定的文本做版本化，并用仅改文本的反例验证绑定失效。处理时需评估映射、历史回放和权重兼容性。本交付沿用现行指纹及门禁。
 
 ### 换机或额度中断后从哪里继续
 
