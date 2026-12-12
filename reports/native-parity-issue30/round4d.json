@@ -1,0 +1,161 @@
+[
+  {
+    "first_run": 0,
+    "last_run": 25,
+    "main_executions": {
+      "bd2@2": {
+        "play_char": 9,
+        "pass": 5
+      },
+      "airen@1": {
+        "play_char": 13,
+        "pass": 6
+      },
+      "xingta@2": {
+        "play_char": 14,
+        "pass": 8,
+        "move": 2
+      },
+      "bd2@1": {
+        "play_char": 20,
+        "pass": 9
+      },
+      "xingta@1": {
+        "play_char": 11,
+        "pass": 6
+      },
+      "tuizi@2": {
+        "play_char": 16,
+        "pass": 8,
+        "move": 1
+      },
+      "tuizi@1": {
+        "play_char": 16,
+        "pass": 5,
+        "move": 1
+      },
+      "airen@2": {
+        "play_char": 14,
+        "pass": 6,
+        "move": 1
+      }
+    },
+    "legacy_mean_failure_ordinal": 18.6,
+    "failure_decisions": 20,
+    "hand_first_differences": [
+      [
+        12,
+        11,
+        [
+          {
+            "template": "BRD/W139-088",
+            "payable": true,
+            "identity_match": null
+          }
+        ]
+      ],
+      [
+        14,
+        6,
+        [
+          {
+            "template": "BRD/W139-088",
+            "payable": true,
+            "identity_match": null
+          }
+        ]
+      ],
+      [
+        17,
+        26,
+        [
+          {
+            "template": "BRD/W139-088",
+            "payable": true,
+            "identity_match": null
+          }
+        ]
+      ],
+      [
+        21,
+        6,
+        [
+          {
+            "template": "BRD/W139-088",
+            "payable": true,
+            "identity_match": null
+          }
+        ]
+      ]
+    ],
+    "occupied_swaps": []
+  },
+  {
+    "first_run": 29,
+    "last_run": 31,
+    "main_executions": {
+      "xingta@1": {
+        "play_char": 10,
+        "pass": 5,
+        "move": 4
+      },
+      "tuizi@2": {
+        "play_char": 11,
+        "pass": 5,
+        "move": 3
+      },
+      "airen@1": {
+        "play_char": 1,
+        "pass": 1
+      },
+      "bd2@1": {
+        "play_char": 1,
+        "pass": 1
+      },
+      "xingta@2": {
+        "play_char": 3,
+        "pass": 1
+      }
+    },
+    "legacy_mean_failure_ordinal": 14.0,
+    "failure_decisions": 2,
+    "hand_first_differences": [
+      [
+        30,
+        13,
+        [
+          {
+            "template": "BRD/W139-088",
+            "payable": true,
+            "identity_match": true
+          }
+        ]
+      ],
+      [
+        31,
+        24,
+        [
+          {
+            "template": "BRD/W139-088",
+            "payable": true,
+            "identity_match": true
+          }
+        ]
+      ]
+    ],
+    "occupied_swaps": [
+      [
+        29,
+        81
+      ],
+      [
+        29,
+        117
+      ],
+      [
+        29,
+        158
+      ]
+    ]
+  }
+]

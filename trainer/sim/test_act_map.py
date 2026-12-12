@@ -111,6 +111,28 @@ class ActMapTests(unittest.TestCase):
             with self.assertRaises(act_map.MappingError):
                 replay_index(card, altered, card_instance=9)
 
+    def test_hand_grant_diagnostic_requires_instance_and_preserves_failure(self):
+        from native_parity import hand_action_diagnostic
+        self.fixture("OSK/S107-070")
+        source = self.put(self.p.hand, "BRD/W139-088")
+        keys = {source.uid: 42}
+        def inspect(observed):
+            self.eng.legal_main_actions(self.p)
+            return hand_action_diagnostic(self.eng, self.p, keys, observed)
+        self.assertEqual(inspect(None), [])
+        self.put(self.p.hand, Card("discard"))
+        observed = dict(source=42, in_hand=True, category="HandAction",
+                        cost="Discard 1 NameEquals マスカレイド · バニー セリア",
+                        lines="a1cfa39739e37bb4d14120e78ce0742e05dddb9870af1f9f0bcd367460ed43b5",
+                        requirement=sha256(b"||").hexdigest())
+        self.assertIsNone(inspect(None)[0]["identity_match"])
+        self.assertTrue(inspect(observed)[0]["identity_match"])
+        self.assertTrue(inspect(observed)[0]["payable"])
+        for altered in (dict(observed, source=43), dict(observed, cost=""),
+                        dict(observed, lines=""), dict(observed, in_hand=False)):
+            self.assertFalse(inspect(altered)[0]["identity_match"])
+        self.assertEqual(self.p.hand.size, 2)
+
     def test_replay_discard_then_self_cost_requires_both_resources(self):
         from types import SimpleNamespace
         from native_replay import NativeReplayEngine

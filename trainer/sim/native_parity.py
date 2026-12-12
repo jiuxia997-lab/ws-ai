@@ -8,6 +8,7 @@ import torch
 import arena
 import act_map
 import python_acts
+from effects import Ctx
 import native_arena
 from native_replay import Tape, canonical_action, preplay_swap, replay_blocks, REPLAY_BLOCKS
 from state import STAGE_ORDER
@@ -201,6 +202,33 @@ def execution(before, after):
     return False
 
 
+def hand_action_diagnostic(engine, player, native_keys, observed):
+    """Compare the first hand blocker against independently granted blocks.
+
+    legal_main_actions has already applied InHand effects. A cost-plan match
+    does not establish a full menu, an encoding, or a usable action.
+    """
+    def digest(value):
+        return sha256(value.encode("utf-8")).hexdigest()
+
+    checks = []
+    for source in player.hand.cards:
+        for block in source.static_grants:
+            if block.label != "HandAction":
+                continue
+            # NativeActProbe.NormLines includes the outer effect braces.
+            lines = ["{", *block.body, "}"]
+            signature = dict(source=native_keys.get(source.uid), category=block.label, in_hand=True,
+                             cost=block.arg, lines=digest("\n".join(
+                                 " ".join(line.split()) for line in lines if line.strip())),
+                             requirement=digest(block.activation_requirement + "||"))
+            checks.append(dict(template=source.id,
+                               payable=engine.fx.cost_plan(block.arg, Ctx(source, player)) is not None,
+                               identity_match=None if observed is None else (
+                                   signature["source"] is not None and signature == observed)))
+    return checks
+
+
 class ParityTape(Tape):
     def __init__(self, db, rows):
         self.frames = []
@@ -229,6 +257,10 @@ class ParityTape(Tape):
         frame = dict(seq=row["seq"], seat=row["seat"], inferred=self.inferred(),
                      python=len(actions), selected=row["answer"]["kind"])
         self.frames.append(frame)
+        if row.get("menu_failure") == "unsupported_action:HandAction":
+            frame["hand_grants"] = hand_action_diagnostic(
+                self.engine, self.gs.players[req["p"] - 1], self.native_keys, row.get("blocking_hand_action"))
+            self.fail("menu_unavailable", row, reason=row["menu_failure"])
         try:
             wire, uids = native_inputs(row, self.ids)
             frame["native"] = len(uids)
