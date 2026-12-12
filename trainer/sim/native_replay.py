@@ -73,7 +73,7 @@ def preplay_swap(intent, swap, following):
 class Tape:
     def __init__(self, db, rows):
         self.rows = rows
-        self.attack_receipts = any(r.get("name") == "attack_rest" for r in rows)
+        self.attack_receipts = rows[0].get("phaseMenus") is True or any(r.get("name") == "attack_rest" for r in rows)
         self.cursor = 0
         self.matched = Counter()
         self.boundaries = Counter()

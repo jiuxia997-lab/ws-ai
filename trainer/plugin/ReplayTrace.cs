@@ -148,7 +148,7 @@ namespace WsTrain
             if (!Enabled || Active || __instance.game == null || __instance.opponent == null
                 || __instance.game.phase.ToString() != "StartingHand") return;
             startedGame = Plugin.GameCount + 1;
-            Write("initial", __instance, Field("first", Seat(__instance.game.turnPlayer).ToString()),
+            Write("initial", __instance, Field("phaseMenus", "true"), Field("first", Seat(__instance.game.turnPlayer).ToString()),
                 Field("state", Snapshot(__instance)), Field("cards", Arr(new[] { __instance, __instance.opponent }
                     .SelectMany(p => p.deck.GetContents().Select(card => Obj(new[] {
                         Field("uid", Key(card)), Field("id", Q(card.id)), Field("owner", Seat(p).ToString()) }))))));
@@ -757,8 +757,8 @@ namespace WsTrain
             if (Active && __result != null) __result = FinishClimax(__result, Of(__instance));
         }
 
-        private static void Climax(Player p, string selected) => Answer(p, Before(p, "climax_play",
-            Keys(p.hand.GetContents().Where(card => card.IsClimax() && card.CanPlayFromHand()))), selected);
+        private static void Climax(Player p, string selected) => Answer(p, CardChoice(p, "climax_play",
+            p.hand.GetContents().Where(card => card.IsClimax() && card.CanPlayFromHand())), selected);
 
         private static IEnumerator FinishClimax(IEnumerator inner, Player p)
         {
@@ -793,6 +793,7 @@ namespace WsTrain
                 if (p.attackingCharacter != __instance || __instance.battlePosition != CardPosition.Rest)
                 { Plugin.Log("REPLAY_INVALID attack_rest"); return; }
                 Write("boundary", p, Field("name", Q("attack_rest")), Field("actor", Key(__instance)),
+                      Field("mode", Q(p.directAttacking ? "direct" : p.battleOpponent != null ? "frontal" : "side")),
                       Field("state", Snapshot(p)));
             }
             catch (Exception ex) { Plugin.Log("REPLAY_ATTACK_FAIL " + ex.GetType().Name); }

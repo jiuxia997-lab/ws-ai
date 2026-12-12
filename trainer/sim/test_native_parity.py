@@ -94,6 +94,38 @@ class ParityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             project()
 
+    def test_mode_needs_same_snapshot_instance_and_distinct_modes(self):
+        from native_parity import project_cards
+        public = dict(slots=[STAGE_ORDER.index("mid")], meColors=0, opColors=0,
+                      ownTurn=1, firstTurn=0, meKnown=0, opKnown=0, facing=[None]*5)
+        card = dict(i=0, id="A", lv=1, co=0, pw=1000, so=1, col=0, cat="H",
+                    tr="", st=1, arenaStand=1)
+        row = dict(seq=4, turn=3, phase="Attack", game=1, seat=1, decision="attack_choice",
+                   answer=[17], options=[17], state=[side(1), side(2)],
+                   menu=dict(uids=[17], cards=[card], arena=public))
+        row["state"][0]["stage"]["mid"] = dict(cards=[17], pos=0)
+        mode = dict(row, seq=5, decision="attack_mode", options=["frontal", "side"])
+        def project(m):
+            return project_cards(row, {17:"A"}, {"t":"attack_choice"}, mode_row=m)
+        keys, encoded = project(mode)
+        self.assertNotEqual(keys[0], keys[1])
+        self.assertFalse(torch.equal(encoded[1][0], encoded[1][1]))
+        reverse, other = project(dict(mode, options=["side", "frontal"]))
+        self.assertEqual(compare_encoded(encoded, other, align(keys, reverse)), (None, []))
+        for change in (dict(seq=6), dict(seat=2), dict(state=[]), dict(options=["side", "side"])):
+            with self.assertRaises(ValueError):
+                project(dict(mode, **change))
+
+    def test_climax_requires_actual_hand_to_climax_move(self):
+        from native_parity import card_execution
+        before = dict(decision="climax_play", seat=1, answer=[11], state=[side(1)])
+        after = deepcopy(before)
+        self.assertFalse(card_execution(before, after))
+        after["state"][0].update(hand=[12], climax=[11])
+        self.assertTrue(card_execution(before, after))
+        after["state"][0]["climax"] = [12]
+        self.assertFalse(card_execution(before, after))
+
     def test_counter_and_attack_require_positive_evidence(self):
         from native_parity import card_execution
         row = dict(decision="counter", answer=[], state=[side(1)], seat=1)
@@ -259,10 +291,12 @@ class ParityTests(unittest.TestCase):
         eng = SimpleNamespace(tape=tape, gs=SimpleNamespace(turn_no=1, phase="Main"))
         fx = ReplayEffects(eng)
         ctx = Ctx(SimpleNamespace(uid=1), SimpleNamespace(idx=0))
-        for source, expected in ((43, 0), (44, 1)):
-            tape.native_keys[1] = source
-            self.assertEqual(list(fx._choose(ctx, [], 0, 1, "SearchWaitingRoom")), [])
-            self.assertEqual(tape.cursor, expected)
+        for label in ("SearchWaitingRoom", "SearchDeck"):
+            tape.cursor = 0
+            for source, expected in ((43, 0), (44, 1)):
+                tape.native_keys[1] = source
+                self.assertEqual(list(fx._choose(ctx, [], 0, 1, label)), [])
+                self.assertEqual(tape.cursor, expected)
 
     def test_scry_needs_top_instance_and_matching_prompt(self):
         top = SimpleNamespace(uid=1)

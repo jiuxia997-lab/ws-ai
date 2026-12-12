@@ -361,7 +361,7 @@ def card_contract(row):
     return None
 
 
-def project_cards(row, ids, contract):
+def project_cards(row, ids, contract, *, mode_row=None):
     """Encode only observed native inputs. Never consult a Python request or inferred action."""
     menu = row["menu"]
     if not menu or menu["uids"] != row["options"] or len(set(menu["uids"])) != len(menu["uids"]):
@@ -386,7 +386,23 @@ def project_cards(row, ids, contract):
         value.update(pos=stand, rest=not stand, fa=1, cb=0)
         actions.append(arena.Action(i, value, slot, kind=kind))
         keys.append((uid, slot))
-    if contract.get("opt") or kind == "attack_choice":
+    if mode_row is not None:
+        # Attack mode is recorded immediately after choosing the attacking instance.
+        # Reuse only the native public snapshot for that exact declaration.
+        if (kind != "attack_choice" or mode_row["seq"] != row["seq"] + 1
+                or any(row[k] != mode_row[k] for k in ("state", "seat", "phase", "turn", "game"))
+                or len(row["answer"]) != 1):
+            raise ValueError("mode_context")
+        pick = row["options"].index(row["answer"][0])
+        uid, slot = keys[pick]
+        card = actions[pick].card
+        modes = mode_row["options"]
+        if len(modes) < 2 or len(set(modes)) != len(modes):
+            raise ValueError("mode_options")
+        keys = [(uid, slot, m) for m in modes]
+        actions = [arena.Action(m, dict(card, mode=m), slot, kind=m) for m in modes]
+        contract = {"t": "attack_mode"}
+    elif contract.get("opt") or kind == "attack_choice":
         actions.append(arena.Action(len(keys), skip=True, kind="skip", amount=0))
         keys.append((None, None))
     colors = [{c for i, c in enumerate("YGRB") if public[field] & (1 << i)}
@@ -401,6 +417,11 @@ def project_cards(row, ids, contract):
 def card_execution(before, after):
     kind, choice = before["decision"], before["answer"]
     old, new = (next(s for s in r["state"] if s["seat"] == before["seat"]) for r in (before, after))
+    if kind == "climax_play":
+        if not choice:
+            return after["phase"] != before["phase"] and not new["climax"]
+        return (choice[0] in old["hand"] and choice[0] not in new["hand"]
+                and new["climax"] == choice)
     if kind == "counter":
         return after.get("name") == "counter_return" and not choice and old == new
     if not choice:
@@ -446,7 +467,38 @@ class CardParityTape(ParityTape):
     def __init__(self, db, rows):
         self.card_frames = []
         self.waiting_card = None
+        self.waiting_mode = None
+        self.phase_menus = rows[0].get("phaseMenus") is True
         super().__init__(db, rows)
+
+    def answer(self, req):
+        answer = super().answer(req)
+        if self.phase_menus and req["t"] == "attack_mode":
+            row = self.rows[self.cursor - 1]
+            if self.waiting_card is None:
+                self.fail("missing_attack_choice", row)
+            before, _ = self.waiting_card
+            try:
+                keys, native = project_cards(before, self.ids, {"t": "attack_choice"}, mode_row=row)
+            except (ValueError, TypeError, IndexError, KeyError) as exc:
+                self.fail("mode_context", row, reason=str(exc))
+            actions = arena.enumerate_actions(self.engine, req)
+            py_keys = [(self.native_keys[a.instance], a.slot, a.kind) for a in actions]
+            order = align(keys, py_keys)
+            if order is None:
+                self.fail("mode_identity", row)
+            error, indices = compare_encoded(native, arena.observe(self.engine, req, actions), order)
+            if error:
+                self.fail(error, row, indexes=indices)
+            pick = row["options"].index(answer)
+            if actions[order[pick]].answer != answer:
+                self.fail("mode_index", row)
+            self.waiting_mode = dict(seq=row["seq"], seat=row["seat"], kind="attack_mode",
+                subtype=None, selected=answer, order=order, inferred=self.inferred(),
+                native_index=pick, python_index=order[pick],
+                encoding_sha256=sha256(b"".join(t.numpy().tobytes() for t in native)).hexdigest())
+            self.card_frames.append(self.waiting_mode)
+        return answer
 
     def compare_state(self, row):
         super().compare_state(row)
@@ -456,6 +508,15 @@ class CardParityTape(ParityTape):
         before, record = self.waiting_card
         if before["decision"] == "attack_choice" and row.get("decision") == "attack_mode":
             return
+        if self.phase_menus and before["decision"] == "attack_choice" and before["answer"]:
+            mode = self.waiting_mode
+            if (row.get("name") != "attack_rest" or row.get("actor") != before["answer"][0]
+                    or row.get("mode") != (mode["selected"] if mode else "direct")
+                    or not card_execution(before, row)):
+                self.fail("attack_mode_receipt", row)
+            if mode:
+                mode.update(next_state=row["seq"], execution=True, inferred=self.inferred())
+                self.waiting_mode = None
         if record["subtype"] == "ChoiceTarget" and before["answer"]:
             if row["seq"] <= record.get("revealed", record["seq"]):
                 return
@@ -478,6 +539,8 @@ class CardParityTape(ParityTape):
     def card_choice(self, req, row):
         selected = super().card_choice(req, row)
         contract = card_contract(row)
+        if self.phase_menus and row["decision"] == "climax_play":
+            contract = dict(t="climax_play", amt=1, opt=1)
         detail = row.get("detail") or {}
         if row["decision"] == "choose" and detail.get("optional") is True and detail.get("amount") == 1:
             snapshot = next(s for s in row["state"] if s["seat"] == row["seat"])
