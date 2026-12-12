@@ -1,0 +1,405 @@
+{
+  "engine": "773171aae2f2cc076ca23847a30f806467694d62b9712eaa42ad67ecc96e4f4a",
+  "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+  "runs": [
+    {
+      "run": 0,
+      "tape_sha256": "f99067862f4d0cea50a2e66f5f6c6c823a3aa98f1888181cf34fc2e6c723200f",
+      "plugin": "E6A36D84AD0AAC9FBF931C9C393BFD633A014975914167A0D6EBC2DEDB0B6DE8",
+      "deck1": "bd2",
+      "deck2": "xingta",
+      "main": 33,
+      "reached": 3,
+      "aligned": 2,
+      "moved": 4,
+      "candidates": 36,
+      "reordered": 0,
+      "inferred": 0,
+      "executed": [
+        0,
+        2
+      ],
+      "actions": {
+        "play_char": 1,
+        "pass": 1
+      },
+      "category": "capture_or_unsupported",
+      "first": 13,
+      "kind": "menu_unavailable",
+      "legacy_prefix": 16,
+      "legacy_total": 145,
+      "legacy_inferences": {},
+      "legacy_first": 20
+    },
+    {
+      "run": 1,
+      "tape_sha256": "162e0be2ead08b51e29f2ebac2953c80480fe142b8998321e4b1fbcdb8b6766f",
+      "plugin": "E6A36D84AD0AAC9FBF931C9C393BFD633A014975914167A0D6EBC2DEDB0B6DE8",
+      "deck1": "xingta",
+      "deck2": "tuizi",
+      "main": 38,
+      "reached": 5,
+      "aligned": 4,
+      "moved": 8,
+      "candidates": 52,
+      "reordered": 0,
+      "inferred": 0,
+      "executed": [
+        2,
+        2
+      ],
+      "actions": {
+        "play_char": 3,
+        "pass": 1
+      },
+      "category": "mapping",
+      "first": 18,
+      "kind": "menu_unavailable",
+      "legacy_prefix": 14,
+      "legacy_total": 143,
+      "legacy_inferences": {},
+      "legacy_first": 18
+    },
+    {
+      "run": 2,
+      "tape_sha256": "eab45457849f52c1fe1762ec630bd61ef4689f3c1ef64ad5f8d9b48d4abc07b5",
+      "plugin": "E6A36D84AD0AAC9FBF931C9C393BFD633A014975914167A0D6EBC2DEDB0B6DE8",
+      "deck1": "tuizi",
+      "deck2": "airen",
+      "main": 47,
+      "reached": 1,
+      "aligned": 0,
+      "moved": 0,
+      "candidates": 0,
+      "reordered": 0,
+      "inferred": 0,
+      "executed": [
+        0,
+        0
+      ],
+      "actions": {},
+      "category": "visible_identity_or_state",
+      "first": 6,
+      "kind": "card_id_difference",
+      "legacy_prefix": 33,
+      "legacy_total": 163,
+      "legacy_inferences": {},
+      "legacy_first": 39
+    },
+    {
+      "run": 3,
+      "tape_sha256": "7934b423a9925aec9922e2c6ff85c26b06de982b7fb7129a076c9df52dda2606",
+      "plugin": "E6A36D84AD0AAC9FBF931C9C393BFD633A014975914167A0D6EBC2DEDB0B6DE8",
+      "deck1": "airen",
+      "deck2": "bd2",
+      "main": 52,
+      "reached": 10,
+      "aligned": 9,
+      "moved": 40,
+      "candidates": 159,
+      "reordered": 0,
+      "inferred": 0,
+      "executed": [
+        4,
+        5
+      ],
+      "actions": {
+        "play_char": 6,
+        "pass": 3
+      },
+      "category": "mapping",
+      "first": 36,
+      "kind": "menu_unavailable",
+      "legacy_prefix": 53,
+      "legacy_total": 192,
+      "legacy_inferences": {
+        "inferred_declined_encore": 1
+      },
+      "legacy_first": 67
+    },
+    {
+      "run": 4,
+      "tape_sha256": "3895d6e52f610d1b90d0867719e415dc6d863fa0a3fe41b5432fc9e384684748",
+      "plugin": "E6A36D84AD0AAC9FBF931C9C393BFD633A014975914167A0D6EBC2DEDB0B6DE8",
+      "deck1": "bd2",
+      "deck2": "tuizi",
+      "main": 54,
+      "reached": 6,
+      "aligned": 6,
+      "moved": 28,
+      "candidates": 129,
+      "reordered": 0,
+      "inferred": 0,
+      "executed": [
+        2,
+        4
+      ],
+      "actions": {
+        "play_char": 4,
+        "pass": 2
+      },
+      "category": "event_or_rule_unresolved",
+      "first": 21,
+      "kind": "different_event",
+      "legacy_prefix": 17,
+      "legacy_total": 182,
+      "legacy_inferences": {},
+      "legacy_first": 21
+    },
+    {
+      "run": 5,
+      "tape_sha256": "a82bce042f285b73696f0318bfe038c62e01ece2b519783a72e2a19e34d569d3",
+      "plugin": "E6A36D84AD0AAC9FBF931C9C393BFD633A014975914167A0D6EBC2DEDB0B6DE8",
+      "deck1": "xingta",
+      "deck2": "airen",
+      "main": 63,
+      "reached": 10,
+      "aligned": 10,
+      "moved": 52,
+      "candidates": 197,
+      "reordered": 0,
+      "inferred": 0,
+      "executed": [
+        4,
+        6
+      ],
+      "actions": {
+        "play_char": 7,
+        "pass": 3
+      },
+      "category": "event_or_rule_unresolved",
+      "first": 42,
+      "kind": "decision_difference",
+      "legacy_prefix": 33,
+      "legacy_total": 259,
+      "legacy_inferences": {},
+      "legacy_first": 42
+    },
+    {
+      "run": 6,
+      "tape_sha256": "d4aaea3369bb04ebd8fbe4ca4515a5081825a2b585f064762ccc5128d4f8bda6",
+      "plugin": "E6A36D84AD0AAC9FBF931C9C393BFD633A014975914167A0D6EBC2DEDB0B6DE8",
+      "deck1": "tuizi",
+      "deck2": "bd2",
+      "main": 40,
+      "reached": 5,
+      "aligned": 5,
+      "moved": 16,
+      "candidates": 81,
+      "reordered": 0,
+      "inferred": 0,
+      "executed": [
+        2,
+        3
+      ],
+      "actions": {
+        "play_char": 3,
+        "pass": 2
+      },
+      "category": "event_or_rule_unresolved",
+      "first": 16,
+      "kind": "decision_difference",
+      "legacy_prefix": 12,
+      "legacy_total": 151,
+      "legacy_inferences": {},
+      "legacy_first": 16
+    },
+    {
+      "run": 7,
+      "tape_sha256": "ccdd469d529d3c03bab1c7fceb1c31bac8b29baab5de6f52274fb29c196b9595",
+      "plugin": "E6A36D84AD0AAC9FBF931C9C393BFD633A014975914167A0D6EBC2DEDB0B6DE8",
+      "deck1": "airen",
+      "deck2": "xingta",
+      "main": 56,
+      "reached": 3,
+      "aligned": 2,
+      "moved": 4,
+      "candidates": 41,
+      "reordered": 0,
+      "inferred": 0,
+      "executed": [
+        0,
+        2
+      ],
+      "actions": {
+        "play_char": 1,
+        "pass": 1
+      },
+      "category": "visible_identity_or_state",
+      "first": 11,
+      "kind": "card_id_difference",
+      "legacy_prefix": 14,
+      "legacy_total": 233,
+      "legacy_inferences": {},
+      "legacy_first": 18
+    },
+    {
+      "run": 8,
+      "tape_sha256": "6807a0a95654c4593360ab308dec99ab3b5dac3e7dd27d7ee0307af98a9ca6b5",
+      "plugin": "E6A36D84AD0AAC9FBF931C9C393BFD633A014975914167A0D6EBC2DEDB0B6DE8",
+      "deck1": "bd2",
+      "deck2": "airen",
+      "main": 66,
+      "reached": 3,
+      "aligned": 2,
+      "moved": 4,
+      "candidates": 41,
+      "reordered": 0,
+      "inferred": 0,
+      "executed": [
+        2,
+        0
+      ],
+      "actions": {
+        "play_char": 1,
+        "pass": 1
+      },
+      "category": "visible_identity_or_state",
+      "first": 11,
+      "kind": "card_id_difference",
+      "legacy_prefix": 17,
+      "legacy_total": 236,
+      "legacy_inferences": {},
+      "legacy_first": 22
+    },
+    {
+      "run": 9,
+      "tape_sha256": "8476aa906cf40deb1f00b7aede2b728202f4cdc6b58ea76ceb6aaead6ec9cb17",
+      "plugin": "E6A36D84AD0AAC9FBF931C9C393BFD633A014975914167A0D6EBC2DEDB0B6DE8",
+      "deck1": "xingta",
+      "deck2": "bd2",
+      "main": 37,
+      "reached": 1,
+      "aligned": 0,
+      "moved": 0,
+      "candidates": 0,
+      "reordered": 0,
+      "inferred": 0,
+      "executed": [
+        0,
+        0
+      ],
+      "actions": {},
+      "category": "capture_or_unsupported",
+      "first": 6,
+      "kind": "menu_unavailable",
+      "legacy_prefix": 11,
+      "legacy_total": 151,
+      "legacy_inferences": {},
+      "legacy_first": 15
+    },
+    {
+      "run": 10,
+      "tape_sha256": "2a61b68bb166d3d4ded4d615bc1eadebc8650d7d8fca7bad00f7bd6be90c0c57",
+      "plugin": "E6A36D84AD0AAC9FBF931C9C393BFD633A014975914167A0D6EBC2DEDB0B6DE8",
+      "deck1": "tuizi",
+      "deck2": "xingta",
+      "main": 48,
+      "reached": 1,
+      "aligned": 1,
+      "moved": 0,
+      "candidates": 16,
+      "reordered": 0,
+      "inferred": 0,
+      "executed": [
+        0,
+        0
+      ],
+      "actions": {},
+      "category": "possible_missing_scry",
+      "first": 7,
+      "kind": "decision_difference",
+      "legacy_prefix": 4,
+      "legacy_total": 191,
+      "legacy_inferences": {},
+      "legacy_first": 7
+    },
+    {
+      "run": 11,
+      "tape_sha256": "783cb82b48525c86cdb371e241e1ed43df10ae9b47f56a077820606ec0026c13",
+      "plugin": "E6A36D84AD0AAC9FBF931C9C393BFD633A014975914167A0D6EBC2DEDB0B6DE8",
+      "deck1": "airen",
+      "deck2": "tuizi",
+      "main": 52,
+      "reached": 6,
+      "aligned": 5,
+      "moved": 16,
+      "candidates": 86,
+      "reordered": 0,
+      "inferred": 0,
+      "executed": [
+        3,
+        2
+      ],
+      "actions": {
+        "play_char": 4,
+        "pass": 1
+      },
+      "category": "mapping",
+      "first": 16,
+      "kind": "menu_unavailable",
+      "legacy_prefix": 16,
+      "legacy_total": 179,
+      "legacy_inferences": {},
+      "legacy_first": 20
+    },
+    {
+      "run": "scry-2",
+      "tape_sha256": "047f9923f0d939267aa2d618ef6be5cc3032c10367e541ab9637cf36377a3796",
+      "plugin": "B8BA0580AA406C10F15B131594A6C2C218F109667D73AD018E181020B656E2C2",
+      "deck1": "tuizi",
+      "deck2": "airen",
+      "main": 41,
+      "reached": 6,
+      "aligned": 6,
+      "moved": 28,
+      "candidates": 129,
+      "reordered": 0,
+      "inferred": 0,
+      "executed": [
+        4,
+        2
+      ],
+      "actions": {
+        "play_char": 4,
+        "pass": 2
+      },
+      "category": "event_or_rule_unresolved",
+      "first": 18,
+      "kind": "decision_difference",
+      "legacy_prefix": 14,
+      "legacy_total": 154,
+      "legacy_inferences": {},
+      "legacy_first": 18
+    },
+    {
+      "run": "scry-10",
+      "tape_sha256": "bc11036daacb2aaa424e3498441c66a9a0c8bffeb5762092a506a3917f119d12",
+      "plugin": "B8BA0580AA406C10F15B131594A6C2C218F109667D73AD018E181020B656E2C2",
+      "deck1": "tuizi",
+      "deck2": "xingta",
+      "main": 37,
+      "reached": 6,
+      "aligned": 6,
+      "moved": 28,
+      "candidates": 109,
+      "reordered": 0,
+      "inferred": 0,
+      "executed": [
+        4,
+        2
+      ],
+      "actions": {
+        "play_char": 4,
+        "pass": 2
+      },
+      "category": "event_or_rule_unresolved",
+      "first": 20,
+      "kind": "decision_difference",
+      "legacy_prefix": 16,
+      "legacy_total": 145,
+      "legacy_inferences": {},
+      "legacy_first": 20
+    }
+  ]
+}
