@@ -866,6 +866,9 @@ class Engine:
             selected = yield from self.fx.run(
                 ["SearchLocationForTargets WaitingRoom 0 1 ChoiceTarget"], tc, p)
             if selected.targets:
+                # Choice reveals its target in the temporary area before asking
+                # for a destination (CardLibrary.choiceEffect, RevealTargets).
+                gs.move(selected.targets[0], gs.effect_zone, face_up=True)
                 to_stock = yield from self.ask({"t": "yesno", "p": p.idx + 1, "opt": 1,
                                                  "meta": "Choice: stock this card instead of taking it to hand?"})
                 gs.move(selected.targets[0], p.stock if to_stock else p.hand)

@@ -242,6 +242,18 @@ class Tape:
                   python_options=req.get("acts"))
 
     def card_choice(self, req, row):
+        if req["t"] == "choose":
+            if "source_uid" in req:
+                source = self.native_keys.get(req["source_uid"])
+                if source is None or source != (row.get("detail") or {}).get("source"):
+                    self.fail("choice_source_identity", row)
+                if len(row["answer"]) > req["amt"]:
+                    self.fail("choice_over_limit", row)
+            hand_clock = (row.get("detail") or {}).get("cost") == "HandClock"
+            if hand_clock != (req.get("meta") == "Pay: HandClock"):
+                self.fail("cost_choice_identity", row, python_prompt=req.get("meta"))
+            if hand_clock and len(row["answer"]) != 1:
+                self.fail("invalid_hand_clock_payment", row)
         options = [self.native_keys.get(uid) for uid in req.get("uids", ())]
         self.compare_options(row, row["options"], options)
         selected = row["answer"]
@@ -420,7 +432,49 @@ class Tape:
 
 
 class ReplayEffects(EffectRuntime):
+    def _deck_reorder(self, ctx):
+        tape = self.eng.tape
+        tape.skip_forced()
+        row = tape.rows[tape.cursor] if tape.cursor < len(tape.rows) else None
+        if not row or row.get("decision") != "deck_reorder" or row.get("type") != "decision":
+            tape.fail("missing_reorder_evidence", row, amount=len(ctx.targets))
+        if (row["seat"] != ctx.owner.idx + 1 or row["turn"] != tape.gs.turn_no
+                or row["phase"] != tape.gs.phase):
+            tape.fail("reorder_identity_difference", row)
+        tape.compare_state(row)
+        targets = tape.native_ids(ctx.targets)
+        cards = list(ctx.owner.deck.cards)
+        before = tape.native_ids(cards)
+        if (targets != row["options"] or len(set(targets)) != len(targets)
+                or set(targets) != set(before[-len(targets):])
+                or len(set(before)) != len(before)):
+            tape.fail("reorder_target_difference", row)
+        # Only the observed swap requests drive Python. The native deck
+        # after resolution is an assertion, never a source of ordering.
+        if not isinstance(row["answer"], list):
+            tape.fail("invalid_reorder_request", row)
+        for pair in row["answer"]:
+            if (not isinstance(pair, list) or len(pair) != 2 or pair[0] == pair[1]
+                    or any(type(uid) is not int or uid not in targets for uid in pair)):
+                tape.fail("invalid_reorder_request", row)
+            order = tape.native_ids(cards)
+            i, j = map(order.index, pair)
+            cards[i], cards[j] = cards[j], cards[i]
+        if tape.native_ids(cards) != (row.get("detail") or {}).get("deck_after"):
+            tape.fail("reorder_execution_difference", row)
+        ctx.owner.deck.cards[:] = cards
+        tape.cursor += 1
+        tape.matched["deck_reorder"] += 1
+
     def _choose(self, ctx, options, minimum, maximum, label, *, chooser=None, refresh_options=None):
+        # DeckCard_EffectResolution invokes V6 when the original target list
+        # exists, even if its predicate removes every option.
+        if (label == "ChooseCardsFromTargets" and ctx.targets and not options
+                and (minimum, maximum) == (0, 1) and ctx.source is not None):
+            yield from self.eng.ask({"t": "choose", "p": ctx.owner.idx + 1, "amt": 1,
+                                     "opt": True, "meta": label, "source_uid": ctx.source.uid,
+                                     "ids": [], "uids": []})
+            return []
         # V6 records optional searches even when the independently filtered pool is empty.
         # Consume only a corroborated no-op from this exact source at this exact state.
         tape = self.eng.tape

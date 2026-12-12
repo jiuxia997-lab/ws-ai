@@ -177,7 +177,13 @@ namespace WsTrain
         {
             private static void Prefix(AIVersion6 __instance, List<DeckCard> options, bool clockPhase, out Choice __state)
             {
-                __state = Active && clockPhase ? Before(Of(__instance), "clock", Keys(options)) : null;
+                __state = null;
+                if (!Active) return;
+                __state = clockPhase
+                    ? Before(Of(__instance), "clock", Keys(options))
+                    : Before(Of(__instance), "choose", Keys(options),
+                        Obj(new[] { Field("optional", "false"), Field("amount", "1"),
+                            Field("cost", Q("HandClock")) }));
             }
 
             private static void Postfix(AIVersion6 __instance, DeckCard __result, Choice __state)
@@ -198,6 +204,46 @@ namespace WsTrain
             {
                 if (__state != null) Answer(Of(__instance), __state, __result == null ? "[]" : Keys(new[] { __result }));
             }
+        }
+
+        // Observe only swap requests issued synchronously by this V6 iterator.
+        // Never reconstruct a policy action from the resulting hidden deck.
+        [ThreadStatic] private static List<string> reorderRequests;
+
+        [HarmonyPatch(typeof(CardZone), nameof(CardZone.SwapIndividualCards))]
+        [HarmonyPrefix]
+        private static void ObserveSwap(DeckCard __0, DeckCard __1)
+        {
+            reorderRequests?.Add(Keys(new[] { __0, __1 }));
+        }
+
+        [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ReorderTopCardsOfDeck))]
+        [HarmonyPostfix]
+        private static void Reorder(AIVersion6 __instance, List<DeckCard> __0, ref IEnumerator __result)
+        {
+            if (Active) __result = RecordReorder(__result, Of(__instance), __0);
+        }
+
+        private static IEnumerator RecordReorder(IEnumerator inner, Player player, List<DeckCard> targets)
+        {
+            var choice = Before(player, "deck_reorder", Keys(targets));
+            var requests = new List<string>();
+            while (true)
+            {
+                var previous = reorderRequests;
+                bool more;
+                try
+                {
+                    reorderRequests = requests;
+                    more = inner.MoveNext();
+                }
+                finally { reorderRequests = previous; }
+                if (!more) break;
+                yield return inner.Current;
+            }
+            if (choice == null) yield break;
+            choice.Detail = Obj(new[] { Field("deck_after", Zone(player.deck)) });
+            Answer(player, choice, Arr(requests));
         }
 
         [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ChooseEffectTargets))]

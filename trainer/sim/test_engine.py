@@ -405,6 +405,28 @@ def test_choice_can_stock_a_character_with_a_double_soul_icon():
     assert p.stock.cards == [soul, choice] and not p.hand.size
 
 
+def test_optional_target_group_preserves_order_and_exposes_deck_reorder():
+    for answer in ([], [1], [1, 0], [0, 0], [0, 1, 2], [-1]):
+        gs, eng, p, _ = empty_game()
+        source = put(gs, p, p.stage["mid"], cards_db.Card(id="source"))
+        cards = [put(gs, p, p.deck, cards_db.Card(id=str(n))) for n in range(3)]
+        effect = eng.fx.run(["ChooseCardsFromTargets 0 2 Any", "Reorder"],
+                            source, p, targets=cards)
+        req = next(effect)
+        assert req["opt"] and req["amt"] == 2 and req["source_uid"] == source.uid
+        assert req["uids"] == [c.uid for c in cards]
+        valid = answer in ([], [1], [1, 0])
+        try:
+            effect.send(answer)
+        except StopIteration as end:
+            assert valid and end.value.targets == [cards[i] for i in answer]
+            assert end.value.unsupported == (["Reorder"] if len(answer) > 1 else [])
+        except ValueError as exc:
+            assert not valid and "invalid optional target selection" in str(exc)
+        else:
+            raise AssertionError("one native group must not prompt twice")
+
+
 def test_peek_at_opponents_bottom_targets_only_those_cards():
     gs, eng, p, opp = empty_game()
     source = put(gs, p, p.stage["mid"], cards_db.Card(id="source"))
@@ -507,6 +529,79 @@ def test_in_hand_early_play_and_stage_gives_events_color_permission():
     assert eng.legal_main_actions(p) == [{"kind": "pass"}]
 
 
+def test_search_location_shuffles_only_after_selected_card_leaves_deck():
+    gs, eng, p, _ = empty_game()
+    source = put(gs, p, p.stage["mid"], cards_db.Card(id="source"))
+    first = put(gs, p, p.deck, cards_db.Card(id="first"))
+    second = put(gs, p, p.deck, cards_db.Card(id="second"))
+    shuffles = []
+    gs.replay_shuffle = lambda zone: shuffles.append(list(zone.cards))
+    effect = eng.fx.run(["SearchLocationForTargets Deck 0 1 Any", "RevealTargets",
+                         "MoveCard Hand", "ShuffleLocation Deck"], source, p)
+    req = next(effect)
+    assert shuffles == []
+    try:
+        effect.send([req["uids"].index(first.uid)])
+    except StopIteration:
+        pass
+    assert p.hand.cards == [first] and shuffles == [[second]]
+    search = eng.fx.run(["SearchDeck Any"], source, p)
+    assert next(search)["uids"] == [second.uid]
+    try:
+        search.send([])
+    except StopIteration:
+        pass
+    assert shuffles == [[second], [second]]
+
+
+def test_hand_clock_optional_cost_moves_chosen_instance_only():
+    gs, eng, p, _ = empty_game()
+    source = put(gs, p, p.stage["mid"], cards_db.Card(id="source"))
+    assert eng.fx.cost_plan("HandClock Any", Ctx(source, p)) is None
+    first = put(gs, p, p.hand, cards_db.Card(id="same"))
+    second = put(gs, p, p.hand, first.card)
+    effect = eng.fx.run(["Repeat 2", "{", "PayCost HandClock Any", "{",
+                         "GainPower 500", "}", "}"], source, p, targets=[source])
+    assert next(effect)["t"] == "yesno"
+    assert effect.send(False)["t"] == "yesno"
+    assert not p.clock.size and p.hand.cards == [first, second]
+    req = effect.send(True)
+    assert req["meta"] == "Pay: HandClock" and req["uids"] == [first.uid, second.uid]
+    try:
+        effect.send([1])
+    except StopIteration:
+        pass
+    else:
+        raise AssertionError("unexpected additional payment")
+    assert p.hand.cards == [first] and p.clock.cards == [second]
+    assert source.power() == 500
+
+
+def test_waiting_room_cost_rechecks_after_stock_payment():
+    gs, eng, p, _ = empty_game()
+    source = put(gs, p, p.stage["mid"], cards_db.Card(id="source"))
+    paid = put(gs, p, p.stock, cards_db.Card(id="paid", traits=("Music",)))
+    other = put(gs, p, p.wr, cards_db.Card(id="other"))
+    spec = "1 SendFromWaitingRoomToBottom 1 Clock HasTrait Music"
+    ctx = Ctx(source, p)
+    assert eng.fx.cost_plan(spec, ctx) is None
+    assert p.stock.top is paid
+    old = put(gs, p, p.wr, cards_db.Card(id="old", traits=("Music",)))
+    clock = put(gs, p, p.clock, cards_db.Card(id="clock"))
+    payment = eng.fx._pay_effect_cost(spec, ctx, optional=True)
+    assert next(payment)["t"] == "yesno"
+    assert payment.send(True)["uids"] == [old.uid, paid.uid]
+    assert not p.stock.size
+    try:
+        payment.send([1])
+    except StopIteration as result:
+        assert result.value is True
+    else:
+        raise AssertionError("unexpected additional payment prompt")
+    assert p.clock.cards == [paid, clock]
+    assert p.wr.cards == [other, old]
+
+
 def test_choice_waiting_room_override_can_allow_an_event():
     gs, eng, p, opp = empty_game()
     put(gs, p, p.deck, cards_db.Card(id="reserve"))
@@ -519,12 +614,15 @@ def test_choice_waiting_room_override_can_allow_an_event():
     ]))
     trigger = eng.trigger_check(p, None, opp)
     assert next(trigger)["ids"] == ["event"]
+    target = p.wr.top
     assert trigger.send([0])["t"] == "yesno"
+    assert not p.wr.size and gs.effect_zone.cards == [target]
     try:
         trigger.send(False)
     except StopIteration:
         pass
     assert [c.id for c in p.hand.cards] == ["event"]
+    assert p.hand.top is target and not gs.effect_zone.size
 
 
 def test_conditional_else_keeps_next_effects_reachable():

@@ -15,6 +15,14 @@ from state import STAGE_ORDER
 
 # Frozen CH-0.7 natural capture. These identities are for offline comparison only.
 REPLAY_ACTS = {
+    "OSK/S133-P01": (
+        0, "6bad7185288920e4a9e53c72e592264c3b17dd734cdaee0efe9d09b2230bdfb7",
+        ("Act", "1 RestSelf",
+         "7eba7310a6ba3d74207277a73504b04d8dfdd2bc180aad5e2cf1be2fe6c86ab4",
+         "f18292be4ece83a0461e5f1f148a0841f990cc73e06339bfa7b187e27637d0f8",
+         "565d240f5343e625ae579a4d45a770f1f02c6368b5ed4d06da4fbe6f47c28866",
+         0, False, None, None),
+    ),
     "SFN/S136-001": (
         2, "477a773ac11dd8336636e9dfdba5d8f17c7143f0b414f542a6f74e52128f39d2",
         ("Act", "1 RestSelf",
@@ -45,6 +53,22 @@ REPLAY_ACTS = {
 def replay_index(card, ability, *, card_instance):
     binding = REPLAY_ACTS.get(card.id)
     if binding is None:
+        entry = act_map.ENTRIES.get((card.id, act_map.semantic_key(ability)))
+        if entry and entry["status"] == "mapped" and ability.get("granted"):
+            # The existing mapped grant is self-sourced. Check the live
+            # origin instance as well as the registered parent signature.
+            origin = ability.get("origin") or {}
+            if (origin.get("id") != card.id or origin.get("instance") != card_instance
+                    or origin.get("category") != "Cont" or ability.get("ordinal") != 1
+                    or ability.get("effect_number") != origin.get("effectNumber")):
+                raise act_map.MappingError("replay_grant_origin_mismatch")
+            index = act_map.resolve(card.id, ability, card_instance=card_instance,
+                                    require_verified=False)
+            matches = [block for key, block in python_acts.bound_blocks(card)
+                       if key == index and block.granted]
+            if len(matches) != 1 or python_acts.fingerprint(card, matches[0]) != entry["python_sha256"]:
+                raise act_map.MappingError("replay_grant_binding_mismatch")
+            return index
         return act_map.resolve(card.id, ability, card_instance=card_instance)
     index, digest, key = binding
     blocks = python_acts.bound_blocks(card)
@@ -188,9 +212,10 @@ class ParityTape(Tape):
                 card = self.gs.db.get(card_id)
                 if card.id != card_id:
                     raise act_map.MappingError("print_identity_mismatch")
-                if card_id in REPLAY_ACTS:
+                index = replay_index(card, ability, card_instance=card_instance)
+                if (card_id, index) not in act_map.VERIFIED_BLOCKS:
                     frame["offline_act"] = True
-                return replay_index(card, ability, card_instance=card_instance)
+                return index
 
             ns, nc, menu = native_arena.project(wire, resolve_act=resolve_act)
             native = [key(a, uid) for a, uid in zip(menu, uids, strict=True)]
@@ -244,6 +269,8 @@ def classify(diff):
     if not diff:
         return "complete"
     k = diff["kind"]
+    if k == "missing_reorder_evidence":
+        return "capture_or_unsupported"
     if k == "menu_unavailable":
         reason = diff["reason"]
         if reason.startswith("capture_error:"):

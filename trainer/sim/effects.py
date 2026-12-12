@@ -470,7 +470,25 @@ class EffectRuntime:
                 opts = list(ctx.targets)
                 if cmd == "ChooseCardsFromTargets" and limits:
                     opts = [c for c in opts if self.cond(limits[3] or "", ctx, c)]
-                ctx.targets = yield from self._choose(ctx, opts, lo, hi, cmd)
+                if (cmd == "ChooseCardsFromTargets" and lo == 0 and hi > 1
+                        and limits[3] in (None, "Any")):
+                    # CyberWS passes a single optional selection with the full
+                    # upper bound to ChooseEffectTargets, even with fewer choices.
+                    pool = [c for c in opts if c.owner == ctx.owner.idx or not c.bonus("cannot_be_chosen")]
+                    ctx.targets = []
+                    if opts:
+                        answer = yield from self.eng.ask({
+                            "t": "choose", "p": ctx.owner.idx + 1, "amt": hi, "opt": True,
+                            "meta": cmd, "source_uid": ctx.source.uid if ctx.source else None,
+                            "ids": [c.id for c in pool], "uids": [c.uid for c in pool],
+                        })
+                        if (not isinstance(answer, (tuple, list)) or len(answer) > hi
+                                or any(type(i) is not int or not 0 <= i < len(pool) for i in answer)
+                                or len(set(answer)) != len(answer)):
+                            raise ValueError("invalid optional target selection")
+                        ctx.targets = [pool[i] for i in answer]
+                else:
+                    ctx.targets = yield from self._choose(ctx, opts, lo, hi, cmd)
             elif cmd == "GainPower":
                 self._numeric(cmd, rest, ctx, mode)
             elif cmd in ("GainLevel", "LoseLevel", "GainSoul", "LoseSoul", "GainPowerAll", "ChangeCost"):
@@ -732,7 +750,10 @@ class EffectRuntime:
             elif cmd == "ForcePayCost":
                 if mode != "static":
                     self.eng.pay_cost(ctx.owner, self._int(rest, 1))
-            elif cmd in ("RevealTargets", "Reorder", "View", "AIChoice", "AiChoice", "Wait",
+            elif cmd == "Reorder":
+                if mode != "static" and len(ctx.targets) > 1 and ctx.targets[0].zone is ctx.owner.deck:
+                    self._deck_reorder(ctx)
+            elif cmd in ("RevealTargets", "View", "AIChoice", "AiChoice", "Wait",
                          "Text", "MessageLine", "SetTargets"):
                 pass
             elif cmd == "SetXToNumberOfCharacters":
@@ -820,6 +841,10 @@ class EffectRuntime:
         return end - 1
 
     # ------------------------------------------------------------------
+    def _deck_reorder(self, ctx):
+        # No deck-order decision driver yet. Expose the gap to rule audits.
+        ctx.unsupported.append("Reorder")
+
     def _choose(self, ctx, options, minimum, maximum, label, *, chooser=None, refresh_options=None):
         chooser = ctx.owner if chooser is None else chooser
 
@@ -875,6 +900,10 @@ class EffectRuntime:
         for part in extra.split(" &&& ") if extra else ():
             if part == "Clock" and (p.deck.size or p.wr.size or stock):
                 plan.append(("clock", [], 0, p.clock))
+            elif part == "HandClock Any":
+                if not p.hand.size:
+                    return None
+                plan.append(("hand_clock", list(p.hand.cards), 1, p.clock))
             elif part == "RestSelf" and ctx.source is not None and ctx.source.on_stage and ctx.source.pos == Pos.STAND:
                 plan.append(("rest", [ctx.source], 1, None))
             elif part in ("SendSelf Memory", "SendSelf WaitingRoom") and ctx.source is not None and ctx.source.on_stage:
@@ -898,7 +927,12 @@ class EffectRuntime:
                 options = [card for card in pool if self.cond(selector, ctx, card)]
                 if len(options) < amount:
                     return None
-                plan.append(("bottom" if cost == "SendFromWaitingRoomToBottom" else "move", options, amount, destination))
+                if cost == "SendFromWaitingRoomToBottom":
+                    # Preflight checks the original pool. PayCost filters the
+                    # live waiting room again after earlier costs have moved.
+                    plan.append(("bottom", selector, amount, destination))
+                else:
+                    plan.append(("move", options, amount, destination))
         return stock, plan
 
     def _pay_effect_cost(self, spec, ctx, optional):
@@ -915,8 +949,12 @@ class EffectRuntime:
         reserved = set()
         sent_to_waiting = []
         for operation, pool, amount, destination in plan:
+            if operation == "bottom":
+                selector = pool
+                pool = [card for card in p.wr.cards if self.cond(selector, ctx, card)]
+            label = "Pay: HandClock" if operation == "hand_clock" else "Pay: select a card"
             chosen = yield from self._choose(ctx, [card for card in pool if card not in reserved],
-                                            amount, amount, "Pay: select a card")
+                                            amount, amount, label)
             reserved.update(chosen)
             if operation == "clock":
                 if not p.deck.size:
@@ -966,7 +1004,9 @@ class EffectRuntime:
         if command != "SearchLocationForTargets":
             for card in ctx.targets:
                 self.gs.move(card, chooser.hand)
-        if loc.lower() == "deck":
+        # SearchLocationForTargets only sets targets. Its caller can move
+        # them before an explicit ShuffleLocation, unlike SearchDeck.
+        if command == "SearchDeck" and loc.lower() == "deck":
             self.gs.shuffle(chooser.deck, self.gs.rng)
 
     def _place_on_stage(self, rest, ctx: Ctx):

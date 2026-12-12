@@ -93,6 +93,75 @@ class ArenaDecisionTests(unittest.TestCase):
 
 
 class PreplayTraceTests(unittest.TestCase):
+    def test_reorder_uses_swap_requests_not_resulting_deck(self):
+        from types import SimpleNamespace
+        from native_replay import ReplayEffects
+        tape = Tape.__new__(Tape)
+        tape.gs = SimpleNamespace(turn_no=2, phase="Main")
+        tape.native_keys = {1: 10, 2: 20, 3: 30}
+        tape.matched = Counter()
+        tape.compare_state = lambda row: None
+        fx = ReplayEffects.__new__(ReplayEffects)
+        fx.eng = SimpleNamespace(tape=tape)
+        cards = [SimpleNamespace(uid=i) for i in range(1, 4)]
+        deck = SimpleNamespace(cards=list(cards))
+        ctx = SimpleNamespace(targets=cards[:0:-1], owner=SimpleNamespace(idx=0, deck=deck))
+        row = dict(type="decision", decision="deck_reorder", seat=1, turn=2, phase="Main",
+                   options=[30, 20], answer=[[30, 20]], detail={"deck_after": [10, 30, 20]})
+        for bad in (dict(row, answer=[]), dict(row, answer=[[10, 30]]),
+                    dict(row, options=[20, 30]), dict(row, seat=2), dict(row, detail=None)):
+            tape.cursor, tape.rows = 0, [bad]
+            with self.assertRaises(Divergence):
+                fx._deck_reorder(ctx)
+            self.assertEqual(deck.cards, cards)
+            self.assertEqual(tape.cursor, 0)
+        tape.rows = [row]
+        fx._deck_reorder(ctx)
+        self.assertEqual(tape.native_ids(deck.cards), [10, 30, 20])
+        self.assertEqual(tape.matched["deck_reorder"], 1)
+
+    def test_optional_group_requires_source_and_reorder_evidence(self):
+        from types import SimpleNamespace
+        from native_replay import ReplayEffects
+        tape = Tape.__new__(Tape)
+        tape.gs = SimpleNamespace(turn_no=2, phase="Main")
+        tape.native_keys = {1: 10, 2: 20, 3: 30}
+        req = {"t": "choose", "amt": 2, "opt": True, "uids": [1, 2], "source_uid": 3}
+        row = {"options": [20, 10], "answer": [20, 10],
+               "detail": {"source": 30, "optional": True, "amount": 2}}
+        self.assertEqual(tape.card_choice(req, row), [1, 0])
+        with self.assertRaises(Divergence):
+            tape.card_choice(dict(req, source_uid=2), row)
+        empty = dict(req, uids=[], amt=1)
+        empty_row = dict(row, options=[], answer=[], detail=dict(row["detail"], amount=1))
+        self.assertEqual(tape.card_choice(empty, empty_row), [])
+        with self.assertRaises(Divergence):
+            tape.card_choice(empty, dict(empty_row, options=[10]))
+        tape.cursor, tape.rows = 0, [dict(row, type="decision", decision="choose")]
+        fx = ReplayEffects.__new__(ReplayEffects)
+        fx.eng = SimpleNamespace(tape=tape)
+        with self.assertRaises(Divergence) as error:
+            fx._deck_reorder(SimpleNamespace(targets=[1, 2]))
+        self.assertEqual(error.exception.detail["kind"], "missing_reorder_evidence")
+        self.assertEqual(tape.cursor, 0)
+
+    def test_hand_clock_requires_cost_identity_and_one_payment(self):
+        from types import SimpleNamespace
+        tape = Tape.__new__(Tape)
+        tape.gs = SimpleNamespace(turn_no=2, phase="Attack")
+        tape.native_keys = {1: 10, 2: 20}
+        req = {"t": "choose", "meta": "Pay: HandClock", "uids": [1, 2]}
+        row = {"options": [20, 10], "answer": [20],
+               "detail": {"cost": "HandClock", "optional": False, "amount": 1}}
+        self.assertEqual(tape.card_choice(req, row), [1])
+        for answer in ([], [20, 10], [30]):
+            with self.assertRaises(Divergence):
+                tape.card_choice(req, dict(row, answer=answer))
+        with self.assertRaises(Divergence):
+            tape.card_choice(req, dict(row, detail=None))
+        with self.assertRaises(Divergence):
+            tape.card_choice(dict(req, meta="Ordinary choice"), row)
+
     def frames(self, full):
         def slot(uid):
             return {"cards": [uid] if uid else [], "pos": 0 if uid else None}

@@ -1,0 +1,1902 @@
+{
+  "engine": "6674cfed594e704ee9afc245c3a7fc1ddec9d78fa27959855fd3098c7ea47793",
+  "effect_version": 3,
+  "action_encoding": 2,
+  "collector": "isolated CH-0.7 V6 vs V6, no policy",
+  "batches": [
+    {
+      "plugin": "B8BA0580AA406C10F15B131594A6C2C218F109667D73AD018E181020B656E2C2",
+      "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+      "decks": {
+        "airen": "AB0B091A951F555FD02149C292EB97D40C6E28E8DBE3245017B7F94E3914F2E4",
+        "bd2": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+        "xingta": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+        "tuizi": "3784F3E49F47D7DC9258E811D9BA77087E5561B782D68E689D731B6072F6F63D"
+      },
+      "counts": {
+        "total": 549,
+        "attempted": 80,
+        "missing_menu": 0,
+        "legacy_prefix": 261,
+        "legacy_total": 2170,
+        "frames": 78,
+        "candidates": 1551,
+        "move_candidates": 376,
+        "offline": 4,
+        "execution": 78,
+        "move_execution": 1,
+        "inferred_frames": 2
+      },
+      "main_by_deck_seat": {
+        "bd2@2": {
+          "total": 72,
+          "frames": 12,
+          "candidates": 290,
+          "move_candidates": 56,
+          "offline": 0,
+          "execution": 12,
+          "move_execution": 0
+        },
+        "airen@1": {
+          "total": 72,
+          "frames": 13,
+          "candidates": 321,
+          "move_candidates": 76,
+          "offline": 2,
+          "execution": 13,
+          "move_execution": 0
+        },
+        "xingta@2": {
+          "total": 67,
+          "frames": 10,
+          "candidates": 207,
+          "move_candidates": 52,
+          "offline": 0,
+          "execution": 10,
+          "move_execution": 0
+        },
+        "bd2@1": {
+          "total": 66,
+          "frames": 11,
+          "candidates": 177,
+          "move_candidates": 56,
+          "offline": 0,
+          "execution": 11,
+          "move_execution": 0
+        },
+        "xingta@1": {
+          "total": 72,
+          "frames": 7,
+          "candidates": 135,
+          "move_candidates": 32,
+          "offline": 0,
+          "execution": 7,
+          "move_execution": 0
+        },
+        "tuizi@2": {
+          "total": 65,
+          "frames": 7,
+          "candidates": 105,
+          "move_candidates": 28,
+          "offline": 0,
+          "execution": 7,
+          "move_execution": 0
+        },
+        "tuizi@1": {
+          "total": 67,
+          "frames": 10,
+          "candidates": 158,
+          "move_candidates": 28,
+          "offline": 0,
+          "execution": 10,
+          "move_execution": 1
+        },
+        "airen@2": {
+          "total": 68,
+          "frames": 8,
+          "candidates": 158,
+          "move_candidates": 48,
+          "offline": 2,
+          "execution": 8,
+          "move_execution": 0
+        }
+      },
+      "legacy_failure_mean_index": 19.6,
+      "legacy_index_count": 10,
+      "games": [
+        {
+          "run": 0,
+          "decks": [
+            "airen",
+            "bd2"
+          ],
+          "first": 2,
+          "game": "97ceb9787c76f885057770f8bb46174c31b81f5f625d36ff0f6a3625a47de95d",
+          "tape": "8678cd74a2b3f4461d8d8146b01150e0f95706e239e30f8913411cfe678b73b0",
+          "counts": {
+            "total": 46,
+            "attempted": 12,
+            "missing_menu": 0,
+            "legacy_prefix": 41,
+            "legacy_total": 175,
+            "frames": 10,
+            "candidates": 297,
+            "move_candidates": 52,
+            "offline": 0,
+            "execution": 10,
+            "move_execution": 0,
+            "inferred_frames": 2
+          },
+          "moves": [],
+          "parity": {
+            "kind": "different_event",
+            "at": {
+              "seq": 48,
+              "game": 1,
+              "type": "boundary",
+              "seat": 2,
+              "turn": 5,
+              "phase": "Stand",
+              "name": "start_turn"
+            },
+            "decision_ordinal": null,
+            "python_decision": "encore"
+          },
+          "category": "event_or_rule_unresolved",
+          "legacy": {
+            "kind": "different_event",
+            "at": {
+              "seq": 48,
+              "game": 1,
+              "type": "boundary",
+              "seat": 2,
+              "turn": 5,
+              "phase": "Stand",
+              "name": "start_turn"
+            },
+            "decision_ordinal": null,
+            "python_decision": "encore"
+          },
+          "adjustments": {
+            "inferred_declined_encore": 1
+          },
+          "reorders": []
+        },
+        {
+          "run": 1,
+          "decks": [
+            "bd2",
+            "xingta"
+          ],
+          "first": 2,
+          "game": "b1c39a9bb64d9fd01338fbd1e92fedfaecca2006806000bfdc0c315dc0d9e7d2",
+          "tape": "8c184633c7cc54107ce98c20250ea676c5d3292d87d5b38d8b7513c160b443d5",
+          "counts": {
+            "total": 46,
+            "attempted": 6,
+            "missing_menu": 0,
+            "legacy_prefix": 15,
+            "legacy_total": 201,
+            "frames": 6,
+            "candidates": 109,
+            "move_candidates": 28,
+            "offline": 0,
+            "execution": 6,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "state_difference",
+            "at": {
+              "seq": 19,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "choose"
+            },
+            "decision_ordinal": 16,
+            "field": "p1.hand"
+          },
+          "category": "execution_or_state",
+          "legacy": {
+            "kind": "state_difference",
+            "at": {
+              "seq": 19,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "choose"
+            },
+            "decision_ordinal": 16,
+            "field": "p1.hand"
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 2,
+          "decks": [
+            "xingta",
+            "tuizi"
+          ],
+          "first": 1,
+          "game": "f6b868dd24521f2db4258519f8214834a4b8e2d696efed454ed8d1871f1e5bf7",
+          "tape": "a88da44ea829a8f6d8b41100b99f308eeeee8c01d9f0bbd71e5d6a71ccb9f33d",
+          "counts": {
+            "total": 48,
+            "attempted": 3,
+            "missing_menu": 0,
+            "legacy_prefix": 10,
+            "legacy_total": 202,
+            "frames": 3,
+            "candidates": 58,
+            "move_candidates": 4,
+            "offline": 0,
+            "execution": 3,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "missing_reorder_evidence",
+            "at": {
+              "seq": 14,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 2,
+              "phase": "Main",
+              "decision": "choose"
+            },
+            "decision_ordinal": 11,
+            "amount": 2
+          },
+          "category": "capture_or_unsupported",
+          "legacy": {
+            "kind": "missing_reorder_evidence",
+            "at": {
+              "seq": 14,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 2,
+              "phase": "Main",
+              "decision": "choose"
+            },
+            "decision_ordinal": 11,
+            "amount": 2
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 3,
+          "decks": [
+            "tuizi",
+            "airen"
+          ],
+          "first": 1,
+          "game": "6595da816a072476bd6af6ed37ef22ba5cc97e843ce72cac42040e14b31a69d6",
+          "tape": "a6d9aa5e08393a28a851944725e8cf213593855fc94d7d864b624c510e0488e0",
+          "counts": {
+            "total": 44,
+            "attempted": 1,
+            "missing_menu": 0,
+            "legacy_prefix": 6,
+            "legacy_total": 156,
+            "frames": 1,
+            "candidates": 26,
+            "move_candidates": 0,
+            "offline": 0,
+            "execution": 1,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "missing_reorder_evidence",
+            "at": {
+              "seq": 9,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 1,
+              "phase": "Main",
+              "decision": "choose"
+            },
+            "decision_ordinal": 7,
+            "amount": 2
+          },
+          "category": "capture_or_unsupported",
+          "legacy": {
+            "kind": "missing_reorder_evidence",
+            "at": {
+              "seq": 9,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 1,
+              "phase": "Main",
+              "decision": "choose"
+            },
+            "decision_ordinal": 7,
+            "amount": 2
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 4,
+          "decks": [
+            "airen",
+            "xingta"
+          ],
+          "first": 1,
+          "game": "f537210f77a04212ed820365776582f9605aa792bab4bab6e5079c194535d338",
+          "tape": "4ddaaf433faf7f72db5d1b5f1e3d7f66cb8b1d333a66639d4a028db6d5618ec2",
+          "counts": {
+            "total": 54,
+            "attempted": 9,
+            "missing_menu": 0,
+            "legacy_prefix": 27,
+            "legacy_total": 220,
+            "frames": 9,
+            "candidates": 181,
+            "move_candidates": 52,
+            "offline": 0,
+            "execution": 9,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 32,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 3,
+              "phase": "Attack",
+              "decision": "choose"
+            },
+            "decision_ordinal": 28,
+            "python_decision": "yesno"
+          },
+          "category": "event_or_rule_unresolved",
+          "legacy": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 32,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 3,
+              "phase": "Attack",
+              "decision": "choose"
+            },
+            "decision_ordinal": 28,
+            "python_decision": "yesno"
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 5,
+          "decks": [
+            "bd2",
+            "tuizi"
+          ],
+          "first": 1,
+          "game": "0c7ca5d5eae58afe12c773da4d38fd3d05ce4d98a1ceb6f22aec7bcb0748d4a3",
+          "tape": "ed3e644bcf417f0606cc355ee0561ea209d854d07aa7b6ec9d44d890273d88bc",
+          "counts": {
+            "total": 38,
+            "attempted": 6,
+            "missing_menu": 0,
+            "legacy_prefix": 14,
+            "legacy_total": 150,
+            "frames": 6,
+            "candidates": 89,
+            "move_candidates": 28,
+            "offline": 0,
+            "execution": 6,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 18,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "attack_choice"
+            },
+            "decision_ordinal": 15,
+            "python_decision": "choose"
+          },
+          "category": "event_or_rule_unresolved",
+          "legacy": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 18,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "attack_choice"
+            },
+            "decision_ordinal": 15,
+            "python_decision": "choose"
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 6,
+          "decks": [
+            "xingta",
+            "airen"
+          ],
+          "first": 1,
+          "game": "81b216751e5f59192a81ee852fc02079b38b7772bfc689f6ece2c67b65e8d81a",
+          "tape": "562f40cf2a17bef35565e8352bc615508aca49f42579b655ae0d762bf5127160",
+          "counts": {
+            "total": 47,
+            "attempted": 9,
+            "missing_menu": 0,
+            "legacy_prefix": 39,
+            "legacy_total": 186,
+            "frames": 9,
+            "candidates": 172,
+            "move_candidates": 52,
+            "offline": 1,
+            "execution": 9,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 44,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 3,
+              "phase": "Encore",
+              "decision": "yesno"
+            },
+            "decision_ordinal": 40,
+            "python_decision": "encore"
+          },
+          "category": "event_or_rule_unresolved",
+          "legacy": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 44,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 3,
+              "phase": "Encore",
+              "decision": "yesno"
+            },
+            "decision_ordinal": 40,
+            "python_decision": "encore"
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 7,
+          "decks": [
+            "tuizi",
+            "bd2"
+          ],
+          "first": 1,
+          "game": "dea87d6dab6401a7c11eb2d6942caa8b42310b7a14799d7762e5e3e8c2e42a90",
+          "tape": "31dd85124ceec992b3bdc544b429b42ce084e25cab98aca16ab0960dbd5f414f",
+          "counts": {
+            "total": 36,
+            "attempted": 8,
+            "missing_menu": 0,
+            "legacy_prefix": 24,
+            "legacy_total": 133,
+            "frames": 8,
+            "candidates": 131,
+            "move_candidates": 36,
+            "offline": 0,
+            "execution": 8,
+            "move_execution": 1
+          },
+          "moves": [
+            {
+              "src": "leftback",
+              "dest": "right",
+              "occupied": false,
+              "production_projection": true,
+              "seq": 25,
+              "seat": 1,
+              "next_state": 26,
+              "native_index": 17,
+              "python_index": 17,
+              "native": 20,
+              "encoding_sha256": "4324da76dbd09d18b2874e758300716b2c554dba4928a9e5ec069423920181af"
+            }
+          ],
+          "parity": {
+            "kind": "missing_reorder_evidence",
+            "at": {
+              "seq": 29,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 3,
+              "phase": "Main",
+              "decision": "choose"
+            },
+            "decision_ordinal": 25,
+            "amount": 2
+          },
+          "category": "capture_or_unsupported",
+          "legacy": {
+            "kind": "missing_reorder_evidence",
+            "at": {
+              "seq": 29,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 3,
+              "phase": "Main",
+              "decision": "choose"
+            },
+            "decision_ordinal": 25,
+            "amount": 2
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 8,
+          "decks": [
+            "airen",
+            "tuizi"
+          ],
+          "first": 2,
+          "game": "348893492a7f8ca320bb9a07b621626831ae324a07e3b4dc17322a3040b1cfd6",
+          "tape": "413833b10e82110a121beb8d1dcf82829965d8c141997d2bc5725877b7036457",
+          "counts": {
+            "total": 50,
+            "attempted": 6,
+            "missing_menu": 0,
+            "legacy_prefix": 16,
+            "legacy_total": 182,
+            "frames": 6,
+            "candidates": 131,
+            "move_candidates": 28,
+            "offline": 2,
+            "execution": 6,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 20,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 2,
+              "phase": "Encore",
+              "decision": "yesno"
+            },
+            "decision_ordinal": 17,
+            "python_decision": "encore"
+          },
+          "category": "event_or_rule_unresolved",
+          "legacy": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 20,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 2,
+              "phase": "Encore",
+              "decision": "yesno"
+            },
+            "decision_ordinal": 17,
+            "python_decision": "encore"
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 9,
+          "decks": [
+            "bd2",
+            "airen"
+          ],
+          "first": 1,
+          "game": "b703cc257a6ed72942a2c09c664a16ebcc2129276ce5360ef7bbf6e3bd9637e0",
+          "tape": "f724d7b36cd0e9376ebbd252b64bfefe4344feb25c6da030db88f25ccb2cb0bb",
+          "counts": {
+            "total": 47,
+            "attempted": 9,
+            "missing_menu": 0,
+            "legacy_prefix": 34,
+            "legacy_total": 179,
+            "frames": 9,
+            "candidates": 167,
+            "move_candidates": 52,
+            "offline": 1,
+            "execution": 9,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "different_event",
+            "at": {
+              "seq": 41,
+              "game": 1,
+              "type": "boundary",
+              "seat": 2,
+              "turn": 4,
+              "phase": "Stand",
+              "name": "start_turn"
+            },
+            "decision_ordinal": null,
+            "python_decision": "encore"
+          },
+          "category": "event_or_rule_unresolved",
+          "legacy": {
+            "kind": "different_event",
+            "at": {
+              "seq": 41,
+              "game": 1,
+              "type": "boundary",
+              "seat": 2,
+              "turn": 4,
+              "phase": "Stand",
+              "name": "start_turn"
+            },
+            "decision_ordinal": null,
+            "python_decision": "encore"
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 10,
+          "decks": [
+            "xingta",
+            "bd2"
+          ],
+          "first": 2,
+          "game": "70ab2239665be8de79861501c50676d63a9f11370f22715e174d0046f550de79",
+          "tape": "f2d19c4626df3f23c46b03daa5cc9c3501d72b61f2acc9882f8fe18ad3bd004f",
+          "counts": {
+            "total": 51,
+            "attempted": 2,
+            "missing_menu": 0,
+            "legacy_prefix": 7,
+            "legacy_total": 220,
+            "frames": 2,
+            "candidates": 31,
+            "move_candidates": 4,
+            "offline": 0,
+            "execution": 2,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "state_difference",
+            "at": {
+              "seq": 10,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 1,
+              "phase": "Attack",
+              "decision": "choose"
+            },
+            "decision_ordinal": 8,
+            "field": "p2.hand"
+          },
+          "category": "execution_or_state",
+          "legacy": {
+            "kind": "state_difference",
+            "at": {
+              "seq": 10,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 1,
+              "phase": "Attack",
+              "decision": "choose"
+            },
+            "decision_ordinal": 8,
+            "field": "p2.hand"
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 11,
+          "decks": [
+            "tuizi",
+            "xingta"
+          ],
+          "first": 1,
+          "game": "58fd292ba9b8302074d42ad3f96a9b85e796083cd53fd25bda63469906d9cf95",
+          "tape": "f34bed692e7ef89b06c85e08b15fba046564c6a0fee896366ae83593052c2c68",
+          "counts": {
+            "total": 42,
+            "attempted": 9,
+            "missing_menu": 0,
+            "legacy_prefix": 28,
+            "legacy_total": 166,
+            "frames": 9,
+            "candidates": 159,
+            "move_candidates": 40,
+            "offline": 0,
+            "execution": 9,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "missing_reorder_evidence",
+            "at": {
+              "seq": 34,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 3,
+              "phase": "Main",
+              "decision": "choose"
+            },
+            "decision_ordinal": 29,
+            "amount": 2
+          },
+          "category": "capture_or_unsupported",
+          "legacy": {
+            "kind": "missing_reorder_evidence",
+            "at": {
+              "seq": 34,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 3,
+              "phase": "Main",
+              "decision": "choose"
+            },
+            "decision_ordinal": 29,
+            "amount": 2
+          },
+          "adjustments": {},
+          "reorders": []
+        }
+      ]
+    },
+    {
+      "plugin": "166E8AFDD3411940D80D37C2A97F952FA582AB84BD77445C52AB010757CDE5CA",
+      "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+      "decks": {
+        "airen": "AB0B091A951F555FD02149C292EB97D40C6E28E8DBE3245017B7F94E3914F2E4",
+        "bd2": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+        "xingta": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098"
+      },
+      "counts": {
+        "total": 117,
+        "attempted": 9,
+        "missing_menu": 5,
+        "legacy_prefix": 29,
+        "legacy_total": 455,
+        "frames": 8,
+        "candidates": 202,
+        "move_candidates": 32,
+        "offline": 0,
+        "execution": 8,
+        "move_execution": 0
+      },
+      "main_by_deck_seat": {
+        "airen@1": {
+          "total": 30,
+          "frames": 2,
+          "candidates": 51,
+          "move_candidates": 4,
+          "offline": 0,
+          "execution": 2,
+          "move_execution": 0
+        },
+        "bd2@2": {
+          "total": 27
+        },
+        "xingta@2": {
+          "total": 32,
+          "frames": 2,
+          "candidates": 51,
+          "move_candidates": 4,
+          "offline": 0,
+          "execution": 2,
+          "move_execution": 0
+        },
+        "bd2@1": {
+          "total": 28,
+          "frames": 4,
+          "candidates": 100,
+          "move_candidates": 24,
+          "offline": 0,
+          "execution": 4,
+          "move_execution": 0
+        }
+      },
+      "legacy_failure_mean_index": 15.5,
+      "legacy_index_count": 2,
+      "games": [
+        {
+          "run": 12,
+          "decks": [
+            "airen",
+            "bd2"
+          ],
+          "first": 1,
+          "game": "513f73af3d7fcb8eb9f3a8305cc1c7585978c8a8e45dd664ec3befa06b15931f",
+          "tape": "918c75391bcbea62c0ca4d7122c81b63582b539037e0568d8aa8ddec537f6c9c",
+          "counts": {
+            "total": 57,
+            "attempted": 3,
+            "missing_menu": 5,
+            "legacy_prefix": 13,
+            "legacy_total": 209,
+            "frames": 2,
+            "candidates": 51,
+            "move_candidates": 4,
+            "offline": 0,
+            "execution": 2,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "menu_unavailable",
+            "at": {
+              "seq": 11,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 2,
+              "phase": "Main",
+              "decision": "main_action"
+            },
+            "decision_ordinal": 8,
+            "reason": "unsupported_action:HandAction"
+          },
+          "category": "unsupported_native_menu",
+          "legacy": {
+            "kind": "state_difference",
+            "at": {
+              "seq": 17,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "choose"
+            },
+            "decision_ordinal": 14,
+            "field": "p2.hand"
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 13,
+          "decks": [
+            "bd2",
+            "xingta"
+          ],
+          "first": 2,
+          "game": "364a797539eb99f2bfa4fbdd34e6157f06b3e34f14cf605d3f3c8191dbc7994e",
+          "tape": "97201135c3a3b7a61995b8dc5ce8934b1d6542c12bdb72b821eeab93e591976e",
+          "counts": {
+            "total": 60,
+            "attempted": 6,
+            "missing_menu": 0,
+            "legacy_prefix": 16,
+            "legacy_total": 246,
+            "frames": 6,
+            "candidates": 151,
+            "move_candidates": 28,
+            "offline": 0,
+            "execution": 6,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "state_difference",
+            "at": {
+              "seq": 20,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "choose"
+            },
+            "decision_ordinal": 17,
+            "field": "p1.hand"
+          },
+          "category": "execution_or_state",
+          "legacy": {
+            "kind": "state_difference",
+            "at": {
+              "seq": 20,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "choose"
+            },
+            "decision_ordinal": 17,
+            "field": "p1.hand"
+          },
+          "adjustments": {},
+          "reorders": []
+        }
+      ]
+    },
+    {
+      "plugin": "C5F9A6C4AE73E6A0FF7EB7EC80EB5BD4DE46B5A9741D706DD1E2616DACC47B13",
+      "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+      "decks": {
+        "bd2": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+        "xingta": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+        "tuizi": "3784F3E49F47D7DC9258E811D9BA77087E5561B782D68E689D731B6072F6F63D",
+        "airen": "AB0B091A951F555FD02149C292EB97D40C6E28E8DBE3245017B7F94E3914F2E4"
+      },
+      "counts": {
+        "total": 177,
+        "attempted": 28,
+        "missing_menu": 3,
+        "legacy_prefix": 164,
+        "legacy_total": 685,
+        "frames": 25,
+        "candidates": 445,
+        "move_candidates": 124,
+        "offline": 1,
+        "execution": 25,
+        "move_execution": 1
+      },
+      "main_by_deck_seat": {
+        "bd2@1": {
+          "total": 26
+        },
+        "xingta@2": {
+          "total": 24
+        },
+        "tuizi@2": {
+          "total": 24,
+          "frames": 5,
+          "candidates": 75,
+          "move_candidates": 20,
+          "offline": 0,
+          "execution": 5,
+          "move_execution": 1
+        },
+        "xingta@1": {
+          "total": 18,
+          "frames": 4,
+          "candidates": 59,
+          "move_candidates": 24,
+          "offline": 1,
+          "execution": 4,
+          "move_execution": 0
+        },
+        "airen@2": {
+          "total": 21,
+          "frames": 6,
+          "candidates": 144,
+          "move_candidates": 28,
+          "offline": 0,
+          "execution": 6,
+          "move_execution": 0
+        },
+        "tuizi@1": {
+          "total": 21,
+          "frames": 4,
+          "candidates": 58,
+          "move_candidates": 24,
+          "offline": 0,
+          "execution": 4,
+          "move_execution": 0
+        },
+        "bd2@2": {
+          "total": 21,
+          "frames": 2,
+          "candidates": 31,
+          "move_candidates": 4,
+          "offline": 0,
+          "execution": 2,
+          "move_execution": 0
+        },
+        "airen@1": {
+          "total": 22,
+          "frames": 4,
+          "candidates": 78,
+          "move_candidates": 24,
+          "offline": 0,
+          "execution": 4,
+          "move_execution": 0
+        }
+      },
+      "legacy_failure_mean_index": 27.67,
+      "legacy_index_count": 3,
+      "games": [
+        {
+          "run": 14,
+          "decks": [
+            "bd2",
+            "xingta"
+          ],
+          "first": 1,
+          "game": "f9e88637667b14464aeeb452becbc870babf369b972b3dfac421e143e71f266c",
+          "tape": "102abc89eb85fc0dcf24d5901596f26a4625c18b0e411e9e5f9661d550bd74eb",
+          "counts": {
+            "total": 50,
+            "attempted": 1,
+            "missing_menu": 1,
+            "legacy_prefix": 15,
+            "legacy_total": 206
+          },
+          "moves": [],
+          "parity": {
+            "kind": "menu_unavailable",
+            "at": {
+              "seq": 6,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 1,
+              "phase": "Main",
+              "decision": "main_action"
+            },
+            "decision_ordinal": 4,
+            "reason": "unsupported_action:HandAction"
+          },
+          "category": "unsupported_native_menu",
+          "legacy": {
+            "kind": "missing_reorder_evidence",
+            "at": {
+              "seq": 20,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 2,
+              "phase": "Main",
+              "decision": "main_action"
+            },
+            "decision_ordinal": 16,
+            "amount": 2
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 15,
+          "decks": [
+            "xingta",
+            "tuizi"
+          ],
+          "first": 2,
+          "game": "9eacbde1e7b8d17279d92dd8ffdec76d0f6e76e2bf0e795d8b4056f62274e59c",
+          "tape": "b918f8dd30ef0b0505c00be1d3c8a4ace58be2333fb2d4c46eeb94d54c6c59c7",
+          "counts": {
+            "total": 42,
+            "attempted": 10,
+            "missing_menu": 0,
+            "legacy_prefix": 22,
+            "legacy_total": 155,
+            "frames": 9,
+            "candidates": 134,
+            "move_candidates": 44,
+            "offline": 1,
+            "execution": 9,
+            "move_execution": 1
+          },
+          "moves": [
+            {
+              "src": "mid",
+              "dest": "left",
+              "occupied": false,
+              "production_projection": true,
+              "seq": 24,
+              "seat": 2,
+              "next_state": 25,
+              "native_index": 10,
+              "python_index": 10,
+              "native": 15,
+              "encoding_sha256": "898309b8fa586ce29fe812d0591ee7cac428caa3be2c23e3c389597c0e630915"
+            }
+          ],
+          "parity": {
+            "kind": "menu_unavailable",
+            "at": {
+              "seq": 27,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 3,
+              "phase": "Main",
+              "decision": "main_action"
+            },
+            "decision_ordinal": 23,
+            "reason": "native ACT mapping rejected: unmapped_act"
+          },
+          "category": "mapping",
+          "legacy": {
+            "kind": "candidate_difference",
+            "at": {
+              "seq": 27,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 3,
+              "phase": "Main",
+              "decision": "main_action"
+            },
+            "decision_ordinal": 23
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 16,
+          "decks": [
+            "tuizi",
+            "airen"
+          ],
+          "first": 2,
+          "game": "b76d07dbc4a48742b11ec58af04a1ccb5c015f6d7118f362980d3d7e2d829f19",
+          "tape": "5dbbd09d3b297d212be9ff713a54a49421d9bc25f39f5b4c06b5ee57f722399f",
+          "counts": {
+            "total": 42,
+            "attempted": 10,
+            "missing_menu": 0,
+            "legacy_prefix": 43,
+            "legacy_total": 159,
+            "frames": 10,
+            "candidates": 202,
+            "move_candidates": 52,
+            "offline": 0,
+            "execution": 10,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 51,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 3,
+              "phase": "Encore",
+              "decision": "yesno"
+            },
+            "decision_ordinal": 44,
+            "python_decision": "encore"
+          },
+          "category": "event_or_rule_unresolved",
+          "legacy": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 51,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 3,
+              "phase": "Encore",
+              "decision": "yesno"
+            },
+            "decision_ordinal": 44,
+            "python_decision": "encore"
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 17,
+          "decks": [
+            "airen",
+            "bd2"
+          ],
+          "first": 2,
+          "game": "44db37e39fee93d81f6eb5039f5e70e2878be1c732b29f3d5725c43c40a69ae0",
+          "tape": "a471c7a03ef1c51e59da5fce6abec968b404f5aea43133ade401954448adb166",
+          "counts": {
+            "total": 43,
+            "attempted": 7,
+            "missing_menu": 2,
+            "legacy_prefix": 84,
+            "legacy_total": 165,
+            "frames": 6,
+            "candidates": 109,
+            "move_candidates": 28,
+            "offline": 0,
+            "execution": 6,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "menu_unavailable",
+            "at": {
+              "seq": 26,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 3,
+              "phase": "Main",
+              "decision": "main_action"
+            },
+            "decision_ordinal": 19,
+            "reason": "unsupported_action:HandAction"
+          },
+          "category": "unsupported_native_menu",
+          "legacy": {
+            "kind": "different_event",
+            "at": {
+              "seq": 103,
+              "game": 1,
+              "type": "boundary",
+              "seat": 1,
+              "turn": 8,
+              "phase": "Stand",
+              "name": "start_turn"
+            },
+            "decision_ordinal": null,
+            "python_decision": "encore"
+          },
+          "adjustments": {
+            "inferred_declined_encore": 1
+          },
+          "reorders": []
+        }
+      ]
+    },
+    {
+      "plugin": "C5F9A6C4AE73E6A0FF7EB7EC80EB5BD4DE46B5A9741D706DD1E2616DACC47B13",
+      "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+      "decks": {
+        "bd2": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+        "tuizi": "3784F3E49F47D7DC9258E811D9BA77087E5561B782D68E689D731B6072F6F63D",
+        "xingta": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+        "airen": "AB0B091A951F555FD02149C292EB97D40C6E28E8DBE3245017B7F94E3914F2E4"
+      },
+      "counts": {
+        "total": 148,
+        "attempted": 32,
+        "missing_menu": 8,
+        "legacy_prefix": 135,
+        "legacy_total": 606,
+        "frames": 31,
+        "candidates": 566,
+        "move_candidates": 176,
+        "offline": 0,
+        "execution": 31,
+        "move_execution": 3
+      },
+      "main_by_deck_seat": {
+        "tuizi@2": {
+          "total": 13,
+          "frames": 2,
+          "candidates": 41,
+          "move_candidates": 4,
+          "offline": 0,
+          "execution": 2,
+          "move_execution": 0
+        },
+        "bd2@1": {
+          "total": 76,
+          "frames": 14,
+          "candidates": 219,
+          "move_candidates": 76,
+          "offline": 0,
+          "execution": 14,
+          "move_execution": 0
+        },
+        "xingta@2": {
+          "total": 19,
+          "frames": 8,
+          "candidates": 148,
+          "move_candidates": 60,
+          "offline": 0,
+          "execution": 8,
+          "move_execution": 2
+        },
+        "airen@2": {
+          "total": 26,
+          "frames": 7,
+          "candidates": 158,
+          "move_candidates": 36,
+          "offline": 0,
+          "execution": 7,
+          "move_execution": 1
+        },
+        "bd2@2": {
+          "total": 14
+        }
+      },
+      "legacy_failure_mean_index": 19.0,
+      "legacy_index_count": 1,
+      "games": [
+        {
+          "run": 18,
+          "decks": [
+            "bd2",
+            "tuizi"
+          ],
+          "first": 2,
+          "game": "03aa4e8256faa120e9a2cdd31d984f0404fb49ce80c72e70bacb104c76409ba3",
+          "tape": "16dda6bddfc236ad1428b759162d448393e81682fc9008bbb79220634114cb5c",
+          "counts": {
+            "total": 26,
+            "attempted": 6,
+            "missing_menu": 0,
+            "legacy_prefix": 18,
+            "legacy_total": 112,
+            "frames": 6,
+            "candidates": 101,
+            "move_candidates": 28,
+            "offline": 0,
+            "execution": 6,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 24,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "choose"
+            },
+            "decision_ordinal": 19,
+            "python_decision": "attack_choice"
+          },
+          "category": "event_or_rule_unresolved",
+          "legacy": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 24,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "choose"
+            },
+            "decision_ordinal": 19,
+            "python_decision": "attack_choice"
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 19,
+          "decks": [
+            "bd2",
+            "xingta"
+          ],
+          "first": 1,
+          "game": "0e149077098ae001f7994b65e99d874ae00034065a24f73f54fe3ae1339d0c79",
+          "tape": "3058fb395ce399cf39139a02c51ad5ab1a5368b483850266005f901c3c1ddc94",
+          "counts": {
+            "total": 38,
+            "attempted": 14,
+            "missing_menu": 3,
+            "legacy_prefix": 55,
+            "legacy_total": 165,
+            "frames": 14,
+            "candidates": 247,
+            "move_candidates": 88,
+            "offline": 0,
+            "execution": 14,
+            "move_execution": 2
+          },
+          "moves": [
+            {
+              "src": "mid",
+              "dest": "left",
+              "occupied": false,
+              "production_projection": true,
+              "seq": 50,
+              "seat": 2,
+              "next_state": 51,
+              "native_index": 10,
+              "python_index": 11,
+              "native": 20,
+              "encoding_sha256": "700c697785d5aab5a20d140af1b892532723ed58db6a3b5caeda2f0e464b5e0a"
+            },
+            {
+              "src": "right",
+              "dest": "mid",
+              "occupied": false,
+              "production_projection": true,
+              "seq": 51,
+              "seat": 2,
+              "next_state": 52,
+              "native_index": 16,
+              "python_index": 16,
+              "native": 20,
+              "encoding_sha256": "37aca75fc277592d7a1a5549625987786d27187a90ab118b28e5deacffd82dfa"
+            }
+          ],
+          "parity": {
+            "kind": "different_event",
+            "at": {
+              "seq": 64,
+              "game": 1,
+              "type": "boundary",
+              "seat": 1,
+              "turn": 5,
+              "phase": "Stand",
+              "name": "start_turn"
+            },
+            "decision_ordinal": null,
+            "python_decision": "encore"
+          },
+          "category": "event_or_rule_unresolved",
+          "legacy": {
+            "kind": "different_event",
+            "at": {
+              "seq": 64,
+              "game": 1,
+              "type": "boundary",
+              "seat": 1,
+              "turn": 5,
+              "phase": "Stand",
+              "name": "start_turn"
+            },
+            "decision_ordinal": null,
+            "python_decision": "encore"
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 20,
+          "decks": [
+            "bd2",
+            "airen"
+          ],
+          "first": 2,
+          "game": "4a2a5b919c5c4c607c8e4271c10ce495f1ee2ce49729f22fc44ee4218f001266",
+          "tape": "650deddf69cfae0daafef6e8c847f836974daa900f4759b0d6093da22d24afd9",
+          "counts": {
+            "total": 49,
+            "attempted": 11,
+            "missing_menu": 0,
+            "legacy_prefix": 38,
+            "legacy_total": 182,
+            "frames": 11,
+            "candidates": 218,
+            "move_candidates": 60,
+            "offline": 0,
+            "execution": 11,
+            "move_execution": 1
+          },
+          "moves": [
+            {
+              "src": "right",
+              "dest": "mid",
+              "occupied": false,
+              "production_projection": true,
+              "seq": 30,
+              "seat": 2,
+              "next_state": 31,
+              "native_index": 20,
+              "python_index": 20,
+              "native": 24,
+              "encoding_sha256": "6a2c77bf8c704a0016971320372767a4a23c540567788b0645c59f5005cef406"
+            }
+          ],
+          "parity": {
+            "kind": "different_event",
+            "at": {
+              "seq": 45,
+              "game": 1,
+              "type": "boundary",
+              "seat": 1,
+              "turn": 4,
+              "phase": "Stand",
+              "name": "start_turn"
+            },
+            "decision_ordinal": null,
+            "python_decision": "encore"
+          },
+          "category": "event_or_rule_unresolved",
+          "legacy": {
+            "kind": "different_event",
+            "at": {
+              "seq": 45,
+              "game": 1,
+              "type": "boundary",
+              "seat": 1,
+              "turn": 4,
+              "phase": "Stand",
+              "name": "start_turn"
+            },
+            "decision_ordinal": null,
+            "python_decision": "encore"
+          },
+          "adjustments": {},
+          "reorders": []
+        },
+        {
+          "run": 21,
+          "decks": [
+            "bd2",
+            "bd2"
+          ],
+          "first": 2,
+          "game": "1635b29920977e038bc86df45b534c89cf6b798075c963dead167317e03f655b",
+          "tape": "9b13f5f5126a63ec13d765913521b1f2406f1bec33409bd7fc7463e229935d9e",
+          "counts": {
+            "total": 35,
+            "attempted": 1,
+            "missing_menu": 5,
+            "legacy_prefix": 24,
+            "legacy_total": 147
+          },
+          "moves": [],
+          "parity": {
+            "kind": "menu_unavailable",
+            "at": {
+              "seq": 6,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 1,
+              "phase": "Main",
+              "decision": "main_action"
+            },
+            "decision_ordinal": 4,
+            "reason": "unsupported_action:HandAction"
+          },
+          "category": "unsupported_native_menu",
+          "legacy": {
+            "kind": "different_event",
+            "at": {
+              "seq": 30,
+              "game": 1,
+              "type": "boundary",
+              "seat": 2,
+              "turn": 3,
+              "phase": "Stand",
+              "name": "start_turn"
+            },
+            "decision_ordinal": null,
+            "python_decision": "encore"
+          },
+          "adjustments": {},
+          "reorders": []
+        }
+      ]
+    },
+    {
+      "plugin": "0ADED28DDABA0841594E21BE14EE0CD4A0DB0FA680B9EAC8F2DF2297A82AAB7B",
+      "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+      "decks": {
+        "xingta": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+        "tuizi": "3784F3E49F47D7DC9258E811D9BA77087E5561B782D68E689D731B6072F6F63D"
+      },
+      "counts": {
+        "total": 197,
+        "attempted": 28,
+        "missing_menu": 0,
+        "legacy_prefix": 69,
+        "legacy_total": 766,
+        "frames": 27,
+        "candidates": 483,
+        "move_candidates": 124,
+        "offline": 1,
+        "execution": 27,
+        "move_execution": 0
+      },
+      "main_by_deck_seat": {
+        "tuizi@2": {
+          "total": 51,
+          "frames": 9,
+          "candidates": 195,
+          "move_candidates": 40,
+          "offline": 1,
+          "execution": 9,
+          "move_execution": 0
+        },
+        "xingta@1": {
+          "total": 45,
+          "frames": 6,
+          "candidates": 89,
+          "move_candidates": 28,
+          "offline": 0,
+          "execution": 6,
+          "move_execution": 0
+        },
+        "xingta@2": {
+          "total": 53,
+          "frames": 4,
+          "candidates": 63,
+          "move_candidates": 8,
+          "offline": 0,
+          "execution": 4,
+          "move_execution": 0
+        },
+        "tuizi@1": {
+          "total": 48,
+          "frames": 8,
+          "candidates": 136,
+          "move_candidates": 48,
+          "offline": 0,
+          "execution": 8,
+          "move_execution": 0
+        }
+      },
+      "legacy_failure_mean_index": 18.25,
+      "legacy_index_count": 4,
+      "games": [
+        {
+          "run": 22,
+          "decks": [
+            "xingta",
+            "tuizi"
+          ],
+          "first": 2,
+          "game": "b5e4661187c8609792a76aef68fc96bf102b4a62a455a26dd4309a83cd4e4e15",
+          "tape": "8a2254aed8842a2923a827951aea0c7f55de6840954ad129ce176d84c1f8d48d",
+          "counts": {
+            "total": 46,
+            "attempted": 10,
+            "missing_menu": 0,
+            "legacy_prefix": 24,
+            "legacy_total": 180,
+            "frames": 9,
+            "candidates": 175,
+            "move_candidates": 40,
+            "offline": 1,
+            "execution": 9,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "menu_unavailable",
+            "at": {
+              "seq": 29,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 3,
+              "phase": "Main",
+              "decision": "main_action"
+            },
+            "decision_ordinal": 25,
+            "reason": "native ACT mapping rejected: unmapped_act"
+          },
+          "category": "mapping",
+          "legacy": {
+            "kind": "candidate_difference",
+            "at": {
+              "seq": 29,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 3,
+              "phase": "Main",
+              "decision": "main_action"
+            },
+            "decision_ordinal": 25
+          },
+          "adjustments": {},
+          "reorders": [
+            [
+              91,
+              0
+            ]
+          ]
+        },
+        {
+          "run": 23,
+          "decks": [
+            "tuizi",
+            "xingta"
+          ],
+          "first": 2,
+          "game": "64a4372b182411750d7026e2271e8742086771e3fd48ecfe02351c2da1268ce2",
+          "tape": "1dc0777c8ec4fba11083bba91d2d4307008513a149917668200db5af6e058998",
+          "counts": {
+            "total": 51,
+            "attempted": 6,
+            "missing_menu": 0,
+            "legacy_prefix": 14,
+            "legacy_total": 196,
+            "frames": 6,
+            "candidates": 110,
+            "move_candidates": 28,
+            "offline": 0,
+            "execution": 6,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 18,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "attack_choice"
+            },
+            "decision_ordinal": 15,
+            "python_decision": "choose"
+          },
+          "category": "event_or_rule_unresolved",
+          "legacy": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 18,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "attack_choice"
+            },
+            "decision_ordinal": 15,
+            "python_decision": "choose"
+          },
+          "adjustments": {},
+          "reorders": [
+            [
+              37,
+              0
+            ]
+          ]
+        },
+        {
+          "run": 24,
+          "decks": [
+            "xingta",
+            "tuizi"
+          ],
+          "first": 1,
+          "game": "a807acdc14f2b6cf961fa01c187cec5e1d13b8133298a4cdb8c40616d5025ca0",
+          "tape": "d939d00b359f955086eba9fd7b2f0f395563d71862867e17de6818de1a9df257",
+          "counts": {
+            "total": 50,
+            "attempted": 6,
+            "missing_menu": 0,
+            "legacy_prefix": 16,
+            "legacy_total": 190,
+            "frames": 6,
+            "candidates": 109,
+            "move_candidates": 28,
+            "offline": 0,
+            "execution": 6,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "state_difference",
+            "at": {
+              "seq": 20,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "choose"
+            },
+            "decision_ordinal": 17,
+            "field": "p1.deck"
+          },
+          "category": "execution_or_state",
+          "legacy": {
+            "kind": "state_difference",
+            "at": {
+              "seq": 20,
+              "game": 1,
+              "type": "decision",
+              "seat": 2,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "choose"
+            },
+            "decision_ordinal": 17,
+            "field": "p1.deck"
+          },
+          "adjustments": {},
+          "reorders": [
+            [
+              36,
+              0
+            ],
+            [
+              126,
+              0
+            ]
+          ]
+        },
+        {
+          "run": 25,
+          "decks": [
+            "tuizi",
+            "xingta"
+          ],
+          "first": 2,
+          "game": "f5e098e16b0832f977f4abc3c87984fd895ba2217d8dbb38c07fb397c5dc7963",
+          "tape": "c8a983c8396ab1058baabcb8880086e4880c30a1609fd099679381216c5af244",
+          "counts": {
+            "total": 50,
+            "attempted": 6,
+            "missing_menu": 0,
+            "legacy_prefix": 15,
+            "legacy_total": 200,
+            "frames": 6,
+            "candidates": 89,
+            "move_candidates": 28,
+            "offline": 0,
+            "execution": 6,
+            "move_execution": 0
+          },
+          "moves": [],
+          "parity": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 19,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "attack_choice"
+            },
+            "decision_ordinal": 16,
+            "python_decision": "choose"
+          },
+          "category": "event_or_rule_unresolved",
+          "legacy": {
+            "kind": "decision_difference",
+            "at": {
+              "seq": 19,
+              "game": 1,
+              "type": "decision",
+              "seat": 1,
+              "turn": 2,
+              "phase": "Attack",
+              "decision": "attack_choice"
+            },
+            "decision_ordinal": 16,
+            "python_decision": "choose"
+          },
+          "adjustments": {},
+          "reorders": [
+            [
+              137,
+              0
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

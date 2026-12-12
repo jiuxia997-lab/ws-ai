@@ -95,6 +95,22 @@ class ActMapTests(unittest.TestCase):
         with self.assertRaises(StopIteration):
             main.send({"kind": "pass"})
 
+    def test_offline_self_grant_requires_same_instance_and_registered_effect(self):
+        from native_parity import replay_index
+
+        cid = "STS/W140-001"
+        card = self.db.get(cid)
+        key = next(key for name, key in act_map.ENTRIES if name == cid)
+        ability = dict(ability_from_entry(cid, key, instance=9), effect_number=0)
+        self.assertEqual(replay_index(card, ability, card_instance=9), 2)
+        with self.assertRaisesRegex(act_map.MappingError, "unverified_act"):
+            act_map.resolve(cid, ability, card_instance=9)
+        for field, value in [("instance", 10), ("category", "Auto"), ("effectNumber", 1)]:
+            altered = deepcopy(ability)
+            altered["origin"][field] = value
+            with self.assertRaises(act_map.MappingError):
+                replay_index(card, altered, card_instance=9)
+
     def test_replay_only_signatures_do_not_enable_live_projection(self):
         from native_parity import REPLAY_ACTS, replay_index
 
