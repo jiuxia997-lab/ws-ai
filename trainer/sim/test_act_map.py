@@ -111,6 +111,49 @@ class ActMapTests(unittest.TestCase):
             with self.assertRaises(act_map.MappingError):
                 replay_index(card, altered, card_instance=9)
 
+    def test_hand_action_is_replay_only_and_rechecks_source(self):
+        from types import SimpleNamespace
+        from native_replay import NativeReplayEngine, Divergence
+        self.fixture("OSK/S107-070")
+        source = self.put(self.p.hand, "BRD/W139-088")
+        def fail(kind, *args):
+            raise Divergence({"kind": kind})
+        engine = NativeReplayEngine(SimpleNamespace(gs=self.gs, fail=fail))
+        self.assertFalse(any(a["kind"] == "hand_action" for a in engine.legal_main_actions(self.p)))
+        self.put(self.p.hand, Card("second"))
+        self.assertFalse(any(a["kind"] == "hand_action" for a in self.eng.legal_main_actions(self.p)))
+        turn = engine.main_phase(self.p)
+        req = next(turn)
+        actions = arena.enumerate_actions(engine, req)
+        hand = next(a for a in actions if a.kind == "hand_action")
+        self.assertEqual((hand.source, hand.instance, hand.slot), ("hand", source.uid, None))
+        with self.assertRaisesRegex(ValueError, "replay encoding"):
+            arena.observe(engine, req, actions)
+        _, vectors = arena.observe(engine, req, actions, action_encoding=arena.HAND_REPLAY_ENCODING)
+        self.assertEqual(vectors.shape[1], arena.ACTION_DIM + 1)
+        self.assertEqual(vectors[:, -1].sum().item(), 1)
+        self.gs.move(source, self.p.wr)
+        with self.assertRaises(Divergence):
+            turn.send(hand.answer)
+        self.assertEqual(self.p.hand.size, 1)
+
+    def test_hand_action_duplicate_payment_stays_unresolved(self):
+        from types import SimpleNamespace
+        from native_replay import NativeReplayEngine, Divergence
+        source = self.fixture("OSK/S107-070")
+        for _ in range(2):
+            self.put(self.p.hand, "BRD/W139-088")
+        def fail(kind):
+            raise Divergence({"kind": kind})
+        engine = NativeReplayEngine(SimpleNamespace(gs=self.gs, fail=fail))
+        menu = engine.legal_main_actions(self.p)
+        hands = [a for a in menu if a["kind"] == "hand_action"]
+        self.assertEqual(len({a["uid"] for a in hands}), 2)
+        with self.assertRaises(Divergence) as error:
+            next(engine.execute_hand_action(self.p, hands[0]))
+        self.assertEqual(error.exception.detail["kind"], "ambiguous_hand_payment")
+        self.assertEqual(self.p.hand.size, 2)
+
     def test_hand_grant_diagnostic_requires_instance_and_preserves_failure(self):
         from native_parity import hand_action_diagnostic
         self.fixture("OSK/S107-070")

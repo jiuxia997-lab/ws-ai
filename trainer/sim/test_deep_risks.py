@@ -203,6 +203,22 @@ class ReplaySafetyTests(unittest.TestCase):
             tape.answer({"t": "main_action", "p": 1, "acts": [{"kind": "pass"}]})
         self.assertEqual(error.exception.detail["kind"], "unsupported_hand_action")
 
+    def test_opponent_stage_removal_asks_the_departing_owner(self):
+        tape = self.tape("yesno", [False, True], True)
+        engine = native_replay.NativeReplayEngine(tape)
+        gs = tape.gs
+        p, opponent = gs.players
+        for _ in range(3):
+            gs.move(gs.spawn(Card("stock"), 1), opponent.stock)
+        target = gs.spawn(Card("target"), 1)
+        gs.move(target, opponent.stage["mid"])
+        fx = engine.fx.run(["MoveCard OpponentWaitingRoom"], None, p, targets=[target])
+        question = next(fx)
+        self.assertEqual((question["t"], question["p"], question["uids"]), ("encore", 2, [target.uid]))
+        with self.assertRaises(StopIteration):
+            fx.send(False)
+        self.assertIs(target.zone, opponent.wr)
+
     def test_paid_stage_departure_waits_until_effect_resolves_for_encore(self):
         tape = self.tape("yesno", [False, True], True)
         eng = native_replay.NativeReplayEngine(tape)

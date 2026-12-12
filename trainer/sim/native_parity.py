@@ -176,7 +176,9 @@ def native_inputs(row, ids):
             raise ValueError("instance_identity")
         src = item["source"]
         if src == "hand":
-            if item["kind"] not in ("play_char", "play_event") or uid not in states[p]["hand"]:
+            if item["kind"] == "hand_action" and (item.get("ability") or {}).get("source") != uid:
+                raise ValueError("hand_source_identity")
+            if item["kind"] not in ("play_char", "play_event", "hand_action") or uid not in states[p]["hand"]:
                 raise ValueError("hand_identity")
         elif (item["kind"] not in ("move", "use_act") or src not in STAGE_ORDER
               or states[p]["stage"][src]["cards"][-1:] != [uid]):
@@ -200,6 +202,20 @@ def execution(before, after):
                 and new["stage"][slot] == old["stage"][dest])
     # Event/ACT resolution can span nested decisions. A later snapshot alone is insufficient.
     return False
+
+
+def resolve_hand(template, ability, instance, name):
+    # Native identity is checked against the captured contract independently
+    # of the Python legal list. Only self-granted Cont ordinal one is mapped.
+    origin = dict(id=template, instance=instance, category="Cont", effectNumber=0)
+    if (ability.get("origin") != origin or ability.get("category") != "HandAction"
+            or ability.get("instance") != instance or ability.get("template") != template
+            or ability.get("ordinal") != 1 or ability.get("limit") != 0
+            or ability.get("cost") != "Discard 1 NameEquals " + name
+            or ability.get("lines") != "a1cfa39739e37bb4d14120e78ce0742e05dddb9870af1f9f0bcd367460ed43b5"
+            or ability.get("requirement") != sha256(b"||").hexdigest()):
+        raise ValueError("unmapped_hand_ability")
+    return 0
 
 
 def hand_action_diagnostic(engine, player, native_keys, observed):
@@ -251,7 +267,9 @@ class ParityTape(Tape):
 
     def main_action(self, req, row):
         actions = arena.enumerate_actions(self.engine, req)
-        encoded = arena.observe(self.engine, req, actions)
+        hand = any(a.kind == "hand_action" for a in actions)
+        encoded = arena.observe(self.engine, req, actions, action_encoding=(
+            arena.HAND_REPLAY_ENCODING if hand else arena.ACTION_ENCODING_VERSION))
         python = [key(a, self.native_keys[a.instance] if a.instance is not None else None)
                   for a in actions]
         frame = dict(seq=row["seq"], seat=row["seat"], inferred=self.inferred(),
@@ -273,7 +291,15 @@ class ParityTape(Tape):
                     frame["offline_act"] = True
                 return index
 
-            ns, nc, menu = native_arena.project(wire, resolve_act=resolve_act)
+            def hand_identity(template, ability, instance):
+                card = self.gs.db.get(template)
+                if card.id != template:
+                    raise ValueError("hand_print_identity")
+                return resolve_hand(template, ability, instance, card.name)
+
+            ns, nc, menu = native_arena.project(wire, resolve_act=resolve_act, resolve_hand=hand_identity)
+            if hand:
+                frame["hand_encoding"] = arena.HAND_REPLAY_ENCODING
             native = [key(a, uid) for a, uid in zip(menu, uids, strict=True)]
             order = align(native, python)
         except (ValueError, TypeError, KeyError, IndexError) as exc:

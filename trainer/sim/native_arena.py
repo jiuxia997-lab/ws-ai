@@ -43,10 +43,18 @@ def public_view(player):
     return {key: player[key] for key in PUBLIC_FIELDS}
 
 
-def project(frame, *, resolve_act=act_map.resolve):
+def project(frame, *, resolve_act=act_map.resolve, resolve_hand=None):
     """Translate a native wire frame without consulting private oracle fields."""
     protocol = frame["protocol"]
-    if protocol == 1:
+    hand = protocol == 3
+    if hand:
+        if (resolve_hand is None or frame.get("contract") != "replay_hand_v1"
+                or frame["t"] != "main_action" or frame.get("act_map") != arena.ACT_MAP_VERSION
+                or frame.get("map_sha256") != act_map.describe()["sha256"]
+                or not any(a["kind"] == "hand_action" for a in frame["actions"])):
+            raise ValueError("hand replay contract unavailable")
+        legacy = False
+    elif protocol == 1:
         legacy = True
         if frame.get("contract") is not None or frame.get("act_map") is not None:
             raise ValueError("legacy protocol cannot carry an ACT contract")
@@ -60,7 +68,7 @@ def project(frame, *, resolve_act=act_map.resolve):
             raise ValueError("native ACT map hash is incompatible")
     else:
         raise ValueError("native decision protocol is incompatible")
-    if (frame["encoding"] != arena.ACTION_ENCODING_VERSION
+    if (frame["encoding"] != (arena.HAND_REPLAY_ENCODING if hand else arena.ACTION_ENCODING_VERSION)
             or frame["scope"] != "native_rule_candidates"):
         raise ValueError("native decision protocol, action encoding or scope is incompatible")
     kind = frame["t"]
@@ -77,7 +85,8 @@ def project(frame, *, resolve_act=act_map.resolve):
     for index, (item, card) in enumerate(zip(frame["actions"], frame["cards"], strict=True)):
         name = item["kind"]
         skip = name in ("pass", "skip")
-        if (name not in KINDS[kind] or item["skip"] is not skip
+        if ((name not in KINDS[kind] and not (hand and name == "hand_action"))
+                or item["skip"] is not skip
                 or item["amount"] != (0 if skip else 1)
                 or (card is None) != skip):
             raise ValueError("invalid native candidate")
@@ -90,7 +99,12 @@ def project(frame, *, resolve_act=act_map.resolve):
             raise ValueError("invalid stage placement")
         ability_ref = item["ability"]
         ability_index = None
-        if name == "use_act":
+        if name == "hand_action":
+            if (not hand or item["source"] != "hand" or slot is not None or destination is not None
+                    or not isinstance(ability_ref, dict) or item["target"] is not None):
+                raise ValueError("invalid hand replay action")
+            ability_index = resolve_hand(card["id"], ability_ref, item["instance"])
+        elif name == "use_act":
             if legacy:
                 raise ValueError("legacy protocol cannot carry native ACT")
             if not isinstance(ability_ref, dict):
@@ -151,7 +165,8 @@ def project(frame, *, resolve_act=act_map.resolve):
     state, candidates = arena.encode_decision(req, actions, public_view(frame["me"]), public_view(frame["op"]),
                                               own_turn=public["ownTurn"], first_turn=public["firstTurn"],
                                               known=(public["meKnown"], public["opKnown"]),
-                                              colors=colors, facing=public["facing"])
+                                              colors=colors, facing=public["facing"],
+                                              action_encoding=frame["encoding"])
     return state, candidates, actions
 
 

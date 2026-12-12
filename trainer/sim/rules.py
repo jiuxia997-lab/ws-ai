@@ -412,6 +412,10 @@ class Engine:
         return any(c.card.color == card.card.color and c.card.color
                    for c in p.clock.cards + p.level_zone.cards)
 
+    def hand_actions(self, p):
+        # Older policies cannot score hand abilities.
+        return ()
+
     def legal_main_actions(self, p: PlayerState):
         self.hand_continuous(p)
         acts = []
@@ -423,6 +427,7 @@ class Engine:
                     acts.append({"kind": "play_char", "hand": i, "slot": s})
             elif c.card.cat == "Event":
                 acts.append({"kind": "play_event", "hand": i})
+        acts.extend(self.hand_actions(p))
         if self.main_acts:
             for slot in STAGE_ORDER:
                 source = p.stage[slot].top
@@ -527,7 +532,7 @@ class Engine:
             for i, a in enumerate(acts):
                 if a["kind"] == "play_char":
                     cards.append(self._act_card(p.hand.cards[a["hand"]], i, slot=a["slot"]))
-                elif a["kind"] == "play_event":
+                elif a["kind"] in ("play_event", "hand_action"):
                     cards.append(self._act_card(p.hand.cards[a["hand"]], i))
                 elif a["kind"] in ("use_act", "move"):
                     cards.append(self._act_card(p.stage[a["slot"]].top, i, slot=a["slot"]))
@@ -542,7 +547,9 @@ class Engine:
                 return
             if ans not in acts:
                 return
-            if ans["kind"] == "play_char":
+            if ans["kind"] == "hand_action":
+                yield from self.execute_hand_action(p, ans)
+            elif ans["kind"] == "play_char":
                 c = p.hand.cards[ans["hand"]]
                 if not self.pay_cost(p, c.cost()):
                     continue

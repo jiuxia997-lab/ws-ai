@@ -113,7 +113,8 @@ namespace WsTrain
         public string Json(NativeDecision decision = null)
         {
             if (json != null) return json;
-            string ability = Effect != null && decision != null
+            string ability = Kind == "hand_action" ? ReplayTrace.HandIdentity(Card, Effect, Ability)
+                : Effect != null && decision != null
                 ? NativeAbility.Json(Card, Slot, Effect, Ability,
                     "nact:" + NativeSession.Id + ":" + decision.Episode + ":" + decision.Id
                     + ":" + Card.cardInstanceID + ":" + Ability)
@@ -234,11 +235,13 @@ namespace WsTrain
             }
             sb.Append("],");
             ArenaJson(sb, p, null, null);
+            bool hand = actions.Any(a => a.Kind == "hand_action");
             bool act = actions.Any(a => a.Effect != null);
             return "{\"session\":\"" + NativeSession.Id + "\",\"episode\":" + decision.Episode
-                + ",\"decision\":" + seq + ",\"encoding\":2,\"scope\":\"native_rule_candidates\""
+                + ",\"decision\":" + seq + ",\"encoding\":" + (hand ? 3 : 2) + ",\"scope\":\"native_rule_candidates\""
                 + ",\"t\":\"main_action\",\"p\":" + (p.isPlayer2 ? 2 : 1)
-                + (act ? ",\"protocol\":2,\"contract\":\"act_v1\",\"act_map\":\"act_map_v1\",\"map_sha256\":\"" + ActMapSha256 + "\""
+                + (hand ? ",\"protocol\":3,\"contract\":\"replay_hand_v1\",\"act_map\":\"act_map_v1\",\"map_sha256\":\"" + ActMapSha256 + "\""
+                       : act ? ",\"protocol\":2,\"contract\":\"act_v1\",\"act_map\":\"act_map_v1\",\"map_sha256\":\"" + ActMapSha256 + "\""
                        : ",\"protocol\":1")
                 + ",\"actions\":[" + string.Join(",", actions.Select(a => a.Json(decision)))
                 + "],\"cards\":[" + sb + "}";
@@ -275,7 +278,7 @@ namespace WsTrain
         private List<NativeAction> MainActions() => EnumerateMain(player, NativeActProbe.BeginFrame(player));
 
         internal static List<NativeAction> EnumerateMain(Player player, NativeActProbe.Frame probe,
-            Action<string> onUnsupported = null, Action<DeckCard, CardEffect> onHandAction = null)
+            Action<string> onUnsupported = null, bool replayHand = false)
         {
             var actions = new List<NativeAction>();
             var slots = Slots(player);
@@ -364,8 +367,14 @@ namespace WsTrain
                         // ACT numbers in C# and Python block indices are not interchangeable.
                         // HandAction and other unmapped commands also delegate the entire frame.
                         default:
-                            if (action.actionType == CardActionType.HandAction)
-                                onHandAction?.Invoke(card, action.actEffect);
+                            if (replayHand && action.actionType == CardActionType.HandAction
+                                && card.location == player.hand && action.actEffect != null)
+                            {
+                                actions.Add(new NativeAction { Kind = "hand_action", Card = card,
+                                    Source = "hand", Effect = action.actEffect,
+                                    Ability = 1 + actions.Count(a => a.Card == card && a.Kind == "hand_action") });
+                                break;
+                            }
                             onUnsupported?.Invoke("unsupported_action:" + action.actionType);
                             if (probe == null) return null;
                             unsupported = true;

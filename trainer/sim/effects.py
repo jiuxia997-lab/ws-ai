@@ -97,7 +97,7 @@ class Ctx:
         self.revealed: list[CardInst] = []
         self.brainstormed: list[CardInst] = []
         self.saved: list[CardInst] = []
-        self.stage_payments: list[tuple[CardInst, Zone]] = []
+        self.stage_departures: list[tuple[CardInst, Zone]] = []
         self.x = 0
         self.brainstormed_climaxes = 0
         self.answer = None
@@ -614,10 +614,12 @@ class EffectRuntime:
                         elif destination is not None:
                             left_deck = c.zone is owner.deck and destination is not owner.deck
                             was_on_stage = c.on_stage
+                            previous = c.zone
                             destination = self.gs.move(c, destination)
                             if cmd == "MoveCardToBottom":
                                 destination.cards.insert(0, destination.cards.pop())
                             if was_on_stage and destination is owner.wr:
+                                ctx.stage_departures.append((c, previous))
                                 yield from self.eng.stage_waiting_triggers(c)
                                 if self.gs.game_over:
                                     return
@@ -984,7 +986,7 @@ class EffectRuntime:
                     if card.on_stage and destination is p.wr:
                         sent_to_waiting.append(card)
                         if operation == "stage_send":
-                            ctx.stage_payments.append((card, card.zone))
+                            ctx.stage_departures.append((card, card.zone))
                     self.gs.move(card, destination, face_up=True)
                     if operation == "bottom":
                         destination.cards.insert(0, destination.cards.pop())

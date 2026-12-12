@@ -48,6 +48,8 @@ ACT_CONTRACT_VERSION = "act_v1"
 ACT_MAP_VERSION = "act_map_v1"
 LEGACY_ACTION_ENCODING = 1
 ACTION_ENCODING_VERSION = 2
+# Private replay extension. No existing checkpoint consumes the extra column.
+HAND_REPLAY_ENCODING = 3
 MAIN_ACTION_KINDS = ("play_char", "play_event", "move", "use_act", "pass")
 ACTION_DIM = LEGACY_ACTION_DIM + len(STAGE_ORDER) + len(MAIN_ACTION_KINDS) + 3
 DECK_NAME = "AI_Emilia Book"
@@ -97,6 +99,10 @@ def enumerate_actions(eng, req):
             source = (p.hand.cards[answer["hand"]] if "hand" in answer else
                       p.stage[slot].top if slot is not None else None)
             ability = None
+            if action_kind == "hand_action":
+                ability = answer["ability"]
+                if source.uid != answer["uid"] or ability != 0:
+                    raise ValueError("invalid hand identity")
             if action_kind == "use_act":
                 ability = answer.get("ability")
                 legal = eng.supported_main_acts(p, source)
@@ -177,11 +183,15 @@ def encode_decision(req, actions, me, op, *, own_turn, first_turn, known, colors
         extras += [float(bool(occupant)), float(defender is not None),
                    max(0, defender[0]) / 4 if defender else 0.0,
                    min(defender[1], 16000) / 16000 if defender else 0.0]
-        if action_encoding == ACTION_ENCODING_VERSION:
+        if action.kind == "hand_action" and action_encoding != HAND_REPLAY_ENCODING:
+            raise ValueError("hand_action requires replay encoding 3")
+        if action_encoding in (ACTION_ENCODING_VERSION, HAND_REPLAY_ENCODING):
             extras += [float(action.destination == slot) for slot in STAGE_ORDER]
             extras += [float(action.kind == kind) for kind in MAIN_ACTION_KINDS]
             extras += [0.0 if action.ability_index is None else float(action.ability_index + 1),
                        float(req.get("amt", 1)), float(bool(req.get("opt")))]
+        if action_encoding == HAND_REPLAY_ENCODING:
+            extras.append(float(action.kind == "hand_action"))
         candidates.append(vector + extras)
     return torch.tensor(state, dtype=torch.float32), torch.tensor(candidates, dtype=torch.float32)
 

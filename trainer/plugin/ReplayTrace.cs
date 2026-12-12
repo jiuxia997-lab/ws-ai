@@ -25,7 +25,6 @@ namespace WsTrain
             public string Detail;
             public string Menu;
             public string MenuFailure;
-            public string HandAction;
         }
 
         private static readonly string[] SlotNames = { "left", "mid", "right", "leftback", "rightback" };
@@ -89,6 +88,15 @@ namespace WsTrain
             catch (Exception ex) { Plugin.Log("REPLAY_WRITE_FAIL " + ex.GetType().Name); }
         }
 
+        internal static string HandIdentity(DeckCard card, CardEffect effect, int ordinal) =>
+            Obj(new[] { Field("category", Q(effect.category.ToString())), Field("source", Key(card)),
+                Field("instance", card.cardInstanceID.ToString()), Field("template", Q(card.id)),
+                Field("ordinal", ordinal.ToString()), Field("origin", NativeAbility.OriginJson(effect)),
+                Field("cost", Q(effect.stringParam)), Field("limit", effect.activationLimit.ToString()),
+                Field("lines", Q(NativeActProbe.Hash(NativeActProbe.NormLines(effect.lines)))),
+                Field("requirement", Q(NativeActProbe.Hash(effect.activationRequirement + "||"
+                    + effect.activationRequirement_Other))) });
+
         private static Choice Before(Player p, string kind, string options, string detail = null)
         {
             if (!Active || p == null || p.opponent == null || p.game.gameEnded) return null;
@@ -97,21 +105,19 @@ namespace WsTrain
             {
                 try
                 {
-                    // Preserve the first blocking hand ability separately. Never
-                    // represent a partial menu as an available policy input.
                     var actions = RemoteAI.EnumerateMain(p, null, reason => choice.MenuFailure = reason,
-                        (card, effect) => choice.HandAction = Obj(new[] {
-                            Field("source", Key(card)), Field("in_hand", card.location == p.hand ? "true" : "false"),
-                            Field("category", Q(effect.category.ToString())), Field("cost", Q(effect.stringParam)),
-                            Field("lines", Q(NativeActProbe.Hash(NativeActProbe.NormLines(effect.lines)))),
-                            Field("requirement", Q(NativeActProbe.Hash(effect.activationRequirement + "||"
-                                + effect.activationRequirement_Other)))
-                        }));
+                        replayHand: true);
                     if (actions != null)
+                    {
+                        var hand = actions.Where(a => a.Kind == "hand_action").ToList();
+                        if (hand.Count > 0)
+                            choice.Options = options.Substring(0, options.Length - 1) + ","
+                                + string.Join(",", hand.Select(a => Action("hand_action", a.Card))) + "]";
                         choice.Menu = Obj(new[] {
                             Field("wire", RemoteAI.ReplayMenu(p, actions, sequence + 1)),
                             Field("uids", Keys(actions.Select(a => a.Card)))
                         });
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -128,7 +134,6 @@ namespace WsTrain
             Write("decision", p, Field("decision", Q(choice.Kind)), Field("state", choice.State),
                 Field("options", choice.Options), Field("answer", answer), Field("detail", choice.Detail ?? "null"),
                 Field("menu", choice.Menu ?? "null"),
-                Field("blocking_hand_action", choice.HandAction ?? "null"),
                 Field("menu_failure", choice.MenuFailure == null ? "null" : Q(choice.MenuFailure)));
         }
 
@@ -509,8 +514,39 @@ namespace WsTrain
             if (Active && __result != null) __result = FinishMain(__result, Of(__instance));
         }
 
+        private static bool attemptedHand;
+
+        // A directed probe calls the original coroutine once, before V6 plans.
+        // No model, replay inference or production action runner can opt into it.
         private static IEnumerator FinishMain(IEnumerator inner, Player p)
         {
+            if (Active && Plugin.ReplayHandProbe.Value && Plugin.ArenaSeat.Value == 0 && !attemptedHand
+                && p.game.turnPlayer == p && p.game.phase.ToString() == "Main" && p.hand.size >= 2)
+            {
+                var menu = RemoteAI.EnumerateMain(p, null, replayHand: true);
+                var a = menu?.FirstOrDefault(x => x.Kind == "hand_action"
+                    && x.Effect.stringParam.StartsWith("Discard 1 NameEquals ", StringComparison.Ordinal)
+                    && NativeActProbe.Hash(NativeActProbe.NormLines(x.Effect.lines))
+                        == "a1cfa39739e37bb4d14120e78ce0742e05dddb9870af1f9f0bcd367460ed43b5");
+                if (a != null && menu.Count(x => x.Kind == a.Kind && x.Card.id == a.Card.id) == 1)
+                {
+                    attemptedHand = true;
+                    var current = a.Card.GetActionList(false, p)
+                        .Where(x => x.actionType == CardActionType.HandAction).ToList();
+                    if (a.Card.location == p.hand && current.Count == 1
+                        && HandIdentity(a.Card, current[0].actEffect, 1) == HandIdentity(a.Card, a.Effect, a.Ability))
+                    {
+                        var choice = Before(p, "main_action", Arr(MainOptions(p)),
+                            Obj(new[] { Field("directed", "true"), Field("ordinal", "1") }));
+                        if (choice?.Menu != null)
+                        {
+                            Answer(p, choice, Action("hand_action", a.Card));
+                            yield return p.StartCoroutine(p.UseHandAction(a.Card, current[0].actEffect));
+                            if (Active) Mark(p, "hand_action_return");
+                        }
+                    }
+                }
+            }
             while (inner.MoveNext()) yield return inner.Current;
             Main(p, Action("pass"));
         }

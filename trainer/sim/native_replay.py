@@ -12,7 +12,7 @@ from arena import engine_fingerprint
 from cards import CardDB
 from rules import Engine
 import python_acts
-from effects import EffectRuntime
+from effects import Ctx, EffectRuntime
 from selfplay import conservation
 from state import GameState, Pos, STAGE_ORDER
 
@@ -353,6 +353,10 @@ class Tape:
                         and len(before) == len(after) + 1 and set(after) == set(before) - set(removed)):
                     self.boundaries["inferred_unlogged_discards"] += 1
                     return [candidates.index(removed[0])]
+        if kind == "choose" and req.get("hand_discard"):
+            row = self.rows[self.cursor] if self.cursor < len(self.rows) else None
+            if not row or (row.get("detail") or {}).get("prompt") != "Discard":
+                self.fail("hand_discard_difference", row)
         if kind == "encore":
             row = self.rows[self.cursor] if self.cursor < len(self.rows) else None
             automatic = (row and row["type"] == "auto_decline" and row.get("cost") == "Encore3"
@@ -475,10 +479,10 @@ class ReplayEffects(EffectRuntime):
 
     def run(self, *args, **kwargs):
         ctx = yield from super().run(*args, **kwargs)
-        # Player_Actions queues Encore for a stage payment, but it resolves
-        # after the paying effect. Only handle an observed decline here.
-        for card, slot in ctx.stage_payments:
-            player = ctx.owner
+        # Player_Actions queues Encore for stage departures during payments
+        # and effects. Resolve for the departing character's controller.
+        for card, slot in ctx.stage_departures:
+            player = self.gs.players[card.owner]
             if self.gs.game_over or card.zone is not player.wr or player.stock.size < 3:
                 continue
             accepted = yield from self.eng.ask({
@@ -526,6 +530,20 @@ class ReplayEffects(EffectRuntime):
         tape.matched["deck_reorder"] += 1
 
     def _choose(self, ctx, options, minimum, maximum, label, *, chooser=None, refresh_options=None):
+        if (getattr(self, "hand_source", None) is not None and ctx.source is not None
+                and ctx.source.uid == self.hand_source and label in ("Discard", "SearchLocationForTargets")):
+            req = dict(t="choose", p=ctx.owner.idx + 1, amt=maximum, opt=minimum == 0,
+                       meta=label, ids=[c.id for c in options], uids=[c.uid for c in options])
+            if label != "Discard":
+                req["source_uid"] = ctx.source.uid
+            elif len(options) == 1:
+                return list(options)
+            else:
+                req["hand_discard"] = True
+            indices = yield from self.eng.ask(req)
+            if not minimum <= len(indices) <= maximum:
+                self.eng.tape.fail("hand_cardinality_difference", self.eng.tape.rows[self.eng.tape.cursor - 1])
+            return [options[i] for i in indices]
         if label in ("Pay: StageSend", "Pay: HandClock") and minimum == maximum and maximum > 0:
             # V6 calls the payment chooser even for one mandatory option.
             indices = yield from self.eng.ask({
@@ -582,7 +600,57 @@ def replay_blocks(card):
     return ((index, matches[0]),) if len(matches) == 1 else ()
 
 
+def hand_block(card):
+    # Scope: a single self-granted, unrestricted in-hand action. The native
+    # cost names the card, while the effect separately discards a second card.
+    grants = [x for x in card.static_grants if x.label == "HandAction"]
+    if len(grants) != 1 or card.card.cat != "Character":
+        return None
+    block = grants[0]
+    parents = [p for p in card.card.blocks if p.label == "Cont" and p.arg == "InHand"
+               and any(block is b for group in p.grants.values() for b in group)]
+    if (len(parents) != 1 or block.activation_requirement or block.uses_per_turn
+            or block.arg != "Discard 1 NameEquals " + card.card.name
+            or [line.strip() for line in block.body if line.strip()] != [
+                "Discard 1 Any", "SearchLocationForTargets WaitingRoom 0 1 HasTrait RPG", "MoveCard Hand"]):
+        return None
+    return block
+
+
 class NativeReplayEngine(Engine):
+    def hand_actions(self, p):
+        if p.hand.size < 2:
+            return
+        for index, card in enumerate(p.hand.cards):
+            block = hand_block(card)
+            if block and self.fx.cost_plan(block.arg, Ctx(card, p)) is not None:
+                yield dict(kind="hand_action", hand=index, uid=card.uid, ability=0)
+
+    def execute_hand_action(self, p, ans):
+        self.hand_continuous(p)
+        if ans not in self.hand_actions(p):
+            self.tape.fail("stale_hand_action")
+        card = p.hand.cards[ans["hand"]]
+        block = hand_block(card)
+        if sum(c.card.name == card.card.name for c in p.hand.cards) != 1:
+            self.tape.fail("ambiguous_hand_payment")
+        paid = yield from self.fx._pay_effect_cost(block.arg, Ctx(card, p), optional=False)
+        if not paid or card.zone is not p.wr or self.gs.game_over:
+            self.tape.fail("hand_payment_difference")
+        self.fx.hand_source = card.uid
+        try:
+            yield from self.fx.run(block.body, card, p)
+        finally:
+            self.fx.hand_source = None
+        row = self.tape.take("boundary")
+        if (row.get("name") != "hand_action_return" or row["seat"] != p.idx + 1
+                or row["phase"] != "Main" or row["turn"] != self.gs.turn_no):
+            self.tape.fail("hand_return_difference", row)
+        self.tape.compare_state(row)
+        self.tape.boundaries["hand_action_return"] += 1
+        if hasattr(self.tape, "frames"):
+            self.tape.frames[-1].update(execution=True, next_state=row["seq"])
+
     def main_act_blocks(self, card):
         return replay_blocks(card)
 

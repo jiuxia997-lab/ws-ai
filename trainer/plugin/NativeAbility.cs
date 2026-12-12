@@ -26,7 +26,7 @@ namespace WsTrain
                 + "},\"map\":\"act_map_v1\"}";
         }
 
-        private static string OriginJson(CardEffect effect)
+        internal static string OriginJson(CardEffect effect)
         {
             if (effect.originCard == null) return "null";
             DeckCard origin = effect.originCard;

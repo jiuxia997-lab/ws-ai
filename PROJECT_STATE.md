@@ -35,7 +35,7 @@
 
 ### #30 独立对照（已启动，未通过）
 
-分支 `feat/independent-engine-parity` 已有[首次无推断完整规则回放](REPLAY_CHECK.md)和[逐帧证据](reports/native-parity-issue30/round4c.json)。原 0–25 号 0/26，26–28 号采集异常隔离，修正后 29–31 号 1/3。29 号两工具分别核对 154/154 决策和胜者，38 个主阶段菜单及执行后状态一致，含 3 次双占用换位，6 个菜单涉及离线身份。仍缺 HandAction 表达、更多完整对局、非空重排及非主阶段分层编码验收，未启动训练。写入权以 [Issue #30](https://github.com/jiuxia997-lab/ws-ai/issues/30) 最新评论为准。
+分支 `feat/independent-engine-parity` 已有[首次无推断完整规则回放](REPLAY_CHECK.md)和[逐帧证据](reports/native-parity-issue30/round4c.json)。原 0–25 号 0/26，26–28 号采集异常隔离，修正后 29–31 号 1/3。29 号两工具分别核对 154/154 决策和胜者，38 个主阶段菜单及执行后状态一致，含 3 次双占用换位，6 个菜单涉及离线身份。[HandAction 定向回放已验证](reports/native-parity-issue30/round5.json)，仍缺自然执行与线上准入、更多完整对局、非空重排及非主阶段分层编码验收，未启动训练。写入权以 [Issue #30](https://github.com/jiuxia997-lab/ws-ai/issues/30) 最新评论为准。
 
 1. 接续时确认回放分支负责人和可复用差异，固定双端版本、牌表、先攻、随机事件和动作前缀。先查舞台移动及主阶段菜单，保持既有训练配置。
 2. 原生 GetActionList 与 Python Engine 独立枚举。建立实例一一对应，分开比较可见状态、语义多重集、顺序、编码张量、Mask、选中动作与执行后状态。缺证或映射不唯一时停止该轨迹，保留首差及最小回归。推断、教师回退和不支持单列。
