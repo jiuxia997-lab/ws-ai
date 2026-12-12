@@ -840,6 +840,11 @@ class Engine:
         if not p.deck.size:
             yield from self.refresh(p)
             if gs.game_over:
+                # Player_Attacks finishes a plain trigger before the loss check.
+                # Do not stock on deck-out or assume an unresolved special icon.
+                if (p.level > MAX_LEVEL and tc.zone is gs.trigger_zone
+                        and all(i in ("Soul", "DoubleSoul", "None") for i in self.trigger_icons(tc))):
+                    gs.move(tc, p.stock)
                 return 0
         self.recompute_static()
         for source in p.all_stage_cards():

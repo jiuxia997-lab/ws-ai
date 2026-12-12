@@ -1350,6 +1350,22 @@ def test_already_reversed_defender_does_not_trigger_a_second_reverse():
     assert attacker.power() == 4000 and defender.pos == Pos.REVERSE
 
 
+def test_terminal_refresh_plain_trigger_vs_deck_out():
+    for wr_size in (2, 0):
+        gs, eng, p, other = empty_game()
+        p.level = 3
+        for zone, count in ((p.level_zone, 3), (p.clock, 6), (p.wr, wr_size)):
+            for _ in range(count):
+                put(gs, p, zone, cards_db.Card(id="filler"))
+        tc = put(gs, p, p.deck, cards_db.Card(id="last", trigger="Soul"))
+        assert list(eng.trigger_check(p, None, other)) == []
+        assert gs.game_over and gs.winner == other.idx
+        if wr_size:
+            assert p.level == 4 and p.stock.top is tc and p.clock.size == 0
+        else:
+            assert p.level == 3 and p.stock.size == 0 and tc.zone is gs.trigger_zone
+
+
 def test_refresh_penalty():
     gs, eng = new_game()
     p = gs.players[0]
