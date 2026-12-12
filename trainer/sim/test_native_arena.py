@@ -420,6 +420,12 @@ class NativeArenaTests(unittest.TestCase):
                 empty_proof, recovery=dict(empty, eligible_count=eligible)))))
         self.assertIsNone(_act_settlement(dict(receipt, act_evidence=dict(
             empty_proof, effect_moves=1, effect_move_tokens=[3]))))
+        self.assertIsNone(_act_settlement(dict(receipt, act_evidence=dict(
+            empty_proof, target_counts=[1], targets=[[3]]))))
+        self.assertIsNone(_act_settlement(dict(receipt, act_evidence=dict(
+            staged, target_counts=[1], targets=[[4]]))))
+        self.assertEqual(_act_settlement(dict(receipt, act_evidence=dict(
+            staged, target_counts=[1], targets=[[3]]))), "settled")
         false_cost = dict(cost, sent=0, expected_sent=0)
         self.assertIsNone(_act_settlement(dict(receipt, act_evidence=dict(proof, costs=[false_cost]))))
         self.assertIsNone(_act_settlement(dict(receipt, act_evidence=dict(

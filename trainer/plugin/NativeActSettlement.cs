@@ -196,6 +196,7 @@ namespace WsTrain
                 return ExactCost(costs[0], 0, 0, 1, "Stock", "SendSelf") && sourceInMemory
                     && recoveryPrompts == 1 && recoverySelections == 1 && directRecoveryOptions >= 0
                     && recoveryChoices.Count == Math.Min(1, directRecoveryOptions)
+                    && selected.SelectMany(choice => choice).All(recoveryChoices.Contains)
                     && movedByEffect.Distinct().SequenceEqual(recoveryChoices);
             return ExactCost(costs[0], 1, 1, 0, "Stock", "RestSelf") && sourceRested
                 && brainstormCount == 4 && brainstormFlips == 4 && brainstormHits >= 0 && brainstormHits <= 4
