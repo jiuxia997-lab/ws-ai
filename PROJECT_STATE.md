@@ -35,6 +35,8 @@
 
 ### #30 独立对照（已启动，未通过）
 
+[第七轮报告](reports/native-parity-issue30/round7.md)。R6 复验与 R7 新采合计 20 局，4 局隔离，16 局有效，9 局无推断到胜者，6 局已检查后继全过。反击空引用在关闭回放观测时也可复现。未验收，未训练。
+
 [第六轮独立对照](reports/native-parity-issue30/round6.md)（代码 `2798a244e6e89afd007596f760f69327782e2bae`）。新采 13 局，3 局反击异常隔离。有效 10 局覆盖四副牌双席位，5 局核到胜者且无推断，其中 2 局已检查动作均有后继证明。19 个手牌能力菜单无自然发动，9 个反击前缀均放弃。仍缺正向执行、非主阶段分层样本及完整后继，生产准入和正式训练继续关闭。以下为早期记录。
 
 分支 `feat/independent-engine-parity` 已有[首次无推断完整规则回放](REPLAY_CHECK.md)和[逐帧证据](reports/native-parity-issue30/round4c.json)。原 0–25 号 0/26，26–28 号采集异常隔离，修正后 29–31 号 1/3。29 号两工具分别核对 154/154 决策和胜者，38 个主阶段菜单及执行后状态一致，含 3 次双占用换位，6 个菜单涉及离线身份。[HandAction 定向回放已验证](reports/native-parity-issue30/round5.json)，仍缺自然执行与线上准入、更多完整对局、非空重排及非主阶段分层编码验收，未启动训练。写入权以 [Issue #30](https://github.com/jiuxia997-lab/ws-ai/issues/30) 最新评论为准。

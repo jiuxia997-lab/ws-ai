@@ -22,6 +22,19 @@ def side(seat):
 
 
 class ParityTests(unittest.TestCase):
+    def test_choice_needs_matching_trigger_reveal_and_destination(self):
+        from native_parity import choice_destination
+        before = dict(game=1, turn=4, seat=1, detail=dict(source=8), answer=[9],
+                      state=[dict(seat=1, trigger=[8], wr=[9])])
+        prompt = dict(game=1, turn=4, seat=1, decision="multi", answer=0,
+                      detail=dict(source=8, prompt="将这张卡返回手牌还是放置到费用区?"),
+                      state=[dict(seat=1, trigger=[8], wr=[], scry=[9])])
+        self.assertEqual(choice_destination(before, prompt), "hand")
+        self.assertEqual(choice_destination(before, dict(prompt, answer=1)), "stock")
+        for change in (dict(answer=True), dict(turn=5), dict(detail=dict(prompt["detail"], source=7)),
+                       dict(state=[dict(prompt["state"][0], scry=[10])])):
+            self.assertIsNone(choice_destination(before, dict(prompt, **change)))
+
     def test_process_quarantine_is_fail_closed(self):
         from native_replay import run_evidence
         with TemporaryDirectory() as tmp:

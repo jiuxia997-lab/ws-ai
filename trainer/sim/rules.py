@@ -741,9 +741,12 @@ class Engine:
         self.recompute_static()
         # trigger check
         triggered_cards = []
-        trig_soul = 0
         for _ in range(self.attack_trigger_checks):
-            trig_soul += yield from self.trigger_check(p, card, o, pending=triggered_cards)
+            extra = yield from self.trigger_check(p, card, o, pending=triggered_cards)
+            # WhenTriggered applies ChangeSoul to the instance through turn end.
+            # It remains observable in later costs even after this attack ends.
+            if extra and card.zone is attack_zone:
+                card.timed_bonuses.append(("soul", extra, gs.turn_no))
             if gs.game_over:
                 break
         if not gs.game_over and stock_after_double and len(triggered_cards) == 2 and p.stock.size:
@@ -760,7 +763,7 @@ class Engine:
             if gs.game_over or card.zone is not attack_zone:
                 self.attacking = None
                 return
-        dmg = card.soul() + soul_modifier + trig_soul
+        dmg = card.soul() + soul_modifier
         if dmg > 0 and card.on_stage:
             yield from self.take_damage(o, dmg, card)
         if self.gs.game_over:

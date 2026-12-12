@@ -421,6 +421,26 @@ def card_execution(before, after):
     return False
 
 
+def choice_destination(before, prompt):
+    """Validate temporary reveal and destination request before crediting a recovery."""
+    if len(before["answer"]) != 1:
+        return None
+    uid = before["answer"][0]
+    source = before["detail"]["source"]
+    old = next(s for s in before["state"] if s["seat"] == before["seat"])
+    detail = prompt.get("detail") or {}
+    if (prompt.get("decision") != "multi" or prompt["seat"] != before["seat"]
+            or prompt["turn"] != before["turn"] or prompt["game"] != before["game"]
+            or detail.get("source") != source or detail.get("prompt") != "将这张卡返回手牌还是放置到费用区?"
+            or type(prompt["answer"]) is not int or prompt["answer"] not in (0, 1)):
+        return None
+    state = next(s for s in prompt["state"] if s["seat"] == before["seat"])
+    if (old["trigger"] != [source] or state["trigger"] != [source] or uid not in old["wr"]
+            or uid in state["wr"] or uid not in state["scry"]):
+        return None
+    return ("hand", "stock")[prompt["answer"]]
+
+
 class CardParityTape(ParityTape):
     """Opt-in additional gate for new tapes; preserve old rule-only replay evidence."""
     def __init__(self, db, rows):
@@ -436,6 +456,21 @@ class CardParityTape(ParityTape):
         before, record = self.waiting_card
         if before["decision"] == "attack_choice" and row.get("decision") == "attack_mode":
             return
+        if record["subtype"] == "ChoiceTarget" and before["answer"]:
+            if row["seq"] <= record.get("revealed", record["seq"]):
+                return
+            if "destination" not in record:
+                destination = choice_destination(before, row)
+                if destination is None:
+                    self.fail("choice_intermediate_difference", row)
+                record.update(destination=destination, revealed=row["seq"])
+                return
+            state = next(s for s in row["state"] if s["seat"] == before["seat"])
+            uid = before["answer"][0]
+            record.update(next_state=row["seq"], inferred=self.inferred(),
+                          execution=uid in state[record["destination"]] and uid not in state["scry"])
+            self.waiting_card = None
+            return
         if row["seq"] > record["seq"]:
             record.update(next_state=row["seq"], execution=card_execution(before, row), inferred=self.inferred())
             self.waiting_card = None
@@ -443,6 +478,24 @@ class CardParityTape(ParityTape):
     def card_choice(self, req, row):
         selected = super().card_choice(req, row)
         contract = card_contract(row)
+        detail = row.get("detail") or {}
+        if row["decision"] == "choose" and detail.get("optional") is True and detail.get("amount") == 1:
+            snapshot = next(s for s in row["state"] if s["seat"] == row["seat"])
+            source = detail.get("source")
+            native_trigger = self.by_native.get(source)
+            if (native_trigger and snapshot["trigger"] == [source]
+                    and native_trigger.card.trigger == "Choice"):
+                if (self.gs.trigger_zone.top is not native_trigger
+                        or req.get("meta") != "SearchLocationForTargets"
+                        or not set(row["options"]).issubset(snapshot["wr"])):
+                    self.fail("choice_trigger_identity", row)
+                if not row["options"]:
+                    # Tape already compared the two pools. Skip-only is not a policy decision.
+                    if selected or req.get("uids") or row["answer"] != []:
+                        self.fail("choice_empty_difference", row)
+                    self.boundaries["empty_choice_trigger"] += 1
+                    return selected
+                contract = dict(t="choose", amt=1, opt=True, meta="ChoiceTarget")
         if contract is None:
             return selected
         kind = row["decision"]

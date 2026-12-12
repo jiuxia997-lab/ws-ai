@@ -887,6 +887,9 @@ def test_mandatory_double_trigger_keeps_one_stock_and_counts_both_souls():
     assert list(eng.perform_attack(p, "mid", attacker)) == []
     assert p.stock.cards == [first] and p.wr.cards == [second]
     assert opp.clock.size == 4
+    assert attacker.soul() == 3
+    assert list(eng.end_phase(p)) == []
+    assert attacker.soul() == 1
 
 
 def test_character_macro_adds_an_active_power_effect():
