@@ -22,6 +22,66 @@ def side(seat):
 
 
 class ParityTests(unittest.TestCase):
+    def test_end_discard_count_and_duplicates(self):
+        tape = Tape.__new__(Tape)
+        tape.gs = SimpleNamespace(turn_no=2, phase="End")
+        tape.native_keys = {1: 41, 2: 42, 3: 43}
+        req = dict(t="end_discard", uids=[1, 2, 3], amt=2)
+        row = dict(type="decision", options=[41, 42, 43], answer=[43, 41],
+                   detail=dict(amount=2, optional=False))
+        self.assertEqual(tape.card_choice(req, row), [2, 0])
+        for answer in ([41], [41, 41], [41, 42, 43]):
+            with self.assertRaises(Divergence):
+                tape.card_choice(req, dict(row, answer=answer))
+
+    def test_card_projection_reorder_and_hidden_invariance(self):
+        from native_parity import project_cards, card_contract
+        arena = dict(slots=[-1, -1], meColors=0, opColors=0, ownTurn=1, firstTurn=1,
+                     meKnown=0, opKnown=0, facing=[None]*5)
+        cards = [dict(i=i, id=str(i), lv=i, co=0, pw=1000, so=1, col=0, cat="H", tr="", st=0,
+                      arenaStand=1) for i in range(2)]
+        row = dict(seat=1, decision="clock", options=[11, 12], state=[side(1), side(2)],
+                   menu=dict(uids=[11, 12], cards=cards, arena=arena))
+        ids = {11: "0", 12: "1"}
+        def project():
+            return project_cards(row, ids, card_contract(row))
+        initial, encoded = project()
+        row["state"][1].update(deck=[98], hand=[90, 91], stock=[92])
+        row["menu"]["uids"].reverse()
+        row["options"].reverse()
+        row["menu"]["cards"] = [dict(c, i=i) for i, c in enumerate(reversed(cards))]
+        keys, other = project()
+        self.assertEqual(compare_encoded(encoded, other, align(initial, keys)), (None, []))
+        row["menu"]["uids"][0] = 11
+        with self.assertRaises(ValueError):
+            project()
+
+    def test_counter_and_attack_require_positive_evidence(self):
+        from native_parity import card_execution
+        row = dict(decision="counter", answer=[], state=[side(1)], seat=1)
+        self.assertFalse(card_execution(row, row))
+        self.assertTrue(card_execution(row, dict(row, name="counter_return")))
+        row.update(decision="attack_choice", answer=[42])
+        row["state"][0]["stage"]["mid"] = dict(cards=[42], pos=0)
+        after = deepcopy(row)
+        self.assertFalse(card_execution(row, after))
+        after["state"][0]["stage"]["mid"]["pos"] = 1
+        self.assertTrue(card_execution(row, after))
+        after["state"][0]["stage"]["mid"]["cards"] = [43]
+        self.assertFalse(card_execution(row, after))
+
+    def test_reversed_card_leaving_stage_is_standing_at_level_selection(self):
+        from state import GameState, Pos
+        gs = GameState({}, [[], []])
+        p = gs.players[0]
+        card = gs.spawn(Card("BRD/W139-075"), 0)
+        gs.move(card, p.stage["right"])
+        card.pos = Pos.REVERSE
+        gs.move(card, p.wr)
+        self.assertEqual(card.pos, Pos.STAND)
+        gs.move(card, p.clock)
+        self.assertEqual(card.pos, Pos.STAND)
+
     def test_counter_rejects_missing_or_contradictory_call_evidence(self):
         tape = Tape.__new__(Tape)
         tape.gs = SimpleNamespace(turn_no=1, phase="Attack")
@@ -123,6 +183,18 @@ class ParityTests(unittest.TestCase):
     def test_no_duplicate_by_session(self):
         row = dict(game=1, seq=1, menu={"session": "A"}, state=[side(1)])
         self.assertEqual(game_id([row]), game_id([dict(row, game=3, seq=9, menu=None)]))
+
+    def test_mandatory_empty_search_requires_zero_limit_and_nonempty_location(self):
+        owner = SimpleNamespace(idx=0, wr=SimpleNamespace(size=1))
+        ctx = Ctx(SimpleNamespace(uid=17), owner)
+        fx = ReplayEffects(SimpleNamespace(gs=SimpleNamespace(trigger_zone=SimpleNamespace(top=None)),
+                                           ask=lambda req: iter([req]), tape=None))
+        def requests():
+            return list(fx._choose(ctx, [], 1, 1, "SearchLocationForTargets", refresh_options=lambda: []))
+        req, = requests()
+        self.assertEqual((req["source_uid"], req["amt"], req["opt"], req["uids"]), (17, 0, True, []))
+        owner.wr.size = 0
+        self.assertEqual(requests(), [])
 
     def test_optional_empty_search_needs_same_source(self):
         from collections import Counter

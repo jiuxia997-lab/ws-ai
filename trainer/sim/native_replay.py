@@ -263,6 +263,11 @@ class Tape:
                 path = "PlayEvent" if chosen.is_event else "UseBackup"
             if detail.get("path") != path:
                 self.fail("counter_invocation_difference", row)
+        if req["t"] == "end_discard":
+            detail = row.get("detail") or {}
+            if (detail.get("amount") != req["amt"] or detail.get("optional") is not False
+                    or len(row["answer"]) != req["amt"]):
+                self.fail("end_discard_cardinality", row)
         if req["t"] == "choose":
             if "source_uid" in req:
                 source = self.native_keys.get(req["source_uid"])
@@ -568,6 +573,15 @@ class ReplayEffects(EffectRuntime):
                 "meta": label, "ids": [c.id for c in options], "uids": [c.uid for c in options],
             })
             return [options[i] for i in indices]
+        # Player.ChooseCardsFromListWithDeckViewer clamps both bounds to
+        # options.Count when the mandatory search has insufficient matches.
+        # It calls V6 only when the unfiltered location is nonempty.
+        if (label == "SearchLocationForTargets" and refresh_options is not None
+                and ctx.owner.wr.size and not options and minimum == maximum == 1
+                and ctx.source is not None and (chooser is None or chooser is ctx.owner)):
+            yield from self.eng.ask(dict(t="choose", p=ctx.owner.idx + 1, amt=0, opt=True,
+                                         meta=label, source_uid=ctx.source.uid, ids=[], uids=[]))
+            return []
         # DeckCard_EffectResolution invokes V6 when the original target list
         # exists, even if its predicate removes every option.
         trigger_search = (label == "SearchLocationForTargets" and ctx.source is not None
@@ -751,6 +765,7 @@ def compare_game(db, game, rows, *, tape_type=Tape):
     matched = dict(tape.matched) if tape is not None else {}
     return {"game": game, "native_events": len(rows), "native_decisions": decisions, "matched_decisions": matched,
             "matched_boundaries": dict(tape.boundaries) if tape else {}, "first_difference": difference,
+            **({"card_frames": tape.card_frames} if hasattr(tape, "card_frames") else {}),
             **({"frames": tape.frames} if hasattr(tape, "frames") else {})}
 
 

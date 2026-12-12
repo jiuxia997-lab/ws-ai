@@ -357,6 +357,50 @@ def put(gs, player, zone, card):
     return inst
 
 
+def test_end_discard_uses_original_indices_in_selection_order():
+    gs, eng, p, _ = empty_game()
+    cards = [put(gs, p, p.hand, cards_db.Card(id=str(i))) for i in range(9)]
+    phase = eng.end_phase(p)
+    assert next(phase)["amt"] == 2
+    assert next_after_answer(phase, [2, 8]) is None
+    assert p.wr.cards == [cards[2], cards[8]] and p.hand.size == 7
+
+
+def test_next_attack_refreshes_stage_condition_after_departure():
+    gs, eng, p, _ = empty_game()
+    gs.turn, gs.turn_no = p.idx, 3
+    source = put(gs, p, p.stage["mid"], "STS/W140-002")
+    other = put(gs, p, p.stage["left"], "STS/W140-085")
+    put(gs, p, p.stage["leftback"], "STS/W140-085")
+    phase = eng.attack_phase(p)
+    req = next(phase)
+    assert source.power() == 7000
+    def depart(player, slot, card):
+        gs.move(card, player.wr)
+        yield from ()
+    eng.perform_attack = depart
+    assert phase.send([req["uids"].index(other.uid)])["t"] == "attack_choice"
+    assert source.power() == 3000
+    phase.close()
+
+
+def test_simultaneous_reverse_normal_effects_turn_player_first():
+    gs, eng, p, o = empty_game()
+    gs.turn, gs.turn_no = p.idx, 3
+    for side in (p, o):
+        put(gs, side, side.stage["mid"], "BRD/W139-027")
+        for slot in ("left", "right"):
+            put(gs, side, side.stage[slot], "BRD/W139-001")
+        for i in range(5):
+            put(gs, side, side.deck, cards_db.Card(id=str(i)))
+    attack = eng.perform_attack(p, "mid", p.stage["mid"].top)
+    assert next(attack)["t"] == "attack_mode"
+    first = attack.send("frontal")
+    assert first["t"] == "choose" and first["p"] == p.idx + 1
+    assert p.stage["mid"].top.pos == o.stage["mid"].top.pos == Pos.REVERSE
+    attack.close()
+
+
 def test_focus_recovers_an_event_or_a_zero_cost_character():
     gs, eng, p, opp = empty_game()
     put(gs, p, p.deck, cards_db.Card(id="reserve"))

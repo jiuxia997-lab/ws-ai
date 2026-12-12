@@ -1,4 +1,4 @@
-"""Independent main-phase comparison. All inputs and detailed outputs are private."""
+"""Independent main-phase and optional card-menu comparison. All inputs and detailed outputs are private."""
 from collections import Counter
 from hashlib import sha256
 import json
@@ -347,6 +347,146 @@ class ParityTape(Tape):
         return action
 
 
+def card_contract(row):
+    """Only declare projections where both sides expose the same decision semantics."""
+    kind = row["decision"]
+    if kind == "attack_choice":
+        return {"t": kind}
+    if kind in ("clock", "level", "counter"):
+        return {"t": kind, "amt": 1, "opt": int(kind != "level")}
+    detail = row.get("detail") or {}
+    if kind == "choose" and detail.get("amount") == 1 and detail.get("optional") is False:
+        if detail.get("cost") in ("StageSend", "HandClock"):
+            return dict(t=kind, amt=1, opt=False, meta="Pay: " + detail["cost"])
+    return None
+
+
+def project_cards(row, ids, contract):
+    """Encode only observed native inputs. Never consult a Python request or inferred action."""
+    menu = row["menu"]
+    if not menu or menu["uids"] != row["options"] or len(set(menu["uids"])) != len(menu["uids"]):
+        raise ValueError("card_menu_identity")
+    p, public = row["seat"], menu["arena"]
+    by_seat = {s["seat"]: s for s in row["state"]}
+    a, b = (visible(by_seat[i], ids) for i in (p, 3-p))
+    actions, keys = [], []
+    kind = contract["t"]
+    for i, (uid, card, index) in enumerate(zip(menu["uids"], menu["cards"], public["slots"], strict=True)):
+        if type(uid) is not int or card["i"] != i or card["id"] != ids[uid]:
+            raise ValueError("card_template_identity")
+        slot = None
+        if kind == "attack_choice":
+            slot = native_arena.slot_name(index)
+            if slot is None or by_seat[p]["stage"][slot]["cards"][-1:] != [uid]:
+                raise ValueError("attacker_identity")
+        value = {k: card[k] for k in ("id", "lv", "co", "pw", "so", "col", "cat", "tr", "st")}
+        stand = card["arenaStand"]
+        if stand not in (0, 1):
+            raise ValueError("card_position")
+        value.update(pos=stand, rest=not stand, fa=1, cb=0)
+        actions.append(arena.Action(i, value, slot, kind=kind))
+        keys.append((uid, slot))
+    if contract.get("opt") or kind == "attack_choice":
+        actions.append(arena.Action(len(keys), skip=True, kind="skip", amount=0))
+        keys.append((None, None))
+    colors = [{c for i, c in enumerate("YGRB") if public[field] & (1 << i)}
+              for field in ("meColors", "opColors")]
+    encoded = arena.encode_decision(contract, actions, a, b, own_turn=public["ownTurn"],
+                                    first_turn=public["firstTurn"],
+                                    known=(public["meKnown"], public["opKnown"]),
+                                    colors=colors, facing=public["facing"])
+    return keys, encoded
+
+
+def card_execution(before, after):
+    kind, choice = before["decision"], before["answer"]
+    old, new = (next(s for s in r["state"] if s["seat"] == before["seat"]) for r in (before, after))
+    if kind == "counter":
+        return after.get("name") == "counter_return" and not choice and old == new
+    if not choice:
+        return (kind == "clock" and old == new and after["phase"] != before["phase"]
+                or kind == "attack_choice" and after["phase"] != before["phase"])
+    uid = choice[0]
+    if kind == "clock" or (before.get("detail") or {}).get("cost") == "HandClock":
+        return uid in old["hand"] and uid not in new["hand"] and uid in new["clock"]
+    if kind == "level":
+        return uid in old["clock"][:7] and uid in new["level"] and new["lv"] == old["lv"] + 1
+    for slot, stack in old["stage"].items():
+        if stack["cards"][-1:] == [uid]:
+            target = new["stage"][slot]
+            if kind == "attack_choice":
+                return stack["pos"] == 0 and target["cards"][-1:] == [uid] and target["pos"] in (1, 2)
+            if (before.get("detail") or {}).get("cost") == "StageSend":
+                return uid in new["wr"] and uid not in target["cards"]
+    return False
+
+
+class CardParityTape(ParityTape):
+    """Opt-in additional gate for new tapes; preserve old rule-only replay evidence."""
+    def __init__(self, db, rows):
+        self.card_frames = []
+        self.waiting_card = None
+        super().__init__(db, rows)
+
+    def compare_state(self, row):
+        super().compare_state(row)
+        if (self.waiting_card is None or self.gs is not self.engine.gs
+                or self.rows[self.cursor - 1] is not row):
+            return
+        before, record = self.waiting_card
+        if before["decision"] == "attack_choice" and row.get("decision") == "attack_mode":
+            return
+        if row["seq"] > record["seq"]:
+            record.update(next_state=row["seq"], execution=card_execution(before, row), inferred=self.inferred())
+            self.waiting_card = None
+
+    def card_choice(self, req, row):
+        selected = super().card_choice(req, row)
+        contract = card_contract(row)
+        if contract is None:
+            return selected
+        kind = row["decision"]
+        record = dict(seq=row["seq"], seat=row["seat"], kind=kind, inferred=self.inferred(),
+                      subtype=contract.get("meta"), selected=bool(selected))
+        self.card_frames.append(record)
+        if len(selected) > 1 or (not selected and kind != "attack_choice" and not contract.get("opt")):
+            self.fail("selection_cardinality", row)
+        # Counter has no live decision head. Its typed offline comparison uses the
+        # same card vectors and a separate semantic discriminator outside the tensor.
+        if kind == "counter":
+            import encode
+            actions = [arena.Action([i], encode.card_json(self.gs.cards_by_uid[u], i), kind=kind, target=u)
+                       for i, u in enumerate(req["uids"])]
+            actions.append(arena.Action([], skip=True, kind="skip", amount=0))
+        else:
+            actions = arena.enumerate_actions(self.engine, req)
+        if not actions:
+            self.fail("unsupported_card_menu", row)
+        py_keys = [(None if a.skip else self.native_keys[a.instance if a.instance is not None else a.target],
+                    a.slot) for a in actions]
+        try:
+            keys, native = project_cards(row, self.ids, contract)
+            order = align(keys, py_keys)
+        except (KeyError, ValueError, IndexError, TypeError) as exc:
+            self.fail("card_menu_unavailable", row, reason=str(exc))
+        if order is None:
+            self.fail("card_semantic_difference", row)
+        for i, (uid, _) in enumerate(keys):
+            if uid is not None and actions[order[i]].card["id"] != self.ids[uid]:
+                self.fail("card_id_difference", row)
+        python = arena.observe(self.engine, req, actions)
+        error, indices = compare_encoded(native, python, order)
+        if error:
+            self.fail(error, row, indexes=indices)
+        pick = row["options"].index(row["answer"][0]) if selected else len(row["options"])
+        if actions[order[pick]].answer != selected:
+            self.fail("card_index_difference", row)
+        record.update(order=order, native_index=pick, python_index=order[pick],
+                      encoding_sha256=sha256(b"".join(t.numpy().tobytes() for t in native)).hexdigest())
+        self.waiting_card = row, record
+        return selected
+
+
 def classify(diff):
     if not diff:
         return "complete"
@@ -395,6 +535,7 @@ def main():
     parser.add_argument("--game-root", type=Path, required=True)
     parser.add_argument("--tape", type=Path, action="append", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--card-parity", action="store_true", help="check non-main menus on new tapes")
     args = parser.parse_args()
     root = args.game_root / "Weiss Schwarz_Data/StreamingAssets/Cards"
     if not root.is_dir() or args.output.exists():
@@ -411,7 +552,7 @@ def main():
             if digest in seen:
                 parser.error("duplicate replay game")
             seen.add(digest)
-            result = compare_game(db, number, rows, tape_type=ParityTape)
+            result = compare_game(db, number, rows, tape_type=CardParityTape if args.card_parity else ParityTape)
             result.update(tape_sha256=sha256(raw).hexdigest(), game_sha256=digest,
                           category=classify(result["first_difference"]),
                           terminal=rows[-1]["type"] == "winner",
@@ -424,6 +565,8 @@ def main():
     print(dict(Counter(game["category"] for game in games)))
     return int(not games or any(g["first_difference"] or not g["frames"]
                                 or any(f["inferred"] or not f.get("execution") for f in g["frames"])
+                                or (args.card_parity and (not g.get("card_frames") or any(
+                                    f["inferred"] or not f.get("execution") for f in g["card_frames"])))
                                 or any(k.startswith(("inferred_", "normalized_")) for k in g["matched_boundaries"])
                                 for g in games))
 

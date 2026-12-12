@@ -675,13 +675,14 @@ class Engine:
         yield from self.fire("StartOpponentAttackPhase", opponent)
         if self.gs.game_over:
             return
-        self.recompute_static()
         first_turn = self.gs.turn_no == 1
         guard = 0
         while True:
             guard += 1
             if guard > 40:
                 return
+            # The previous attack may have removed a continuous-effect source.
+            self.recompute_static()
             att = self.attackers(p)
             if not att:
                 return
@@ -777,14 +778,18 @@ class Engine:
                 facing.pos = Pos.REVERSE
             if reverse_attacker:
                 yield from self.fire("OnReversed", p, targets=[card], source=card, other=facing)
+            # Both reversals are established before normal effects. GameManager
+            # gives the turn player's simultaneous ordinary triggers priority.
+            if reverse_defender and not gs.game_over:
+                yield from self.fire("OnReverseOpponent", p, targets=[facing], source=card)
+                if not gs.game_over:
+                    yield from self.fire("OnOtherOpponentReversed", p, targets=[card], exclude=card)
+            if reverse_attacker and not gs.game_over:
                 yield from self.fire("OnReverseOpponent", o, targets=[card], source=facing)
                 if not gs.game_over:
                     yield from self.fire("OnOtherOpponentReversed", o, targets=[facing], exclude=facing)
-            if reverse_defender:
-                yield from self.fire("OnReverseOpponent", p, targets=[facing], source=card)
+            if reverse_defender and not gs.game_over:
                 yield from self.fire("OnReversed", o, targets=[facing], source=facing, other=card)
-                if not gs.game_over:
-                    yield from self.fire("OnOtherOpponentReversed", p, targets=[card], exclude=card)
             self.recompute_static()
         if card.on_stage and not gs.game_over:
             yield from self.fire("OnEndOfAttack", p, source=card)
@@ -984,8 +989,13 @@ class Engine:
             ans = yield from self.ask(req)
             if not ans:
                 break
-            c = p.hand.cards[ans[0]]
-            self.gs.move(c, p.wr)
+            # Resolve the whole selection against the original hand. V6 returns
+            # ordered instances, not indices into a progressively shrinking list.
+            if (len(ans) > req["amt"] or len(set(ans)) != len(ans)
+                    or any(type(i) is not int or not 0 <= i < p.hand.size for i in ans)):
+                raise ValueError("invalid end discard selection")
+            for card in [p.hand.cards[i] for i in ans]:
+                self.gs.move(card, p.wr)
         # climax to waiting room
         if p.climax.size:
             while p.climax.size:

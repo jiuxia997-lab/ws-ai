@@ -312,8 +312,9 @@ class GameState:
                                     and not card.on_stage else None)
         if card.on_stage and src is self.players[card.owner].hand:
             card.played_from_hand_turn = self.turn_no
-        # V6 hand candidates return to Stand even after leaving a rested/reversed slot.
-        if dst is self.players[card.owner].hand:
+        # DeckCard.LeaveStage resets battle position before the next zone's choices.
+        # Atomic stage-to-stage moves retain the old position.
+        if (was_on_stage and not on_stage) or dst is self.players[card.owner].hand:
             card.pos = Pos.STAND
         if not card.on_stage:
             card.counter_power = 0
