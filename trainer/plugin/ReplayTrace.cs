@@ -11,6 +11,8 @@ namespace WsTrain
     // The offline tape contains hidden cards. It is written directly to disk, outside the policy bridge.
     internal static class ReplayTrace
     {
+        private static bool Directed => Active && Plugin.ArenaSeat.Value == 0 && Plugin.ReplayPhaseProbe.Value;
+        private static bool usedCounter, usedClimax;
         private static int startedGame;
         private static int sequence;
         private static readonly object WriteLock = new object();
@@ -148,7 +150,8 @@ namespace WsTrain
             if (!Enabled || Active || __instance.game == null || __instance.opponent == null
                 || __instance.game.phase.ToString() != "StartingHand") return;
             startedGame = Plugin.GameCount + 1;
-            Write("initial", __instance, Field("phaseMenus", "true"), Field("first", Seat(__instance.game.turnPlayer).ToString()),
+            Write("initial", __instance, Field("phaseMenus", "true"),
+                Field("directed", Directed || Plugin.ReplayHandProbe.Value ? "true" : "false"), Field("first", Seat(__instance.game.turnPlayer).ToString()),
                 Field("state", Snapshot(__instance)), Field("cards", Arr(new[] { __instance, __instance.opponent }
                     .SelectMany(p => p.deck.GetContents().Select(card => Obj(new[] {
                         Field("uid", Key(card)), Field("id", Q(card.id)), Field("owner", Seat(p).ToString()) }))))));
@@ -618,6 +621,34 @@ namespace WsTrain
             }
             catch (Exception ex) { Plugin.Log("REPLAY_COUNTER_FAIL " + ex.GetType().Name); }
 
+            if (Directed && !usedCounter && window?.Request?.Menu != null && attacker != null
+                && defender != null && defender.onStage && defender.battlePosition != CardPosition.Reverse)
+            {
+                var card = p.hand.GetContents().FirstOrDefault(c =>
+                    (c.id == "BRD/W139-020" || c.id == "OSK/S133-035" || c.id == "STS/W140-011")
+                    && c.GetActionList(false, p).Any(a => a.actionType ==
+                        (c.IsEvent() ? CardActionType.PlayEvent : CardActionType.UseBackup)));
+                if (card != null)
+                {
+                    usedCounter = true;
+                    int power = defender.GetPower(), stock = p.stock.size;
+                    var previous = currentCounter;
+                    IEnumerator call;
+                    try
+                    {
+                        currentCounter = window;
+                        call = card.IsEvent() ? p.PlayEvent(card) : p.UseBackup(card);
+                    }
+                    finally { currentCounter = previous; (inner as IDisposable)?.Dispose(); }
+                    yield return p.StartCoroutine(call);
+                    if (window.Calls != 1 || card.location != p.waitingRoom)
+                        Plugin.Log("REPLAY_INVALID counter_call");
+                    Plugin.Log("DIRECTED_COUNTER " + card.id + " stock=" + stock + "/" + p.stock.size
+                        + " power=" + power + "/" + defender.GetPower());
+                    if (Active) Mark(p, "counter_return");
+                    yield break;
+                }
+            }
             // Scope capture to the synchronous iterator step, never across a nested coroutine.
             bool yielded = false;
             try
@@ -762,6 +793,23 @@ namespace WsTrain
 
         private static IEnumerator FinishClimax(IEnumerator inner, Player p)
         {
+            if (Directed && !usedClimax && p.climax.size == 0)
+            {
+                var cx = p.hand.GetContents().FirstOrDefault(c => c.IsClimax() && c.CanPlayFromHand());
+                if (cx != null)
+                {
+                    usedClimax = true;
+                    (inner as IDisposable)?.Dispose();
+                    var stage = Slots(p).Select(z => z.topCard).Where(c => c != null).ToArray();
+                    var before = string.Join(",", stage.Select(c => c.GetPower() + "/" + c.GetSoul()));
+                    int stock = p.stock.size;
+                    yield return p.StartCoroutine(p.PlayClimax(cx));
+                    if (cx.location != p.climax) Plugin.Log("REPLAY_INVALID climax_zone");
+                    Plugin.Log("DIRECTED_CLIMAX " + cx.id + " stock=" + stock + "/" + p.stock.size
+                        + " stage=" + before + " -> " + string.Join(",", stage.Select(c => c.GetPower() + "/" + c.GetSoul())));
+                    yield break;
+                }
+            }
             while (inner.MoveNext()) yield return inner.Current;
             if (p.climax.size == 0 && p.hand.GetContents().Any(card => card.IsClimax() && card.CanPlayFromHand()))
                 Climax(p, "[]");

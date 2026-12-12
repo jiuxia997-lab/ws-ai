@@ -25,7 +25,7 @@ namespace WsTrain
         public static ConfigEntry<bool> OfflineDeckV6;
         public static ConfigEntry<bool> TraceEffects;
         public static ConfigEntry<bool> RecordReplay;
-        public static ConfigEntry<bool> ReplayHandProbe;
+        public static ConfigEntry<bool> ReplayHandProbe, ReplayPhaseProbe;
         public static ConfigEntry<bool> LogDecisions;
         public static ConfigEntry<bool> ActProbe;
         public static ConfigEntry<bool> ActEnumerate;
@@ -79,6 +79,7 @@ namespace WsTrain
             AiDeck = Config.Bind("General", "AiDeck", "AI_Mushoku", "Deck used by player 2");
             OfflineDeckV6 = Config.Bind("General", "OfflineDeckV6", false, "Use V6 with a minimal header for offline deck files");
             TraceEffects = Config.Bind("General", "TraceEffects", false, "Record public effect and attack observations");
+            ReplayPhaseProbe = Config.Bind("General", "ReplayPhaseProbe", false, "Directed counter and climax in offline V6 only");
             ReplayHandProbe = Config.Bind("General", "ReplayHandProbe", false, "Directed offline hand action; never train");
             RecordReplay = Config.Bind("General", "RecordReplay", false, "Record a private native V6 replay for rule testing");
             LogDecisions = Config.Bind("General", "LogDecisions", false, "Log every AI decision");

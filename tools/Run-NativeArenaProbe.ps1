@@ -18,6 +18,7 @@ param(
     [ValidateRange(10,7200)][int]$TimeoutSeconds = 240,
     [switch]$RecordReplay,
     [switch]$ReplayHandProbe,
+    [switch]$ReplayPhaseProbe,
     [switch]$ActProbe,
     [switch]$ActEnumerate,
     [switch]$ActExecuteExperiment,
@@ -30,6 +31,7 @@ param(
     [switch]$FixtureActRevoke
 )
 $ErrorActionPreference = 'Stop'
+if ($ReplayPhaseProbe -and (!$RecordReplay -or $Games -ne 1)) { throw 'Directed phase capture requires one isolated V6 replay' }
 if ($ReplayHandProbe -and !$RecordReplay) { throw 'ReplayHandProbe requires isolated V6 replay' }
 if ($RecordReplay -and ($Seat -ne 0 -or !$ActEnumerate)) {
     throw 'Replay comparison requires V6 on both seats and ActEnumerate.'
@@ -128,6 +130,7 @@ AiDeck = WsTrainP2
 OfflineDeckV6 = true
 TraceEffects = false
 RecordReplay = $($RecordReplay.IsPresent.ToString().ToLower())
+ReplayPhaseProbe = $($ReplayPhaseProbe.IsPresent.ToString().ToLower())
 ReplayHandProbe = $($ReplayHandProbe.IsPresent.ToString().ToLower())
 LogDecisions = false
 ActProbe = $($ActProbe.IsPresent.ToString().ToLower())
