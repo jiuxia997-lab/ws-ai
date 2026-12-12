@@ -22,6 +22,26 @@ def side(seat):
 
 
 class ParityTests(unittest.TestCase):
+    def test_counter_rejects_missing_or_contradictory_call_evidence(self):
+        tape = Tape.__new__(Tape)
+        tape.gs = SimpleNamespace(turn_no=1, phase="Attack")
+        tape.native_keys = {1: 41, 2: 42, 3: 43}
+        tape.by_native = {43: SimpleNamespace(is_event=False)}
+        req = dict(t="counter", uids=[3], attacker=1, defender=2, stock=2, reversed=False)
+        detail = dict(attacker=41, defender=42, stock=2, reversed=False, path="v6_decline")
+        row = dict(type="decision", options=[43], answer=[], detail=detail)
+        self.assertEqual(tape.card_choice(req, row), [])
+        for patch in (dict(path=None), dict(stock=1), dict(attacker=42), dict(defender=41),
+                      dict(reversed=True), dict(path="UseBackup")):
+            with self.subTest(patch=patch), self.assertRaises(Divergence):
+                tape.card_choice(req, dict(row, detail={**detail, **patch}))
+        call = dict(row, answer=[43], detail=dict(detail, path="UseBackup"))
+        self.assertEqual(tape.card_choice(req, call), [0])
+        for bad in (dict(call, options=[]), dict(call, answer=[43, 43]),
+                    dict(call, detail=dict(detail, path="PlayEvent")), dict(call, detail=detail)):
+            with self.assertRaises(Divergence):
+                tape.card_choice(req, bad)
+
     def test_print_preserves_vocab_key_without_rebinding_base(self):
         with TemporaryDirectory() as tmp:
             cards = Path(tmp) / "Cards"

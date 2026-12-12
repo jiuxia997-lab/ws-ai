@@ -19,7 +19,7 @@ from state import GameState, Pos, STAGE_ORDER
 
 ZONES = ("deck", "hand", "stock", "clock", "level", "wr", "memory", "climax")
 POSITIONS = {Pos.STAND: 0, Pos.REST: 1, Pos.REVERSE: 2}
-CARD_DECISIONS = frozenset(("mulligan", "clock", "level", "climax_play", "attack_choice", "choose", "end_discard"))
+CARD_DECISIONS = frozenset(("mulligan", "counter", "clock", "level", "climax_play", "attack_choice", "choose", "end_discard"))
 
 
 class Divergence(Exception):
@@ -246,6 +246,23 @@ class Tape:
                   python_options=req.get("acts"))
 
     def card_choice(self, req, row):
+        if req["t"] == "counter":
+            detail = row.get("detail") or {}
+            picks = row["answer"]
+            if (not isinstance(picks, list) or len(picks) > 1
+                    or len(set(row["options"])) != len(row["options"])
+                    or detail.get("attacker") != self.native_keys[req["attacker"]]
+                    or detail.get("defender") != self.native_keys[req["defender"]]
+                    or detail.get("stock") != req["stock"] or detail.get("reversed") is not req["reversed"]):
+                self.fail("counter_identity_difference", row)
+            path = "v6_decline"
+            if picks:
+                chosen = self.by_native.get(picks[0])
+                if chosen is None or req["reversed"]:
+                    self.fail("invalid_counter_selection", row)
+                path = "PlayEvent" if chosen.is_event else "UseBackup"
+            if detail.get("path") != path:
+                self.fail("counter_invocation_difference", row)
         if req["t"] == "choose":
             if "source_uid" in req:
                 source = self.native_keys.get(req["source_uid"])
@@ -618,6 +635,41 @@ def hand_block(card):
 
 
 class NativeReplayEngine(Engine):
+    def counter_step(self, defender, attacker, facing):
+        # Let the real engine decide whether a prompt exists, even on old tapes.
+        # An absent answer must never be converted into a decline.
+        routine = super().counter_step(defender, attacker, facing)
+        try:
+            req = next(routine, None)
+            if req is None:
+                return
+            if req["t"] != "counter" or facing is None:
+                self.tape.fail("counter_context_unavailable")
+            req = dict(req, attacker=attacker.uid, defender=facing.uid,
+                       reversed=facing.pos == Pos.REVERSE, stock=defender.stock.size)
+            selected = yield req
+            before = self.tape.rows[self.tape.cursor-1]
+            card = self.gs.cards_by_uid[req["uids"][selected[0]]] if selected else None
+            cost = card.cost() if card else 0
+            stock = defender.stock.size
+            nxt = routine.send(selected)
+            while True:
+                nxt = routine.send((yield nxt))
+        except StopIteration:
+            pass
+        finally:
+            routine.close()
+        row = self.tape.take("boundary")
+        if (row.get("name") != "counter_return" or row["seat"] != req["p"]
+                or row["turn"] != self.gs.turn_no or row["phase"] != self.gs.phase):
+            self.tape.fail("counter_return_identity", row)
+        if not card and row["state"] != before["state"]:
+            self.tape.fail("counter_decline_mutation", row)
+        self.tape.compare_state(row)
+        if card is not None and (card.zone is defender.hand or stock - defender.stock.size != cost):
+            self.tape.fail("counter_payment_unverified", row)
+        self.tape.boundaries["counter_used" if card else "counter_declined"] += 1
+
     def hand_actions(self, p):
         if p.hand.size < 2:
             return

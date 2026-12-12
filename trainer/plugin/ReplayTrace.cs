@@ -196,8 +196,8 @@ namespace WsTrain
                 __state = null;
                 if (!Active) return;
                 __state = clockPhase
-                    ? Before(Of(__instance), "clock", Keys(options))
-                    : Before(Of(__instance), "choose", Keys(options),
+                    ? CardChoice(Of(__instance), "clock", options)
+                    : CardChoice(Of(__instance), "choose", options,
                         Obj(new[] { Field("optional", "false"), Field("amount", "1"),
                             Field("cost", Q("HandClock")) }));
             }
@@ -213,7 +213,7 @@ namespace WsTrain
         {
             private static void Prefix(AIVersion6 __instance, List<DeckCard> options, out Choice __state)
             {
-                __state = Active ? Before(Of(__instance), "level", Keys(options)) : null;
+                __state = Active ? CardChoice(Of(__instance), "level", options) : null;
             }
 
             private static void Postfix(AIVersion6 __instance, DeckCard __result, Choice __state)
@@ -267,7 +267,7 @@ namespace WsTrain
         {
             private static void Prefix(AIVersion6 __instance, List<DeckCard> options, bool optional, int amount, DeckCard effectOwner, out Choice __state)
             {
-                __state = Active ? Before(Of(__instance), "choose", Keys(options), Obj(new[] {
+                __state = Active ? CardChoice(Of(__instance), "choose", options, Obj(new[] {
                     Field("optional", optional ? "true" : "false"), Field("amount", amount.ToString()), Field("source", Key(effectOwner))
                 })) : null;
             }
@@ -287,7 +287,7 @@ namespace WsTrain
                 if (!Active || options.Count <= amount) return;
                 var player = Of(__instance);
                 bool handLimit = player.game.phase.ToString() == "End" && player.hand.size - 7 == amount;
-                __state = Before(player, handLimit ? "end_discard" : "choose", Keys(options), Obj(new[] {
+                __state = CardChoice(player, handLimit ? "end_discard" : "choose", options, Obj(new[] {
                     Field("optional", "false"), Field("amount", amount.ToString()), Field("prompt", Q("Discard"))
                 }));
             }
@@ -325,7 +325,7 @@ namespace WsTrain
         {
             private static void Prefix(AIVersion6 __instance, List<DeckCard> __0, int __1, out Choice __state)
             {
-                __state = Active ? Before(Of(__instance), "choose", Keys(__0), Obj(new[] {
+                __state = Active ? CardChoice(Of(__instance), "choose", __0, Obj(new[] {
                     Field("optional", "false"), Field("amount", __1.ToString()), Field("cost", Q("StageSend"))
                 })) : null;
             }
@@ -492,6 +492,7 @@ namespace WsTrain
         [HarmonyPrefix]
         private static void PlayEvent(Player __instance, DeckCard card)
         {
+            CounterCall(__instance, card, "PlayEvent");
             if (Active && __instance.game.phase.ToString() == "Main") Main(__instance, Action("play_event", card));
         }
 
@@ -512,6 +513,123 @@ namespace WsTrain
         private static void EndMain(AIVersion6 __instance, ref IEnumerator __result)
         {
             if (Active && __result != null) __result = FinishMain(__result, Of(__instance));
+        }
+
+        // Isolated replay only. This never asks a policy or changes the V6 answer.
+        private static Choice CardChoice(Player p, string kind, IEnumerable<DeckCard> cards, string detail = null)
+        {
+            var list = cards.ToList();
+            var choice = Before(p, kind, Keys(list), detail);
+            if (choice == null) return null;
+            try
+            {
+                choice.Menu = RemoteAI.ReplayCards(p, list, Keys(list));
+            }
+            catch (Exception ex) { choice.MenuFailure = "card_capture:" + ex.GetType().Name; }
+            return choice;
+        }
+
+        private sealed class CounterWindow
+        {
+            internal Player Owner;
+            internal Choice Request;
+            internal int Calls;
+        }
+
+        [ThreadStatic] private static CounterWindow currentCounter;
+
+        [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.AICounterStep))]
+        [HarmonyPostfix]
+        private static void CounterStep(AIVersion6 __instance, DeckCard attacker, DeckCard defender,
+                                        ref IEnumerator __result)
+        {
+            if (Active && __result != null)
+                __result = ObserveCounter(__result, Of(__instance), attacker, defender);
+        }
+
+        private static IEnumerator ObserveCounter(IEnumerator inner, Player p, DeckCard attacker, DeckCard defender)
+        {
+            CounterWindow window = null;
+            try
+            {
+                var options = p.hand.GetContents().Where(c => c.GetActionList(false, p).Any(a =>
+                    a.actionType == CardActionType.UseBackup || a.actionType == CardActionType.PlayEvent)).ToList();
+                if (options.Count > 0)
+                {
+                    var detail = Obj(new[] { Field("attacker", Key(attacker)), Field("defender", Key(defender)),
+                        Field("reversed", defender.battlePosition == CardPosition.Reverse ? "true" : "false"),
+                        Field("stock", p.stock.size.ToString()) });
+                    window = new CounterWindow { Owner = p, Request = CardChoice(p, "counter", options, detail) };
+                }
+            }
+            catch (Exception ex) { Plugin.Log("REPLAY_COUNTER_FAIL " + ex.GetType().Name); }
+
+            // Scope capture to the synchronous iterator step, never across a nested coroutine.
+            bool yielded = false;
+            try
+            {
+                while (true)
+                {
+                    var previous = currentCounter;
+                    bool more;
+                    try { currentCounter = window; more = inner.MoveNext(); }
+                    finally { currentCounter = previous; }
+                    if (!more) break;
+                    yielded = true;
+                    yield return inner.Current;
+                }
+            }
+            finally { (inner as IDisposable)?.Dispose(); }
+            if (window?.Request == null || !Active) yield break;
+            if (window.Calls == 0 && !yielded && window.Request.State == Snapshot(p))
+            {
+                window.Request.Detail = window.Request.Detail.TrimEnd('}') + ",\"path\":\"v6_decline\"}";
+                Answer(p, window.Request, "[]");
+            }
+            else if (window.Calls != 1)
+            {
+                Mark(p, "invalid_counter_window");
+                yield break;
+            }
+            Mark(p, "counter_return");
+        }
+
+        [HarmonyPatch(typeof(Player), nameof(Player.UseBackup))]
+        [HarmonyPrefix]
+        private static void BackupCall(Player __instance, DeckCard card) => CounterCall(__instance, card, "UseBackup");
+
+        private static void CounterCall(Player __instance, DeckCard card, string path)
+        {
+            var window = currentCounter;
+            if (window?.Request == null || window.Owner != __instance || ++window.Calls != 1) return;
+            window.Request.Detail = window.Request.Detail.TrimEnd('}') + ",\"path\":" + Q(path) + "}";
+            Answer(__instance, window.Request, Keys(new[] { card }));
+        }
+
+        // Observe a genuine V6 invocation if it occurs. The directed probe records its own pair.
+        [HarmonyPatch(typeof(Player), nameof(Player.UseHandAction))]
+        [HarmonyPostfix]
+        private static void NaturalHand(Player __instance, DeckCard __0, CardEffect __1, ref IEnumerator __result)
+        {
+            if (!Active || Plugin.ReplayHandProbe.Value || __result == null) return;
+            var p = __instance;
+            try
+            {
+                var hand = __0.GetActionList(false, p).Where(a => a.actionType == CardActionType.HandAction).ToList();
+                if (hand.Count != 1 || hand[0].actEffect != __1) { Mark(p, "ambiguous_hand"); return; }
+                var choice = Before(p, "main_action", Arr(MainOptions(p)),
+                    Obj(new[] { Field("directed", "false"), Field("ordinal", "1") }));
+                Answer(p, choice, Action("hand_action", __0));
+                __result = HandReturn(__result, p);
+            }
+            catch (Exception ex) { Plugin.Log("REPLAY_HAND_FAIL " + ex.GetType().Name); }
+        }
+
+        private static IEnumerator HandReturn(IEnumerator inner, Player p)
+        {
+            try { while (inner.MoveNext()) yield return inner.Current; }
+            finally { (inner as IDisposable)?.Dispose(); }
+            if (Active) Mark(p, "hand_action_return");
         }
 
         private static bool attemptedHand;
@@ -611,7 +729,7 @@ namespace WsTrain
         internal static void Attack(Player player, DeckCard card, string mode)
         {
             if (!Active || player.game.gameEnded) return;
-            Answer(player, Before(player, "attack_choice", Keys(Attackers(player))), Keys(new[] { card }));
+            Answer(player, CardChoice(player, "attack_choice", Attackers(player)), Keys(new[] { card }));
             var modes = AttackModes(player, card);
             if (modes.Count > 1) Answer(player, Before(player, "attack_mode", Arr(modes.Select(Q))), Q(mode));
         }
@@ -629,7 +747,7 @@ namespace WsTrain
             if (!p.game.firstTurn && !p.game.gameEnded)
             {
                 var attackers = Attackers(p).ToList();
-                if (attackers.Count != 0) Answer(p, Before(p, "attack_choice", Keys(attackers)), "[]");
+                if (attackers.Count != 0) Answer(p, CardChoice(p, "attack_choice", attackers), "[]");
             }
         }
     }

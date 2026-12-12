@@ -223,6 +223,20 @@ namespace WsTrain
         }
 
         // Private replay only. Build V6's rule menu without a bridge request or a policy receipt.
+        internal static string ReplayCards(Player p, List<DeckCard> cards, string uids)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append("{\"uids\":").Append(uids).Append(",\"cards\":[");
+            for (int i = 0; i < cards.Count; i++)
+            {
+                if (i != 0) sb.Append(',');
+                CardJson(sb, cards[i], i);
+            }
+            sb.Append("],");
+            ArenaJson(sb, p, cards, null);
+            return sb.Append('}').ToString();
+        }
+
         internal static string ReplayMenu(Player p, List<NativeAction> actions, int seq)
         {
             var decision = new NativeDecision { Episode = Plugin.GameCount + 1, Id = seq };
