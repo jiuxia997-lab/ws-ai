@@ -10,7 +10,7 @@ import act_map
 import python_acts
 from effects import Ctx
 import native_arena
-from native_replay import Tape, canonical_action, preplay_swap, replay_blocks, REPLAY_BLOCKS
+from native_replay import Tape, run_evidence, canonical_action, preplay_swap, replay_blocks, REPLAY_BLOCKS
 from state import STAGE_ORDER
 
 
@@ -541,29 +541,33 @@ def main():
     if not root.is_dir() or args.output.exists():
         parser.error("missing card library or output already exists")
     db = CardDB(root)
-    seen, games = set(), []
+    seen, games, quarantined = set(), [], []
     for path in args.tape:
         raw = path.read_bytes()
         grouped = read_tape(path, raw)
         if not grouped:
             parser.error("empty replay tape")
+        evidence = run_evidence(path, grouped)
+        if evidence["errors"]:
+            quarantined.append(dict(tape_sha256=sha256(raw).hexdigest(), **evidence))
+            continue
         for number, rows in grouped.items():
             digest = game_id(rows)
             if digest in seen:
                 parser.error("duplicate replay game")
             seen.add(digest)
             result = compare_game(db, number, rows, tape_type=CardParityTape if args.card_parity else ParityTape)
-            result.update(tape_sha256=sha256(raw).hexdigest(), game_sha256=digest,
+            result.update(evidence=evidence, tape_sha256=sha256(raw).hexdigest(), game_sha256=digest,
                           category=classify(result["first_difference"]),
                           terminal=rows[-1]["type"] == "winner",
                           main_total=sum(r.get("decision") == "main_action" for r in rows))
             games.append(result)
     report = dict(engine=arena.engine_fingerprint(), effect_version=arena.EFFECT_SIGNATURE_VERSION,
-                  action_encoding=arena.ACTION_ENCODING_VERSION, games=games)
+                  action_encoding=arena.ACTION_ENCODING_VERSION, games=games, quarantined=quarantined)
     with args.output.open("x", encoding="utf-8") as out:
         json.dump(report, out, ensure_ascii=False, indent=2)
     print(dict(Counter(game["category"] for game in games)))
-    return int(not games or any(g["first_difference"] or not g["frames"]
+    return int(bool(quarantined) or not games or any(g["first_difference"] or not g["frames"]
                                 or any(f["inferred"] or not f.get("execution") for f in g["frames"])
                                 or (args.card_parity and (not g.get("card_frames") or any(
                                     f["inferred"] or not f.get("execution") for f in g["card_frames"])))

@@ -22,6 +22,31 @@ def side(seat):
 
 
 class ParityTests(unittest.TestCase):
+    def test_process_quarantine_is_fail_closed(self):
+        from native_replay import run_evidence
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "native_replay.jsonl"
+            rows = {1: [dict(type="winner", winner=1)]}
+            def errors():
+                return run_evidence(path, rows)["errors"]
+            self.assertTrue(errors())
+            (path.parent / "summary.json").write_text(
+                '{"status":"requested_terminals","terminal_count":1,"games_requested":1}')
+            terminal = "NATIVE_RESULT game=1 winner=p1\n"
+            for name in ("ws_train.log", "LogOutput.log", "unity-player.log"):
+                (path.parent / name).write_text(terminal)
+            self.assertFalse(errors())
+            unity = path.parent / "unity-player.log"
+            for bad in ("NullReferenceException: fault\n at AIVersion6+<AICounterStep>",
+                        "REPLAY_COUNTER_FAIL", "InvalidOperationException: x",
+                        "REPLAY_INVALID", "COUNTER_NULL"):
+                unity.write_text(terminal + bad)
+                self.assertTrue(errors(), bad)
+            unity.write_text(terminal.replace("p1", "p2"))
+            self.assertTrue(errors())
+            unity.write_text("")
+            self.assertTrue(errors())
+
     def test_end_discard_count_and_duplicates(self):
         tape = Tape.__new__(Tape)
         tape.gs = SimpleNamespace(turn_no=2, phase="End")

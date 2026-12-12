@@ -782,6 +782,53 @@ def read_tape(path, raw=None):
     return grouped
 
 
+def run_evidence(path, grouped):
+    """Reject the whole process if a fault cannot be attributed to one game."""
+    import re
+    errors = set()
+    hashes = {}
+    logs = {}
+    for name in ("summary.json", "unity-player.log", "ws_train.log", "LogOutput.log"):
+        try:
+            data = (path.parent / name).read_bytes()
+            if not data.strip():
+                raise ValueError
+            hashes[name] = sha256(data).hexdigest()
+            logs[name] = data.decode("utf-8-sig", errors="replace")
+        except (OSError, ValueError):
+            errors.add("missing:" + name)
+    if not errors:
+        try:
+            summary = json.loads(logs.pop("summary.json"))
+            if not (summary["status"] == "requested_terminals" and
+                    summary["terminal_count"] == summary["games_requested"] == len(grouped)):
+                errors.add("incomplete_run")
+        except (ValueError, KeyError, TypeError):
+            errors.add("invalid_summary")
+        for name, log in logs.items():
+            if name != "LogOutput.log":
+                results = [(int(i), int(w)) for i,w in re.findall(
+                    r"\bNATIVE_RESULT game=(\d+) winner=p([12])\b", log)]
+                expected = [(i, rows[-1].get("winner")) for i, rows in grouped.items()]
+                if not expected or results != expected or any(rows[-1]["type"] != "winner" for rows in grouped.values()):
+                    errors.add("terminal_mismatch:" + name)
+            lines = log.splitlines()
+            for i, line in enumerate(lines):
+                if re.search(r"\b\w*Exception\b", line):
+                    # Only the known two-frame console initialization before game start.
+                    if (name == "unity-player.log" and line.startswith("NullReferenceException:")
+                            and i+3 < len(lines) and not lines[i+3].strip()
+                            and lines[i+1].strip().startswith("at DebugConsole.Close ()")
+                            and lines[i+2].strip().startswith("at DebugConsole.Start ()")
+                            and "GAME_START" not in "\n".join(lines[:i])):
+                        continue
+                    errors.add("counter_exception" if "AICounterStep" in " ".join(lines[i:i+4])
+                               else "exception:" + name)
+                if re.search(r"REPLAY_\w*FAIL|Parameters of SearchLocationForTargets|COUNTER_NULL|REPLAY_INVALID", line):
+                    errors.add("probe_or_rule_error")
+    return dict(errors=sorted(errors), logs=hashes)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game-root", type=Path, required=True)
@@ -798,6 +845,7 @@ def main():
         parser.error(f"card data not found: {root}")
     db = CardDB(root)
     runs = []
+    quarantined = []
     seen_hashes = set()
     for path in args.tape:
         raw = path.read_bytes()
@@ -805,8 +853,13 @@ def main():
         if digest in seen_hashes:
             parser.error("duplicate tape contents would double-count games")
         seen_hashes.add(digest)
-        runs.append({"tape": str(path), "tape_sha256": digest,
-                     "games": [compare_game(db, game, rows) for game, rows in read_tape(path, raw).items()]})
+        grouped = read_tape(path, raw)
+        evidence = run_evidence(path, grouped)
+        if evidence["errors"]:
+            quarantined.append(dict(tape_sha256=digest, **evidence))
+            continue
+        runs.append({"tape": str(path), "tape_sha256": digest, "evidence": evidence,
+                     "games": [compare_game(db, game, rows) for game, rows in grouped.items()]})
     games = [game for run in runs for game in run["games"]]
     matched = sum(sum(game["matched_decisions"].values()) for game in games)
     inferred_keys = ("inferred_unlogged_discards", "inferred_declined_encore", "inferred_unlogged_stock_cost",
@@ -818,7 +871,7 @@ def main():
     report = {"engine_signature": engine_fingerprint(), "completed": complete,
               "completed_with_inferences": reconciled, "replays": len(games),
               "matched_prefix_decisions": matched, "native_decisions": sum(g["native_decisions"] for g in games),
-              "runs": runs}
+              "runs": runs, "quarantined": quarantined}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"{complete}/{len(games)} full replays matched; {matched}/{report['native_decisions']} decisions matched before first divergence")
@@ -827,7 +880,7 @@ def main():
             diff = game["first_difference"]
             if diff is not None:
                 print(f"{run['tape']} game={game['game']} {diff['kind']} {diff['native_location']} {diff.get('field', '')}")
-    return int(not games or complete != len(games))
+    return int(bool(quarantined) or not games or complete != len(games))
 
 
 if __name__ == "__main__":
