@@ -312,6 +312,9 @@ class GameState:
                                     and not card.on_stage else None)
         if card.on_stage and src is self.players[card.owner].hand:
             card.played_from_hand_turn = self.turn_no
+        # V6 hand candidates return to Stand even after leaving a rested/reversed slot.
+        if dst is self.players[card.owner].hand:
+            card.pos = Pos.STAND
         if not card.on_stage:
             card.counter_power = 0
             card.static_bonus.clear()

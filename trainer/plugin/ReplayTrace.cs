@@ -230,6 +230,28 @@ namespace WsTrain
             }
         }
 
+        // AIChoiceContext.Scry bypasses Player.AskYesNoQuestion in CH-0.7.
+        [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ScryQuestion))]
+        private static class Scry
+        {
+            private static void Prefix(AIVersion6 __instance, DeckCard card, out Choice __state)
+            {
+                __state = null;
+                if (!Active) return;
+                try
+                {
+                    __state = Before(Of(__instance), "yesno", "[false,true]",
+                        Obj(new[] { Field("scry", Key(card)) }));
+                }
+                catch (Exception ex) { Plugin.Log("REPLAY_SCRY_FAIL " + ex.GetType().Name); }
+            }
+
+            private static void Postfix(AIVersion6 __instance, bool __result, Choice __state)
+            {
+                if (__state != null) Answer(Of(__instance), __state, __result ? "true" : "false");
+            }
+        }
+
         [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ShouldUseEncore))]
         private static class Encore
         {

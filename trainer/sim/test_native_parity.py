@@ -1,0 +1,118 @@
+"""Synthetic counterexamples, never counted as natural frames."""
+from copy import deepcopy
+from types import SimpleNamespace
+import unittest
+
+import torch
+
+from native_parity import align, compare_encoded, execution, game_id, native_inputs, visible
+from native_replay import ReplayEffects, Tape, Divergence
+from effects import Ctx
+from state import STAGE_ORDER
+
+
+def side(seat):
+    snapshot = dict(seat=seat, lv=0, hand=[11, 12], deck=[13], stock=[14],
+                    wr=[], clock=[], memory=[], climax=[])
+    snapshot["stage"] = {s: dict(cards=[], pos=None) for s in STAGE_ORDER}
+    return snapshot
+
+
+class ParityTests(unittest.TestCase):
+    def test_hidden_and_same_name_instances(self):
+        p = side(2)
+        ids = {11: "same", 12: "same"}
+        before = visible(p, ids)
+        p.update(hand=[90, 91], deck=[92], stock=[93])
+        self.assertEqual(before, visible(p, {}))
+        a, b = ("play_char", 11, "mid"), ("play_char", 12, "mid")
+        self.assertEqual(align([a, b], [b, a]), [1, 0])
+        self.assertIsNone(align([a], [b]))
+        with self.assertRaises(ValueError):
+            align([a, a], [a, b])
+
+    def test_wire_alias_and_wrong_seat(self):
+        actions = [dict(kind="play_char", instance=i, source="hand") for i in (1, 2)]
+        wire = dict(p=1, episode=1, decision=5, t="main_action", actions=actions,
+                    cards=[dict(id="X"), dict(id="X")])
+        row = dict(menu=dict(wire=wire, uids=[11, 12]), state=[side(1), side(2)],
+                   seat=1, seq=5, game=1)
+        ids = {11: "X", 12: "X"}
+        native_inputs(row, ids)
+        actions[1]["instance"] = 1
+        with self.assertRaisesRegex(ValueError, "instance_identity"):
+            native_inputs(row, ids)
+        wire["p"] = 2
+        with self.assertRaisesRegex(ValueError, "frame_identity"):
+            native_inputs(row, ids)
+
+    def test_permutation_state_mask_and_encoding_are_distinct(self):
+        s = torch.tensor([1.])
+        c = torch.tensor([[1.], [2.]])
+        def result(t, rows):
+            return compare_encoded((s, c), (t, rows), [1, 0])[0]
+        self.assertIsNone(result(s, c.flip(0)))
+        self.assertEqual(result(s+1, c.flip(0)), "state_encoding")
+        self.assertEqual(result(s, c), "candidate_encoding")
+        self.assertEqual(result(s, c[:1]), "mask")
+
+    def test_selected_move_must_swap_both_stacks(self):
+        p = side(1)
+        p["stage"]["left"] = dict(cards=[3, 4], pos=1)
+        p["stage"]["mid"] = dict(cards=[5], pos=0)
+        before = dict(seat=1, state=[p], answer=dict(kind="move", card=4, slot="left", destination="mid"))
+        after = deepcopy(before)
+        stage = after["state"][0]["stage"]
+        stage["mid"], stage["left"] = stage["left"], stage["mid"]
+        self.assertTrue(execution(before, after))
+        stage["left"]["cards"].clear()
+        self.assertFalse(execution(before, after))
+
+    def test_no_duplicate_by_session(self):
+        row = dict(game=1, seq=1, menu={"session": "A"}, state=[side(1)])
+        self.assertEqual(game_id([row]), game_id([dict(row, game=3, seq=9, menu=None)]))
+
+    def test_optional_empty_search_needs_same_source(self):
+        from collections import Counter
+        row = dict(type="decision", decision="choose", seat=1, turn=1, phase="Main",
+                   options=[], answer=[], detail=dict(optional=True, amount=1, source=44))
+        tape = SimpleNamespace(cursor=0, rows=[row], native_keys={1: 43}, boundaries=Counter(),
+                               compare_state=lambda r: self.assertIs(r, row))
+        eng = SimpleNamespace(tape=tape, gs=SimpleNamespace(turn_no=1, phase="Main"))
+        fx = ReplayEffects(eng)
+        ctx = Ctx(SimpleNamespace(uid=1), SimpleNamespace(idx=0))
+        for source, expected in ((43, 0), (44, 1)):
+            tape.native_keys[1] = source
+            self.assertEqual(list(fx._choose(ctx, [], 0, 1, "SearchWaitingRoom")), [])
+            self.assertEqual(tape.cursor, expected)
+
+    def test_scry_needs_top_instance_and_matching_prompt(self):
+        top = SimpleNamespace(uid=1)
+        p = SimpleNamespace(deck=SimpleNamespace(top=top))
+        req = dict(t="yesno", p=1, meta="是否将此卡放到卡组底?")
+        row = dict(type="decision", decision="yesno", seat=1, phase="Main", turn=1,
+                   options=[False, True], answer=True, detail={"scry": 42})
+        tape = Tape.__new__(Tape)
+        tape.gs = SimpleNamespace(players=[p], turn_no=1, phase="Main")
+        tape.native_keys = {1: 42}
+        tape.rows = [row]
+        tape.compare_state = lambda r: None
+        tape.pending_main_play = None
+        tape.matched = {"yesno": 0}
+        tape.cursor = 0
+        self.assertTrue(tape.answer(req))
+        for detail in ({"scry": 43}, {}):
+            row["detail"] = detail
+            tape.cursor = 0
+            with self.assertRaises(Divergence):
+                tape.answer(req)
+
+    def test_legacy_act_cannot_overwrite_another_ability(self):
+        tape = Tape.__new__(Tape)
+        p = SimpleNamespace(stage={"mid": SimpleNamespace(top=SimpleNamespace(uid=1))})
+        tape.gs = SimpleNamespace(players=[p], turn_no=1, phase="Main")
+        tape.native_keys = {1: 42}
+        acts = [dict(kind="use_act", slot="mid", ability=i) for i in (0, 1)]
+        with self.assertRaises(Divergence) as exc:
+            tape.main_action(dict(p=1, acts=acts), dict(type="decision"))
+        self.assertEqual(exc.exception.detail["kind"], "ambiguous_legacy_action")

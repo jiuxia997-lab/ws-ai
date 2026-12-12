@@ -601,7 +601,8 @@ class EffectRuntime:
                     yield from self._search_impl(cmd, rest, ctx)
             elif cmd == "PutTheRestIntoTheWaitingRoom":
                 owners = {ctx.owner.idx}
-                for card in ctx.revealed:
+                # CH-0.7 drains the scry/flipped stack from its top (last revealed first).
+                for card in reversed(ctx.revealed):
                     owners.add(card.owner)
                     if card in self.gs.effect_zone.cards:
                         self.gs.move(card, self.gs.players[card.owner].wr)

@@ -12,7 +12,7 @@ import json
 def _block_signature(block):
     return (
         block.label, block.arg, tuple(line.strip() for line in block.body), block.granted,
-        block.uses_per_turn, block.alarm, block.activation_requirement,
+        block.uses_per_turn, block.alarm, block.activation_requirement, block.rules_text,
         tuple((index, tuple(_block_signature(child) for child in children))
               for index, children in sorted(block.grants.items())),
     )
@@ -37,22 +37,22 @@ def fingerprint(card, block):
 # Calibrated against the supported ACT definitions in CH-0.7.
 FINGERPRINTS = {
     "BRD/W139-001": {
-        0: "2b72ab0a34792efd4d1c2a7cad4e66c200a96de69ed59f44a83aa3cb9de0bb70",
-        1: "9a535f3fd886e1e542941c37fc85445077470592470548df77703bf4880a3bd2",
+        0: "6bad7185288920e4a9e53c72e592264c3b17dd734cdaee0efe9d09b2230bdfb7",
+        1: "0b451328fb806ef947db8d8d166983bf0d4ed54dbb9f7fc1f4949ce6152a3b2e",
     },
-    "OSK/S133-P01": {0: "2b72ab0a34792efd4d1c2a7cad4e66c200a96de69ed59f44a83aa3cb9de0bb70"},
-    "RZ/S55-E065": {2: "a22bc74bfdaf06c098ffabb5e6dda7de6622afcc1115344159489d1c0599227c"},
-    "RZ/SE35-E07": {1: "2b473a66f5bb84b923744f741869752a11e01c62b0e33a1847789455d299754b"},
-    "RZ/SE35-E08": {1: "5ea175461929a689b784c93cfb7afa145de5b6217318d54a6522bf78a0006a12"},
-    "SFN/S108-017": {2: "06825ac17bcff9524fcc6496a5f78e05e34a8b2428c60078c17d78d3dbe95d78"},
-    "SFN/S136-001": {2: "e2e0c8fd148b127f0c7a98813911cb18de24354eeb7c50663bdafeaa9cd81132"},
-    "SFN/S136-005": {2: "b5b3528215a20424e63b18e7295494136b03cf5778498840ed2aeafa7f718e45"},
-    "STS/W140-001": {2: "a7eee03672b5af59f76bf1085b5cf85048f97b30c66be1da35e8828f5676892e"},
-    "STS/W140-008": {2: "50aef30e0df1e4000b50952082c7478a60bce44691fb404f369f147d360e3559"},
-    "STS/W140-013": {1: "fa872f41a77fd15124e3c0d0b74ccd16ab1bf1a7e7a1776f69629aba4bf203f5"},
-    "STS/W140-019": {1: "c4f115b7f20c98a3ff011569a7a8e350c37ba2a0ee9088ef6c3ee26decd58fcd"},
-    "STS/W140-024": {0: "1210e64a982f151bb12257801d8fbc4d05a5d458485b7bf23666390cf7ef6b3c"},
-    "STS/W140-077": {0: "f8b405c1fcef57fd6cfff02a889239a094ae655f446c5e510579677cdb70729f"},
+    "OSK/S133-P01": {0: "6bad7185288920e4a9e53c72e592264c3b17dd734cdaee0efe9d09b2230bdfb7"},
+    "RZ/S55-E065": {2: "236beae4f275732f298192a51cee91f6b04479e2a6f2ccb0d7f7245288ae5f5c"},
+    "RZ/SE35-E07": {1: "f1141e252c18271876838e76f10416ec69050ce20e0a9c174507db8cdadb3088"},
+    "RZ/SE35-E08": {1: "9efc10bbd9f3913daa01eeba1907fc71a0bca389b70f7f74093e3762a5e4bfe0"},
+    "SFN/S108-017": {2: "02d2a5e225455a3cdc283e8f98f250604150e732bd2acc8b5d699c9f944f7321"},
+    "SFN/S136-001": {2: "477a773ac11dd8336636e9dfdba5d8f17c7143f0b414f542a6f74e52128f39d2"},
+    "SFN/S136-005": {2: "94bec51789e0098eec3786ea599a9d4d97ccb80beab12a8f7dd895de5c0f1cef"},
+    "STS/W140-001": {2: "4f40e07dbd85dd502c810134512ba291dab81a2f86c2dca4632844d3cb4b64f8"},
+    "STS/W140-008": {2: "d3e7b02cd9b7a83ccfe91982a0a8a0fb91e307b0af93f9d5c6b7b78504fbf4d1"},
+    "STS/W140-013": {1: "64231a4b66f25fe894a9f0792b1e593627867fdb447d3b49cededdff41489fa9"},
+    "STS/W140-019": {1: "b487f9502c424684c52f0739f4cee81ecb1f6a0c3b5aed4df45556046fc5f633"},
+    "STS/W140-024": {0: "eb2a9082e76117f16d33aa2e037a8b4b1dba615715ec2bd2abf4bd8a06ece616"},
+    "STS/W140-077": {0: "67531b698324035c5091435ad5ea7edae13ebde60abfba5f022f41797a74ed79"},
 }
 
 

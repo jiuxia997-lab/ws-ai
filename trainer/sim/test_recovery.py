@@ -216,6 +216,37 @@ class RecoveryTests(unittest.TestCase):
         with patch.dict(python_acts.FINGERPRINTS, {card.id: {0: python_acts.fingerprint(card, block)}}):
             self.assertNotEqual(changed, arena.effect_fingerprint(db, decks))
 
+    def test_rule_text_alone_invalidates_binding_and_effect_version(self):
+        card = deepcopy(self.db.get("STS/W140-024"))
+        block = dict(python_acts.bound_blocks(card))[0]
+        db, decks = {card.id: card}, {"test": [card.id]}
+        before = arena.effect_fingerprint(db, decks)
+        self.assertTrue(block.rules_text)
+        block.rules_text = ""
+        self.assertFalse(python_acts.bound_blocks(card))
+        after = arena.effect_fingerprint(db, decks)
+        self.assertNotEqual(before, after)
+        self.assertIsNone(arena.effect_signature_matches(
+            {"effect_signature_version": 2, "effect_signature": after}, after))
+
+    def test_move_preserves_position_but_hand_return_resets_it(self):
+        card = self.put(self.p.stage["right"], "OSK/S107-070")
+        for pos in (Pos.REST, Pos.REVERSE):
+            card.pos = pos
+            self.gs.move(card, self.p.stage["mid"])
+            self.assertEqual(card.pos, pos)
+            self.gs.move(card, self.p.hand)
+            self.assertEqual(card.pos, Pos.STAND)
+            self.gs.move(card, self.p.stage["right"])
+
+    def test_peek_remainder_drains_from_top(self):
+        source = self.put(self.p.stage["mid"], "STS/W140-071")
+        cards = [self.put(self.p.deck, Card(str(i))) for i in range(4)]
+        self.assertEqual(list(self.eng.fx.run(
+            ["Peek Deck 3", "PutTheRestIntoTheWaitingRoom"], source, self.p)), [])
+        self.assertEqual(self.p.wr.cards, cards[1:])
+        self.assertEqual(self.p.deck.cards, cards[:1])
+
     def test_evaluation_fields_and_unresolved_denominator(self):
         with patch("arena.rollout_job", side_effect=[(1, []), (None, [])]):
             result = arena.evaluate(None, [], None, None, 7, 1)

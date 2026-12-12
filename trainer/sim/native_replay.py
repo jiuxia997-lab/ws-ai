@@ -11,6 +11,7 @@ from pathlib import Path
 from arena import engine_fingerprint
 from cards import CardDB
 from rules import Engine
+from effects import EffectRuntime
 from selfplay import conservation
 from state import GameState, Pos, STAGE_ORDER
 
@@ -194,6 +195,8 @@ class Tape:
             elif slot is not None:
                 card = p.stage[slot].top
             key = (kind, self.native_keys[card.uid] if card else None, slot, act.get("destination"))
+            if key in options:
+                self.fail("ambiguous_legacy_action", row, duplicate=key)
             options[key] = act
         self.compare_options(row, map(canonical_action, row["options"]), options.keys())
         action = options.get(canonical_action(row["answer"]))
@@ -366,6 +369,14 @@ class Tape:
             self.compare_options(row, row["options"], [False, True])
             prompt = (row.get("detail") or {}).get("prompt", "")
             python_prompt = req.get("meta", "")
+            detail = row.get("detail") or {}
+            if python_prompt.startswith("是否将此卡放到卡组底?") and "scry" not in detail:
+                self.fail("missing_scry_evidence", row)
+            if "scry" in detail:
+                top = self.gs.players[req["p"] - 1].deck.top
+                if (top is None or self.native_keys[top.uid] != detail["scry"]
+                        or not python_prompt.startswith("是否将此卡放到卡组底?")):
+                    self.fail("scry_identity_difference", row, python_prompt=python_prompt)
             native_book = "抽1张卡" in prompt or "draw a card" in prompt.lower()
             if native_book and python_prompt.startswith("Pay "):
                 self.fail("decision_prompt_difference", row, native_prompt=prompt,
@@ -396,10 +407,34 @@ class Tape:
         self.boundaries["winner"] += 1
 
 
+class ReplayEffects(EffectRuntime):
+    def _choose(self, ctx, options, minimum, maximum, label, *, chooser=None, refresh_options=None):
+        # V6 records optional searches even when the independently filtered pool is empty.
+        # Consume only a corroborated no-op from this exact source at this exact state.
+        tape = self.eng.tape
+        if (label == "SearchWaitingRoom" and not options and (minimum, maximum) == (0, 1)
+                and ctx.source is not None and tape.cursor < len(tape.rows)):
+            row = tape.rows[tape.cursor]
+            detail = row.get("detail") or {}
+            if (row["type"] == "decision" and row["decision"] == "choose"
+                    and row["seat"] == (chooser or ctx.owner).idx + 1
+                    and row["turn"] == self.gs.turn_no and row["phase"] == self.gs.phase
+                    and row["options"] == [] and row["answer"] == []
+                    and detail.get("optional") is True and detail.get("amount") == 1
+                    and detail.get("source") == tape.native_keys[ctx.source.uid]):
+                tape.cursor += 1
+                tape.compare_state(row)
+                tape.boundaries["empty_optional_search"] += 1
+        return (yield from super()._choose(ctx, options, minimum, maximum, label,
+                                          chooser=chooser, refresh_options=refresh_options))
+
+
 class NativeReplayEngine(Engine):
     def __init__(self, tape):
         super().__init__(tape.gs, None, stage_moves=True)
         self.tape = tape
+        self.fx = ReplayEffects(self)
+        tape.engine = self
 
     def play_turn(self, p):
         self.tape.boundary(p)
@@ -416,12 +451,12 @@ class NativeReplayEngine(Engine):
         super().move_to_open_stage(card, destination)
 
 
-def compare_game(db, game, rows):
+def compare_game(db, game, rows, *, tape_type=Tape):
     tape = None
     routine = None
     difference = None
     try:
-        tape = Tape(db, rows)
+        tape = tape_type(db, rows)
         engine = NativeReplayEngine(tape)
         routine = engine.play_game(first_player=tape.first)
         try:
@@ -439,7 +474,8 @@ def compare_game(db, game, rows):
     decisions = sum(row["type"] == "decision" and not forced_choice(row) for row in rows)
     matched = dict(tape.matched) if tape is not None else {}
     return {"game": game, "native_events": len(rows), "native_decisions": decisions, "matched_decisions": matched,
-            "matched_boundaries": dict(tape.boundaries) if tape else {}, "first_difference": difference}
+            "matched_boundaries": dict(tape.boundaries) if tape else {}, "first_difference": difference,
+            **({"frames": tape.frames} if hasattr(tape, "frames") else {})}
 
 
 def read_tape(path, raw=None):

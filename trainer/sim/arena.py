@@ -620,7 +620,7 @@ def deck_fingerprint(db, deck):
     return sha256(repr((deck, legacy_definitions)).encode("utf-8")).hexdigest()
 
 
-EFFECT_SIGNATURE_VERSION = 2
+EFFECT_SIGNATURE_VERSION = 3
 
 
 def effect_fingerprint(db, decks):
@@ -628,7 +628,7 @@ def effect_fingerprint(db, decks):
     def block_data(block):
         return {"label": block.label, "arg": block.arg, "body": block.body,
                 "granted": block.granted, "uses_per_turn": block.uses_per_turn, "alarm": block.alarm,
-                "activation_requirement": block.activation_requirement,
+                "activation_requirement": block.activation_requirement, "rules_text": block.rules_text,
                 "grants": [(index, [block_data(child) for child in children])
                            for index, children in sorted(block.grants.items())]}
 
