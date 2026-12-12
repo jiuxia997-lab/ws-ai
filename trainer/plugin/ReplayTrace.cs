@@ -24,6 +24,7 @@ namespace WsTrain
             public string Options;
             public string Detail;
             public string Menu;
+            public string MenuFailure;
         }
 
         private static readonly string[] SlotNames = { "left", "mid", "right", "leftback", "rightback" };
@@ -95,14 +96,18 @@ namespace WsTrain
             {
                 try
                 {
-                    var actions = RemoteAI.EnumerateMain(p, null);
+                    var actions = RemoteAI.EnumerateMain(p, null, reason => choice.MenuFailure = reason);
                     if (actions != null)
                         choice.Menu = Obj(new[] {
                             Field("wire", RemoteAI.ReplayMenu(p, actions, sequence + 1)),
                             Field("uids", Keys(actions.Select(a => a.Card)))
                         });
                 }
-                catch (Exception ex) { Plugin.Log("REPLAY_MENU_FAIL " + ex.GetType().Name); }
+                catch (Exception ex)
+                {
+                    choice.MenuFailure = "capture_error:" + ex.GetType().Name;
+                    Plugin.Log("REPLAY_MENU_FAIL " + ex.GetType().Name);
+                }
             }
             return choice;
         }
@@ -112,7 +117,8 @@ namespace WsTrain
             if (choice == null) return;
             Write("decision", p, Field("decision", Q(choice.Kind)), Field("state", choice.State),
                 Field("options", choice.Options), Field("answer", answer), Field("detail", choice.Detail ?? "null"),
-                Field("menu", choice.Menu ?? "null"));
+                Field("menu", choice.Menu ?? "null"),
+                Field("menu_failure", choice.MenuFailure == null ? "null" : Q(choice.MenuFailure)));
         }
 
         private static void Mark(Player p, string kind) => Write("boundary", p, Field("name", Q(kind)), Field("state", Snapshot(p)));

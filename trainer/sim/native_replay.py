@@ -350,6 +350,18 @@ class Tape:
             self.fail("different_event", self.rows[self.cursor], expected="decision", python_decision=kind,
                       python_seat=req["p"], python_prompt=req.get("meta"))
         row = self.take("decision")
+        # CardLibrary.choiceEffect: Answer 0 -> Hand, Answer 1 -> Stock.
+        # Engine asks the equivalent binary question after the WR selection.
+        choice_trigger = (kind == "yesno" and row["decision"] == "multi"
+                          and req.get("meta") == "Choice: stock this card instead of taking it to hand?")
+        if choice_trigger:
+            detail = row.get("detail") or {}
+            trigger = self.gs.trigger_zone.top
+            if (trigger is None or self.native_keys[trigger.uid] != detail.get("source")
+                    or detail.get("prompt") != "将这张卡返回手牌还是放置到费用区?"):
+                self.fail("choice_trigger_identity", row)
+            kind = "multi"
+            req = dict(req, choices=["手牌", "费用区"])
         phase = "start" if row["phase"] == "StartingHand" else row["phase"]
         if (row["decision"] != kind or row["seat"] != req["p"] or row["turn"] != self.gs.turn_no
                 or phase != self.gs.phase):
@@ -391,7 +403,7 @@ class Tape:
                 self.fail("missing_python_candidates", row, python_decision=kind)
             if row["options"] != choices:
                 self.fail("candidate_difference", row, native_options=row["options"], python_options=choices)
-            answer = [row["answer"]]
+            answer = (row["answer"] == 1) if choice_trigger else [row["answer"]]
         else:
             self.fail("unsupported_decision", row, python_decision=kind)
         self.matched[kind] += 1

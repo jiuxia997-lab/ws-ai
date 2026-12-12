@@ -28,7 +28,7 @@ CardData syntax (per card):
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 EFFECT_LABELS = {
@@ -449,6 +449,8 @@ class CardDB:
             if cand.exists():
                 self.macros = parse_macros(cand)
                 break
+        self._artwork = cards_root.parent / "AlternateArtwork"
+        self._prints: dict[str, Card] = {}
         self._load(cards_root)
 
     def _load(self, cards_root: Path) -> None:
@@ -495,6 +497,20 @@ class CardDB:
         c = self._by_norm.get(n)
         if c is not None:
             return c
+        # CardLibrary.ReadExtraRarities copies the definition but retains
+        # the artwork suffix on the new ID. Never transfer an ACT binding.
+        if cid in self._prints:
+            return self._prints[cid]
+        match = re.fullmatch(r"([A-Za-z0-9]+)/([A-Za-z0-9]+)-([A-Za-z]*[0-9]+)([a-z])", cid)
+        if match:
+            series, box, number, suffix = match.groups()
+            base = self.cards.get(cid[:-1])
+            if base is not None:
+                stem = f"{series}_{box}_{number}{suffix}".lower()
+                folder = self._artwork / box
+                if any((folder / (stem + ext)).is_file() for ext in (".png", ".jpg")):
+                    self._prints[cid] = replace(base, id=cid)
+                    return self._prints[cid]
         c = self._by_base.get(n.rstrip("SFR"))
         if c is not None:
             return c

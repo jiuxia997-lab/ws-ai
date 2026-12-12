@@ -274,7 +274,8 @@ namespace WsTrain
 
         private List<NativeAction> MainActions() => EnumerateMain(player, NativeActProbe.BeginFrame(player));
 
-        internal static List<NativeAction> EnumerateMain(Player player, NativeActProbe.Frame probe)
+        internal static List<NativeAction> EnumerateMain(Player player, NativeActProbe.Frame probe,
+            Action<string> onUnsupported = null)
         {
             var actions = new List<NativeAction>();
             var slots = Slots(player);
@@ -304,6 +305,7 @@ namespace WsTrain
                         case CardActionType.PlayEvent:
                             if (card.location != player.hand)
                             {
+                                onUnsupported?.Invoke("play_event_not_in_hand:" + action.actionType);
                                 if (probe == null) return null;
                                 unsupported = true;
                                 probe.UnsupportedAction(card, slot, action, "play_event_not_in_hand");
@@ -315,6 +317,7 @@ namespace WsTrain
                         case CardActionType.MoveCard:
                             if (slot < 0)
                             {
+                                onUnsupported?.Invoke("move_card_slot_invalid:" + action.actionType);
                                 if (probe == null) return null;
                                 unsupported = true;
                                 probe.UnsupportedAction(card, slot, action, "move_card_slot_invalid");
@@ -331,6 +334,7 @@ namespace WsTrain
                         case CardActionType.UseAct:
                             if (slot < 0 || slot >= NativeSlots.Length)
                             {
+                                onUnsupported?.Invoke("act_slot_invalid:" + action.actionType);
                                 if (probe == null) return null;
                                 unsupported = true;
                                 probe.UnsupportedAction(card, slot, action, "act_slot_invalid");
@@ -338,6 +342,7 @@ namespace WsTrain
                             }
                             if (!Plugin.ActEnumerate.Value)
                             {
+                                onUnsupported?.Invoke("act_candidate:" + action.actionType);
                                 if (probe == null) return null;
                                 unsupported = true;
                                 probe.UnsupportedAction(card, slot, action, "act_candidate");
@@ -347,6 +352,7 @@ namespace WsTrain
                                 : card.GetActEffects().IndexOf(action.actEffect) + 1;
                             if (ordinal <= 0)
                             {
+                                onUnsupported?.Invoke("act_identity_missing:" + action.actionType);
                                 if (probe == null) return null;
                                 unsupported = true;
                                 probe.UnsupportedAction(card, slot, action, "act_identity_missing");
@@ -358,6 +364,7 @@ namespace WsTrain
                         // ACT numbers in C# and Python block indices are not interchangeable.
                         // HandAction and other unmapped commands also delegate the entire frame.
                         default:
+                            onUnsupported?.Invoke("unsupported_action:" + action.actionType);
                             if (probe == null) return null;
                             unsupported = true;
                             probe.UnsupportedAction(card, slot, action, "unsupported_action");

@@ -1,11 +1,14 @@
 """Synthetic counterexamples, never counted as natural frames."""
 from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from cards import CardDB, Card, Block
 from types import SimpleNamespace
 import unittest
 
 import torch
 
-from native_parity import align, compare_encoded, execution, game_id, native_inputs, visible
+from native_parity import classify, align, compare_encoded, execution, game_id, native_inputs, visible
 from native_replay import ReplayEffects, Tape, Divergence
 from effects import Ctx
 from state import STAGE_ORDER
@@ -19,6 +22,35 @@ def side(seat):
 
 
 class ParityTests(unittest.TestCase):
+    def test_print_preserves_vocab_key_without_rebinding_base(self):
+        with TemporaryDirectory() as tmp:
+            cards = Path(tmp) / "Cards"
+            cards.mkdir()
+            art = cards.parent / "AlternateArtwork" / "S108"
+            art.mkdir(parents=True)
+            (art / "sfn_s108_t13r.png").touch()
+            db = CardDB(cards)
+            base = Card("SFN/S108-T13", blocks=[Block("Auto", "OnThisTriggerCheck", [])])
+            db.cards[base.id] = base
+            variant = db.get(base.id + "r")
+            self.assertEqual(variant.id, "SFN/S108-T13r")
+            self.assertEqual(variant.blocks, base.blocks)
+            self.assertEqual({base.id: 1, variant.id: 2}[variant.id], 2)
+            self.assertIs(db.get(base.id + "s"), base)
+            explicit = Card(variant.id, blocks=[Block("Act", "RestSelf", [])])
+            db.cards[explicit.id] = explicit
+            self.assertIs(db.get(explicit.id), explicit)
+            self.assertEqual(base.id, "SFN/S108-T13")
+
+    def test_menu_failures_stop_and_preserve_cause(self):
+        for reason, category in [(None, "capture_or_unsupported"),
+                                 ("unsupported_action:HandAction", "unsupported_native_menu"),
+                                 ("capture_error:InvalidOperationException", "capture_error")]:
+            with self.assertRaises(ValueError) as error:
+                native_inputs({"menu": None, "menu_failure": reason}, {})
+            self.assertEqual(classify({"kind": "menu_unavailable", "reason": str(error.exception)}),
+                             category)
+
     def test_hidden_and_same_name_instances(self):
         p = side(2)
         ids = {11: "same", 12: "same"}
@@ -106,6 +138,32 @@ class ParityTests(unittest.TestCase):
             tape.cursor = 0
             with self.assertRaises(Divergence):
                 tape.answer(req)
+
+    def test_choice_trigger_requires_order_and_source(self):
+        tape = Tape.__new__(Tape)
+        tape.gs = SimpleNamespace(turn_no=1, phase="Attack",
+                                  trigger_zone=SimpleNamespace(top=SimpleNamespace(uid=1)))
+        tape.native_keys = {1: 42}
+        tape.pending_main_play = None
+        tape.compare_state = lambda row: None
+        tape.matched = {"multi": 0}
+        req = dict(t="yesno", p=1, meta="Choice: stock this card instead of taking it to hand?")
+        row = dict(type="decision", decision="multi", seat=1, phase="Attack", turn=1,
+                   options=["手牌", "费用区"], detail={"prompt": "将这张卡返回手牌还是放置到费用区?", "source": 42})
+        tape.rows = [row]
+        for answer in (0, 1):
+            row["answer"] = answer
+            tape.cursor = 0
+            self.assertIs(tape.answer(req), bool(answer))
+        row["options"].reverse()
+        tape.cursor = 0
+        with self.assertRaises(Divergence):
+            tape.answer(req)
+        row["options"].reverse()
+        row["detail"]["source"] = 43
+        tape.cursor = 0
+        with self.assertRaises(Divergence):
+            tape.answer(req)
 
     def test_legacy_act_cannot_overwrite_another_ability(self):
         tape = Tape.__new__(Tape)

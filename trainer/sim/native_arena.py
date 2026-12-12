@@ -43,7 +43,7 @@ def public_view(player):
     return {key: player[key] for key in PUBLIC_FIELDS}
 
 
-def project(frame):
+def project(frame, *, resolve_act=act_map.resolve):
     """Translate a native wire frame without consulting private oracle fields."""
     protocol = frame["protocol"]
     if protocol == 1:
@@ -113,7 +113,7 @@ def project(frame):
                             or type(origin.get("effectNumber")) is not int):
                 raise ValueError("native ACT grant origin is invalid")
             try:
-                ability_index = act_map.resolve(card["id"] if card is not None else None,
+                ability_index = resolve_act(card["id"] if card is not None else None,
                                                 ability_ref, card_instance=item["instance"])
             except act_map.MappingError as exc:
                 raise ValueError(f"native ACT mapping rejected: {exc}") from exc

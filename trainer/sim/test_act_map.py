@@ -95,6 +95,22 @@ class ActMapTests(unittest.TestCase):
         with self.assertRaises(StopIteration):
             main.send({"kind": "pass"})
 
+    def test_replay_only_signatures_do_not_enable_live_projection(self):
+        from native_parity import REPLAY_ACTS, replay_index
+
+        for cid, (index, _, key) in REPLAY_ACTS.items():
+            with self.subTest(cid=cid):
+                card = self.db.get(cid)
+                ability = dict(ability_from_entry(cid, key), effect_number=1)
+                self.assertEqual(replay_index(card, ability, card_instance=1), index)
+                with self.assertRaises(act_map.MappingError):
+                    act_map.resolve(cid, ability, card_instance=1)
+                with self.assertRaises(act_map.MappingError):
+                    replay_index(card, ability, card_instance=2)
+                ability["semantic"]["lines_sha256"] = "0" * 64
+                with self.assertRaises(act_map.MappingError):
+                    replay_index(card, ability, card_instance=1)
+
     def test_python_execution_is_independent_of_native_mapping_status(self):
         source = self.fixture("STS/W140-001")
         self.put(self.p.stage["right"], "STS/W140-024")

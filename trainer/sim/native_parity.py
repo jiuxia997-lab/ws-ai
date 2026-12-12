@@ -6,9 +6,55 @@ import json
 import torch
 
 import arena
+import act_map
+import python_acts
 import native_arena
 from native_replay import Tape, canonical_action, preplay_swap
 from state import STAGE_ORDER
+
+
+# Frozen CH-0.7 natural capture. These identities are for offline comparison only.
+REPLAY_ACTS = {
+    "SFN/S136-001": (
+        2, "477a773ac11dd8336636e9dfdba5d8f17c7143f0b414f542a6f74e52128f39d2",
+        ("Act", "1 RestSelf",
+         "24c0079445af4913f78fda193fd402f6b023b1f749a40968b7c1067c74322ee5",
+         "3055f51fdb3bf93aaad0a31f3c83a0d419bada54b6a379062bad7f47cb76e96a",
+         "565d240f5343e625ae579a4d45a770f1f02c6368b5ed4d06da4fbe6f47c28866",
+         0, False, None, None),
+    ),
+    "SFN/S108-017": (
+        2, "02d2a5e225455a3cdc283e8f98f250604150e732bd2acc8b5d699c9f944f7321",
+        ("Act", "1 SendSelf Memory",
+         "55210de23cf04b1662281997b04470d5761c0b91148dc1ecae2895117272d129",
+         "1e5801fc0fd2614592917343047cccf2598162fe1fc7bd36c2c695feafd840d5",
+         "edc9879912e0b17d52f694630e065f0a5aa53d5535598d4959119c0ee5462e82",
+         0, False, None, None),
+    ),
+    "SFN/S136-005": (
+        2, "94bec51789e0098eec3786ea599a9d4d97ccb80beab12a8f7dd895de5c0f1cef",
+        ("Act", "Send 1 WaitingRoom Other &&& SendSelf WaitingRoom",
+         "593ecd738f0da53c6da0054a9e2f06900dd9bcc8e030b3b02d2395f0df5dba5a",
+         "ce32b1b2eef4df5f7102a86441447040d8dd534d932544632f4833421e5398ce",
+         "565d240f5343e625ae579a4d45a770f1f02c6368b5ed4d06da4fbe6f47c28866",
+         0, False, None, None),
+    ),
+}
+
+
+def replay_index(card, ability, *, card_instance):
+    binding = REPLAY_ACTS.get(card.id)
+    if binding is None:
+        return act_map.resolve(card.id, ability, card_instance=card_instance)
+    index, digest, key = binding
+    blocks = python_acts.bound_blocks(card)
+    if (len(blocks) != 1 or blocks[0][0] != index
+            or python_acts.fingerprint(card, blocks[0][1]) != digest
+            or ability.get("ordinal") != 1 or ability.get("effect_number") != 1):
+        raise act_map.MappingError("replay_binding_mismatch")
+    entries = {(card.id, key): {"block_index": index, "status": "mapped"}}
+    return act_map.resolve(card.id, ability, card_instance=card_instance,
+                           entries=entries, require_verified=False)
 
 
 def visible(snapshot, ids):
@@ -56,7 +102,7 @@ def compare_encoded(native, python, order):
 def native_inputs(row, ids):
     data = row.get("menu")
     if not data:
-        raise ValueError("missing_menu")
+        raise ValueError(row.get("menu_failure") or "missing_menu")
     wire = data["wire"]
     uids = data["uids"]
     states = {s["seat"]: s for s in row["state"]}
@@ -138,7 +184,15 @@ class ParityTape(Tape):
         try:
             wire, uids = native_inputs(row, self.ids)
             frame["native"] = len(uids)
-            ns, nc, menu = native_arena.project(wire)
+            def resolve_act(card_id, ability, *, card_instance):
+                card = self.gs.db.get(card_id)
+                if card.id != card_id:
+                    raise act_map.MappingError("print_identity_mismatch")
+                if card_id in REPLAY_ACTS:
+                    frame["offline_act"] = True
+                return replay_index(card, ability, card_instance=card_instance)
+
+            ns, nc, menu = native_arena.project(wire, resolve_act=resolve_act)
             native = [key(a, uid) for a, uid in zip(menu, uids, strict=True)]
             order = align(native, python)
         except (ValueError, TypeError, KeyError, IndexError) as exc:
@@ -192,6 +246,11 @@ def classify(diff):
     k = diff["kind"]
     if k == "menu_unavailable":
         reason = diff["reason"]
+        if reason.startswith("capture_error:"):
+            return "capture_error"
+        if reason.partition(":")[0] in {"unsupported_action", "act_slot_invalid", "act_candidate",
+                                        "act_identity_missing", "move_card_slot_invalid", "play_event_not_in_hand"}:
+            return "unsupported_native_menu"
         if reason == "missing_menu":
             return "capture_or_unsupported"
         return "mapping" if "mapping" in reason or "identity" in reason else "invalid_frame"
@@ -214,7 +273,7 @@ def classify(diff):
 
 def game_id(rows):
     # Ignore run-specific session metadata and event numbering when checking copies.
-    evidence = [{k: v for k, v in row.items() if k not in ("seq", "game", "menu")} for row in rows]
+    evidence = [{k: v for k, v in row.items() if k not in ("seq", "game", "menu", "menu_failure")} for row in rows]
     return sha256(json.dumps(evidence, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 

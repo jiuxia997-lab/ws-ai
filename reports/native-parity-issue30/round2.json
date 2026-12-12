@@ -1,0 +1,499 @@
+{
+  "engine": "8e2c1756f4d15302c45ea7287a07c87cce27eb33c427275db947b266bec8246e",
+  "runs": [
+    {
+      "run": 0,
+      "decks": [
+        "airen",
+        "bd2"
+      ],
+      "terminal": true,
+      "sha256": "8678cd74a2b3f4461d8d8146b01150e0f95706e239e30f8913411cfe678b73b0",
+      "content": "97ceb9787c76f885057770f8bb46174c31b81f5f625d36ff0f6a3625a47de95d",
+      "plugin": "B8BA0580AA406C10F15B131594A6C2C218F109667D73AD018E181020B656E2C2",
+      "before": [
+        11,
+        "card_id_difference",
+        "candidate.id"
+      ],
+      "after": [
+        48,
+        "different_event",
+        null
+      ],
+      "main": 46,
+      "missing": 0,
+      "aligned": 10,
+      "candidates": 297,
+      "offline_act": 0,
+      "execution": 10,
+      "swap": [],
+      "legacy": [
+        48,
+        "different_event",
+        null
+      ],
+      "prefix": 41,
+      "decisions": 175,
+      "inferences": {
+        "inferred_declined_encore": 1
+      }
+    },
+    {
+      "run": 1,
+      "decks": [
+        "bd2",
+        "xingta"
+      ],
+      "terminal": true,
+      "sha256": "8c184633c7cc54107ce98c20250ea676c5d3292d87d5b38d8b7513c160b443d5",
+      "content": "b1c39a9bb64d9fd01338fbd1e92fedfaecca2006806000bfdc0c315dc0d9e7d2",
+      "plugin": "B8BA0580AA406C10F15B131594A6C2C218F109667D73AD018E181020B656E2C2",
+      "before": [
+        18,
+        "decision_difference",
+        null
+      ],
+      "after": [
+        18,
+        "decision_difference",
+        null
+      ],
+      "main": 46,
+      "missing": 0,
+      "aligned": 6,
+      "candidates": 109,
+      "offline_act": 0,
+      "execution": 6,
+      "swap": [],
+      "legacy": [
+        18,
+        "decision_difference",
+        null
+      ],
+      "prefix": 14,
+      "decisions": 201,
+      "inferences": {}
+    },
+    {
+      "run": 2,
+      "decks": [
+        "xingta",
+        "tuizi"
+      ],
+      "terminal": true,
+      "sha256": "a88da44ea829a8f6d8b41100b99f308eeeee8c01d9f0bbd71e5d6a71ccb9f33d",
+      "content": "f6b868dd24521f2db4258519f8214834a4b8e2d696efed454ed8d1871f1e5bf7",
+      "plugin": "B8BA0580AA406C10F15B131594A6C2C218F109667D73AD018E181020B656E2C2",
+      "before": [
+        29,
+        "choice_cardinality_difference",
+        null
+      ],
+      "after": [
+        29,
+        "choice_cardinality_difference",
+        null
+      ],
+      "main": 48,
+      "missing": 0,
+      "aligned": 8,
+      "candidates": 132,
+      "offline_act": 0,
+      "execution": 8,
+      "swap": [],
+      "legacy": [
+        29,
+        "choice_cardinality_difference",
+        null
+      ],
+      "prefix": 24,
+      "decisions": 202,
+      "inferences": {}
+    },
+    {
+      "run": 3,
+      "decks": [
+        "tuizi",
+        "airen"
+      ],
+      "terminal": true,
+      "sha256": "a6d9aa5e08393a28a851944725e8cf213593855fc94d7d864b624c510e0488e0",
+      "content": "6595da816a072476bd6af6ed37ef22ba5cc97e843ce72cac42040e14b31a69d6",
+      "plugin": "B8BA0580AA406C10F15B131594A6C2C218F109667D73AD018E181020B656E2C2",
+      "before": [
+        14,
+        "card_id_difference",
+        "candidate.id"
+      ],
+      "after": [
+        26,
+        "candidate_difference",
+        null
+      ],
+      "main": 44,
+      "missing": 0,
+      "aligned": 7,
+      "candidates": 197,
+      "offline_act": 2,
+      "execution": 7,
+      "swap": [],
+      "legacy": [
+        26,
+        "candidate_difference",
+        null
+      ],
+      "prefix": 21,
+      "decisions": 156,
+      "inferences": {}
+    },
+    {
+      "run": 4,
+      "decks": [
+        "airen",
+        "xingta"
+      ],
+      "terminal": true,
+      "sha256": "4ddaaf433faf7f72db5d1b5f1e3d7f66cb8b1d333a66639d4a028db6d5618ec2",
+      "content": "f537210f77a04212ed820365776582f9605aa792bab4bab6e5079c194535d338",
+      "plugin": "B8BA0580AA406C10F15B131594A6C2C218F109667D73AD018E181020B656E2C2",
+      "before": [
+        6,
+        "card_id_difference",
+        "candidate.id"
+      ],
+      "after": [
+        32,
+        "decision_difference",
+        null
+      ],
+      "main": 54,
+      "missing": 0,
+      "aligned": 9,
+      "candidates": 181,
+      "offline_act": 0,
+      "execution": 9,
+      "swap": [],
+      "legacy": [
+        32,
+        "decision_difference",
+        null
+      ],
+      "prefix": 27,
+      "decisions": 220,
+      "inferences": {}
+    },
+    {
+      "run": 5,
+      "decks": [
+        "bd2",
+        "tuizi"
+      ],
+      "terminal": true,
+      "sha256": "ed3e644bcf417f0606cc355ee0561ea209d854d07aa7b6ec9d44d890273d88bc",
+      "content": "0c7ca5d5eae58afe12c773da4d38fd3d05ce4d98a1ceb6f22aec7bcb0748d4a3",
+      "plugin": "B8BA0580AA406C10F15B131594A6C2C218F109667D73AD018E181020B656E2C2",
+      "before": [
+        18,
+        "decision_difference",
+        null
+      ],
+      "after": [
+        18,
+        "decision_difference",
+        null
+      ],
+      "main": 38,
+      "missing": 0,
+      "aligned": 6,
+      "candidates": 89,
+      "offline_act": 0,
+      "execution": 6,
+      "swap": [],
+      "legacy": [
+        18,
+        "decision_difference",
+        null
+      ],
+      "prefix": 14,
+      "decisions": 150,
+      "inferences": {}
+    },
+    {
+      "run": 6,
+      "decks": [
+        "xingta",
+        "airen"
+      ],
+      "terminal": true,
+      "sha256": "562f40cf2a17bef35565e8352bc615508aca49f42579b655ae0d762bf5127160",
+      "content": "81b216751e5f59192a81ee852fc02079b38b7772bfc689f6ece2c67b65e8d81a",
+      "plugin": "B8BA0580AA406C10F15B131594A6C2C218F109667D73AD018E181020B656E2C2",
+      "before": [
+        13,
+        "card_id_difference",
+        "candidate.id"
+      ],
+      "after": [
+        44,
+        "decision_difference",
+        null
+      ],
+      "main": 47,
+      "missing": 0,
+      "aligned": 9,
+      "candidates": 172,
+      "offline_act": 1,
+      "execution": 9,
+      "swap": [],
+      "legacy": [
+        44,
+        "decision_difference",
+        null
+      ],
+      "prefix": 39,
+      "decisions": 186,
+      "inferences": {}
+    },
+    {
+      "run": 7,
+      "decks": [
+        "tuizi",
+        "bd2"
+      ],
+      "terminal": true,
+      "sha256": "31dd85124ceec992b3bdc544b429b42ce084e25cab98aca16ab0960dbd5f414f",
+      "content": "dea87d6dab6401a7c11eb2d6942caa8b42310b7a14799d7762e5e3e8c2e42a90",
+      "plugin": "B8BA0580AA406C10F15B131594A6C2C218F109667D73AD018E181020B656E2C2",
+      "before": [
+        45,
+        "different_event",
+        null
+      ],
+      "after": [
+        45,
+        "different_event",
+        null
+      ],
+      "main": 36,
+      "missing": 0,
+      "aligned": 10,
+      "candidates": 168,
+      "offline_act": 0,
+      "execution": 10,
+      "swap": [
+        {
+          "seq": 25,
+          "seat": 1,
+          "inferred": false,
+          "python": 20,
+          "selected": "move",
+          "native": 20,
+          "order": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19
+          ],
+          "moves": 4,
+          "kinds": {
+            "play_char": 15,
+            "move": 4,
+            "pass": 1
+          },
+          "native_index": 17,
+          "python_index": 17,
+          "encoding_sha256": "4324da76dbd09d18b2874e758300716b2c554dba4928a9e5ec069423920181af",
+          "next_state": 26,
+          "execution": true
+        }
+      ],
+      "legacy": [
+        45,
+        "different_event",
+        null
+      ],
+      "prefix": 40,
+      "decisions": 133,
+      "inferences": {}
+    },
+    {
+      "run": 8,
+      "decks": [
+        "airen",
+        "tuizi"
+      ],
+      "terminal": true,
+      "sha256": "413833b10e82110a121beb8d1dcf82829965d8c141997d2bc5725877b7036457",
+      "content": "348893492a7f8ca320bb9a07b621626831ae324a07e3b4dc17322a3040b1cfd6",
+      "plugin": "B8BA0580AA406C10F15B131594A6C2C218F109667D73AD018E181020B656E2C2",
+      "before": [
+        11,
+        "card_id_difference",
+        "candidate.id"
+      ],
+      "after": [
+        20,
+        "decision_difference",
+        null
+      ],
+      "main": 50,
+      "missing": 0,
+      "aligned": 6,
+      "candidates": 131,
+      "offline_act": 2,
+      "execution": 6,
+      "swap": [],
+      "legacy": [
+        20,
+        "decision_difference",
+        null
+      ],
+      "prefix": 16,
+      "decisions": 182,
+      "inferences": {}
+    },
+    {
+      "run": 9,
+      "decks": [
+        "bd2",
+        "airen"
+      ],
+      "terminal": true,
+      "sha256": "f724d7b36cd0e9376ebbd252b64bfefe4344feb25c6da030db88f25ccb2cb0bb",
+      "content": "b703cc257a6ed72942a2c09c664a16ebcc2129276ce5360ef7bbf6e3bd9637e0",
+      "plugin": "B8BA0580AA406C10F15B131594A6C2C218F109667D73AD018E181020B656E2C2",
+      "before": [
+        12,
+        "card_id_difference",
+        "candidate.id"
+      ],
+      "after": [
+        18,
+        "state_difference",
+        "p2.wr"
+      ],
+      "main": 47,
+      "missing": 0,
+      "aligned": 6,
+      "candidates": 110,
+      "offline_act": 1,
+      "execution": 6,
+      "swap": [],
+      "legacy": [
+        18,
+        "state_difference",
+        "p2.wr"
+      ],
+      "prefix": 14,
+      "decisions": 179,
+      "inferences": {}
+    },
+    {
+      "run": 10,
+      "decks": [
+        "xingta",
+        "bd2"
+      ],
+      "terminal": true,
+      "sha256": "f2d19c4626df3f23c46b03daa5cc9c3501d72b61f2acc9882f8fe18ad3bd004f",
+      "content": "70ab2239665be8de79861501c50676d63a9f11370f22715e174d0046f550de79",
+      "plugin": "B8BA0580AA406C10F15B131594A6C2C218F109667D73AD018E181020B656E2C2",
+      "before": [
+        9,
+        "different_event",
+        null
+      ],
+      "after": [
+        9,
+        "different_event",
+        null
+      ],
+      "main": 51,
+      "missing": 0,
+      "aligned": 2,
+      "candidates": 31,
+      "offline_act": 0,
+      "execution": 2,
+      "swap": [],
+      "legacy": [
+        9,
+        "different_event",
+        null
+      ],
+      "prefix": 6,
+      "decisions": 220,
+      "inferences": {}
+    },
+    {
+      "run": 11,
+      "decks": [
+        "tuizi",
+        "xingta"
+      ],
+      "terminal": true,
+      "sha256": "f34bed692e7ef89b06c85e08b15fba046564c6a0fee896366ae83593052c2c68",
+      "content": "58fd292ba9b8302074d42ad3f96a9b85e796083cd53fd25bda63469906d9cf95",
+      "plugin": "B8BA0580AA406C10F15B131594A6C2C218F109667D73AD018E181020B656E2C2",
+      "before": [
+        27,
+        "candidate_difference",
+        null
+      ],
+      "after": [
+        27,
+        "candidate_difference",
+        null
+      ],
+      "main": 42,
+      "missing": 0,
+      "aligned": 7,
+      "candidates": 130,
+      "offline_act": 0,
+      "execution": 7,
+      "swap": [],
+      "legacy": [
+        27,
+        "candidate_difference",
+        null
+      ],
+      "prefix": 22,
+      "decisions": 166,
+      "inferences": {}
+    }
+  ],
+  "capture_only": [
+    {
+      "run": 12,
+      "main": 57,
+      "failures": {
+        "unsupported_action:HandAction": 5
+      },
+      "sha256": "918c75391bcbea62c0ca4d7122c81b63582b539037e0568d8aa8ddec537f6c9c",
+      "plugin": "166E8AFDD3411940D80D37C2A97F952FA582AB84BD77445C52AB010757CDE5CA"
+    },
+    {
+      "run": 13,
+      "main": 60,
+      "failures": {},
+      "sha256": "97201135c3a3b7a61995b8dc5ce8934b1d6542c12bdb72b821eeab93e591976e",
+      "plugin": "166E8AFDD3411940D80D37C2A97F952FA582AB84BD77445C52AB010757CDE5CA"
+    }
+  ]
+}
