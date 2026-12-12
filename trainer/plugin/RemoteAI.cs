@@ -443,7 +443,9 @@ namespace WsTrain
             return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", " ").Replace("\r", " ").Replace("\t", " ");
         }
 
-        private void CardJson(DeckCard c, int i, int combos = -1)
+        private void CardJson(DeckCard c, int i, int combos = -1) => CardJson(_sb, c, i, combos);
+
+        private static void CardJson(StringBuilder _sb, DeckCard c, int i, int combos = -1)
         {
             var traits = c.GetTraits();
             _sb.Append("{\"i\":").Append(i)
@@ -605,7 +607,10 @@ namespace WsTrain
             return _sb.ToString();
         }
 
-        private void ArenaJson(List<DeckCard> options, List<int> actionSlots)
+        private void ArenaJson(List<DeckCard> options, List<int> actionSlots) =>
+            ArenaJson(_sb, player, options, actionSlots);
+
+        private static void ArenaJson(StringBuilder _sb, Player player, List<DeckCard> options, List<int> actionSlots)
         {
             var game = UnityEngine.Object.FindObjectOfType<GameManager>();
             var own = Slots(player);

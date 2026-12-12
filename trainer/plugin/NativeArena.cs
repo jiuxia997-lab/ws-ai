@@ -221,6 +221,29 @@ namespace WsTrain
             return decision;
         }
 
+        // Private replay only. Build V6's rule menu without a bridge request or a policy receipt.
+        internal static string ReplayMenu(Player p, List<NativeAction> actions, int seq)
+        {
+            var decision = new NativeDecision { Episode = Plugin.GameCount + 1, Id = seq };
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < actions.Count; ++i)
+            {
+                if (i > 0) sb.Append(',');
+                if (actions[i].Card == null) sb.Append("null");
+                else CardJson(sb, actions[i].Card, i);
+            }
+            sb.Append("],");
+            ArenaJson(sb, p, null, null);
+            bool act = actions.Any(a => a.Effect != null);
+            return "{\"session\":\"" + NativeSession.Id + "\",\"episode\":" + decision.Episode
+                + ",\"decision\":" + seq + ",\"encoding\":2,\"scope\":\"native_rule_candidates\""
+                + ",\"t\":\"main_action\",\"p\":" + (p.isPlayer2 ? 2 : 1)
+                + (act ? ",\"protocol\":2,\"contract\":\"act_v1\",\"act_map\":\"act_map_v1\",\"map_sha256\":\"" + ActMapSha256 + "\""
+                       : ",\"protocol\":1")
+                + ",\"actions\":[" + string.Join(",", actions.Select(a => a.Json(decision)))
+                + "],\"cards\":[" + sb + "}";
+        }
+
         private static NativeAction Skip(string kind = "skip") => new NativeAction { Kind = kind, Skip = true };
 
         private void Unsupported(string kind, string reason) =>
@@ -249,12 +272,13 @@ namespace WsTrain
             return decision.Action.Target;
         }
 
-        private List<NativeAction> MainActions()
+        private List<NativeAction> MainActions() => EnumerateMain(player, NativeActProbe.BeginFrame(player));
+
+        internal static List<NativeAction> EnumerateMain(Player player, NativeActProbe.Frame probe)
         {
             var actions = new List<NativeAction>();
             var slots = Slots(player);
             bool unsupported = false;
-            NativeActProbe.Frame probe = NativeActProbe.BeginFrame(player);
             var visible = player.hand.GetContents().Concat(player.GetCardsInLocation(GameLocation.Stage))
                 .Concat(player.clock.GetContents()).Concat(player.levelZone.GetContents())
                 .Concat(player.waitingRoom.GetContents()).Concat(player.memory.GetContents().Where(c => c.faceUp));

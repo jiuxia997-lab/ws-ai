@@ -23,6 +23,7 @@ namespace WsTrain
             public string State;
             public string Options;
             public string Detail;
+            public string Menu;
         }
 
         private static readonly string[] SlotNames = { "left", "mid", "right", "leftback", "rightback" };
@@ -89,14 +90,29 @@ namespace WsTrain
         private static Choice Before(Player p, string kind, string options, string detail = null)
         {
             if (!Active || p == null || p.opponent == null || p.game.gameEnded) return null;
-            return new Choice { Kind = kind, State = Snapshot(p), Options = options, Detail = detail };
+            var choice = new Choice { Kind = kind, State = Snapshot(p), Options = options, Detail = detail };
+            if (kind == "main_action" && Plugin.ActEnumerate.Value)
+            {
+                try
+                {
+                    var actions = RemoteAI.EnumerateMain(p, null);
+                    if (actions != null)
+                        choice.Menu = Obj(new[] {
+                            Field("wire", RemoteAI.ReplayMenu(p, actions, sequence + 1)),
+                            Field("uids", Keys(actions.Select(a => a.Card)))
+                        });
+                }
+                catch (Exception ex) { Plugin.Log("REPLAY_MENU_FAIL " + ex.GetType().Name); }
+            }
+            return choice;
         }
 
         private static void Answer(Player p, Choice choice, string answer)
         {
             if (choice == null) return;
             Write("decision", p, Field("decision", Q(choice.Kind)), Field("state", choice.State),
-                Field("options", choice.Options), Field("answer", answer), Field("detail", choice.Detail ?? "null"));
+                Field("options", choice.Options), Field("answer", answer), Field("detail", choice.Detail ?? "null"),
+                Field("menu", choice.Menu ?? "null"));
         }
 
         private static void Mark(Player p, string kind) => Write("boundary", p, Field("name", Q(kind)), Field("state", Snapshot(p)));

@@ -16,6 +16,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck1 = 'bd2',
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck2 = 'tuizi',
     [ValidateRange(10,7200)][int]$TimeoutSeconds = 240,
+    [switch]$RecordReplay,
     [switch]$ActProbe,
     [switch]$ActEnumerate,
     [switch]$ActExecuteExperiment,
@@ -28,6 +29,9 @@ param(
     [switch]$FixtureActRevoke
 )
 $ErrorActionPreference = 'Stop'
+if ($RecordReplay -and ($Seat -ne 0 -or !$ActEnumerate)) {
+    throw 'Replay comparison requires V6 on both seats and ActEnumerate.'
+}
 if ($ActExecuteExperiment -and (!$ActEnumerate -or $Seat -eq 0)) {
     throw 'ActExecuteExperiment requires ActEnumerate and a model seat.'
 }
@@ -100,7 +104,9 @@ try {
     $paths = Get-NativeProbePaths $IsolationRoot $SourceClient $Client $Output
     New-Item -ItemType Directory -Path $paths.Output -ErrorAction Stop | Out-Null
     $outputCreated = $true
-    foreach ($old in @($trace, $runLog, (Join-Path $runtime 'LogOutput.log'))) {
+    $logs = @($trace, $runLog, (Join-Path $runtime 'LogOutput.log'))
+    if ($RecordReplay) { $logs += Join-Path $game 'native_replay.jsonl' }
+    foreach ($old in $logs) {
         if (Test-Path -LiteralPath $old) {
             Move-Item -LiteralPath $old -Destination (Join-Path $out ('previous-' + (Split-Path -Leaf $old)))
         }
@@ -119,7 +125,7 @@ PlayerDeck = WsTrainP1
 AiDeck = WsTrainP2
 OfflineDeckV6 = true
 TraceEffects = false
-RecordReplay = false
+RecordReplay = $($RecordReplay.IsPresent.ToString().ToLower())
 LogDecisions = false
 ActProbe = $($ActProbe.IsPresent.ToString().ToLower())
 ActEnumerate = $($ActEnumerate.IsPresent.ToString().ToLower())
@@ -209,7 +215,9 @@ NetworkPort = $NetworkPort
         if ($server -and !$server.HasExited) { Start-Sleep -Milliseconds 500 }
     }
     if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id; $server.WaitForExit() }
-    foreach ($name in @('ws_train.log','native_policy.jsonl','BepInEx\LogOutput.log')) {
+    $files = @('ws_train.log','native_policy.jsonl','BepInEx\LogOutput.log')
+    if ($RecordReplay) { $files += 'native_replay.jsonl' }
+    foreach ($name in $files) {
         $file = Join-Path $game $name
         if ($outputCreated -and (Test-Path -LiteralPath $file)) { Copy-Item -LiteralPath $file -Destination $out }
     }
