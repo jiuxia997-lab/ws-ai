@@ -382,6 +382,7 @@ class Engine:
         if p.level >= MAX_LEVEL and (p.clock.size >= 6 or
                                      (p.clock.size == 5 and p.deck.size <= 2)):
             return  # clocking would kill
+        self.hand_continuous(p)
         options = p.hand.cards
         req = {"t": "clock", "p": p.idx + 1, "amt": 1, "opt": 1,
                "meta": "", "cards": [c.id for c in options],
@@ -722,6 +723,8 @@ class Engine:
         defending_zone = facing.zone if mode == "frontal" and facing is not None else None
         soul_modifier = 1 if mode == "direct" else (-max(0, facing.level()) if mode == "side" else 0)
         card.pos = Pos.REST
+        if soul_modifier:
+            card.timed_bonuses.append(("soul", soul_modifier, gs.turn_no))
         self.attacking = card
         self.battle_defender = facing if mode == "frontal" else None
         stock_after_double = card.id == "OSK/S107-035"
@@ -763,7 +766,7 @@ class Engine:
             if gs.game_over or card.zone is not attack_zone:
                 self.attacking = None
                 return
-        dmg = card.soul() + soul_modifier
+        dmg = card.soul()
         if dmg > 0 and card.on_stage:
             yield from self.take_damage(o, dmg, card)
         if self.gs.game_over:
@@ -968,6 +971,22 @@ class Engine:
         yield from self.level_check(p)
 
     # ------------------------------------------------------------------
+    def offer_encore(self, card, slot):
+        owner = self.gs.players[card.owner]
+        if self.gs.game_over or card.zone is not owner.wr or owner.stock.size < 3:
+            return
+        accepted = yield from self.ask({
+            "t": "encore", "p": owner.idx + 1, "opt": 1, "amt": 1,
+            "cards": [card.id], "uids": [card.uid], "meta": "Pay three stock to encore",
+        })
+        if (not accepted or card.zone is not owner.wr or owner.stock.size < 3
+                or card.previous_stage_slot != slot.name):
+            return
+        self.pay_cost(owner, 3)
+        ctx = Ctx(card, owner)
+        ctx.targets = [card]
+        yield from self.fx._revive(ctx)
+
     def encore_phase(self, p: PlayerState):
         for s in STAGE_ORDER:
             z = p.stage[s]
@@ -977,16 +996,7 @@ class Engine:
                 yield from self.stage_waiting_triggers(card)
                 if self.gs.game_over:
                     return
-                if card.zone is p.wr and p.stock.size >= 3:
-                    encore = yield from self.ask({
-                        "t": "encore", "p": p.idx + 1, "opt": 1, "amt": 1,
-                        "cards": [card.id], "uids": [card.uid], "meta": "Pay three stock to encore",
-                    })
-                    if encore:
-                        self.pay_cost(p, 3)
-                        self.gs.move(card, z, face_up=True)
-                        card.pos = Pos.REST
-                        yield from self.stage_entry_triggers(p, card)
+                yield from self.offer_encore(card, z)
                 if self.gs.game_over:
                     return
 

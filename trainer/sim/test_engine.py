@@ -887,7 +887,7 @@ def test_mandatory_double_trigger_keeps_one_stock_and_counts_both_souls():
     assert list(eng.perform_attack(p, "mid", attacker)) == []
     assert p.stock.cards == [first] and p.wr.cards == [second]
     assert opp.clock.size == 4
-    assert attacker.soul() == 3
+    assert attacker.soul() == 4  # two triggers and direct attack
     assert list(eng.end_phase(p)) == []
     assert attacker.soul() == 1
 
@@ -1118,6 +1118,71 @@ def test_last_draw_applies_refresh_penalty_before_returning():
     assert list(eng.draw(p)) == []
     assert p.hand.cards == [drawn]
     assert {card.uid for card in p.clock.cards + p.deck.cards} == {c.uid for c in old_waiting}
+
+
+def test_stage_payment_finishes_body_before_leave_auto_and_encore():
+    for accept in (True, False):
+        gs, eng, p, _ = empty_game()
+        source = put(gs, p, p.stage["mid"], cards_db.Card(id="src"))
+        victim = put(gs, p, p.stage["left"], cards_db.Card(id="victim", blocks=[
+            cards_db.Block("Auto", "OnSentFromStageToWaitingRoom", ["Question left?"])]))
+        for _ in range(3):
+            put(gs, p, p.stock, cards_db.Card(id="pay"))
+        put(gs, p, p.deck, cards_db.Card(id="reserve"))
+        drawn = put(gs, p, p.deck, cards_db.Card(id="draw"))
+        action = eng.fx.run(["PayCost Send 1 WaitingRoom Other", "{", "DrawCard 1", "}"], source, p)
+        assert next(action)["t"] == "yesno"
+        assert action.send(True)["meta"] == "left?"
+        assert victim.zone is p.wr and p.hand.top is drawn
+        ask = action.send(False)
+        assert ask["t"] == "encore" and ask["uids"] == [victim.uid]
+        try:
+            action.send(accept)
+        except StopIteration:
+            pass
+        else:
+            raise AssertionError("unexpected second prompt")
+        if accept:
+            assert victim.zone is p.stage["left"] and victim.pos == Pos.REST and p.stock.size == 0
+        else:
+            assert victim.zone is p.wr and p.stock.size == 3
+
+
+def test_granted_backstage_move_is_bound_to_recipient():
+    gs, eng, p, opp = empty_game()
+    grantor = put(gs, p, p.stage["right"], "SFN/S136-078")
+    recipient = put(gs, p, p.stage["mid"], "SFN/S108-T13r")
+    other = put(gs, p, p.stage["left"], "SFN/S136-006")
+    play = eng.fire("OnPlay", p, source=grantor)
+    req = next(play)
+    req = play.send([req["uids"].index(recipient.uid)])
+    try:
+        play.send([req["uids"].index(recipient.uid)])
+    except StopIteration:
+        pass
+    assert not list(eng.fire("OnReverseOpponent", p, source=grantor))
+    move = eng.fire("OnReverseOpponent", p, source=recipient)
+    choose = next(move)
+    assert set(choose["uids"]) == {other.uid, grantor.uid}
+    slot = move.send([choose["uids"].index(other.uid)])
+    assert set(slot["slots"]) == {"leftback", "rightback"}
+    try:
+        move.send("rightback")
+    except StopIteration:
+        pass
+    assert other.zone is p.stage["rightback"] and other.pos == Pos.REST
+
+
+def test_clock_refreshes_both_instances_and_retains_non_v6_choice():
+    gs, eng, p, _ = empty_game()
+    p.level = 3
+    for _ in range(5):
+        put(gs, p, p.clock, cards_db.Card(id="clock"))
+    for _ in range(4):
+        put(gs, p, p.deck, cards_db.Card(id="deck"))
+    twins = [put(gs, p, p.hand, "OSK/S133-063") for _ in range(2)]
+    assert next(eng.clock_phase(p))["uids"] == [card.uid for card in twins]
+    assert [card.level() for card in twins] == [2, 2]
 
 
 def test_both_players_handle_reversed_characters_during_encore():

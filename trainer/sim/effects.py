@@ -325,6 +325,12 @@ class EffectRuntime:
             for line in ctx.unsupported:
                 label = line if line.startswith("GainSpecialEffect ") else line.partition(" ")[0]
                 self.eng.rule_audit[f"{source.id} command: {label}"] += 1
+        # Finish the paying effect before resolving AUTO abilities of departing cards.
+        for card, slot in ctx.stage_departures:
+            if self.gs.game_over:
+                break
+            yield from self.eng.stage_waiting_triggers(card)
+            yield from self.eng.offer_encore(card, slot)
         return ctx
 
     def _exec(self, lines, i, end, ctx: Ctx, mode):
@@ -499,7 +505,7 @@ class EffectRuntime:
                 j = self._find_block_end(lines, i, end) if block else i
                 paid = False
                 if mode != "static":
-                    paid = yield from self._pay_effect_cost(rest, ctx, optional=block)
+                    paid = yield from self._pay_effect_cost(rest, ctx, optional=block, defer=True)
                 if block:
                     if paid and not self.gs.game_over:
                         yield from self._exec(lines, i + 1, j, ctx, mode)
@@ -620,9 +626,7 @@ class EffectRuntime:
                                 destination.cards.insert(0, destination.cards.pop())
                             if was_on_stage and destination is owner.wr:
                                 ctx.stage_departures.append((c, previous))
-                                yield from self.eng.stage_waiting_triggers(c)
-                                if self.gs.game_over:
-                                    return
+                                self.eng.recompute_static()
                             if left_deck and not owner.deck.size:
                                 yield from self.eng.refresh(owner)
                                 if self.gs.game_over:
@@ -954,7 +958,7 @@ class EffectRuntime:
                     plan.append(("stage_send" if cost == "Send" else "move", options, amount, destination))
         return stock, plan
 
-    def _pay_effect_cost(self, spec, ctx, optional):
+    def _pay_effect_cost(self, spec, ctx, optional, *, defer=False):
         p = ctx.owner
         costs = self.cost_plan(spec, ctx)
         if costs is None:
@@ -989,9 +993,10 @@ class EffectRuntime:
             else:
                 for card in chosen:
                     if card.on_stage and destination is p.wr:
-                        sent_to_waiting.append(card)
-                        if operation == "stage_send":
+                        if defer:
                             ctx.stage_departures.append((card, card.zone))
+                        else:
+                            sent_to_waiting.append(card)
                     self.gs.move(card, destination, face_up=True)
                     if operation == "bottom":
                         destination.cards.insert(0, destination.cards.pop())
@@ -999,6 +1004,8 @@ class EffectRuntime:
                 return True
         if any(destination is p.clock for _, _, _, destination in plan):
             yield from self.eng.level_check(p)
+        if defer and ctx.stage_departures:
+            self.eng.recompute_static()
         for card in sent_to_waiting:
             if self.gs.game_over:
                 break

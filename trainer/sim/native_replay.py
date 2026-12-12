@@ -489,24 +489,6 @@ class Tape:
 
 
 class ReplayEffects(EffectRuntime):
-    def run(self, *args, **kwargs):
-        ctx = yield from super().run(*args, **kwargs)
-        # Player_Actions queues Encore for stage departures during payments
-        # and effects. Resolve for the departing character's controller.
-        for card, slot in ctx.stage_departures:
-            player = self.gs.players[card.owner]
-            if self.gs.game_over or card.zone is not player.wr or player.stock.size < 3:
-                continue
-            accepted = yield from self.eng.ask({
-                "t": "encore", "p": player.idx + 1, "opt": 1, "amt": 1,
-                "cards": [card.id], "uids": [card.uid], "meta": "Pay three stock to encore",
-            })
-            if accepted:
-                tape = self.eng.tape
-                tape.fail("stage_payment_encore_return_unsupported", tape.rows[tape.cursor - 1],
-                          destination=slot.name)
-        return ctx
-
     def _deck_reorder(self, ctx):
         tape = self.eng.tape
         tape.skip_forced()
@@ -586,7 +568,7 @@ class ReplayEffects(EffectRuntime):
         # V6 records optional searches even when the independently filtered pool is empty.
         # Consume only a corroborated no-op from this exact source at this exact state.
         tape = self.eng.tape
-        if (label == "SearchWaitingRoom" and not options and (minimum, maximum) == (0, 1)
+        if (label in ("SearchWaitingRoom", "SearchDeck") and not options and (minimum, maximum) == (0, 1)
                 and ctx.source is not None and tape.cursor < len(tape.rows)):
             row = tape.rows[tape.cursor]
             detail = row.get("detail") or {}
@@ -639,6 +621,19 @@ def hand_block(card):
 
 
 class NativeReplayEngine(Engine):
+    def clock_phase(self, p):
+        # Player_Phases.ClockingIsDeadly has a separate AI-only safety margin.
+        if p.level == 3 and p.clock.size == 5 and p.deck.size <= 5:
+            return
+        yield from super().clock_phase(p)
+
+    def ask(self, req):
+        # DeckCard_EffectResolution: AI inspects up to the limit, without
+        # crossing an empty deck. Human / training choices remain available.
+        if req["t"] == "yesno" and req.get("meta") == "Reveal one more card from the deck?":
+            return bool(self.gs.players[req["p"] - 1].deck.size)
+        return (yield from super().ask(req))
+
     def fire(self, label, p, targets=None, source=None, **kwargs):
         if label == "OnAttack" and self.tape.attack_receipts:
             row = self.tape.take("boundary")

@@ -227,6 +227,7 @@ CHARACTER_MACROS = frozenset(("Healer", "GlobalPower", "OnPlayGainPower", "OnPla
 SOUL_ICONS = frozenset(("Soul", "DoubleSoul", "Gate", "Wind", "Standby", "Shot"))
 MACROS_BY_CATEGORY = {"Climax": CLIMAX_MACROS, "Character": CHARACTER_MACROS}
 DETACHED_GRANTS = {
+    "SFN/S136-078": ("Auto", "OnPlay", "OnOpponentReverse"),
     "SFN/S136-001": ("Auto", "OnTriggerCheck", "OnReverseOpponent"),
     "SFN/S136-005": ("Cont", "GiveAll", "OnAttack"),
 }
@@ -363,7 +364,7 @@ def expand_card(card: Card, macros: dict, depth: int = 0) -> None:
 
 
 def link_detached_grants(card: Card):
-    """Link two CH-0.7 effects whose granted Auto block follows the parent block."""
+    """Link CH-0.7 effects whose granted Auto block follows the parent block."""
     link = DETACHED_GRANTS.get(card.id)
     if link is None:
         return
