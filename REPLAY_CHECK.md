@@ -105,3 +105,7 @@
 [脱敏证据](reports/native-parity-issue30/round5.json)。参考 a65d117 DeckCard_Effects:1776、Player_Actions:964。仅回放协议 3 和编码 3 增加独立手牌动作列，旧权重拒绝。限自授予同名弃牌、另弃一张再可选回收，重复同名支付拒绝。使用原生 GetActionList 和 UseHandAction，Python 独立枚举并核费用、效果和返回状态。未开放线上执行。
 
 原 29 份有效日志逐局首差与匹配计数不变，29 号 154/154 和六组反例通过。30:13、31:24 缺原始完整菜单，不能补猜。26–28 继续隔离。新版使用 Run-NativeArenaProbe.ps1 的 Seat 0、RecordReplay、ActEnumerate。32 为 bd2 镜像单独加 ReplayHandProbe 的定向样本。11 原生索引 5 对 Python 25，27 候选，12 来源已付、另选弃牌，13 选回来源，14 原生返回，手牌数 6→5→4→5，首差 190 缺复合菜单。五组篡改均拒绝。33/34 为相同席位牌组重新采集的自然局，均未出现手牌能力，分别在 116/222 的 counter 停止。三局正常终局、无检索参数错误，严格完整 0/3。正式单元 133/133、规则 73/73、Release 成功。训练关闭。
+
+### #30 第六轮 · 反击、非主阶段编码与跨机回放（未验收）
+
+见[分层报告](reports/native-parity-issue30/round6.md)及[逐局摘要](reports/native-parity-issue30/round6.json)。新轨迹独立编号，严格保留首差。原工具外可用 native_parity.py --card-parity 追加非主阶段门禁。先核实 Unity 日志，存在 AICounterStep 空引用的整局隔离。
