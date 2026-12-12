@@ -16,7 +16,7 @@
 
 | 顺序 | 任务 | 阻碍与验收 |
 |---|---|---|
-| A | [#29 原生 ACT 身份映射](https://github.com/jiuxia997-lab/ws-ai/issues/29)（3C 待独立验收） | 八类既定身份已有定向正路径证据。四牌组双席位及原有回归通过。本轮自然隔离局没有模型发起的结算回执。新增仅定向使用，范围见 [3C 报告](reports/native-act-phase3c.md)。 |
+| A | [#29 原生 ACT 身份映射](https://github.com/jiuxia997-lab/ws-ai/issues/29)（本机独立验收通过，待负责人审查） | 任务 A 两条原生结算路径通过。独立自然实盘核对模型选择、原生调用及 BRD 结算，保留未覆盖能力和训练门禁。见 [验收报告](reports/native-act-d12-review/README.md)。 |
 | B | [#30 双引擎独立候选及执行对照](https://github.com/jiuxia997-lab/ws-ai/issues/30)（待 A 验收） | 双方独立产生观测、候选、顺序、Mask 和执行证据。覆盖 bd2、xingta、tuizi、airen、双席位及每类至少 20 个自然帧，包含重排、隐藏信息不变性、升级高潮及复杂能力。按采集、编码、映射、规则归类首差。 |
 | D | Trainer 主动训练接口 | A/B 质量门槛通过后验证 reset、observe、legal_actions、step、reward、terminated/truncated。隔离异常轨迹，在新 checkpoint 上做小规模更新验证。 |
 | E/F | 并行性能与宿主优化 | 在质量验证后测 1/2/4/8 Worker，每档三个至少 60 秒的稳态窗口，保留至少 3 GiB 内存余量。记录有效决策吞吐、IPC 和回退等指标，仅按实测瓶颈优化。 |
@@ -24,7 +24,7 @@
 ## 协作状态
 
 - [#28 本机基线](https://github.com/jiuxia997-lab/ws-ai/issues/28) 已验收关闭，探针路径修复及[复现报告](reports/native-probe-portability-issue28.md)已进入主线。特殊路径边界和不完整的 socket 异常栈仍待观察。
-- [#29](https://github.com/jiuxia997-lab/ws-ai/issues/29) 接续分支为 `feat/native-act-mapping`。D1.1 任务 A（休息室检索目标与空选语义）开发结束，待同伴独立验收。Python 正式模式 104/104、完整规则入口 67/67。STS/W140-024 有目标及无目标两场定向实测各有一条实际 UseAct 请求与独立成功结算回执。见 [D1.1 A 交接及证据](reports/native-act-d11-a/README.md)。本轮未复验自然模型，正式训练准入为 0，FixtureAct 门禁保持不变。D1.1 任务 B（复合费用整体预检）和 C（集中后的分轮选择与结算）尚未开始。原会话收尾后以 Issue 最新交接评论为准核对远程 SHA、写入权和接续边界。3C 整体仍待独立验收，[#30](https://github.com/jiuxia997-lab/ws-ai/issues/30) 及正式训练尚未启动。
+- [#29](https://github.com/jiuxia997-lab/ws-ai/issues/29) 接续分支仍为 `feat/native-act-mapping`。任务 A 与 3C 已按原要求完成本机独立验收，待负责人和 ChatGPT 审查。原生复跑 23/23 正常终局，所有实验 0 条正式训练样本。两处最小修补分别拒绝矛盾目标回执及在 BRD 零库存时于发动前回退。B 无需重写费用预检，C 暂缓。详见[验收报告](reports/native-act-d12-review/README.md)。远程断点和写入权见 Issue 最新交接。[#30](https://github.com/jiuxia997-lab/ws-ai/issues/30) 及正式训练尚未启动。
 - 远程 `feat/native-replay-first-divergence`（[`6edf954`](https://github.com/jiuxia997-lab/ws-ai/commit/6edf954df8ee7001d8f5db4a676982fdea15a206)）用于回放首差和费用证据，不作为 #29 的接续分支。
 
 ### 换机或额度中断后从哪里继续
