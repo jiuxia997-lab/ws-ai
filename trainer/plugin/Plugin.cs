@@ -26,6 +26,21 @@ namespace WsTrain
         public static ConfigEntry<bool> TraceEffects;
         public static ConfigEntry<bool> RecordReplay;
         public static ConfigEntry<bool> LogDecisions;
+        public static ConfigEntry<bool> ActProbe;
+        public static ConfigEntry<bool> ActEnumerate;
+        public static ConfigEntry<bool> ActExecuteExperiment;
+        public static ConfigEntry<int> FixtureBrdAct;
+        public static ConfigEntry<string> FixtureBrdAnswer;
+        public static ConfigEntry<bool> FixtureActFault;
+        public static ConfigEntry<string> FixtureRecoveryCard;
+        public static ConfigEntry<bool> FixtureRecoveryEmpty;
+        public static ConfigEntry<bool> FixtureRecall;
+        public static ConfigEntry<bool> FixtureActRevoke;
+
+        internal static bool ExperimentalActEnabled =>
+            NativeProtocol != null && NativeProtocol.Value
+            && ActEnumerate != null && ActEnumerate.Value
+            && ActExecuteExperiment != null && ActExecuteExperiment.Value;
 
         public static ConfigEntry<bool> FastRender;
         public static ConfigEntry<bool> DisableRender;
@@ -65,6 +80,25 @@ namespace WsTrain
             TraceEffects = Config.Bind("General", "TraceEffects", false, "Record public effect and attack observations");
             RecordReplay = Config.Bind("General", "RecordReplay", false, "Record a private native V6 replay for rule testing");
             LogDecisions = Config.Bind("General", "LogDecisions", false, "Log every AI decision");
+            ActProbe = Config.Bind("General", "ActProbe", false, "Write ACT evidence probes (teacher behavior unchanged)");
+            ActEnumerate = Config.Bind("General", "ActEnumerate", false,
+                "Send ACT candidates to the policy");
+            ActExecuteExperiment = Config.Bind("General", "ActExecuteExperiment", false,
+                "Isolated ACT execution trials. These games are excluded from training.");
+            FixtureBrdAct = Config.Bind("General", "FixtureBrdAct", 0,
+                "Prepare an actual BRD stage state once for an isolated directed fixture.");
+            FixtureBrdAnswer = Config.Bind("General", "FixtureBrdAnswer", "native",
+                "Optional BRD cost response for a directed fixture only.");
+            FixtureActFault = Config.Bind("General", "FixtureActFault", false,
+                "Inject an observation fault after a real partial payment in a directed BRD fixture.");
+            FixtureRecoveryCard = Config.Bind("General", "FixtureRecoveryCard", "",
+                "Prepare a recovery ACT in a directed native experiment.");
+            FixtureRecoveryEmpty = Config.Bind("General", "FixtureRecoveryEmpty", false,
+                "Use the directed single-recovery fixture without a waiting-room target.");
+            FixtureRecall = Config.Bind("General", "FixtureRecall", false,
+                "Run the isolated W140-001 grant and payment fixture.");
+            FixtureActRevoke = Config.Bind("General", "FixtureActRevoke", false,
+                "Run the isolated ALL/S127-029 revoke-effect fixture.");
             FastRender = Config.Bind("General", "FastRender", true, "Unlock framerate + disable vsync/audio");
             DisableRender = Config.Bind("General", "DisableRender", false, "Disable cameras and canvases in Duel (experimental)");
             UseTeacher = Config.Bind("General", "UseTeacher", true, "Ask the stock AIVersion6 for its choice and include it as the teacher action");
@@ -92,6 +126,10 @@ namespace WsTrain
             {
                 h.PatchAll(typeof(NativeExecution));
                 h.PatchAll(typeof(NativeAttackExecution));
+                h.PatchAll(typeof(NativeActProbeMove));
+                h.PatchAll(typeof(NativeActProbePlace));
+                h.PatchAll(typeof(NativeActProbeApply));
+                if (ExperimentalActEnabled) NativeActSettlement.Install();
             }
             if (RecordReplay.Value)
             {

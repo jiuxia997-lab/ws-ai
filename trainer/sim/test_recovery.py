@@ -5,12 +5,18 @@ from pathlib import Path
 from unittest.mock import patch
 import unittest
 
+import torch
+
+import act_map
 import arena
+import python_acts
 from cards import Block, Card, CardDB, _expand_body
 from rules import Engine
 from state import GameState, Pos
 
-GAME_ROOT = Path(r"D:\CyberWS CH-0.7")
+from selfplay import DEFAULT_GAME_ROOT
+
+GAME_ROOT = DEFAULT_GAME_ROOT
 
 
 class RecoveryTests(unittest.TestCase):
@@ -71,9 +77,15 @@ class RecoveryTests(unittest.TestCase):
         ])}, 0)
         self.assertEqual(blocks[0].uses_per_turn, 3)
 
+    def bind_fixture_acts(self, source):
+        bindings = {index: python_acts.fingerprint(source.card, block)
+                    for index, block in enumerate(source.card.blocks)}
+        self.enterContext(patch.dict(python_acts.FINGERPRINTS, {source.id: bindings}))
+
     def test_act_limit_counts_execution_and_removes_action(self):
         block = Block("Act", "1 RestSelf", [], uses_per_turn=2)
-        source = self.put(self.p.stage["mid"], Card("BRD/W139-001", blocks=[block]))
+        source = self.put(self.p.stage["mid"], Card("test-limited-act", blocks=[block]))
+        self.bind_fixture_acts(source)
         for i in range(4):
             self.put(self.p.stock, Card(f"stock-{i}"))
         for used in range(2):
@@ -89,6 +101,48 @@ class RecoveryTests(unittest.TestCase):
         self.assertIsNone(self.eng.supported_main_act(self.p, source))
         self.gs.turn_no += 1
         self.assertIs(self.eng.supported_main_act(self.p, source), block)
+
+    def test_second_act_block_is_executed_by_selected_index(self):
+        first = Block("Act", "1 RestSelf", ["Message first"])
+        second = Block("Act", "1 RestSelf", ["Message second"])
+        source = self.put(self.p.stage["mid"], Card("test-two-acts", blocks=[first, second]))
+        self.bind_fixture_acts(source)
+        self.put(self.p.stock, Card("stock"))
+        source.pos = Pos.STAND
+        ran = []
+        original = self.eng.fx.run
+
+        def record(*args, **kwargs):
+            ran.append(args[0])
+            yield from original(*args, **kwargs)
+
+        self.eng.fx.run = record
+        gen = self.eng.main_phase(self.p)
+        request = next(gen)
+        acts = [action for action in request["acts"] if action["kind"] == "use_act"]
+        self.assertEqual({action["ability"] for action in acts}, {0, 1})
+        offered = arena.enumerate_actions(self.eng, request)
+        state, vectors = arena.observe(self.eng, request, offered)
+        legacy_state, legacy = arena.observe(self.eng, request, offered, action_encoding=1)
+        torch.testing.assert_close(state, legacy_state, rtol=0, atol=0)
+        torch.testing.assert_close(vectors[:, :arena.LEGACY_ACTION_DIM], legacy, rtol=0, atol=0)
+        torch.testing.assert_close(legacy[0], legacy[1], rtol=0, atol=0)
+        different = (vectors[0] != vectors[1]).nonzero().flatten().tolist()
+        self.assertEqual(different, [arena.ACTION_DIM - 3])
+        self.assertEqual(vectors[:2, arena.ACTION_DIM - 3].tolist(), [1, 2])
+        gen.send(next(action for action in acts if action["ability"] == 1))
+        gen.close()
+        self.assertIn(second.body, ran)
+        self.assertNotIn(first.body, ran)
+
+    def test_formal_engine_excludes_legacy_cost_matches(self):
+        source = self.put(self.p.stage["mid"], Card(
+            "OSK/S133-P01", blocks=[Block("Act", "1 RestSelf", [])]))
+        self.put(self.p.stock, Card("stock"))
+        source.pos = Pos.STAND
+        self.assertEqual(Engine(self.gs, None, seed=7).supported_main_acts(self.p, source), [])
+        legacy = Engine(self.gs, None, seed=7, legacy_acts=True)
+        self.assertTrue(legacy.supported_main_acts(self.p, source))
 
     def test_refund_parameter_does_not_erase_prior_success(self):
         source = self.put(self.p.stage["mid"], "RG/W26-081")
@@ -141,7 +195,26 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(arena.deck_fingerprint(db, [source.id]), legacy)
         self.assertNotEqual(before, after)
         self.assertIsNone(arena.effect_signature_matches({}, after))
-        self.assertTrue(arena.effect_signature_matches({"effect_signature_version": 1, "effect_signature": after}, after))
+        self.assertIsNone(arena.effect_signature_matches(
+            {"effect_signature_version": 1, "effect_signature": after}, after))
+        self.assertTrue(arena.effect_signature_matches(
+            {"effect_signature_version": arena.EFFECT_SIGNATURE_VERSION, "effect_signature": after}, after))
+
+    def test_fingerprint_covers_requirements_python_registry_and_native_bindings(self):
+        block = Block("Act", "", [])
+        card = Card("fingerprint", blocks=[block])
+        db, decks = {card.id: card}, {"test": [card.id]}
+        before = arena.effect_fingerprint(db, decks)
+        old_deck_signature = arena.deck_fingerprint(db, [card.id])
+        block.activation_requirement = "CardPosition Stand"
+        changed = arena.effect_fingerprint(db, decks)
+        self.assertNotEqual(before, changed)
+        self.assertEqual(arena.deck_fingerprint(db, [card.id]), old_deck_signature)
+        entry = next(iter(act_map.ENTRIES.values()))
+        with patch.dict(entry, {"python_sha256": "0" * 64}):
+            self.assertNotEqual(changed, arena.effect_fingerprint(db, decks))
+        with patch.dict(python_acts.FINGERPRINTS, {card.id: {0: python_acts.fingerprint(card, block)}}):
+            self.assertNotEqual(changed, arena.effect_fingerprint(db, decks))
 
     def test_evaluation_fields_and_unresolved_denominator(self):
         with patch("arena.rollout_job", side_effect=[(1, []), (None, [])]):

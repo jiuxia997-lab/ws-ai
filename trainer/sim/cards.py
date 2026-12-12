@@ -50,6 +50,8 @@ class Block:
     granted: bool = False
     uses_per_turn: int = 0
     alarm: bool = False
+    activation_requirement: str = ""
+    rules_text: str = ""
 
     def __repr__(self) -> str:
         return f"<{self.label}: {self.arg} ({len(self.body)} lines)>"
@@ -160,6 +162,7 @@ def parse_carddata(path: Path) -> list[Card]:
             if block is not None:
                 cur.blocks.append(block)
                 cur.text += text
+                block.rules_text = text
                 i = j
             else:
                 i += 1
@@ -170,6 +173,8 @@ def parse_carddata(path: Path) -> list[Card]:
             cur.blocks[-1].uses_per_turn = int(val)
         elif key == "Alarm" and cur.blocks and cur.blocks[-1].label == "Auto":
             cur.blocks[-1].alarm = True
+        elif key == "ActivationRequirement" and cur.blocks and cur.blocks[-1].label == "Act":
+            cur.blocks[-1].activation_requirement = val
         elif key == "Name":
             cur.name = val
         elif key == "Color":
@@ -199,6 +204,8 @@ def parse_carddata(path: Path) -> list[Card]:
             cur.kws = cur.kws + (s[1:],)
         elif key == "Text":
             cur.text += val
+            if cur.blocks:
+                cur.blocks[-1].rules_text += val
         i += 1
     if cur is not None:
         cards.append(cur)
@@ -234,6 +241,8 @@ def effect_metadata(lines: list[str], index: int, block: Block) -> int:
             block.uses_per_turn = int(value)
         elif command == "Alarm":
             block.alarm = True
+        elif command == "ActivationRequirement" and block.label == "Act":
+            block.activation_requirement = value.strip()
         elif line and command not in ("Quick", "Slow", "Text"):
             break
         index += 1

@@ -213,7 +213,8 @@ class EffectRuntime:
                 names = part.split(maxsplit=1)[1].split("|")
                 ok = target is not None and any(n in target.card.name for n in names)
             elif head == "NameEquals":
-                ok = target is not None and target.card.name == part.partition(" ")[2]
+                names = part.partition(" ")[2].split("|")
+                ok = target is not None and target.card.name in (name.strip() for name in names)
             elif head in ("StageContains", "StageContainsOrLess"):
                 parsed = stage_condition(part)
                 if parsed is None:
@@ -766,7 +767,14 @@ class EffectRuntime:
                 if mode != "static" and ctx.targets:
                     ctx.targets = yield from self._choose(ctx, ctx.targets, 0, 1, rest or cmd)
             elif cmd == "Change":
-                ctx.unsupported.append("Change")
+                # This ACT pays by leaving the stage. CH-0.7 places the selected card
+                # standing in its source's last stage slot before resolving the buff.
+                if mode != "static" and ctx.source is not None and ctx.source.id == "STS/W140-019":
+                    slot = ctx.source.previous_stage_slot
+                    if ctx.targets and slot in ctx.owner.stage:
+                        yield from self._put_on_stage(ctx.targets[0], ctx.owner, slot, rested=False)
+                else:
+                    ctx.unsupported.append(line)
             else:
                 ctx.unsupported.append(line)
 
@@ -811,23 +819,48 @@ class EffectRuntime:
         return end - 1
 
     # ------------------------------------------------------------------
-    def _choose(self, ctx, options, minimum, maximum, label, *, chooser=None):
+    def _choose(self, ctx, options, minimum, maximum, label, *, chooser=None, refresh_options=None):
         chooser = ctx.owner if chooser is None else chooser
-        pool = [card for card in options
-                if card.owner == ctx.owner.idx or not card.on_stage or not card.bonus("cannot_be_chosen")]
+
+        def selectable(cards):
+            return [card for card in cards
+                    if card.owner == ctx.owner.idx or not card.on_stage or not card.bonus("cannot_be_chosen")]
+
+        pool = selectable(options)
         picked = []
-        for _ in range(min(len(pool), maximum)):
+        retry = False
+        while pool and len(picked) < maximum:
             optional = len(picked) >= minimum
-            if len(pool) == 1 and not optional:
+            if len(pool) == 1 and not optional and not retry:
                 picked.append(pool.pop())
                 break
             ans = yield from self.eng.ask({
                 "t": "choose", "p": chooser.idx + 1, "amt": 1, "opt": optional,
                 "meta": label, "ids": [c.id for c in pool], "uids": [c.uid for c in pool],
             })
-            if not ans and optional:
+            if refresh_options is None:
+                if not ans and optional:
+                    break
+                picked.append(pool.pop(ans[0] if ans else 0))
+                continue
+
+            index = ans[0] if ans else None
+            selected = pool[index] if type(index) is int and 0 <= index < len(pool) else None
+            live = selectable(refresh_options())
+            picked = [card for card in picked if card in live]
+            optional = len(picked) >= minimum
+            current = [card for card in live if card not in picked]
+            if selected is not None and selected not in current:
+                # The answer refers to the offered instance, not the same index in the new list.
+                pool = current
+                retry = True
+                continue
+            retry = False
+            if not current or (selected is None and optional):
                 break
-            picked.append(pool.pop(ans[0] if ans else 0))
+            selected = selected if selected is not None else current[0]
+            picked.append(selected)
+            pool = [card for card in current if card is not selected]
         return picked
 
     def cost_plan(self, spec, ctx):
@@ -923,9 +956,12 @@ class EffectRuntime:
             limits.append(int(parts.pop(0)))
         lo, hi = (limits[0], limits[-1]) if limits else (0, 1)
         req = " ".join(parts)
-        pool = self.owned_cards(chooser, loc)
-        matches = [c for c in pool if self.cond(req, ctx, c)]
-        ctx.targets = yield from self._choose(ctx, matches, lo, hi, cmd, chooser=chooser)
+        def matches():
+            return [card for card in self.owned_cards(chooser, loc) if self.cond(req, ctx, card)]
+
+        refresh_options = matches if self.zone_of(chooser, loc) is chooser.wr else None
+        ctx.targets = yield from self._choose(ctx, matches(), lo, hi, cmd, chooser=chooser,
+                                             refresh_options=refresh_options)
         if command != "SearchLocationForTargets":
             for card in ctx.targets:
                 self.gs.move(card, chooser.hand)
@@ -940,7 +976,6 @@ class EffectRuntime:
         ]
         for c in ctx.targets[:1]:
             owner = self.gs.players[c.owner]
-            from_hand = c.zone is owner.hand
             slots = [s for i, s in enumerate(STAGE_ORDER)
                      if (center if i < 3 else back)
                      and (not empty_only or not owner.stage[s].size)]
@@ -955,20 +990,24 @@ class EffectRuntime:
                 slot = ans if ans in slots else slots[0]
             else:
                 slot = slots[0]
-            incumbent = owner.stage[slot].top
-            if incumbent is not None and incumbent is not c:
-                self.gs.move(incumbent, owner.wr, face_up=True)
-            self.gs.move(c, owner.stage[slot], face_up=True)
-            c.pos = Pos.REST if rested else Pos.STAND
-            if from_hand:
-                owner.played_names.add(c.card.name)
-            self.eng.recompute_static()
-            if incumbent is not None and incumbent is not c:
-                yield from self.eng.stage_waiting_triggers(incumbent)
-            if from_hand and not self.gs.game_over:
-                yield from self.eng.fire("OnPlay", owner, source=c)
-            if c.on_stage and not self.gs.game_over:
-                yield from self.eng.stage_entry_triggers(owner, c)
+            yield from self._put_on_stage(c, owner, slot, rested=rested)
+
+    def _put_on_stage(self, card, owner, slot, *, rested):
+        from_hand = card.zone is owner.hand
+        incumbent = owner.stage[slot].top
+        if incumbent is not None and incumbent is not card:
+            self.gs.move(incumbent, owner.wr, face_up=True)
+        self.gs.move(card, owner.stage[slot], face_up=True)
+        card.pos = Pos.REST if rested else Pos.STAND
+        if from_hand:
+            owner.played_names.add(card.card.name)
+        self.eng.recompute_static()
+        if incumbent is not None and incumbent is not card:
+            yield from self.eng.stage_waiting_triggers(incumbent)
+        if from_hand and not self.gs.game_over:
+            yield from self.eng.fire("OnPlay", owner, source=card)
+        if card.on_stage and not self.gs.game_over:
+            yield from self.eng.stage_entry_triggers(owner, card)
 
     def _move_to_open_position(self, rest, ctx: Ctx):
         if not ctx.targets or not ctx.targets[0].on_stage:

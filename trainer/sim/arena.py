@@ -25,6 +25,8 @@ from torch.nn import functional as F
 SIM = Path(__file__).resolve().parent
 sys.path.insert(0, str(SIM.parent / "python"))
 
+import act_map
+import python_acts
 import cards
 import encode
 import features
@@ -39,7 +41,11 @@ LIVE_DECISIONS = frozenset(("clock", "level", "main_action", "climax_play",
                             "attack_choice", "attack_mode"))
 STATE_DIM = features.STATE_DIM + len(DECISIONS) + 12
 LEGACY_ACTION_DIM = features.CARD_DIM + 10
-DECISION_PROTOCOL_VERSION = 1
+CHECKPOINT_PROTOCOL_VERSION = 1
+DECISION_PROTOCOL_VERSION = CHECKPOINT_PROTOCOL_VERSION
+WIRE_PROTOCOL_VERSION = 2
+ACT_CONTRACT_VERSION = "act_v1"
+ACT_MAP_VERSION = "act_map_v1"
 LEGACY_ACTION_ENCODING = 1
 ACTION_ENCODING_VERSION = 2
 MAIN_ACTION_KINDS = ("play_char", "play_event", "move", "use_act", "pass")
@@ -49,7 +55,7 @@ CH07_DECKS = SIM.parents[1] / "decks" / "ch07"
 FORMAT_VERSION = 1
 CARD_ID_FORMAT_VERSION = 2
 SEMANTIC_FORMAT_VERSION = 3
-ENGINE_FILES = ("arena.py", "cards.py", "effects.py", "encode.py", "players.py", "rules.py",
+ENGINE_FILES = ("act_map.py", "arena.py", "cards.py", "effects.py", "encode.py", "players.py", "python_acts.py", "rules.py",
                 "selfplay.py", "state.py", "../python/features.py")
 
 
@@ -66,12 +72,14 @@ class Action:
     ability_index: int | None = None
     target: int | None = None
     amount: int = 1
+    ability_ref: dict | None = None
 
     @property
     def semantic_key(self):
         """Decision-local identity, independent of the presentation index."""
+        ability_id = self.ability_ref.get("id") if self.ability_ref else self.ability_index
         return (self.kind, self.instance, self.source, self.slot, self.destination,
-                self.ability_index, self.target, self.amount)
+                ability_id, self.target, self.amount)
 
 
 def enumerate_actions(eng, req):
@@ -88,8 +96,14 @@ def enumerate_actions(eng, req):
             action_kind, slot = answer["kind"], answer.get("slot")
             source = (p.hand.cards[answer["hand"]] if "hand" in answer else
                       p.stage[slot].top if slot is not None else None)
-            effect = eng.supported_main_act(p, source) if action_kind == "use_act" else None
-            ability = next(i for i, block in enumerate(source.card.blocks) if block is effect) if effect else None
+            ability = None
+            if action_kind == "use_act":
+                ability = answer.get("ability")
+                legal = eng.supported_main_acts(p, source)
+                if ability is None:
+                    ability = legal[0][0] if legal else None
+                elif type(ability) is not int or all(index != ability for index, _ in legal):
+                    ability = None
             actions.append(Action(answer, encoded, slot, action_kind == "pass",
                                   kind=action_kind, instance=source.uid if source else None,
                                   source="hand" if "hand" in answer else slot,
@@ -606,7 +620,7 @@ def deck_fingerprint(db, deck):
     return sha256(repr((deck, legacy_definitions)).encode("utf-8")).hexdigest()
 
 
-EFFECT_SIGNATURE_VERSION = 1
+EFFECT_SIGNATURE_VERSION = 2
 
 
 def effect_fingerprint(db, decks):
@@ -614,6 +628,7 @@ def effect_fingerprint(db, decks):
     def block_data(block):
         return {"label": block.label, "arg": block.arg, "body": block.body,
                 "granted": block.granted, "uses_per_turn": block.uses_per_turn, "alarm": block.alarm,
+                "activation_requirement": block.activation_requirement,
                 "grants": [(index, [block_data(child) for child in children])
                            for index, children in sorted(block.grants.items())]}
 
@@ -621,7 +636,11 @@ def effect_fingerprint(db, decks):
     for cid in sorted({cid for deck in decks.values() for cid in deck}):
         card = db.get(cid)
         definitions.append(dict(vars(card), blocks=[block_data(block) for block in card.blocks]))
-    data = {"version": EFFECT_SIGNATURE_VERSION, "decks": decks, "cards": definitions}
+    data = {"version": EFFECT_SIGNATURE_VERSION, "decks": decks, "cards": definitions,
+            "python_act_fingerprints": python_acts.FINGERPRINTS,
+            "native_act_map_sha256": act_map.describe()["sha256"],
+            "native_python_bindings": [(cid, key, entry["block_index"], entry["python_sha256"])
+                                       for (cid, key), entry in sorted(act_map.ENTRIES.items())]}
     return sha256(json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -632,7 +651,7 @@ def effect_signature_matches(checkpoint, signature):
 
 
 def engine_fingerprint():
-    checksums = [(name, sha256((SIM / name).read_bytes()).hexdigest()) for name in ENGINE_FILES]
+    checksums = [(name, sha256((SIM / name).read_text(encoding="utf-8").encode("utf-8")).hexdigest()) for name in ENGINE_FILES]
     return sha256(repr(checksums).encode("utf-8")).hexdigest()
 
 

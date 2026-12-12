@@ -1,9 +1,12 @@
 # Read-only checks for the unified development checkout.
-param([string]$BaselineManifest = 'reports\native-replay-stage-level-2026-12-10\baseline\manifest.json')
+param(
+    [string]$BaselineManifest = 'reports\native-replay-stage-level-2026-12-10\baseline\manifest.json',
+    [string]$LegacyAlias
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
-$git = 'C:\Program Files\Git\cmd\git.exe'
+$git = (Get-Command git -CommandType Application -ErrorAction Stop).Path
 $script:warnings = 0
 function Ok([string]$message) { Write-Host ('PASS ' + $message) -ForegroundColor Green }
 function Warn([string]$message) { Write-Host ('WARN ' + $message) -ForegroundColor Yellow; $script:warnings++ }
@@ -48,15 +51,16 @@ if (Test-Path -LiteralPath $manifestPath) {
     }
 } else { Warn 'Training manifest missing' }
 
-Section '4. Original entry points to this checkout'
-$aliasPath = 'D:\wsgcwj\WS-CN-CARDDATA-master\EmiliaSelfPlay'
-if (Test-Path -LiteralPath $aliasPath) {
-    $alias = Get-Item -LiteralPath $aliasPath
-    $aliasRoot = & $git -C $aliasPath rev-parse --show-toplevel
-    if ($alias.LinkType -eq 'Junction' -and $alias.Target -eq $root -and $LASTEXITCODE -eq 0 -and [IO.Path]::GetFullPath($aliasRoot).TrimEnd('\') -eq $root.TrimEnd('\')) {
-        Ok 'Junction target and Git root agree'
-    } else { Warn 'Original entry is a separate copy or resolves to a different Git root' }
-} else { Warn 'Original local entry is absent (canonical checkout remains usable)' }
+if ($LegacyAlias) {
+    Section '4. Original entry points to this checkout'
+    if (Test-Path -LiteralPath $LegacyAlias) {
+        $alias = Get-Item -LiteralPath $LegacyAlias
+        $aliasRoot = & $git -C $LegacyAlias rev-parse --show-toplevel
+        if ($alias.LinkType -eq 'Junction' -and $alias.Target -eq $root -and $LASTEXITCODE -eq 0 -and [IO.Path]::GetFullPath($aliasRoot).TrimEnd('\') -eq $root.TrimEnd('\')) {
+            Ok 'Junction target and Git root agree'
+        } else { Warn 'Original entry is a separate copy or resolves to a different Git root' }
+    } else { Warn 'Specified legacy entry is absent' }
+}
 
 Section '5. Frozen baseline source hashes'
 $baselinePath = if ([IO.Path]::IsPathRooted($BaselineManifest)) { $BaselineManifest } else { Join-Path $root $BaselineManifest }

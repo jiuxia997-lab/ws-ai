@@ -1,0 +1,256 @@
+{
+  "run": "d12-audit-natural-bd2-xingta-s1",
+  "full_log_sha256": {
+    "native_policy.jsonl": "2825346887f9bf432f703415abf3c699c95437e391014a1fc750e53889299190",
+    "predictions.jsonl": "8fd906add5a9cd1f477da481232478b31f5cc9401ab72a63f24dcd32675ac0ac",
+    "com.ws.train.cfg": "bbc3f5e79e9d87594759a539b5c12bf7e1c3722b21e26220271741730cdf1967"
+  },
+  "fingerprints": {
+    "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+    "plugin": "78A1E66AF94E443A6840E0D5D54740936A8A6C030495A9E10E19FCB0FC201C57",
+    "p1": "7933DE3EB4BE647688B3ACE8D352A002E1E63848B42562F6A22EC18006F9D18C",
+    "p2": "1DC32C13CB0E4D20DEC96D8D7A1D3C0E09E57CA244EE5B09980D3DDB1CFDD0A5",
+    "config": "BBC3F5E79E9D87594759A539B5C12BF7E1C3722B21E26220271741730CDF1967",
+    "weights": "5A21F5B91DD51A87A9E983EF2BE179E5666B54B4350CB7BB859878867D1CDB74"
+  },
+  "config": {
+    "ActExecuteExperiment": "true",
+    "FixtureBrdAct": "0",
+    "FixtureBrdAnswer": "native",
+    "FixtureRecoveryCard": "",
+    "FixtureRecoveryEmpty": "false",
+    "FixtureRecall": "false",
+    "FixtureActRevoke": "false",
+    "FixtureActFault": "false"
+  },
+  "prediction": {
+    "line": 23,
+    "identity": [
+      "4a762827455f461596b7a63b35ef7380",
+      1,
+      23
+    ],
+    "seat": 1,
+    "index": 0,
+    "action": {
+      "kind": "use_act",
+      "instance": 118,
+      "source": "left",
+      "slot": 0,
+      "destination": -1,
+      "ability": {
+        "schema": 1,
+        "kind": "act",
+        "id": "nact:4a762827455f461596b7a63b35ef7380:1:23:118:1",
+        "card": {
+          "template": "BRD/W139-001",
+          "instance": 118
+        },
+        "slot": "left",
+        "ordinal": 1,
+        "effect_number": 1,
+        "category": "Act",
+        "granted": false,
+        "origin": null,
+        "semantic": {
+          "cost": "",
+          "text_sha256": "afef94eb06a01a9bab5319c600f8c71f9e8d5c4783512bdb0101384978cfbc58",
+          "lines_sha256": "d664f7317b9005e6b3fa6dab0631839393b24cd52eb7b9dde2ff4efc9ea2f0a3",
+          "requirement_sha256": "edc9879912e0b17d52f694630e065f0a5aa53d5535598d4959119c0ee5462e82",
+          "activation_limit": 0
+        },
+        "map": "act_map_v1"
+      },
+      "target": null,
+      "amount": 1,
+      "skip": false
+    },
+    "wire_protocol": 2,
+    "policy_sha256": "5a21f5b91dd51a87a9e983ef2be179e5666b54b4350cb7bb859878867d1cdb74"
+  },
+  "candidate": {
+    "line": 317,
+    "turn": 6,
+    "index": 0,
+    "action": {
+      "kind": "use_act",
+      "instance": 118,
+      "source": "left",
+      "slot": 0,
+      "destination": -1,
+      "ability": {
+        "schema": 1,
+        "kind": "act",
+        "id": "nact:4a762827455f461596b7a63b35ef7380:1:23:118:1",
+        "card": {
+          "template": "BRD/W139-001",
+          "instance": 118
+        },
+        "slot": "left",
+        "ordinal": 1,
+        "effect_number": 1,
+        "category": "Act",
+        "granted": false,
+        "origin": null,
+        "semantic": {
+          "cost": "",
+          "text_sha256": "afef94eb06a01a9bab5319c600f8c71f9e8d5c4783512bdb0101384978cfbc58",
+          "lines_sha256": "d664f7317b9005e6b3fa6dab0631839393b24cd52eb7b9dde2ff4efc9ea2f0a3",
+          "requirement_sha256": "edc9879912e0b17d52f694630e065f0a5aa53d5535598d4959119c0ee5462e82",
+          "activation_limit": 0
+        },
+        "map": "act_map_v1"
+      },
+      "target": null,
+      "amount": 1,
+      "skip": false
+    }
+  },
+  "invocation": {
+    "line": 318,
+    "record": {
+      "event": "act_execution",
+      "session": "4a762827455f461596b7a63b35ef7380",
+      "episode": 1,
+      "decision": 23,
+      "seat": 1,
+      "stage": "invoking_use_act"
+    }
+  },
+  "receipt": {
+    "line": 326,
+    "record": {
+      "event": "execution",
+      "session": "4a762827455f461596b7a63b35ef7380",
+      "episode": 1,
+      "seat": 1,
+      "decision": 23,
+      "index": 0,
+      "source": "model",
+      "action": {
+        "kind": "use_act",
+        "instance": 118,
+        "source": "left",
+        "slot": 0,
+        "destination": -1,
+        "ability": {
+          "schema": 1,
+          "kind": "act",
+          "id": "nact:4a762827455f461596b7a63b35ef7380:1:23:118:1",
+          "card": {
+            "template": "BRD/W139-001",
+            "instance": 118
+          },
+          "slot": "left",
+          "ordinal": 1,
+          "effect_number": 1,
+          "category": "Act",
+          "granted": false,
+          "origin": null,
+          "semantic": {
+            "cost": "",
+            "text_sha256": "afef94eb06a01a9bab5319c600f8c71f9e8d5c4783512bdb0101384978cfbc58",
+            "lines_sha256": "d664f7317b9005e6b3fa6dab0631839393b24cd52eb7b9dde2ff4efc9ea2f0a3",
+            "requirement_sha256": "edc9879912e0b17d52f694630e065f0a5aa53d5535598d4959119c0ee5462e82",
+            "activation_limit": 0
+          },
+          "map": "act_map_v1"
+        },
+        "target": null,
+        "amount": 1,
+        "skip": false
+      },
+      "act_evidence": {
+        "schema": 2,
+        "outcome": "settled",
+        "effect_completed": true,
+        "queue_completed": true,
+        "optional_answer": true,
+        "costs": [
+          {
+            "scope": "activation",
+            "parts": [
+              "Stock"
+            ],
+            "stock_paid": 0,
+            "rested": 0,
+            "sent": 0,
+            "expected_stock": 0,
+            "expected_rested": 0,
+            "expected_sent": 0,
+            "moves": 0,
+            "engine_committed": true,
+            "verified": true
+          },
+          {
+            "scope": "effect",
+            "parts": [
+              "Stock",
+              "SendSelf"
+            ],
+            "stock_paid": 1,
+            "rested": 0,
+            "sent": 1,
+            "expected_stock": 1,
+            "expected_rested": 0,
+            "expected_sent": 1,
+            "moves": 2,
+            "engine_committed": true,
+            "verified": true
+          }
+        ],
+        "target_counts": [
+          1
+        ],
+        "targets": [
+          [
+            1
+          ]
+        ],
+        "slot_choices": 0,
+        "effect_moves": 0,
+        "effect_move_tokens": [],
+        "brd": {
+          "source_sent": true,
+          "source_rested": false,
+          "placement_targets": [
+            1
+          ],
+          "placed_token": 1,
+          "moved_from_waiting_room": true,
+          "entered_slot": 3,
+          "final_slot": 3,
+          "brainstorm_count": -1,
+          "flips": 0,
+          "hits": -1,
+          "peeked": 0,
+          "kept": 0,
+          "discarded": 0
+        }
+      }
+    }
+  },
+  "next_same_turn_main": {
+    "line": 328,
+    "session": "4a762827455f461596b7a63b35ef7380",
+    "episode": 1,
+    "decision": 24,
+    "turn": 6,
+    "p": 1,
+    "t": "main_action"
+  },
+  "terminal": {
+    "line": 490,
+    "record": {
+      "event": "terminal",
+      "session": "4a762827455f461596b7a63b35ef7380",
+      "episode": 1,
+      "winner": "p2"
+    }
+  },
+  "whole_trace_recompute": {
+    "shadow_passed": 45,
+    "shadow_failed": 0,
+    "training_admitted": 0
+  }
+}

@@ -27,14 +27,15 @@ def native_result(path, checkpoint):
         raise ValueError("native predictions mix checkpoints")
     terminal = [row for row in frames if row["event"] == "terminal"]
     stats = audit(frames, predictions)
-    accepted = [row for row in stats["episodes"] if row["status"] in ("verified", "verified_mixed")
-                and row["transitions"]]
+    # This is a screening denominator, based on structure and receipts alone.
+    accepted = [row for row in stats["episodes"] if row["structural_model_actions"]]
     wins = sum(row["winner"] == f"p{seat}" for row in terminal)
     audited_wins = sum(row["winner"] == f"p{seat}" for row in accepted)
     return {"run": str(path), "model_seat": seat, "model_deck": summary[f"p{seat}_deck"],
             "opponent_deck": summary[f"p{3-seat}_deck"], "opponent_kind": "native_v6",
             "requested": summary["games_requested"], "terminal": len(terminal),
             "wins": wins, "win_rate_over_terminal": rate(wins, len(terminal)), "audited": len(accepted),
+            "audit_scope": "structure_only",
             "audited_wins": audited_wins, "win_rate_over_audited": rate(audited_wins, len(accepted)),
             "quarantined": sum(row["status"] == "quarantined" for row in stats["episodes"]),
             "assembly": fingerprints["assembly"], "plugin": fingerprints["plugin"]}

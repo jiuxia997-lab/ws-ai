@@ -15,9 +15,43 @@ param(
     [ValidateRange(1024,65535)][int]$NetworkPort = 17901,
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck1 = 'bd2',
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck2 = 'tuizi',
-    [ValidateRange(10,7200)][int]$TimeoutSeconds = 240
+    [ValidateRange(10,7200)][int]$TimeoutSeconds = 240,
+    [switch]$ActProbe,
+    [switch]$ActEnumerate,
+    [switch]$ActExecuteExperiment,
+    [ValidateRange(0,2)][int]$FixtureBrdAct = 0,
+    [ValidateSet('native','accept','decline')][string]$FixtureBrdAnswer = 'native',
+    [switch]$FixtureActFault,
+    [ValidateSet('STS/W140-008','STS/W140-013','STS/W140-019','STS/W140-024','STS/W140-077')][string]$FixtureRecoveryCard,
+    [switch]$FixtureRecoveryEmpty,
+    [switch]$FixtureRecall,
+    [switch]$FixtureActRevoke
 )
 $ErrorActionPreference = 'Stop'
+if ($ActExecuteExperiment -and (!$ActEnumerate -or $Seat -eq 0)) {
+    throw 'ActExecuteExperiment requires ActEnumerate and a model seat.'
+}
+if ($FixtureBrdAct -and (!$ActExecuteExperiment -or $Deck1 -ne 'bd2' -or $Seat -ne 1)) {
+    throw 'FixtureBrdAct requires an experimental bd2 model on seat 1.'
+}
+if ($FixtureBrdAnswer -ne 'native' -and $FixtureBrdAct -ne 1) {
+    throw 'A scripted cost choice requires the experimental BRD ordinal 1 fixture.'
+}
+if ($FixtureActFault -and ($FixtureBrdAct -ne 1 -or $FixtureBrdAnswer -ne 'accept')) {
+    throw 'FixtureActFault requires the directed BRD ordinal 1 accepting fixture.'
+}
+if ($FixtureRecoveryCard -and (!$ActExecuteExperiment -or $Deck1 -notin @('xingta','xingta_actprobe','act_grant_probe') -or $Seat -ne 1 -or $FixtureBrdAct)) {
+    throw 'FixtureRecoveryCard requires an experimental xingta model on seat 1.'
+}
+if ($FixtureRecoveryEmpty -and $FixtureRecoveryCard -ne 'STS/W140-024') {
+    throw 'FixtureRecoveryEmpty requires the directed single-recovery contract.'
+}
+if ($FixtureRecall -and (!$ActExecuteExperiment -or $Deck1 -ne 'act_grant_probe' -or $Seat -ne 1 -or $FixtureBrdAct -or $FixtureRecoveryCard)) {
+    throw 'FixtureRecall requires the experimental act_grant_probe deck on seat 1.'
+}
+if ($FixtureActRevoke -and (!$ActExecuteExperiment -or !$ActProbe -or $Deck1 -ne 'act_revoke_probe' -or $Deck2 -ne 'bd2' -or $Seat -ne 3 -or $FixtureBrdAct -or $FixtureRecoveryCard -or $FixtureRecall)) {
+    throw 'FixtureActRevoke requires act_revoke_probe versus bd2 with both model seats and the ACT probe.'
+}
 $repo = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'NativeProbePaths.ps1')
 $paths = Get-NativeProbePaths $IsolationRoot $SourceClient $Client $Output
@@ -87,6 +121,16 @@ OfflineDeckV6 = true
 TraceEffects = false
 RecordReplay = false
 LogDecisions = false
+ActProbe = $($ActProbe.IsPresent.ToString().ToLower())
+ActEnumerate = $($ActEnumerate.IsPresent.ToString().ToLower())
+ActExecuteExperiment = $($ActExecuteExperiment.IsPresent.ToString().ToLower())
+FixtureBrdAct = $FixtureBrdAct
+FixtureBrdAnswer = $FixtureBrdAnswer
+FixtureRecoveryCard = $FixtureRecoveryCard
+FixtureRecoveryEmpty = $($FixtureRecoveryEmpty.IsPresent.ToString().ToLower())
+FixtureRecall = $($FixtureRecall.IsPresent.ToString().ToLower())
+FixtureActRevoke = $($FixtureActRevoke.IsPresent.ToString().ToLower())
+FixtureActFault = $($FixtureActFault.IsPresent.ToString().ToLower())
 FastRender = false
 DisableRender = false
 UseTeacher = true
@@ -112,6 +156,8 @@ NetworkPort = $NetworkPort
         $serverOut = Join-Path $out 'server.log'
         $serverArgs = @('-B','-X','utf8',(QuotePath $adapter),'serve','--checkpoint',(QuotePath $Checkpoint),
             '--port',$Port,'--output',(QuotePath (Join-Path $out 'predictions.jsonl')))
+        if ($FixtureBrdAct) { $serverArgs += @('--fixture-brd-act', $FixtureBrdAct) }
+        if ($FixtureRecoveryCard) { $serverArgs += @('--fixture-recovery-card', $FixtureRecoveryCard) }
         $server = Start-Process -FilePath $Python -ArgumentList $serverArgs -WorkingDirectory $out -WindowStyle Hidden -PassThru -RedirectStandardOutput $serverOut -RedirectStandardError (Join-Path $out 'server.err')
         $ready = [Diagnostics.Stopwatch]::StartNew()
         while (!(Select-String -Quiet -LiteralPath $serverOut -Pattern '^READY ')) {
@@ -137,6 +183,8 @@ NetworkPort = $NetworkPort
         }
         if ($terminals -ge $Games) {
             $status = 'requested_terminals'
+            [ordered]@{event='terminal_observed'; utc=[DateTimeOffset]::UtcNow.ToString('o')} |
+                ConvertTo-Json -Compress | Add-Content -LiteralPath (Join-Path $out 'lifecycle.jsonl')
             Start-Sleep -Seconds 2
             break
         }
@@ -152,7 +200,14 @@ NetworkPort = $NetworkPort
         ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $out 'summary.json')
     Write-Output "$status $terminals/$Games games $($clock.Elapsed.TotalSeconds)s ($out)"
 } finally {
-    if ($process -and !$process.HasExited) { Stop-Process -Id $process.Id; $process.WaitForExit() }
+    if ($process -and !$process.HasExited) {
+        [ordered]@{event='stop_client'; utc=[DateTimeOffset]::UtcNow.ToString('o')} |
+            ConvertTo-Json -Compress | Add-Content -LiteralPath (Join-Path $out 'lifecycle.jsonl')
+        Stop-Process -Id $process.Id
+        $process.WaitForExit()
+        # Keep the bridge alive briefly so it records the peer disconnect.
+        if ($server -and !$server.HasExited) { Start-Sleep -Milliseconds 500 }
+    }
     if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id; $server.WaitForExit() }
     foreach ($name in @('ws_train.log','native_policy.jsonl','BepInEx\LogOutput.log')) {
         $file = Join-Path $game $name

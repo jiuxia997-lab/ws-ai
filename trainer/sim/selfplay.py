@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import random
 import sys
 import time
@@ -13,7 +14,7 @@ import cards as cards_db
 from state import GameState
 from rules import Engine
 
-DEFAULT_GAME_ROOT = Path(r"D:\CyberWS CH-0.7")
+DEFAULT_GAME_ROOT = Path(os.environ.get("WS_GAME_ROOT") or Path(__file__).resolve().parents[2] / "train_client")
 DB_ROOT = DEFAULT_GAME_ROOT / "Weiss Schwarz_Data/StreamingAssets/Cards"
 DECKS = DEFAULT_GAME_ROOT / "Weiss Schwarz_Data/StreamingAssets/DefaultDecks"
 

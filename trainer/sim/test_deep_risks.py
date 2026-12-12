@@ -21,7 +21,9 @@ import native_replay
 from rules import Engine
 from state import GameState
 
-GAME_ROOT = Path(r"D:\CyberWS CH-0.7")
+from selfplay import DEFAULT_GAME_ROOT
+
+GAME_ROOT = DEFAULT_GAME_ROOT
 
 
 class CheckpointSafetyTests(unittest.TestCase):

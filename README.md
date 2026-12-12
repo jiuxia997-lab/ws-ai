@@ -14,10 +14,14 @@
 
 深入风险检查见 `reports/deep-risk-audit-2026-12-10/README.md`：训练输出有已有文件保护和独占锁，续训保存并核对训练配置，执行上限作为截断记录，回放核对候选并防止覆盖或重复计算输入。新增测试为 `trainer/sim/test_deep_risks.py`。旧检查点可显式评估或 `--init` 新实验，不能跳过新的 `--resume` 校验；独占 `.pt.lock` 残留时先核验进程，不自动删除。
 
-从本仓库根目录运行。把 $gameRoot 指定为本机已核验的客户端路径。
+从本仓库根目录运行。将 `$gameRoot` 指向本机已核验的 CH-0.7 客户端。单元测试和插件构建均读取当前进程的 `WS_GAME_ROOT`。原生实验另按 [#28 隔离路径说明](reports/native-probe-portability-issue28.md) 传入路径。
 
 ```powershell
-python -B -X utf8 trainer\sim\test_engine.py --game-root $gameRoot
+$env:WS_GAME_ROOT = $gameRoot
+python -B -X utf8 -m unittest discover -s trainer/sim -p 'test_*.py'
+python -B -X utf8 trainer\sim\test_engine.py
+dotnet build trainer/plugin/WsTrainPlugin.csproj -c Release
+pwsh -NoProfile -File tools/Test-NativeProbePaths.ps1
 python -B -X utf8 trainer\sim\test_startup.py
 python -B -X utf8 trainer\sim\selfplay.py --game-root $gameRoot --games 2
 .\tools\selfcheck.ps1

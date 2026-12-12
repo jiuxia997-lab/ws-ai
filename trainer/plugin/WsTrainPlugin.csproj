@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <GameClient Condition="'$(GameClient)' == ''">D:\Weiss Schwarz CH-0.6\train_client</GameClient>
+    <GameClient Condition="'$(GameClient)' == ''">$(WS_GAME_ROOT)</GameClient>
     <TargetFramework>netstandard2.0</TargetFramework>
     <AssemblyName>WsTrainPlugin</AssemblyName>
     <RootNamespace>WsTrain</RootNamespace>
@@ -14,6 +14,11 @@
     <NuGetAudit>false</NuGetAudit>
     <RestoreSources></RestoreSources>
   </PropertyGroup>
+
+  <Target Name="ValidateGameClient" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(GameClient)/Weiss Schwarz_Data/Managed/Assembly-CSharp.dll')"
+           Text="Set WS_GAME_ROOT or pass -p:GameClient to the CH-0.7 client." />
+  </Target>
 
   <ItemGroup>
     <Reference Include="BepInEx">
