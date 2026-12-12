@@ -12,7 +12,7 @@ namespace WsTrain
     internal static class ReplayTrace
     {
         private static bool Directed => Active && Plugin.ArenaSeat.Value == 0 && Plugin.ReplayPhaseProbe.Value;
-        private static bool usedCounter, usedClimax;
+        private static bool usedCounter, usedClimax, usedReorder;
         private static int startedGame;
         private static int sequence;
         private static readonly object WriteLock = new object();
@@ -261,6 +261,24 @@ namespace WsTrain
                 yield return inner.Current;
             }
             if (choice == null) yield break;
+            // One deliberate request on an actual two-card reorder menu. Never
+            // infer a swap from deck_after, or override a non-empty V6 action.
+            if (Directed && !usedReorder && requests.Count == 0 && targets.Count == 2
+                && targets[0] != targets[1] && player.deck.size >= 2
+                && targets.All(c => c.location == player.deck
+                    && player.deck.GetContents().Skip(player.deck.size - 2).Contains(c)))
+            {
+                usedReorder = true;
+                var previous = reorderRequests;
+                IEnumerator swap;
+                try
+                {
+                    reorderRequests = requests;
+                    swap = CardZone.SwapIndividualCards(targets[0], targets[1]);
+                }
+                finally { reorderRequests = previous; }
+                yield return player.StartCoroutine(swap);
+            }
             choice.Detail = Obj(new[] { Field("deck_after", Zone(player.deck)) });
             Answer(player, choice, Arr(requests));
         }

@@ -1148,6 +1148,92 @@ def test_stage_payment_finishes_body_before_leave_auto_and_encore():
             assert victim.zone is p.wr and p.stock.size == 3
 
 
+def test_resonate_reserves_first_named_instance_and_splits_revealed_cards():
+    gs, eng, p, _ = empty_game()
+    source = put(gs, p, p.stage["mid"], "OSK/S133-082")
+    named = put(gs, p, p.hand, "OSK/S133-095")
+    assert not list(eng.fire("OnReverseOpponent", p, source=source))
+    duplicate = put(gs, p, p.hand, "OSK/S133-095")
+    other = put(gs, p, p.hand, cards_db.Card("other"))
+    targets = [put(gs, p, p.wr, cards_db.Card(str(i), traits=("芸能界",))) for i in range(2)]
+    effect = eng.fire("OnReverseOpponent", p, source=source)
+    assert next(effect)["t"] == "yesno"
+    assert effect.send(True)["uids"] == [duplicate.uid, other.uid]
+    req = effect.send([1])
+    assert p.hand.cards == [duplicate, named] and other.zone is p.wr
+    assert req["amt"] == 2 and req["opt"] and req["uids"] == [c.uid for c in targets]
+    assert effect.send([1, 0])["uids"] == [c.uid for c in reversed(targets)]
+    assert all(c.zone is gs.effect_zone for c in targets)
+    try:
+        effect.send([0])
+    except StopIteration:
+        pass
+    assert p.hand.top is targets[1] and p.stock.top is targets[0] and not gs.effect_zone.size
+
+
+def test_act_cost_departures_follow_body_and_preserve_payment_order():
+    gs, eng, p, _ = empty_game()
+    ability = cards_db.Block("Act", "Send 1 WaitingRoom Other &&& SendSelf WaitingRoom", ["Question body"])
+    def leaving(name):
+        return cards_db.Block("Auto", "OnSentFromStageToWaitingRoom", ["Question " + name])
+    source = put(gs, p, p.stage["mid"], cards_db.Card("src", blocks=[ability, leaving("self")]))
+    victim = put(gs, p, p.stage["left"], cards_db.Card("other", blocks=[leaving("other")]))
+    eng.main_act_blocks = lambda card: [(0, ability)] if card is source.card else []
+    main = eng.main_phase(p)
+    act = next(a for a in next(main)["acts"] if a.get("uid") == source.uid)
+    assert main.send(act)["meta"] == "body"
+    assert victim.zone is source.zone is p.wr
+    assert main.send(False)["meta"] == "other"
+    assert main.send(False)["meta"] == "self"
+    main.close()
+
+
+def test_nested_question_does_not_change_the_selected_branch():
+    gs, eng, p, _ = empty_game()
+    source = put(gs, p, p.stage["mid"], "STS/W140-003")
+    put(gs, p, p.deck, cards_db.Card("reserve"))
+    drawn = put(gs, p, p.deck, cards_db.Card("drawn"))
+    clock = put(gs, p, p.clock, cards_db.Card("clock"))
+    play = eng.fire("OnPlay", p, source=source)
+    assert next(play)["t"] == "multi"
+    assert play.send([0])["t"] == "yesno"
+    assert play.send(True)["uids"] == [drawn.uid]
+    try:
+        play.send([])
+    except StopIteration:
+        pass
+    else:
+        raise AssertionError("unexpected second option after draw")
+    assert clock.zone is p.clock and drawn.zone is p.hand
+
+
+def test_directed_climax_color_and_backup_affordability():
+    gs, eng, p, opp = empty_game()
+    climax = put(gs, p, p.hand, "STS/W140-031")
+    assert not list(eng.climax_phase(p))
+    put(gs, p, p.clock, cards_db.Card("color", color=climax.card.color))
+    action = eng.climax_phase(p)
+    assert next(action)["uids"] == [climax.uid]
+    try:
+        action.send([0])
+    except StopIteration:
+        pass
+    assert climax.zone is p.climax
+    attacker = put(gs, p, p.stage["mid"], cards_db.Card("atk"))
+    facing = put(gs, opp, opp.stage["mid"], cards_db.Card("def"))
+    backup = put(gs, opp, opp.hand, "OSK/S133-035")
+    opp.level = 3
+    assert not list(eng.counter_step(opp, attacker, facing))
+    paid = put(gs, opp, opp.stock, cards_db.Card("stock"))
+    counter = eng.counter_step(opp, attacker, facing)
+    assert next(counter)["uids"] == [backup.uid]
+    try:
+        counter.send([])
+    except StopIteration:
+        pass
+    assert paid.zone is opp.stock and backup.zone is opp.hand
+
+
 def test_granted_backstage_move_is_bound_to_recipient():
     gs, eng, p, opp = empty_game()
     grantor = put(gs, p, p.stage["right"], "SFN/S136-078")

@@ -94,6 +94,7 @@ class Ctx:
         self.until_opponents_turn = False
         self.targets: list[CardInst] = []
         self.continuous_recipients: tuple[CardInst, ...] = ()
+        self.resonated = False
         self.revealed: list[CardInst] = []
         self.brainstormed: list[CardInst] = []
         self.saved: list[CardInst] = []
@@ -101,6 +102,7 @@ class Ctx:
         self.x = 0
         self.brainstormed_climaxes = 0
         self.answer = None
+        self.yes_no = None  # CyberWS keeps yesNoAnswer separate from multipleChoiceAnswer.
         self.message = ""
         self.unsupported: list[str] = []
         self.from_auto = False
@@ -150,9 +152,9 @@ class EffectRuntime:
         if not clause:
             return True
         if clause in ("Yes",):
-            return bool(ctx.answer)
+            return bool(ctx.yes_no)
         if clause in ("No",):
-            return not ctx.answer
+            return not ctx.yes_no
         if clause.startswith("IfOwner "):
             return self.cond(clause[8:], ctx, ctx.source)
         clause = clause.removeprefix("If ")
@@ -306,8 +308,10 @@ class EffectRuntime:
     # ------------------------------------------------------------------
     def run(self, body: list[str], source: CardInst | None, owner: PlayerState,
             targets: list[CardInst] | None = None, optional: bool = True,
-            mode: str = "active", grants=None, other=None, from_auto=False, usage_key=None):
+            mode: str = "active", grants=None, other=None, from_auto=False, usage_key=None, payment=None):
         ctx = Ctx(source, owner)
+        if payment is not None:
+            ctx.stage_departures.extend(payment.stage_departures)
         ctx.from_auto = from_auto
         ctx.usage_key = usage_key
         if targets:
@@ -370,7 +374,7 @@ class EffectRuntime:
                 req = {"t": "yesno", "p": ctx.owner.idx + 1, "amt": 1,
                        "opt": 1, "meta": rest, "effect_source": ctx.source.uid if ctx.source else None}
                 ans = yield from self.eng.ask(req)
-                ctx.answer = bool(ans)
+                ctx.yes_no = bool(ans)
                 continue
 
             if cmd == "AIChoice" and mode == "static":
@@ -378,7 +382,9 @@ class EffectRuntime:
 
             if cmd == "TargetLocation":
                 loc = rest.split()[0] if rest else ""
-                if loc.lower() == "marker":
+                if ctx.resonated and loc == "Revealed":
+                    ctx.targets = [c for c in ctx.revealed if c.zone is self.gs.effect_zone]
+                elif loc.lower() == "marker":
                     ctx.targets = list(ctx.source.markers.cards) if ctx.source and ctx.source.marker_count else []
                 else:
                     ctx.targets = list(self.owned_cards(ctx.owner, loc))
@@ -481,19 +487,7 @@ class EffectRuntime:
                         and limits[3] in (None, "Any")):
                     # CyberWS passes a single optional selection with the full
                     # upper bound to ChooseEffectTargets, even with fewer choices.
-                    pool = [c for c in opts if c.owner == ctx.owner.idx or not c.bonus("cannot_be_chosen")]
-                    ctx.targets = []
-                    if opts:
-                        answer = yield from self.eng.ask({
-                            "t": "choose", "p": ctx.owner.idx + 1, "amt": hi, "opt": True,
-                            "meta": cmd, "source_uid": ctx.source.uid if ctx.source else None,
-                            "ids": [c.id for c in pool], "uids": [c.uid for c in pool],
-                        })
-                        if (not isinstance(answer, (tuple, list)) or len(answer) > hi
-                                or any(type(i) is not int or not 0 <= i < len(pool) for i in answer)
-                                or len(set(answer)) != len(answer)):
-                            raise ValueError("invalid optional target selection")
-                        ctx.targets = [pool[i] for i in answer]
+                    ctx.targets = yield from self._optional_group(ctx, opts, hi, cmd)
                 else:
                     ctx.targets = yield from self._choose(ctx, opts, lo, hi, cmd)
             elif cmd == "GainPower":
@@ -771,6 +765,10 @@ class EffectRuntime:
             elif cmd == "Reorder":
                 if mode != "static" and len(ctx.targets) > 1 and ctx.targets[0].zone is ctx.owner.deck:
                     self._deck_reorder(ctx)
+            elif cmd == "RevealTargets" and ctx.resonated:
+                ctx.revealed = list(ctx.targets)
+                for card in ctx.revealed:
+                    self.gs.move(card, self.gs.effect_zone, face_up=True)
             elif cmd in ("RevealTargets", "View", "AIChoice", "AiChoice", "Wait",
                          "Text", "MessageLine", "SetTargets"):
                 pass
@@ -881,6 +879,8 @@ class EffectRuntime:
             ans = yield from self.eng.ask({
                 "t": "choose", "p": chooser.idx + 1, "amt": 1, "opt": optional,
                 "meta": label, "ids": [c.id for c in pool], "uids": [c.uid for c in pool],
+                **({"source_uid": ctx.source.uid} if label == "ChooseCardsFromTargets" and ctx.source
+                   and (ctx.resonated or ctx.source.id == "BRD/W139-020") else {}),
             })
             if refresh_options is None:
                 if not ans and optional:
@@ -920,6 +920,14 @@ class EffectRuntime:
         if stock > p.stock.size:
             return None
         plan = []
+        if (ctx.source and ctx.source.id == "OSK/S133-082"
+                and spec == "Discard 1 Any &&& Resonate 個人間才ーディション"):
+            # PayCost reserves the first named instance before offering discards.
+            named = next((c for c in p.hand.cards if c.card.name == spec.split()[-1]), None)
+            if named is None or p.hand.size < 2:
+                return None
+            return stock, [("move", [c for c in p.hand.cards if c is not named], 1, p.wr),
+                           ("resonate", [named], 1, p.hand)]
         for part in extra.split(" &&& ") if extra else ():
             if part == "Clock" and (p.deck.size or p.wr.size or stock):
                 plan.append(("clock", [], 0, p.clock))
@@ -973,6 +981,11 @@ class EffectRuntime:
         reserved = set()
         sent_to_waiting = []
         for operation, pool, amount, destination in plan:
+            if operation == "resonate":
+                self.gs.move(pool[0], self.gs.effect_zone, face_up=True)
+                self.gs.move(pool[0], p.hand, face_up=False)
+                ctx.resonated = True
+                continue
             if operation == "bottom":
                 selector = pool
                 pool = [card for card in p.wr.cards if self.cond(selector, ctx, card)]
@@ -1013,6 +1026,21 @@ class EffectRuntime:
         yield from self.eng.marker_departure_triggers()
         return True
 
+    def _optional_group(self, ctx, opts, hi, cmd, *, prompt_empty=False):
+        if not opts and not prompt_empty:
+            return []
+        pool = [c for c in opts if c.owner == ctx.owner.idx or not c.bonus("cannot_be_chosen")]
+        answer = yield from self.eng.ask({
+            "t": "choose", "p": ctx.owner.idx + 1, "amt": hi, "opt": True,
+            "meta": cmd, "source_uid": ctx.source.uid if ctx.source else None,
+            "ids": [c.id for c in pool], "uids": [c.uid for c in pool],
+        })
+        if (not isinstance(answer, (tuple, list)) or len(answer) > hi
+                or any(type(i) is not int or not 0 <= i < len(pool) for i in answer)
+                or len(set(answer)) != len(answer)):
+            raise ValueError("invalid optional target selection")
+        return [pool[i] for i in answer]
+
     def _search_impl(self, cmd, rest, ctx: Ctx):
         chooser = self.gs.players[1 - ctx.owner.idx] if cmd.startswith("Opponent") else ctx.owner
         command = cmd.removeprefix("Opponent")
@@ -1028,6 +1056,10 @@ class EffectRuntime:
         def matches():
             return [card for card in self.owned_cards(chooser, loc) if self.cond(req, ctx, card)]
 
+        if (ctx.resonated and cmd == "SearchLocationForTargets"
+                and rest == "WaitingRoom 0 2 HasTrait 芸能界"):
+            ctx.targets = yield from self._optional_group(ctx, matches(), hi, cmd, prompt_empty=bool(chooser.wr.size))
+            return
         refresh_options = matches if self.zone_of(chooser, loc) is chooser.wr else None
         ctx.targets = yield from self._choose(ctx, matches(), lo, hi, cmd, chooser=chooser,
                                              refresh_options=refresh_options)

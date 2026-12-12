@@ -593,7 +593,8 @@ class Engine:
                 effect = self.supported_main_act(p, source, ability_id)
                 if effect is None:
                     return
-                paid = yield from self.fx._pay_effect_cost(effect.arg, Ctx(source, p), optional=False)
+                payment = Ctx(source, p)
+                paid = yield from self.fx._pay_effect_cost(effect.arg, payment, optional=False, defer=True)
                 if self.gs.game_over:
                     return
                 if not paid:
@@ -618,7 +619,8 @@ class Engine:
                         if "角色卡" in effect.rules_text:
                             selector = f"{selector} &&& IsCharacter"
                         body = [f"SearchWaitingRoom WaitingRoom 1 1 {selector}"]
-                yield from self.fx.run(body, source, p, grants=effect.grants, usage_key=usage_key)
+                yield from self.fx.run(body, source, p, grants=effect.grants, usage_key=usage_key,
+                                       payment=payment)
                 self.main_act_cards_added[key] += p.hand.size - hand_before
                 if self.gs.game_over:
                     return

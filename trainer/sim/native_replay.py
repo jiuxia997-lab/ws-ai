@@ -568,7 +568,7 @@ class ReplayEffects(EffectRuntime):
         # V6 records optional searches even when the independently filtered pool is empty.
         # Consume only a corroborated no-op from this exact source at this exact state.
         tape = self.eng.tape
-        if (label in ("SearchWaitingRoom", "SearchDeck") and not options and (minimum, maximum) == (0, 1)
+        if (label in ("SearchWaitingRoom", "SearchDeck", "SearchLocationForTargets") and not options and (minimum, maximum) == (0, 1)
                 and ctx.source is not None and tape.cursor < len(tape.rows)):
             row = tape.rows[tape.cursor]
             detail = row.get("detail") or {}
@@ -588,6 +588,8 @@ class ReplayEffects(EffectRuntime):
 # Frozen Python block identity. Replay can enumerate it without seeing any
 # native frame. Never register comparison-only blocks in live play.
 REPLAY_BLOCKS = {
+    "OSK/S133-079": (1, "a5184ba0fa50c765ef6295428caf652fb9372429a63e6755442015860006ed53"),
+    "STS/W140-018": (1, "9643d44a0a1ee0877f51ddec8e1cb71dcef2de4a312bd00f7aeb64a9445479d3"),
     "OSK/S133-046": (1, "50835d1732fe2911843ae685a420db59be912d0946f318ca17fdb5fdcd5b9bb8"),
     "STS/W140-072": (1, "b30e573f410d02ecafd180424d8a6f641958f17d1b741541a34eb2193db394f5"),
     "OSK/S107-070": (1, "781bf2f605d859328246331f63dcbb0852d89c86f7b95df3ea42e4f50df31c66"),
@@ -676,8 +678,11 @@ class NativeReplayEngine(Engine):
         if not card and row["state"] != before["state"]:
             self.tape.fail("counter_decline_mutation", row)
         self.tape.compare_state(row)
-        if card is not None and (card.zone is defender.hand or stock - defender.stock.size != cost):
+        if card is not None and (card.zone is defender.hand or stock - defender.stock.size != cost
+                                 or (card.id == "BRD/W139-020" and card.zone is not defender.wr)):
             self.tape.fail("counter_payment_unverified", row)
+        if card is not None and hasattr(self.tape, "confirm_counter"):
+            self.tape.confirm_counter(before, row)
         self.tape.boundaries["counter_used" if card else "counter_declined"] += 1
 
     def hand_actions(self, p):

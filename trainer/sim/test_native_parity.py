@@ -152,6 +152,26 @@ class ParityTests(unittest.TestCase):
         gs.move(card, p.clock)
         self.assertEqual(card.pos, Pos.STAND)
 
+    def test_positive_counter_needs_own_return_after_nested_choice(self):
+        from native_parity import CardParityTape
+        tape = CardParityTape.__new__(CardParityTape)
+        tape.gs = SimpleNamespace(turn_no=1, phase="Attack")
+        tape.inferred = lambda: False
+        before = dict(seq=203, seat=2)
+        record = {}
+        tape.pending_counter = before, record
+        receipt = dict(seq=205, seat=2, name="counter_return")
+        for bad in (dict(receipt, name="choose"), dict(receipt, seat=1), dict(receipt, seq=203)):
+            with self.assertRaises(Divergence):
+                tape.confirm_counter(before, bad)
+        with self.assertRaises(Divergence):
+            tape.confirm_counter(dict(before), receipt)
+        self.assertFalse(record)
+        tape.confirm_counter(before, receipt)
+        self.assertEqual(record, dict(next_state=205, execution=True, inferred=False))
+        with self.assertRaises(Divergence):
+            tape.confirm_counter(before, receipt)
+
     def test_counter_rejects_missing_or_contradictory_call_evidence(self):
         tape = Tape.__new__(Tape)
         tape.gs = SimpleNamespace(turn_no=1, phase="Attack")
@@ -288,10 +308,11 @@ class ParityTests(unittest.TestCase):
                    options=[], answer=[], detail=dict(optional=True, amount=1, source=44))
         tape = SimpleNamespace(cursor=0, rows=[row], native_keys={1: 43}, boundaries=Counter(),
                                compare_state=lambda r: self.assertIs(r, row))
-        eng = SimpleNamespace(tape=tape, gs=SimpleNamespace(turn_no=1, phase="Main"))
+        eng = SimpleNamespace(tape=tape, gs=SimpleNamespace(turn_no=1, phase="Main",
+                                                          trigger_zone=SimpleNamespace(top=None)))
         fx = ReplayEffects(eng)
         ctx = Ctx(SimpleNamespace(uid=1), SimpleNamespace(idx=0))
-        for label in ("SearchWaitingRoom", "SearchDeck"):
+        for label in ("SearchWaitingRoom", "SearchDeck", "SearchLocationForTargets"):
             tape.cursor = 0
             for source, expected in ((43, 0), (44, 1)):
                 tape.native_keys[1] = source

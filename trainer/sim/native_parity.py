@@ -16,6 +16,22 @@ from state import STAGE_ORDER
 
 # Frozen CH-0.7 natural capture. These identities are for offline comparison only.
 REPLAY_ACTS = {
+    "OSK/S133-079": (
+        *REPLAY_BLOCKS["OSK/S133-079"],
+        ("Act", "2 RestSelf",
+         "40f317a407859637a6c7eb55aafccad62a2f4e070faa050d2d89a61863d84446",
+         "72caab7c335c8e889bc0ab16facde3c875e54e28aa964d40b7457ac5051893ff",
+         "565d240f5343e625ae579a4d45a770f1f02c6368b5ed4d06da4fbe6f47c28866",
+         0, False, None, None),
+    ),
+    "STS/W140-018": (
+        *REPLAY_BLOCKS["STS/W140-018"],
+        ("Act", "Send 1 WaitingRoom Other && NameEquals 黎明の刻 レイス &&& SendSelf WaitingRoom",
+         "ba7d280b878a4fe0c8909181903b0c076602dd588ee1931e8fd270a58f610350",
+         "ab4b16696ad3a75f0e80d6c6394c0b158b0ba6df90d1390cb6a2e19bc8807475",
+         "565d240f5343e625ae579a4d45a770f1f02c6368b5ed4d06da4fbe6f47c28866",
+         0, False, None, None),
+    ),
     "OSK/S133-046": (
         *REPLAY_BLOCKS["OSK/S133-046"],
         ("Act", "2 Discard 1 Any RestSelf",
@@ -599,8 +615,21 @@ class CardParityTape(ParityTape):
             self.fail("card_index_difference", row)
         record.update(order=order, native_index=pick, python_index=order[pick],
                       encoding_sha256=sha256(b"".join(t.numpy().tobytes() for t in native)).hexdigest())
-        self.waiting_card = row, record
+        if kind == "counter" and selected:
+            # A nested target chooser is not the counter receipt.
+            self.pending_counter = row, record
+        else:
+            self.waiting_card = row, record
         return selected
+
+    def confirm_counter(self, before, row):
+        # Called only after the engine verified invocation, return, state and payment.
+        pending = getattr(self, "pending_counter", None)
+        if (not pending or pending[0] is not before or row.get("name") != "counter_return"
+                or row["seq"] <= before["seq"] or row["seat"] != before["seat"]):
+            self.fail("counter_receipt_identity", row)
+        pending[1].update(next_state=row["seq"], execution=True, inferred=self.inferred())
+        self.pending_counter = None
 
 
 def classify(diff):
