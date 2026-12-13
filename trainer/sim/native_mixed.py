@@ -327,6 +327,10 @@ def inspect(folder, checkpoint, frozen, *, evidence_sha=None, card_data=None):
             "config")
     require(hashlib.sha256(checkpoint.read_bytes()).hexdigest() == fp["weights"].lower() == frozen["policy"],
             "checkpoint")
+    if "relations-v1" in frozen.get("contracts", []):
+        require(frozen.get("config") == fp["config"].lower() and "sample_seed" in frozen
+                and "tx-v1-observe-only" in frozen["contracts"] and " REL_END " in read("ws_train.log"),
+                "unsealed mixed profile")
     settings = dict(line.split(" = ", 1) for line in read("com.ws.train.cfg").splitlines() if " = " in line)
     require(all(settings.get(k) == "true" for k in ("NativeProtocol", "MixedProbe", "IsolatedEpisode"))
             and settings.get("ActExecuteExperiment") == "false", "profile")
@@ -357,7 +361,7 @@ def inspect(folder, checkpoint, frozen, *, evidence_sha=None, card_data=None):
                 native.records(folder / "native_policy.jsonl"), read("ws_train.log"), frozen["seat"])
             require(not transactions["relations"].get("unverified"), "unverified relation")
             native_transactions.passive_queue(native.records(folder / "native_policy.jsonl"),
-                                              read("ws_train.log"), frozen["seat"])
+                                              read("ws_train.log"), frozen["seat"], verified)
         else:
             require(" REL " not in read("ws_train.log") and "REL_END " not in read("ws_train.log"),
                     "unfrozen relations")

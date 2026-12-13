@@ -386,12 +386,63 @@ def reveal_order(trace, rows, opened, ends, cards):
     return a["id"]
 
 
-def passive_queue(trace, log, seat):
+# Exact R21 captured programs (including inherited encore); the ledger recomputes
+# each digest over the ordered command list. Never authorize by unchanged zones.
+PASSIVE = {
+    ("OSK/S133-061", 1, "5eca35f3d5f37f24fc39de0dfed08af15577976de7adbdb310cc7a12ad4ad4cd"): "alone",
+    ("OSK/S121-065", 1, "27782b8c92d99abdc671dbb6ec20db84aa6e75aee9c19feb371a3d55585e145d"): "search",
+    ("OSK/S121-065", 2, "10dcdfb5f29b1c0d072c4f69f1490d9864c6ef5b265269162a134839d110d3c8"): "encore",
+    ("OSK/S133-003", 1, "d25d9720ccd86b8d1c2abfa8a7aa02f5c1b5a9da2d2cac3b65ed46da2c8a4a77"): "reveal",
+    ("OSK/S133-003", 2, "73b3e6387b6fa0c5b5f10d7b32ad1ece9335f4849dd5eb32661512aa9a1b02db"): "second",
+}
+for _template in ("OSK/S133-059", "OSK/S133-060"):
+    PASSIVE[_template, 1, "226a45ce4180b740b4c323a8a69f1698e7026d83548196f4327eccb2e2fff85a"] = "standby"
+
+
+def passive_branch(trace, a, opened, checks, proofs):
+    branch = PASSIVE.get((a["template"], a["ordinal"], a["hash"]))
+    require(branch is not None, "unknown passive program")
+    i, token, state = a["offset"], a["source"], a["state"]
+    required = {"search": (1,1), "encore": (2,3), "second": (1,1)}
+    require(checks == ([required[branch]] if branch in required else []), "passive check sequence")
+    if branch in ("reveal","second","standby"):
+        proof = proofs.get(i + int(branch == "standby"))
+        require(proof and proof["kind"] == ("target" if branch == "standby" else "effect_order"),
+                "missing parent proof")
+        parent = opened[proof["parent"]]
+        require(parent["source"] == token and (parent["id"] == a["id"] if branch != "second"
+                else parent["ordinal"] == 1 and parent["offset"] == i), "wrong parent proof")
+        return
+    require(not any(c["parent"] == a["id"] for c in opened.values()), "unexpected child")
+    frame, receipt, after = trace[i-1:i+2]
+    require(frame["p"] == a["seat"] and receipt["event"] == "execution"
+            and frame["decision"] == receipt["decision"], "passive trigger")
+    if branch == "encore":
+        require(state["waiting"][-1:] == [token] and token not in state["stage"]
+                and frame["t"] == "attack_choice" and receipt["action"]["kind"] == "skip"
+                and frame["me"]["stage"].count(a["template"]) == 1
+                and a["template"] not in after["me"]["stage"], "encore location")
+    else:
+        slot = receipt["action"]["destination"]
+        require(frame["t"] == "main_action" and receipt["action"]["kind"] == "play_char"
+                and 0 <= slot < 5 and frame["me"]["stage"][slot] != a["template"]
+                and len(state["waiting"]) == after["me"]["wr"] ==
+                    frame["me"]["wr"] + int(bool(frame["me"]["stage"][slot]))
+                and all(x == y for j,(x,y) in enumerate(zip(frame["me"]["stage"],after["me"]["stage"],strict=True))
+                        if j != slot)
+                and frame["cards"][receipt["index"]]["id"] == after["me"]["stage"][slot] == a["template"]
+                and token in state["stage"], "on-play location")
+        if branch == "alone":
+            require(state["stage"] == [token] and not any(frame["me"]["stage"]), "other character")
+
+
+def passive_queue(trace, log, seat, verified=()):
     """R21 candidate scope: resolved autos, no active payment or unproved subcalls."""
     events, windows = read_log(log)
     opened, ends, _ = ledger(trace, events, windows, seat)
     pending = entry = None
     seen = set()
+    proofs = {p["offset"]: p for p in verified}
     for line in log.splitlines():
         if " REL " not in line:
             continue
@@ -407,6 +458,7 @@ def passive_queue(trace, log, seat):
                     and a["offset"] == row["offset"], "orphan entry")
             returned(a, ends[i], ends[i]["offset"], pending)
             entry = i
+            checks = []
             seen.add(i)
         elif kind == "check":
             a = opened[row["call"]]
@@ -415,9 +467,11 @@ def passive_queue(trace, log, seat):
                     and node["type"] == "Stock" and node["amount"] > len(a["state"]["stock"])
                     and a["lines"][row["line"]].split()[:2] == ["PayCost",str(node["amount"])],
                     "unverified payment branch")
+            checks.append((row["line"], node["amount"]))
         elif kind == "resolved":
             require(entry is not None and row["item"] == pending and row["offset"] == ends[entry]["offset"],
                     "queue completion")
+            passive_branch(trace, opened[entry], opened, checks, proofs)
             pending = entry = None
         else:
             require(kind in ("order","after_queue") and pending is None, "outside passive queue scope")

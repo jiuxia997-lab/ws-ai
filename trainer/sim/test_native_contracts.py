@@ -72,3 +72,14 @@ class TeacherContracts(unittest.TestCase):
                 nt.nested_contract(bad,choices,moves,ends)
         with self.assertRaises(ValueError):
             nt.nested_contract(row,choices,{},ends)
+
+    def test_passive_requires_exact_program_and_branch_witness(self):
+        def check(key, checks):
+            a = dict(zip(("template","ordinal","hash"),key),offset=5,source=1,state={})
+            nt.passive_branch([], a, {}, checks, {})
+        with self.assertRaisesRegex(ValueError, "unknown passive"):
+            check(("OSK/S133-061",1,"0"*64),[])
+        with self.assertRaisesRegex(ValueError, "check sequence"):
+            check(next(k for k,v in nt.PASSIVE.items() if v == "search"),[])
+        with self.assertRaisesRegex(ValueError, "missing parent proof"):
+            check(next(k for k,v in nt.PASSIVE.items() if v == "standby"),[])
