@@ -296,6 +296,16 @@ def inspect(folder, checkpoint, frozen, *, evidence_sha=None):
     anomalies = {name: [i for i, line in enumerate(read(name).splitlines(), 1)
                         if any(token in line.lower() for token in ("exception", "[error", "watchdog", "abort"))]
                  for name in ("unity-player.log", "LogOutput.log", "ws_train.log")}
+    # Validate observed parent/child evidence before applying the existing, stricter
+    # whole-episode gates. Partial chains never suppress a refusal.
+    transactions = None
+    if (frozen.get("transactions") == "tx-v1" or "tx-v1-observe-only" in frozen.get("contracts", [])
+            or " TX " in read("ws_train.log")):
+        import native_transactions
+        require(frozen.get("transactions") == "tx-v1"
+                or "tx-v1-observe-only" in frozen.get("contracts", []), "unfrozen transactions")
+        transactions = native_transactions.audit(native.records(folder / "native_policy.jsonl"),
+                                                 read("ws_train.log"), frozen["seat"])
     seed = frozen.get("sample_seed")
     if seed is not None:
         from native_sampling import VERSION
@@ -308,6 +318,7 @@ def inspect(folder, checkpoint, frozen, *, evidence_sha=None):
     report = preview(native.load_policy(checkpoint), trace,
                    native.records(folder / "predictions.jsonl"), events, terminal,
                      seat=frozen["seat"], policy_sha=frozen["policy"], sample_seed=seed)
+    report["transactions"] = transactions
     report["windows"] = windows
     report["log_flags"] = anomalies
     if any(anomalies.values()):
