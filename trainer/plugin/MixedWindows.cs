@@ -72,6 +72,8 @@ namespace WsTrain
             cost = null;
             if (reorderKey != null) Plugin.Log("MIXED_REJECT pending_reorder");
             reorderKey = null;
+            if (responding != null) Plugin.Log("MIXED_REJECT pending_counter");
+            responding = null;
             serial = 0;
         }
 
@@ -164,10 +166,17 @@ namespace WsTrain
                                     DeckCard source, Action choose)
         {
             var key = Key(p, "target");
+            var original = options.ToArray();
             Record(key, "enter", ",\"options\":" + Ids(options) + ",\"amount\":" + amount
                 + ",\"optional\":" + (optional ? "true" : "false") + ",\"source\":" + (source == null ? "-1" : source.cardInstanceID.ToString()));
             choose();
-            Record(key, "return", ",\"selected\":" + Ids(p.selectedCards));
+            var indices = p.selectedCards.Select(c => Array.FindIndex(original, x => ReferenceEquals(x, c))).ToArray();
+            bool valid = original.Distinct().Count() == original.Length && indices.All(i => i >= 0)
+                && indices.Length == indices.Distinct().Count() && indices.Length <= amount
+                && (optional || indices.Length == amount);
+            Record(key, "return", ",\"selected\":" + Ids(p.selectedCards)
+                + ",\"indices\":[" + string.Join(",", indices) + "],\"valid\":" + (valid ? "true" : "false"));
+            if (!valid) Plugin.Log("MIXED_REJECT invalid_target_selection");
             Plugin.Log("MIXED_REJECT target_effect_unverified");
         }
 
@@ -223,7 +232,22 @@ namespace WsTrain
 
         internal static void Finish()
         {
-            Plugin.Log("MIXED_END windows=" + serial + " pending=" + (returning != null || payer != null || reorderKey != null));
+            Plugin.Log("MIXED_END windows=" + serial + " pending=" + (returning != null || payer != null || reorderKey != null || responding != null));
+        }
+
+        private static Player responding;
+        private static List<string> calls;
+
+        [HarmonyPrefix, HarmonyPatch(typeof(Player), nameof(Player.UseBackup))]
+        private static void Backup(Player __instance, DeckCard __0)
+        {
+            if (responding == __instance) calls.Add("\"" + __0.cardInstanceID + ":UseBackup\"");
+        }
+
+        [HarmonyPrefix, HarmonyPatch(typeof(Player), nameof(Player.PlayEvent))]
+        private static void Event(Player __instance, DeckCard __0)
+        {
+            if (responding == __instance) calls.Add("\"" + __0.cardInstanceID + ":PlayEvent\"");
         }
 
         private static string[] Options(Player p) => p.hand.GetContents().SelectMany(c =>
@@ -232,6 +256,14 @@ namespace WsTrain
 
         internal static IEnumerator Counter(IEnumerator inner, Player p, DeckCard attacker, DeckCard defender)
         {
+            if (responding != null)
+            {
+                Plugin.Log("MIXED_REJECT overlapping_counter");
+                yield return inner;
+                yield break;
+            }
+            responding = p;
+            calls = new List<string>();
             var key = Key(p, "counter");
             var opts = Options(p);
             var before = Board(p);
@@ -240,9 +272,11 @@ namespace WsTrain
                 + ",\"defender\":" + defender.cardInstanceID + ",\"board\":\"" + Board(p) + "\"";
             Record(key, "enter", ",\"options\":[" + string.Join(",", opts) + "]" + Detail());
             yield return inner;
+            responding = null;
             var after = Options(p);
+            Record(key, "dispatch", ",\"calls\":[" + string.Join(",", calls) + "]");
             Record(key, "return", ",\"options\":[" + string.Join(",", after) + "]" + Detail());
-            if (opts.Length != 0 || after.Length != 0 || before != Board(p) || turn != p.game.turnCounter)
+            if (calls.Count != 0 || !opts.SequenceEqual(after) || before != Board(p) || turn != p.game.turnCounter)
                 Plugin.Log("MIXED_REJECT nonempty_or_changed_counter");
         }
     }

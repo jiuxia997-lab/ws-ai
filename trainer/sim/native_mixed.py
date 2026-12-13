@@ -197,9 +197,14 @@ def check_windows(trace, log, seat, *, require_seal=True):
                 and all(x["kind"] == kind and x["offset"] == first["offset"] for x in rows),
                 "window return")
         if kind == "counter":
-            require(len(rows) == 2 and first["options"] == [] and first["board"]
-                    and first["attacker"] != first["defender"]
-                    and dict(first, phase="return") == last, "not a forced counter")
+            options = first["options"]
+            require(isinstance(options, list) and first["board"] and first["attacker"] != first["defender"]
+                    and dict(first, phase="return") == last, "changed counter state")
+            if len(rows) == 3:
+                require(rows[1]["phase"] == "dispatch" and rows[1]["calls"] == [], "counter used")
+            else:
+                require(len(rows) == 2 and not options, "unproven counter pass")
+            kind = "teacher_counter_pass" if options else "forced_counter"
         elif kind == "sole_return":
             require(len(rows) == 2 and (first["deck"], first["scry"]) == (0, 1)
                     and (last["deck"], last["scry"]) == (1, 0)
