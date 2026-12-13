@@ -52,6 +52,7 @@ namespace WsTrain
         public static ConfigEntry<int> ArenaSeat;
         public static ConfigEntry<bool> NativeProtocol;
         public static ConfigEntry<bool> CounterDepartureFixture;
+        public static ConfigEntry<bool> MixedProbe;
         public static ConfigEntry<bool> IsolatedEpisode;
         public static ConfigEntry<bool> UseTeacherP2;
         public static ConfigEntry<bool> RealClimaxRatio;
@@ -115,6 +116,7 @@ namespace WsTrain
             NativeProtocol = Config.Bind("General", "NativeProtocol", false, "Use versioned Arena frames (seat 3 controls both seats)");
             CounterDepartureFixture = Config.Bind("General", "CounterDepartureFixture", false,
                 "Isolated single-game probe only: remove a defender through the native zone API.");
+            MixedProbe = Config.Bind("General", "MixedProbe", false, "Isolated V6 hand choice observation");
             IsolatedEpisode = Config.Bind("General", "IsolatedEpisode", false,
                 "Non-training active probe, controlled seat only");
             ModelTypes = Config.Bind("General", "ModelTypes",

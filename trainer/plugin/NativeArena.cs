@@ -660,6 +660,46 @@ namespace WsTrain
         }
     }
 
+    // Observation only. A destination alone does not establish the rule for a discard.
+    internal static class MixedEvidence
+    {
+        private static int serial;
+        private static readonly Dictionary<DeckCard, Func<IEnumerator, CardZone, IEnumerator>> Pending = new Dictionary<DeckCard, Func<IEnumerator, CardZone, IEnumerator>>();
+        public static void Clear() => Pending.Clear();
+        private static string Ids(IEnumerable<DeckCard> cards) =>
+            "[" + string.Join(",", cards.Select(c => c.cardInstanceID.ToString())) + "]";
+
+        public static List<DeckCard> Observe(Player p, int seat, string kind, int amount,
+                                             List<DeckCard> options, List<DeckCard> selected)
+        {
+            string key = "{\"session\":\"" + NativeSession.Id + "\",\"episode\":" + (Plugin.GameCount + 1)
+                + ",\"seat\":" + seat + ",\"kind\":\"" + kind + "\",\"request\":" + (++serial);
+            Plugin.Log("MIXED " + key + ",\"stage\":\"choice\",\"amount\":" + amount
+                + ",\"options\":" + Ids(options) + ",\"hand\":" + Ids(p.hand.GetContents())
+                + ",\"selected\":" + Ids(selected) + "}");
+            foreach (var card in selected) Pending[card] = (routine, dest) =>
+                After(routine, card, dest, key + ",\"origin_uid\":" + card.cardInstanceID, p, card.location == p.hand);
+            return selected;
+        }
+
+        public static IEnumerator Watch(IEnumerator routine, DeckCard card, CardZone destination)
+        {
+            if (card == null || !Pending.TryGetValue(card, out var key)) return routine;
+            Pending.Remove(card);
+            return key(routine, destination);
+        }
+
+        private static IEnumerator After(IEnumerator routine, DeckCard card, CardZone dest, string key, Player p, bool fromHand)
+        {
+            yield return routine;
+            Plugin.Log("MIXED " + key + ",\"stage\":\"move\",\"uid\":" + card.cardInstanceID
+                + ",\"from_hand\":" + (fromHand ? "true" : "false")
+                + ",\"waiting\":" + (dest == p.waitingRoom ? "true" : "false")
+                + ",\"hand\":" + Ids(p.hand.GetContents()) + ",\"after\":" + Ids(dest.GetContents())
+                + ",\"located\":" + (card.location == dest ? "true" : "false") + "}");
+        }
+    }
+
     [HarmonyPatch(typeof(CardZone), nameof(CardZone.MoveCard))]
     internal static class NativeExecution
     {
@@ -673,7 +713,7 @@ namespace WsTrain
             pending[destination] = decision;
         }
 
-        public static void Clear() => pending.Clear();
+        public static void Clear() { pending.Clear(); MixedEvidence.Clear(); }
 
         public static void CancelMove(NativeDecision decision)
         {
@@ -683,6 +723,8 @@ namespace WsTrain
 
         private static void Postfix(DeckCard card, CardZone destination, ref IEnumerator __result)
         {
+            if (Plugin.MixedProbe.Value && Plugin.IsolatedEpisode.Value)
+                __result = MixedEvidence.Watch(__result, card, destination);
             if (!pending.TryGetValue(destination, out var decision)
                 || card != (decision.Action.Card ?? decision.Action.Target)) return;
             pending.Remove(destination);

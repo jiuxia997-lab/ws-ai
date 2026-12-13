@@ -859,11 +859,24 @@ namespace WsTrain
             return reply ?? teacher;
         }
 
+        private bool TeacherOnly(string kind)
+        {
+            if (Plugin.IsModelType(kind)) return false;
+            if (UsesArena && Plugin.NativeProtocol.Value)
+                NativeSession.Fallback(Plugin.GameCount + 1, Seat, kind, "teacher_unsupported");
+            return true;
+        }
+
         public override List<DeckCard> ChooseCardsToDiscardAtStart(List<DeckCard> options)
         {
             var snapshot = new List<DeckCard>(options);
+            if (UsesArena && Plugin.NativeProtocol.Value && Plugin.IsolatedEpisode.Value && Plugin.MixedProbe.Value)
+            {
+                NativeSession.Fallback(Plugin.GameCount + 1, Seat, "mulligan", "teacher_unsupported");
+                return MixedEvidence.Observe(player, Seat, "mulligan", -1, snapshot, base.ChooseCardsToDiscardAtStart(options));
+            }
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("mulligan")) return base.ChooseCardsToDiscardAtStart(options);
+            if (!teach && TeacherOnly("mulligan")) return base.ChooseCardsToDiscardAtStart(options);
             var teacher = teach ? base.ChooseCardsToDiscardAtStart(options) : null;
             var r = Ask("mulligan", snapshot, 0, true, "", teacher);
             if (r == null) return base.ChooseCardsToDiscardAtStart(options);
@@ -879,7 +892,7 @@ namespace WsTrain
             if (snapshot.Count == 0) snapshot = new List<DeckCard>(options);
             bool teach = Teach();
             if (snapshot.Count <= 1) return snapshot.FirstOrDefault();
-            if (!teach && !Plugin.IsModelType("level"))
+            if (!teach && TeacherOnly("level"))
             {
                 var fallback = base.ChooseCardToLevel(snapshot);
                 return snapshot.Contains(fallback) ? fallback : snapshot[0];
@@ -899,7 +912,7 @@ namespace WsTrain
                 return SemanticCardChoice("clock", options, true, () => base.ChooseCardToClock(options, true));
             var snapshot = new List<DeckCard>(options);
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("clock")) return base.ChooseCardToClock(options, clockPhase);
+            if (!teach && TeacherOnly("clock")) return base.ChooseCardToClock(options, clockPhase);
             var teacher = teach ? base.ChooseCardToClock(options, clockPhase) : null;
             var r = AskIdx("clock", snapshot, 1, true, clockPhase ? "phase" : "cost", teach ? IdxOf(snapshot, teacher) : null);
             if (UsesArena && clockPhase && r != null && r.Length == 1 && r[0] == -1) return null;
@@ -911,7 +924,7 @@ namespace WsTrain
         {
             var snapshot = new List<DeckCard>(choices);
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("add_hand")) return base.ChooseCardToAddToHand(choices);
+            if (!teach && TeacherOnly("add_hand")) return base.ChooseCardToAddToHand(choices);
             var teacher = teach ? base.ChooseCardToAddToHand(choices) : null;
             var r = AskIdx("add_hand", snapshot, 1, false, "", teach ? IdxOf(snapshot, teacher) : null);
             if (r == null || r.Length == 0) return teach ? teacher : base.ChooseCardToAddToHand(choices);
@@ -921,8 +934,13 @@ namespace WsTrain
         public override List<DeckCard> ChooseCardsToDiscard(List<DeckCard> options, int amount)
         {
             var snapshot = new List<DeckCard>(options);
+            if (UsesArena && Plugin.NativeProtocol.Value && Plugin.IsolatedEpisode.Value && Plugin.MixedProbe.Value)
+            {
+                NativeSession.Fallback(Plugin.GameCount + 1, Seat, "discard", "teacher_unsupported");
+                return MixedEvidence.Observe(player, Seat, "discard", amount, snapshot, base.ChooseCardsToDiscard(options, amount));
+            }
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("discard")) return base.ChooseCardsToDiscard(options, amount);
+            if (!teach && TeacherOnly("discard")) return base.ChooseCardsToDiscard(options, amount);
             var teacher = teach ? base.ChooseCardsToDiscard(options, amount) : null;
             var r = Ask("discard", snapshot, amount, false, "", teacher);
             return r == null ? base.ChooseCardsToDiscard(options, amount) : Pick(snapshot, r, amount);
@@ -932,7 +950,7 @@ namespace WsTrain
         {
             var snapshot = new List<DeckCard>(options);
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("rest")) return base.ChooseCardsToRest(options, amount);
+            if (!teach && TeacherOnly("rest")) return base.ChooseCardsToRest(options, amount);
             var teacher = teach ? base.ChooseCardsToRest(options, amount) : null;
             var r = Ask("rest", snapshot, amount, false, "", teacher);
             return r == null ? base.ChooseCardsToRest(options, amount) : Pick(snapshot, r, amount);
@@ -942,7 +960,7 @@ namespace WsTrain
         {
             var snapshot = new List<DeckCard>(options);
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("sacrifice")) return base.ChooseCardsToSacrifice(options, amount);
+            if (!teach && TeacherOnly("sacrifice")) return base.ChooseCardsToSacrifice(options, amount);
             var teacher = teach ? base.ChooseCardsToSacrifice(options, amount) : null;
             var r = Ask("sacrifice", snapshot, amount, false, "", teacher);
             return r == null ? base.ChooseCardsToSacrifice(options, amount) : Pick(snapshot, r, amount);
@@ -969,7 +987,7 @@ namespace WsTrain
         {
             var snapshot = new List<DeckCard>(options);
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("target"))
+            if (!teach && TeacherOnly("target"))
             {
                 base.ChooseEffectTargets(options, settings, optional, amount, effectOwner);
                 return;
@@ -995,7 +1013,7 @@ namespace WsTrain
         public override bool AnswerYesNoQuestion(DeckCard card, AIChoiceSettings choiceSettings, List<DeckCard> targets, CardEffect effect)
         {
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("yesno")) return base.AnswerYesNoQuestion(card, choiceSettings, targets, effect);
+            if (!teach && TeacherOnly("yesno")) return base.AnswerYesNoQuestion(card, choiceSettings, targets, effect);
             bool teacher = teach && base.AnswerYesNoQuestion(card, choiceSettings, targets, effect);
             var opts = targets ?? new List<DeckCard>();
             var r = AskIdx("yesno", opts, 1, false, card == null ? "" : card.id, teach ? new[] { teacher ? 1 : 0 } : null);
@@ -1006,7 +1024,7 @@ namespace WsTrain
         public override int AnswerMultipleChoiceQuestion(DeckCard card, AIChoiceSettings choiceSettings, List<DeckCard> targets, CardEffect effect, int choiceCount)
         {
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("multi")) return base.AnswerMultipleChoiceQuestion(card, choiceSettings, targets, effect, choiceCount);
+            if (!teach && TeacherOnly("multi")) return base.AnswerMultipleChoiceQuestion(card, choiceSettings, targets, effect, choiceCount);
             int teacher = teach ? base.AnswerMultipleChoiceQuestion(card, choiceSettings, targets, effect, choiceCount) : 0;
             var r = AskIdx("multi", null, choiceCount, false, card == null ? "" : card.id, teach ? new[] { teacher } : null);
             if (r == null || r.Length == 0) return base.AnswerMultipleChoiceQuestion(card, choiceSettings, targets, effect, choiceCount);
@@ -1016,7 +1034,7 @@ namespace WsTrain
         public override CardZone ChooseSlotToPlaceCard(DeckCard card, List<CardZone> choices, bool rested)
         {
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("slot_place")) return base.ChooseSlotToPlaceCard(card, choices, rested);
+            if (!teach && TeacherOnly("slot_place")) return base.ChooseSlotToPlaceCard(card, choices, rested);
             var teacher = teach ? base.ChooseSlotToPlaceCard(card, choices, rested) : null;
             int ti = teacher == null ? -1 : choices.IndexOf(teacher);
             var r = AskSlotRemote("slot_place", card, choices, rested, ti);
@@ -1028,7 +1046,7 @@ namespace WsTrain
         public override CardZone ChooseSlotToMoveCard(DeckCard card, List<CardZone> choices)
         {
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("slot_move")) return base.ChooseSlotToMoveCard(card, choices);
+            if (!teach && TeacherOnly("slot_move")) return base.ChooseSlotToMoveCard(card, choices);
             var teacher = teach ? base.ChooseSlotToMoveCard(card, choices) : null;
             int ti = teacher == null ? -1 : choices.IndexOf(teacher);
             var r = AskSlotRemote("slot_move", card, choices, false, ti);
@@ -1040,7 +1058,7 @@ namespace WsTrain
         public override bool ShouldUseAutoEffect(DeckCard card, CardEffect effect, AIChoiceSettings choiceSettings, DeckCard otherCard = null)
         {
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("use_effect"))
+            if (!teach && TeacherOnly("use_effect"))
                 return NativeActSettlement.ObserveBrdPaymentAnswer(card, effect, choiceSettings,
                     base.ShouldUseAutoEffect(card, effect, choiceSettings, otherCard));
             bool teacher = teach && base.ShouldUseAutoEffect(card, effect, choiceSettings, otherCard);
@@ -1052,7 +1070,7 @@ namespace WsTrain
         public override bool ShouldUseEncore(DeckCard card, CardEffect effect)
         {
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("encore")) return base.ShouldUseEncore(card, effect);
+            if (!teach && TeacherOnly("encore")) return base.ShouldUseEncore(card, effect);
             bool teacher = teach && base.ShouldUseEncore(card, effect);
             var r = AskEffectRemote("encore", card, effect, null, teacher ? 1 : 0);
             return r == null ? base.ShouldUseEncore(card, effect) : r.Value != 0;
@@ -1061,7 +1079,7 @@ namespace WsTrain
         public override bool ScryQuestion(DeckCard card)
         {
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("scry")) return base.ScryQuestion(card);
+            if (!teach && TeacherOnly("scry")) return base.ScryQuestion(card);
             bool teacher = teach && base.ScryQuestion(card);
             var r = AskEffectRemote("scry", card, null, null, teacher ? 1 : 0);
             return r == null ? base.ScryQuestion(card) : r.Value != 0;
@@ -1070,7 +1088,7 @@ namespace WsTrain
         public override GameManager.QueuedAction ChooseEffectToResolveFirst(List<GameManager.QueuedAction> actions)
         {
             bool teach = Teach();
-            if (!teach && !Plugin.IsModelType("effect_order")) return base.ChooseEffectToResolveFirst(actions);
+            if (!teach && TeacherOnly("effect_order")) return base.ChooseEffectToResolveFirst(actions);
             var teacher = teach ? base.ChooseEffectToResolveFirst(actions) : null;
             int ti = teacher == null ? -1 : actions.IndexOf(teacher);
             var r = AskEffectOrderRemote(actions, ti);

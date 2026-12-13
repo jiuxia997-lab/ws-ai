@@ -17,6 +17,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck2 = 'tuizi',
     [ValidateRange(10,7200)][int]$TimeoutSeconds = 240,
     [switch]$CounterDepartureFixture,
+    [switch]$MixedProbe,
     [switch]$ActiveEpisode,
     [switch]$RejectFirstMain,
     [switch]$RecordReplay,
@@ -38,6 +39,7 @@ if ($CounterDepartureFixture -and (!$ActiveEpisode -or $Games -ne 1 -or $RejectF
     ($Seat -eq 1 -and $Deck1 -ne 'bd2') -or ($Seat -eq 2 -and $Deck2 -ne 'bd2'))) {
     throw 'Counter departure requires one isolated bd2 controlled seat'
 }
+if ($MixedProbe -and (!$ActiveEpisode -or $Games -ne 1 -or $RejectFirstMain -or $CounterDepartureFixture)) { throw 'MixedProbe requires one isolated ordinary episode' }
 if ($RejectFirstMain -and !$ActiveEpisode) { throw 'Rejection requires ActiveEpisode' }
 if ($ActiveEpisode -and ($Seat -notin @(1,2) -or $ActExecuteExperiment -or $RecordReplay)) {
     throw 'ActiveEpisode requires isolated, single-seat games without ACT experiments or replay'
@@ -162,6 +164,7 @@ UseTeacherP2 = true
 ArenaSeat = $Seat
 NativeProtocol = true
 CounterDepartureFixture = $($CounterDepartureFixture.IsPresent.ToString().ToLower())
+MixedProbe = $($MixedProbe.IsPresent.ToString().ToLower())
 IsolatedEpisode = $($ActiveEpisode.IsPresent.ToString().ToLower())
 BridgePort = $Port
 NetworkPort = $NetworkPort
