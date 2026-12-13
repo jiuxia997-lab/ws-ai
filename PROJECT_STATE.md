@@ -77,3 +77,7 @@
 ### Issue #30 第十四轮（2026-12-13，待独立复核）
 
 [验收矩阵与关闭建议](reports/native-parity-issue30/round14.md) · [分局证据](reports/native-parity-issue30/round14.json) · [两次冻结](reports/native-parity-issue30/round14-freeze.md)。开发分支 feat/independent-engine-parity 的代码冻结 73292c16c3e4e9569e7d8f7bf60c9d570876a91b。R13-7/8 原输入终局核对通过，保留原失败。恢复四个 Python 菜单，隔离主动接口两组各连续两局，零训练准入。N1:20 修复后原局与独立 N4 同卡通过。N3/N5 冻结 V6 空守方反击异常隔离。累计 28 份去重自然日志中有效 22，严格 21、登记后继全过 20、普通严格 15。161 单测、95 正式规则、13 路径及 16 反射检查通过。受控备用教师实际命中、换位冲突、StageSend 中间证据及低频正选仍需处理或审定范围。保持开放，禁止正式训练。
+
+### Issue #30 R15 · 2026-12-13，未通过
+
+[分层报告](reports/native-parity-issue30/round15.md)及[资料索引](reports/native-parity-issue30/round15.json)。冻结 726eadf，定向空守方合法放弃并隔离，连续三局 101 请求，100 回执、1 拒绝。自然增量 270/362，严格 1/2，普通 0/2，7:172 空查看参数，平均首差序号 121（1 局）。163/95 回归通过。代码已同步、资料交接不完整，4 个受限增量包待负责人转交，正式训练关闭。

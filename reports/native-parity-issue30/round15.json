@@ -1,0 +1,905 @@
+{
+  "freeze": "726eadf32e56c8d2f20effe2fef3f2aa85407999",
+  "training_samples": 0,
+  "directed": [
+    {
+      "id": 0,
+      "trace": "6d1238b8a2e7522d8b6f85800eaabe6149ff98b611532dce176311f3ce3f7ee1",
+      "predictions": "a509889a8e80ab9ff7cbeaf77dea733e60809b42055701955e1ffe9b7abcdf07",
+      "fingerprints": {
+        "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+        "plugin": "B71C12E70F9F1E8FE0BD125F202166038351D4DA6B3AA01793F8C44A23FF1F7D",
+        "p1": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+        "p2": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+        "config": "07C65A09627A7858B45F2346C352990DADFA98E03D541D6931AF65757F130C2A",
+        "weights": "0E7ED00C84B40B9DBA0A0C425F4A8F554F2CA40EAC120242D00CE1404C547463"
+      },
+      "global_errors": [],
+      "episodes": [
+        {
+          "episode": 1,
+          "winner": "p2",
+          "terminated": true,
+          "truncated": false,
+          "status": "verified_mixed",
+          "failures": [],
+          "observed_frames": 37,
+          "decision_outcomes": {
+            "model": 24,
+            "forced": 13
+          },
+          "structural_model_actions": 24,
+          "training_eligible": false,
+          "fallbacks": [
+            {
+              "kind": "mulligan",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 1
+            },
+            {
+              "kind": "discard",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 4
+            },
+            {
+              "kind": "main_action",
+              "reason": "teacher_unrepresented_native_action",
+              "seat": 1,
+              "count": 1
+            },
+            {
+              "kind": "use_effect",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 1
+            },
+            {
+              "kind": "target",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 1
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "results": [
+        {
+          "terminated": true,
+          "truncated": false,
+          "reward": -1,
+          "training_eligible": false,
+          "counter_passes": 0,
+          "teachers": 1,
+          "rejected": false,
+          "reason": null,
+          "last": 37
+        }
+      ],
+      "counters": []
+    },
+    {
+      "id": 1,
+      "trace": "0c0877380a9dab897c8e2d39bcc1d52381a4f9729504e25cf2ec0b8dfeaf4f66",
+      "predictions": "9ebce5f1cf98ea0b821a9bd910a85e7a62cbdaf1065e59333bf03b1c76c96499",
+      "fingerprints": {
+        "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+        "plugin": "CF718F03727BF380C112E4F235EB03E38CC79C5BBB6419E242AB9D5ED30CE24A",
+        "p1": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+        "p2": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+        "config": "9E14617580513059FFD471AD36D04AB1A679E2212FB5FF639B272214CE21C9C1",
+        "weights": "0E7ED00C84B40B9DBA0A0C425F4A8F554F2CA40EAC120242D00CE1404C547463"
+      },
+      "global_errors": [],
+      "episodes": [
+        {
+          "episode": 1,
+          "winner": "p2",
+          "terminated": true,
+          "truncated": false,
+          "status": "verified_mixed",
+          "failures": [],
+          "observed_frames": 30,
+          "decision_outcomes": {
+            "model": 19,
+            "forced": 11
+          },
+          "structural_model_actions": 19,
+          "training_eligible": false,
+          "fallbacks": [
+            {
+              "kind": "mulligan",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 1
+            },
+            {
+              "kind": "main_action",
+              "reason": "teacher_unrepresented_native_action",
+              "seat": 1,
+              "count": 1
+            },
+            {
+              "kind": "discard",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 4
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "results": [
+        {
+          "terminated": true,
+          "truncated": false,
+          "reward": -1,
+          "training_eligible": false,
+          "counter_passes": 0,
+          "teachers": 1,
+          "rejected": false,
+          "reason": null,
+          "last": 30
+        }
+      ],
+      "counters": []
+    },
+    {
+      "id": 2,
+      "trace": "e48bbe97886fbb9e983573a0e1ae37bacb7e21908b40d3eb4cbb3802d82245be",
+      "predictions": "e5a764e517a6bb92171de72996c4b5a07dc349b25fb50249b82746adba11e274",
+      "fingerprints": {
+        "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+        "plugin": "2B0DF973D7B7D1DFA6B4B5C11B9F2D92C16CF873DA49F7498480451250794AAD",
+        "p1": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+        "p2": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+        "config": "6F2E2E4B9EA0E044EF79A2BF01DA99ED67D647B54C69C0AFAEDF50C9B15D1BCF",
+        "weights": "0E7ED00C84B40B9DBA0A0C425F4A8F554F2CA40EAC120242D00CE1404C547463"
+      },
+      "global_errors": [],
+      "episodes": [
+        {
+          "episode": 1,
+          "winner": "p2",
+          "terminated": true,
+          "truncated": false,
+          "status": "verified_mixed",
+          "failures": [],
+          "observed_frames": 31,
+          "decision_outcomes": {
+            "model": 17,
+            "forced": 14
+          },
+          "structural_model_actions": 17,
+          "training_eligible": false,
+          "fallbacks": [
+            {
+              "kind": "mulligan",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 1
+            },
+            {
+              "kind": "discard",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 5
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "results": [
+        {
+          "terminated": true,
+          "truncated": false,
+          "reward": -1,
+          "training_eligible": false,
+          "counter_passes": 0,
+          "teachers": 0,
+          "rejected": false,
+          "reason": null,
+          "last": 31
+        }
+      ],
+      "counters": []
+    },
+    {
+      "id": 3,
+      "trace": "7d3a0b0fcfcf863608abf0e7bde213d5154e7adaf750f26e289cb443b46ef11e",
+      "predictions": "4b9d7e9464bf626841a7cfe5d62caeb459ad00d72f3c0843148e20161b68a4df",
+      "fingerprints": {
+        "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+        "plugin": "A4E3F25401EF0E0549E8CFAB58AF76CA192D9C97C044D34D1A5B5B43C0F9574F",
+        "p1": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+        "p2": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+        "config": "41DE08A0F6601AAE137A9389D4A7EED315757E5DB2D7057D8DDF77227EAD4ECC",
+        "weights": "0E7ED00C84B40B9DBA0A0C425F4A8F554F2CA40EAC120242D00CE1404C547463"
+      },
+      "global_errors": [],
+      "episodes": [
+        {
+          "episode": 1,
+          "winner": "p2",
+          "terminated": true,
+          "truncated": false,
+          "status": "quarantined",
+          "failures": [
+            "unlinked_abnormal_fallback:action_limit",
+            "invalid_trace_record",
+            "invalid_trace_record",
+            "invalid_trace_record",
+            "invalid_trace_record",
+            "invalid_trace_record",
+            "invalid_trace_record",
+            "invalid_trace_record",
+            "invalid_trace_record",
+            "invalid_trace_record",
+            "invalid_trace_record",
+            "invalid_trace_record",
+            "invalid_trace_record",
+            "missing_prediction:62",
+            "missing_prediction:63",
+            "missing_prediction:64",
+            "missing_prediction:65",
+            "missing_prediction:66",
+            "missing_prediction:67",
+            "missing_prediction:68",
+            "missing_prediction:69",
+            "missing_prediction:70",
+            "missing_prediction:71",
+            "missing_prediction:72",
+            "missing_prediction:73",
+            "missing_prediction:74",
+            "missing_prediction:75",
+            "missing_prediction:76",
+            "missing_prediction:77",
+            "missing_prediction:78",
+            "missing_prediction:79",
+            "missing_prediction:80",
+            "missing_prediction:81",
+            "missing_prediction:82",
+            "missing_prediction:83",
+            "missing_prediction:84",
+            "missing_prediction:85",
+            "missing_prediction:86"
+          ],
+          "observed_frames": 86,
+          "decision_outcomes": {
+            "model": 61,
+            "incomplete_evidence": 25
+          },
+          "structural_model_actions": 0,
+          "training_eligible": false,
+          "fallbacks": [
+            {
+              "kind": "mulligan",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 1
+            },
+            {
+              "kind": "main_action",
+              "reason": "action_limit",
+              "seat": 1,
+              "count": 1
+            },
+            {
+              "kind": "climax_play",
+              "reason": "bridge_or_reply",
+              "seat": 1,
+              "count": 6
+            },
+            {
+              "kind": "attack_choice",
+              "reason": "bridge_or_reply",
+              "seat": 1,
+              "count": 6
+            },
+            {
+              "kind": "clock",
+              "reason": "bridge_or_reply",
+              "seat": 1,
+              "count": 5
+            },
+            {
+              "kind": "main_action",
+              "reason": "bridge_or_reply",
+              "seat": 1,
+              "count": 5
+            },
+            {
+              "kind": "target",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 12
+            },
+            {
+              "kind": "slot_place",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 8
+            },
+            {
+              "kind": "slot_move",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 4
+            },
+            {
+              "kind": "add_hand",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 4
+            },
+            {
+              "kind": "discard",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 3
+            },
+            {
+              "kind": "level",
+              "reason": "bridge_or_reply",
+              "seat": 1,
+              "count": 3
+            },
+            {
+              "kind": "use_effect",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 8
+            },
+            {
+              "kind": "yesno",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 1
+            },
+            {
+              "kind": "clock",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 2
+            },
+            {
+              "kind": "effect_order",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 1
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "results": [
+        {
+          "terminated": false,
+          "truncated": true,
+          "reward": 0,
+          "training_eligible": false,
+          "counter_passes": 0,
+          "teachers": 0,
+          "rejected": false,
+          "reason": "action_limit",
+          "last": 61
+        }
+      ],
+      "counters": []
+    },
+    {
+      "id": 4,
+      "trace": "51ba35ff35cf309ce32440bce6e14fafdd5f9bac61bd91159576f62799d36573",
+      "predictions": "67ed7b652b698d560b0eb99026207aedca2801e56138455bdb930d6e0fec6098",
+      "fingerprints": {
+        "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+        "plugin": "7BC2E91BDA1C62B4AD4A59364ED75FED2974C631C2E45AA80B175FC8C1983AB3",
+        "p1": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+        "p2": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+        "config": "3AD2B2DE6169F57D6DB23A410A955A23152E6216E0A108D10467973616ECDF9D",
+        "weights": "0E7ED00C84B40B9DBA0A0C425F4A8F554F2CA40EAC120242D00CE1404C547463"
+      },
+      "global_errors": [],
+      "episodes": [
+        {
+          "episode": 1,
+          "winner": "p2",
+          "terminated": true,
+          "truncated": false,
+          "status": "quarantined",
+          "failures": [
+            "unlinked_abnormal_fallback:counter_fixture_setup",
+            "unlinked_abnormal_fallback:isolated_counter_pass"
+          ],
+          "observed_frames": 30,
+          "decision_outcomes": {
+            "model": 19,
+            "forced": 11
+          },
+          "structural_model_actions": 0,
+          "training_eligible": false,
+          "fallbacks": [
+            {
+              "kind": "mulligan",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 1
+            },
+            {
+              "kind": "main_action",
+              "reason": "counter_fixture_setup",
+              "seat": 1,
+              "count": 1
+            },
+            {
+              "kind": "counter",
+              "reason": "isolated_counter_pass",
+              "seat": 1,
+              "count": 1
+            },
+            {
+              "kind": "discard",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 6
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "results": [
+        {
+          "terminated": true,
+          "truncated": false,
+          "reward": -1,
+          "training_eligible": false,
+          "counter_passes": 1,
+          "teachers": 0,
+          "rejected": false,
+          "reason": null,
+          "last": 30
+        }
+      ],
+      "counters": [
+        {
+          "event": "teacher_counter",
+          "episode": 1,
+          "seat": 1,
+          "turn": 2,
+          "options": [],
+          "phase": "enter"
+        },
+        {
+          "event": "teacher_counter",
+          "episode": 1,
+          "seat": 1,
+          "turn": 2,
+          "options": [],
+          "phase": "return"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "trace": "e5a0f02943045ca6a508cc41da213f94648459e157e60b1e11ca692203d0f227",
+      "predictions": "9c2d5d2e564a43900496a3e3d2dd615f0ca827cd87363a90f24408bbd25d8ebd",
+      "fingerprints": {
+        "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+        "plugin": "D9790145F4291C9E1A3365B0D35217841120E31B50457F51180D73756AA40704",
+        "p1": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+        "p2": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+        "config": "0A279E2EF02519879DE86BA8BAA2659863C7D98B75DFC28F5D99D37FD2843011",
+        "weights": "0E7ED00C84B40B9DBA0A0C425F4A8F554F2CA40EAC120242D00CE1404C547463"
+      },
+      "global_errors": [],
+      "episodes": [
+        {
+          "episode": 1,
+          "winner": "p2",
+          "terminated": true,
+          "truncated": false,
+          "status": "quarantined",
+          "failures": [
+            "unlinked_abnormal_fallback:counter_fixture_setup",
+            "unlinked_abnormal_fallback:isolated_counter_pass"
+          ],
+          "observed_frames": 24,
+          "decision_outcomes": {
+            "model": 14,
+            "forced": 10
+          },
+          "structural_model_actions": 0,
+          "training_eligible": false,
+          "fallbacks": [
+            {
+              "kind": "mulligan",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 1
+            },
+            {
+              "kind": "main_action",
+              "reason": "counter_fixture_setup",
+              "seat": 1,
+              "count": 1
+            },
+            {
+              "kind": "counter",
+              "reason": "isolated_counter_pass",
+              "seat": 1,
+              "count": 1
+            },
+            {
+              "kind": "discard",
+              "reason": "teacher_unsupported",
+              "seat": 1,
+              "count": 5
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "results": [
+        {
+          "terminated": true,
+          "truncated": false,
+          "reward": -1,
+          "training_eligible": false,
+          "counter_passes": 1,
+          "teachers": 0,
+          "rejected": false,
+          "reason": null,
+          "last": 24
+        }
+      ],
+      "counters": [
+        {
+          "event": "teacher_counter",
+          "episode": 1,
+          "seat": 1,
+          "turn": 2,
+          "options": [
+            "36:PlayEvent"
+          ],
+          "phase": "enter"
+        },
+        {
+          "event": "teacher_counter",
+          "episode": 1,
+          "seat": 1,
+          "turn": 2,
+          "options": [
+            "36:PlayEvent"
+          ],
+          "phase": "return"
+        }
+      ]
+    }
+  ],
+  "active": {
+    "id": 6,
+    "trace": "6619c2a7eb4a1478765929a9589060e3f1948dbb1cf93b878b5e6e616fab679c",
+    "predictions": "9bbdc6eb79abbc02a8d6d033865784d1e480d9b553b46a6c8a479d0a6686b054",
+    "fingerprints": {
+      "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+      "plugin": "D9790145F4291C9E1A3365B0D35217841120E31B50457F51180D73756AA40704",
+      "p1": "AB0B091A951F555FD02149C292EB97D40C6E28E8DBE3245017B7F94E3914F2E4",
+      "p2": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+      "config": "2712D761F69A2B63475D7B2FF2B4BC063F2A2828617A6B1C4984357561AF232B",
+      "weights": "0E7ED00C84B40B9DBA0A0C425F4A8F554F2CA40EAC120242D00CE1404C547463"
+    },
+    "global_errors": [],
+    "episodes": [
+      {
+        "episode": 1,
+        "winner": "p1",
+        "terminated": true,
+        "truncated": false,
+        "status": "quarantined",
+        "failures": [
+          "prediction_rejected:2"
+        ],
+        "observed_frames": 39,
+        "decision_outcomes": {
+          "model": 27,
+          "rejected_before_execution": 1,
+          "forced": 11
+        },
+        "structural_model_actions": 0,
+        "training_eligible": false,
+        "fallbacks": [
+          {
+            "kind": "mulligan",
+            "reason": "teacher_unsupported",
+            "seat": 2,
+            "count": 1
+          },
+          {
+            "kind": "main_action",
+            "reason": "policy_rejected",
+            "seat": 2,
+            "count": 1
+          },
+          {
+            "kind": "use_effect",
+            "reason": "teacher_unsupported",
+            "seat": 2,
+            "count": 1
+          },
+          {
+            "kind": "target",
+            "reason": "teacher_unsupported",
+            "seat": 2,
+            "count": 1
+          },
+          {
+            "kind": "effect_order",
+            "reason": "teacher_unsupported",
+            "seat": 2,
+            "count": 1
+          },
+          {
+            "kind": "discard",
+            "reason": "teacher_unsupported",
+            "seat": 2,
+            "count": 4
+          }
+        ],
+        "transitions": []
+      },
+      {
+        "episode": 2,
+        "winner": "p1",
+        "terminated": true,
+        "truncated": false,
+        "status": "verified_mixed",
+        "failures": [],
+        "observed_frames": 29,
+        "decision_outcomes": {
+          "model": 22,
+          "forced": 7
+        },
+        "structural_model_actions": 22,
+        "training_eligible": false,
+        "fallbacks": [
+          {
+            "kind": "mulligan",
+            "reason": "teacher_unsupported",
+            "seat": 2,
+            "count": 1
+          },
+          {
+            "kind": "main_action",
+            "reason": "teacher_unrepresented_native_action",
+            "seat": 2,
+            "count": 1
+          },
+          {
+            "kind": "yesno",
+            "reason": "teacher_unsupported",
+            "seat": 2,
+            "count": 1
+          },
+          {
+            "kind": "discard",
+            "reason": "teacher_unsupported",
+            "seat": 2,
+            "count": 3
+          }
+        ],
+        "transitions": []
+      },
+      {
+        "episode": 3,
+        "winner": "p1",
+        "terminated": true,
+        "truncated": false,
+        "status": "verified_mixed",
+        "failures": [],
+        "observed_frames": 33,
+        "decision_outcomes": {
+          "model": 28,
+          "forced": 5
+        },
+        "structural_model_actions": 28,
+        "training_eligible": false,
+        "fallbacks": [
+          {
+            "kind": "mulligan",
+            "reason": "teacher_unsupported",
+            "seat": 2,
+            "count": 1
+          },
+          {
+            "kind": "main_action",
+            "reason": "teacher_unrepresented_native_action",
+            "seat": 2,
+            "count": 2
+          },
+          {
+            "kind": "discard",
+            "reason": "teacher_unsupported",
+            "seat": 2,
+            "count": 3
+          }
+        ],
+        "transitions": []
+      }
+    ],
+    "results": [
+      {
+        "terminated": true,
+        "truncated": false,
+        "reward": -1,
+        "training_eligible": false,
+        "counter_passes": 0,
+        "teachers": 1,
+        "rejected": true,
+        "reason": null,
+        "last": 39
+      },
+      {
+        "terminated": true,
+        "truncated": false,
+        "reward": -1,
+        "training_eligible": false,
+        "counter_passes": 0,
+        "teachers": 1,
+        "rejected": false,
+        "reason": null,
+        "last": 68
+      },
+      {
+        "terminated": true,
+        "truncated": false,
+        "reward": -1,
+        "training_eligible": false,
+        "counter_passes": 0,
+        "teachers": 2,
+        "rejected": false,
+        "reason": null,
+        "last": 101
+      }
+    ],
+    "counters": []
+  },
+  "holdout": [
+    {
+      "id": 7,
+      "sha256": "d86e2b0c79e7e7965ef7f2dd142756ae597e0d33c14e48fa6b2bf1f5f37a3d2f",
+      "errors": [],
+      "terminal": "winner",
+      "fingerprints": {
+        "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+        "plugin": "D9790145F4291C9E1A3365B0D35217841120E31B50457F51180D73756AA40704",
+        "p1": "3784F3E49F47D7DC9258E811D9BA77087E5561B782D68E689D731B6072F6F63D",
+        "p2": "AB0B091A951F555FD02149C292EB97D40C6E28E8DBE3245017B7F94E3914F2E4",
+        "config": "213E3978ECABA0DEBDC53E7FF5844AEFE0385F2ACEF6B84CDCDE8CC7A88CBA51",
+        "weights": null
+      },
+      "strict": false,
+      "checked": false,
+      "ordinary": false,
+      "ordinary_first": "scry_identity_difference",
+      "first": {
+        "seq": 172,
+        "kind": "scry_identity_difference",
+        "field": null,
+        "decision_index": 121
+      },
+      "matched": 120,
+      "native": 211,
+      "boundaries": {
+        "start_turn": 9,
+        "attack_rest": 21,
+        "stage_swap": 2,
+        "shuffle": 5,
+        "stage_payment": 4,
+        "observed_auto_decline_encore": 9
+      },
+      "fallback": 10,
+      "seats": [
+        {
+          "main": 17,
+          "clock": 5,
+          "attack_choice": 9,
+          "level": 2,
+          "attack_mode": 5,
+          "Pay: StageSend": 4,
+          "climax_play": 1
+        },
+        {
+          "main": 16,
+          "clock": 4,
+          "attack_choice": 12,
+          "attack_mode": 6,
+          "Pay: HandClock": 1,
+          "ChoiceTarget": 2,
+          "level": 1
+        }
+      ],
+      "hand_menu": 0,
+      "positive": {}
+    },
+    {
+      "id": 8,
+      "sha256": "cf51c362916593bd0ae376335ae87d3839dc86ad24df3ef05f35b378364d476f",
+      "errors": [],
+      "terminal": "winner",
+      "fingerprints": {
+        "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+        "plugin": "D9790145F4291C9E1A3365B0D35217841120E31B50457F51180D73756AA40704",
+        "p1": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+        "p2": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+        "config": "4035A6518BE923ACED6D35740C2E59964794BD643A162CB37D5324C98897A056",
+        "weights": null
+      },
+      "strict": true,
+      "checked": true,
+      "ordinary": false,
+      "ordinary_first": "ambiguous_legacy_action",
+      "first": null,
+      "matched": 150,
+      "native": 151,
+      "boundaries": {
+        "start_turn": 13,
+        "empty_optional_search": 1,
+        "attack_rest": 32,
+        "shuffle": 4,
+        "observed_auto_decline_encore": 15,
+        "recorded_forced_choices": 1,
+        "winner": 1
+      },
+      "fallback": 5,
+      "seats": [
+        {
+          "main": 14,
+          "clock": 7,
+          "attack_choice": 17,
+          "attack_mode": 14,
+          "climax_play": 3,
+          "level": 2
+        },
+        {
+          "main": 19,
+          "clock": 6,
+          "climax_play": 6,
+          "attack_choice": 15,
+          "Pay: HandClock": 2,
+          "attack_mode": 12,
+          "level": 3
+        }
+      ],
+      "hand_menu": 2,
+      "positive": {}
+    }
+  ],
+  "restricted_packages": [
+    {
+      "name": "R15-counter.zip",
+      "bytes": 224252,
+      "sha256": "faab8f72be02f2532103b7b71d1d9e4cc3a71a98a8f59d47175b0c5496567197",
+      "status": "local_pending_transfer"
+    },
+    {
+      "name": "R15-history-11.zip",
+      "bytes": 1072823,
+      "sha256": "b9932e97f5e3a099e20694fb3dd83d3218ffe92acc4ebada4d4dce04c3c96fa8",
+      "status": "local_pending_transfer"
+    },
+    {
+      "name": "R15-holdout.zip",
+      "bytes": 136752,
+      "sha256": "5e7003b9885590b4f53aab93c1704714081cbd5b8c6a755fa7e2af8a2765cba7",
+      "status": "local_pending_transfer"
+    },
+    {
+      "name": "R15-multi.zip",
+      "bytes": 73147,
+      "sha256": "c5f45d4d7c000945b3b4535bf2172b38ec330bef7e55415c2a27a2206dac3471",
+      "status": "local_pending_transfer"
+    }
+  ]
+}
