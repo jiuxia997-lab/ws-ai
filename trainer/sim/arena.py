@@ -442,7 +442,7 @@ def batch_mask(count, width):
     return torch.arange(width, device=count.device)[None, :] < count[:, None]
 
 
-def update(model, optimizer, episodes, imitation, entropy_coef):
+def prepare_update_batch(model, episodes):
     rows = [(d, result) for result, traj in episodes if result is not None for d in traj]
     if not rows:
         return None
@@ -457,6 +457,14 @@ def update(model, optimizer, episodes, imitation, entropy_coef):
     if ((indices < 0) | (indices >= count)).any():
         raise ValueError('selection outside legal prefix')
     returns = torch.tensor([result for _, result in rows], dtype=torch.float32)
+    return states, candidates, card_ids, mask, indices, returns
+
+
+def update(model, optimizer, episodes, imitation, entropy_coef):
+    batch = prepare_update_batch(model, episodes)
+    if batch is None:
+        return None
+    states, candidates, card_ids, mask, indices, returns = batch
     logits, values = model(states, candidates, card_ids)
     logp = F.log_softmax(logits.masked_fill(~mask, -1e9), dim=1)
     selected = logp.gather(1, indices[:, None]).squeeze(1)
