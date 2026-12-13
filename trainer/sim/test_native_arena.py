@@ -116,6 +116,11 @@ class NativeArenaTests(unittest.TestCase):
         self.assertEqual(trusted["status"], "verified")
         self.assertEqual(trusted["transitions"][0]["reward"], -1)
         self.assertTrue(trusted["transitions"][0]["terminated"])
+        for trace, pred in (([dict(start, directed=True), *run[1:]], response),
+                            (run, dict(response, directed=True))):
+            blocked = audit(trace, [pred], model=model, policy_sha="frozen")["episodes"][0]
+            self.assertFalse(blocked["training_eligible"])
+            self.assertEqual(blocked["transitions"], [])
         for broken in ([start, frame, terminal], run[:-1], [*run, receipt], [*run, terminal],
                        [start, frame, dict(receipt, index=99), terminal]):
             with self.subTest(size=len(broken)):

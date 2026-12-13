@@ -85,6 +85,21 @@ def stage_only_continuous(body: tuple[str, ...]) -> bool:
     return True
 
 
+def reorder_cards(cards, keys, targets, swaps):
+    """Apply identity swaps in order on a copy. An empty list keeps the order."""
+    if not isinstance(swaps, list):
+        raise ValueError("invalid reorder request")
+    order, result = list(keys), list(cards)
+    for pair in swaps:
+        if (not isinstance(pair, list) or len(pair) != 2 or pair[0] == pair[1]
+                or any(type(uid) is not int or uid not in targets for uid in pair)):
+            raise ValueError("invalid reorder request")
+        i, j = map(order.index, pair)
+        order[i], order[j] = order[j], order[i]
+        result[i], result[j] = result[j], result[i]
+    return result
+
+
 class Ctx:
     def __init__(self, source: CardInst | None, owner: PlayerState):
         self.source = source
@@ -98,6 +113,7 @@ class Ctx:
         self.revealed: list[CardInst] = []
         self.brainstormed: list[CardInst] = []
         self.saved: list[CardInst] = []
+        self.payment_markers = []
         self.stage_departures: list[tuple[CardInst, Zone]] = []
         self.x = 0
         self.brainstormed_climaxes = 0
@@ -312,6 +328,7 @@ class EffectRuntime:
         ctx = Ctx(source, owner)
         if payment is not None:
             ctx.stage_departures.extend(payment.stage_departures)
+            ctx.payment_markers.extend(payment.payment_markers)
         ctx.from_auto = from_auto
         ctx.usage_key = usage_key
         if targets:
@@ -330,6 +347,7 @@ class EffectRuntime:
                 label = line if line.startswith("GainSpecialEffect ") else line.partition(" ")[0]
                 self.eng.rule_audit[f"{source.id} command: {label}"] += 1
         # Finish the paying effect before resolving AUTO abilities of departing cards.
+        self.gs.marker_departures.extend(ctx.payment_markers)
         for card, slot in ctx.stage_departures:
             if self.gs.game_over:
                 break
@@ -483,7 +501,10 @@ class EffectRuntime:
                 opts = list(ctx.targets)
                 if cmd == "ChooseCardsFromTargets" and limits:
                     opts = [c for c in opts if self.cond(limits[3] or "", ctx, c)]
-                if (cmd == "ChooseCardsFromTargets" and lo == 0 and hi > 1
+                if (cmd == "ChooseCharactersFromTargets" and ctx.source
+                        and ctx.source.id == "OSK/S133-035" and (lo, hi) == (0, 2)):
+                    ctx.targets = yield from self._optional_group(ctx, opts, hi, cmd)
+                elif (cmd == "ChooseCardsFromTargets" and lo == 0 and hi > 1
                         and limits[3] in (None, "Any")):
                     # CyberWS passes a single optional selection with the full
                     # upper bound to ChooseEffectTargets, even with fewer choices.
@@ -588,6 +609,7 @@ class EffectRuntime:
                         if incumbent is not None:
                             yield from self.eng.stage_waiting_triggers(incumbent)
                         if not self.gs.game_over:
+                            self.eng.recompute_static()
                             yield from self.eng.stage_entry_triggers(owner, card)
             elif cmd in ("Marker_FaceUp", "Marker_FaceDown", "MarkerTargetsUnderSavedTarget_FaceUp",
                          "MarkerTargetsUnderSavedTarget_FaceDown") and mode != "static":
@@ -764,7 +786,9 @@ class EffectRuntime:
                     self.eng.pay_cost(ctx.owner, self._int(rest, 1))
             elif cmd == "Reorder":
                 if mode != "static" and len(ctx.targets) > 1 and ctx.targets[0].zone is ctx.owner.deck:
-                    self._deck_reorder(ctx)
+                    reorder = self._deck_reorder(ctx)
+                    if reorder is not None:
+                        yield from reorder
             elif cmd == "RevealTargets" and ctx.resonated:
                 ctx.revealed = list(ctx.targets)
                 for card in ctx.revealed:
@@ -858,8 +882,20 @@ class EffectRuntime:
 
     # ------------------------------------------------------------------
     def _deck_reorder(self, ctx):
-        # No deck-order decision driver yet. Expose the gap to rule audits.
-        ctx.unsupported.append("Reorder")
+        if not self.eng.deck_reorder:
+            ctx.unsupported.append("Reorder")
+            return
+        cards = ctx.owner.deck.cards
+        before = [c.uid for c in cards]
+        targets = [c.uid for c in ctx.targets]
+        if len(set(targets)) != len(targets) or set(targets) != set(before[-len(targets):]):
+            raise ValueError("invalid reorder targets")
+        pairs = [[a, b] for i, a in enumerate(targets) for b in targets[i+1:]]
+        swaps = yield from self.eng.ask(dict(t="deck_reorder", p=ctx.owner.idx + 1,
+            uids=targets.copy(), ids=[c.id for c in ctx.targets], pairs=pairs, opt=True))
+        if self.gs.game_over or before != [c.uid for c in cards]:
+            raise ValueError("stale reorder")
+        cards[:] = reorder_cards(cards, before, targets, swaps)
 
     def _choose(self, ctx, options, minimum, maximum, label, *, chooser=None, refresh_options=None):
         chooser = ctx.owner if chooser is None else chooser
@@ -979,6 +1015,7 @@ class EffectRuntime:
         stock, plan = costs
         self.eng.pay_cost(p, stock)
         reserved = set()
+        marker_start = len(self.gs.marker_departures)
         sent_to_waiting = []
         for operation, pool, amount, destination in plan:
             if operation == "resonate":
@@ -1018,6 +1055,9 @@ class EffectRuntime:
         if any(destination is p.clock for _, _, _, destination in plan):
             yield from self.eng.level_check(p)
         if defer and ctx.stage_departures:
+            # Marker cards leave immediately. Their AUTO waits for the paying effect.
+            ctx.payment_markers.extend(self.gs.marker_departures[marker_start:])
+            del self.gs.marker_departures[marker_start:]
             self.eng.recompute_static()
         for card in sent_to_waiting:
             if self.gs.game_over:

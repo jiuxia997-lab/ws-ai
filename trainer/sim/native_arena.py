@@ -324,6 +324,8 @@ def _index_evidence(trace, predictions, *, lifecycle):
     for row in trace:
         key = None
         try:
+            if row.get("directed", False) is not False:
+                fail(None, "directed_trace")
             event = row["event"]
             if event in TRACE_DIAGNOSTICS:
                 continue  # Private diagnostic records never contribute training fields.
@@ -378,6 +380,8 @@ def _index_evidence(trace, predictions, *, lifecycle):
     for row in predictions:
         key = None
         try:
+            if row.get("directed", False) is not False:
+                fail(None, "directed_prediction")
             fields = row["identity"]
             if not isinstance(fields, list) or len(fields) != 3:
                 raise ValueError("invalid prediction identity")

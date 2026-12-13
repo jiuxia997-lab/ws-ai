@@ -22,6 +22,16 @@ def side(seat):
 
 
 class ParityTests(unittest.TestCase):
+    def test_replay_provenance_is_explicit_and_uniform(self):
+        from native_replay import sample_class
+        for flags, expected in (([False], "natural"), ([True], "directed"), ([0], "invalid"),
+                                ([None], "invalid"), ([False, True], "invalid")):
+            self.assertEqual(sample_class({i: [dict(type="initial", directed=f)]
+                                           for i, f in enumerate(flags)}), expected)
+        self.assertEqual(sample_class({1: [dict(type="initial")]}), "legacy")
+        self.assertEqual(sample_class({1: [dict(type="initial", directed=False),
+                                           dict(type="decision", directed=True)]}), "invalid")
+
     def test_choice_needs_matching_trigger_reveal_and_destination(self):
         from native_parity import choice_destination
         before = dict(game=1, turn=4, seat=1, detail=dict(source=8), answer=[9],

@@ -681,6 +681,7 @@ def main():
     parser.add_argument("--tape", type=Path, action="append", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--card-parity", action="store_true", help="check non-main menus on new tapes")
+    parser.add_argument("--sample-class", choices=("natural", "directed", "legacy"), default="natural")
     args = parser.parse_args()
     root = args.game_root / "Weiss Schwarz_Data/StreamingAssets/Cards"
     if not root.is_dir() or args.output.exists():
@@ -692,7 +693,7 @@ def main():
         grouped = read_tape(path, raw)
         if not grouped:
             parser.error("empty replay tape")
-        evidence = run_evidence(path, grouped)
+        evidence = run_evidence(path, grouped, args.sample_class)
         if evidence["errors"]:
             quarantined.append(dict(tape_sha256=sha256(raw).hexdigest(), **evidence))
             continue

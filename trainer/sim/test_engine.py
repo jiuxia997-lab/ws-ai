@@ -498,6 +498,54 @@ def test_choice_can_stock_a_character_with_a_double_soul_icon():
     assert p.stock.cards == [soul, choice] and not p.hand.size
 
 
+def test_reorder_visible_subset_and_atomic_swaps():
+    for bad in (False, True):
+        gs, eng, p, _ = empty_game()
+        eng.deck_reorder = True
+        hidden, a, b, c = [put(gs, p, p.deck, cards_db.Card(str(i))) for i in range(4)]
+        effect = eng.fx.run(["Reorder"], None, p, targets=[a, b, c])
+        req = next(effect)
+        assert req["uids"] == [a.uid, b.uid, c.uid] and hidden.id not in req["ids"]
+        assert req["pairs"] == [[a.uid, b.uid], [a.uid, c.uid], [b.uid, c.uid]]
+        try:
+            effect.send([[a.uid, b.uid], [a.uid, hidden.uid if bad else c.uid]])
+        except StopIteration:
+            assert not bad and p.deck.cards == [hidden, b, c, a]
+        except ValueError:
+            assert bad and p.deck.cards == [hidden, a, b, c]
+        else:
+            raise AssertionError("unexpected reorder continuation")
+
+
+def test_marker_leaves_before_payment_body_but_auto_waits():
+    gs, eng, p, _ = empty_game()
+    source = put(gs, p, p.stage["mid"], cards_db.Card("source"))
+    host = put(gs, p, p.stage["left"], cards_db.Card("host"))
+    auto = cards_db.Block("Auto", "OnSentFromAToB Marker WaitingRoom", ["Question marker"])
+    marker = put(gs, p, p.hand, cards_db.Card("marker", blocks=[auto]))
+    gs.attach_marker(marker, host, face_up=True)
+    action = eng.fx.run(["PayCost Send 1 WaitingRoom Other", "{", "Question body", "}"], source, p)
+    assert next(action)["t"] == "yesno"
+    assert action.send(True)["meta"] == "body"
+    assert p.wr.cards == [marker, host]
+    assert action.send(False)["meta"] == "marker"
+    assert list(action) == []
+
+
+def test_main_terminal_and_immovable_destination():
+    gs, eng, p, _ = empty_game()
+    eng.stage_moves = True
+    put(gs, p, p.stage["right"], cards_db.Card("mover"))
+    fixed = put(gs, p, p.stage["mid"], cards_db.Card("fixed"))
+    eng.recompute_static()
+    fixed.static_bonus["cannot_move"] = 1
+    moves = [a for a in eng.legal_main_actions(p) if a["kind"] == "move"]
+    assert {a["destination"] for a in moves} == {"left", "leftback", "rightback"}
+    assert all(a["slot"] == "right" for a in moves)
+    eng.end_game(1)
+    assert list(eng.main_phase(p)) == []
+
+
 def test_optional_target_group_preserves_order_and_exposes_deck_reorder():
     for answer in ([], [1], [1, 0], [0, 0], [0, 1, 2], [-1]):
         gs, eng, p, _ = empty_game()

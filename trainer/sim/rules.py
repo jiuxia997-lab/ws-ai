@@ -43,7 +43,8 @@ TRIGGER_EFFECTS = {
 
 class Engine:
     def __init__(self, gs: GameState, decider, seed: int = 0, *, main_acts: bool = True,
-                 stage_moves: bool = False, legacy_acts: bool = False):
+                 stage_moves: bool = False, legacy_acts: bool = False, deck_reorder: bool = False):
+        self.deck_reorder = deck_reorder
         self.gs = gs
         self.decider = decider
         self.rng = random.Random(seed)
@@ -440,7 +441,8 @@ class Engine:
                 source = p.stage[slot].top
                 if source is not None and not source.bonus("cannot_move"):
                     acts.extend({"kind": "move", "slot": slot, "destination": destination}
-                                for destination in STAGE_ORDER if destination != slot)
+                                for destination in STAGE_ORDER if destination != slot
+                                and not (p.stage[destination].top and p.stage[destination].top.bonus("cannot_move")))
         acts.append({"kind": "pass"})
         return acts
 
@@ -519,7 +521,7 @@ class Engine:
 
     def main_phase(self, p: PlayerState):
         guard = 0
-        while True:
+        while not self.gs.game_over:
             guard += 1
             if guard > 60:
                 # An execution limit is a truncation, never a legal phase transition.

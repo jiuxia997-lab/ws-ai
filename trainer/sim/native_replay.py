@@ -451,12 +451,14 @@ class Tape:
                     self.fail("decision_source_difference", row, python_prompt=python_prompt)
                 if python_prompt.startswith("Pay ") != ("effect" in detail):
                     self.fail("decision_prompt_difference", row, python_prompt=python_prompt)
-            if python_prompt.startswith("是否将此卡放到卡组底?") and "scry" not in detail:
+            scry = (python_prompt.startswith("是否将此卡放到卡组底?")
+                    or python_prompt == "是否将此卡送入控室? (选择 否 此卡将放在卡组顶)")
+            if scry and "scry" not in detail:
                 self.fail("missing_scry_evidence", row)
             if "scry" in detail:
                 top = self.gs.players[req["p"] - 1].deck.top
                 if (top is None or self.native_keys[top.uid] != detail["scry"]
-                        or not python_prompt.startswith("是否将此卡放到卡组底?")):
+                        or not scry):
                     self.fail("scry_identity_difference", row, python_prompt=python_prompt)
             native_book = "抽1张卡" in prompt or "draw a card" in prompt.lower()
             if native_book and python_prompt.startswith("Pay "):
@@ -479,6 +481,23 @@ class Tape:
         return answer
 
     def winner(self):
+        # Replay only after Engine.play_game has stopped, never query the policy.
+        source = getattr(self, "terminal_search", None)
+        if source and self.cursor < len(self.rows) and self.rows[self.cursor]["type"] == "decision":
+            row = self.take("decision")
+            owner = self.gs.players[source.owner]
+            if (self.gs.winner != 1 - owner.idx or row["seat"] != owner.idx + 1
+                    or row["turn"] != self.gs.turn_no or row["phase"] != "Main"
+                    or row.get("decision") != "choose" or not source.on_stage):
+                self.fail("terminal_search_identity", row)
+            self.compare_state(row)
+            pool = [c for c in owner.deck.cards if c.is_character and c.level() <= 1]
+            indices = Tape.card_choice(self, dict(t="choose", p=row["seat"], amt=1, opt=True,
+                                            source_uid=source.uid, uids=[c.uid for c in pool]), row)
+            if indices:
+                self.gs.move(pool[indices[0]], owner.hand)
+            self.shuffle(owner.deck)
+            self.boundaries["terminal_coroutine_search"] += 1
         row = self.take("winner")
         if self.gs.winner is None or row["winner"] != self.gs.winner + 1:
             self.fail("winner_difference", row, native=row["winner"], python=self.gs.winner)
@@ -489,6 +508,14 @@ class Tape:
 
 
 class ReplayEffects(EffectRuntime):
+    def _pay_effect_cost(self, spec, ctx, optional, *, defer=False):
+        paid = yield from super()._pay_effect_cost(spec, ctx, optional, defer=defer)
+        if (paid and self.gs.game_over and ctx.owner.level == 4 and ctx.source
+                and ctx.source.id == "STS/W140-001"
+                and spec == "1 SendFromWaitingRoomToBottom 1 Clock HasTrait 巡遊者|魔王"):
+            self.eng.tape.terminal_search = ctx.source
+        return paid
+
     def _deck_reorder(self, ctx):
         tape = self.eng.tape
         tape.skip_forced()
@@ -508,15 +535,11 @@ class ReplayEffects(EffectRuntime):
             tape.fail("reorder_target_difference", row)
         # Only the observed swap requests drive Python. The native deck
         # after resolution is an assertion, never a source of ordering.
-        if not isinstance(row["answer"], list):
+        from effects import reorder_cards
+        try:
+            cards = reorder_cards(cards, before, targets, row["answer"])
+        except ValueError:
             tape.fail("invalid_reorder_request", row)
-        for pair in row["answer"]:
-            if (not isinstance(pair, list) or len(pair) != 2 or pair[0] == pair[1]
-                    or any(type(uid) is not int or uid not in targets for uid in pair)):
-                tape.fail("invalid_reorder_request", row)
-            order = tape.native_ids(cards)
-            i, j = map(order.index, pair)
-            cards[i], cards[j] = cards[j], cards[i]
         if tape.native_ids(cards) != (row.get("detail") or {}).get("deck_after"):
             tape.fail("reorder_execution_difference", row)
         ctx.owner.deck.cards[:] = cards
@@ -630,6 +653,10 @@ class NativeReplayEngine(Engine):
         yield from super().clock_phase(p)
 
     def ask(self, req):
+        # ChooseCharactersFromTargets passes min==max to V6's optional flag.
+        # The printed 0..2 bound remains optional in the formal engine.
+        if req.get("meta") == "ChooseCharactersFromTargets" and req.get("amt") == 2:
+            req = dict(req, opt=False)
         # DeckCard_EffectResolution: AI inspects up to the limit, without
         # crossing an empty deck. Human / training choices remain available.
         if req["t"] == "yesno" and req.get("meta") == "Reveal one more card from the deck?":
@@ -783,10 +810,30 @@ def read_tape(path, raw=None):
     return grouped
 
 
-def run_evidence(path, grouped):
+def sample_class(grouped):
+    kinds = set()
+    for rows in grouped.values():
+        if not rows or rows[0].get("type") != "initial":
+            return "invalid"
+        if any("directed" in row for row in rows[1:]):
+            return "invalid"
+        header = rows[0]
+        if "directed" not in header:
+            kinds.add("legacy")
+        elif type(header["directed"]) is bool:
+            kinds.add("directed" if header["directed"] else "natural")
+        else:
+            return "invalid"
+    return kinds.pop() if len(kinds) == 1 else "invalid"
+
+
+def run_evidence(path, grouped, expected=None):
     """Reject the whole process if a fault cannot be attributed to one game."""
     import re
     errors = set()
+    kind = sample_class(grouped)
+    if expected is not None and (kind == "invalid" or kind != expected):
+        errors.add("sample_class_mismatch")
     hashes = {}
     logs = {}
     for name in ("summary.json", "unity-player.log", "ws_train.log", "LogOutput.log"):
@@ -827,7 +874,7 @@ def run_evidence(path, grouped):
                                else "exception:" + name)
                 if re.search(r"REPLAY_\w*FAIL|Parameters of SearchLocationForTargets|COUNTER_NULL|REPLAY_INVALID", line):
                     errors.add("probe_or_rule_error")
-    return dict(errors=sorted(errors), logs=hashes)
+    return dict(errors=sorted(errors), logs=hashes, sample_class=kind, training_eligible=False)
 
 
 def main():
@@ -835,6 +882,7 @@ def main():
     parser.add_argument("--game-root", type=Path, required=True)
     parser.add_argument("--tape", type=Path, action="append", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--sample-class", choices=("natural", "directed", "legacy"), default="natural")
     args = parser.parse_args()
     inputs = [path.resolve() for path in args.tape]
     if len(set(inputs)) != len(inputs):
@@ -855,7 +903,7 @@ def main():
             parser.error("duplicate tape contents would double-count games")
         seen_hashes.add(digest)
         grouped = read_tape(path, raw)
-        evidence = run_evidence(path, grouped)
+        evidence = run_evidence(path, grouped, args.sample_class)
         if evidence["errors"]:
             quarantined.append(dict(tape_sha256=digest, **evidence))
             continue
