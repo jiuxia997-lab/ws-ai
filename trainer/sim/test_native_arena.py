@@ -176,6 +176,66 @@ class NativeArenaTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             env.reset()
 
+    def test_sequential_active_episodes_share_only_trace_offset_and_order(self):
+        for number in (2, 1, 3):
+            _, trace, response = self.evidence_run()
+            client, peer = socket.socketpair()
+            self.addCleanup(client.close)
+            self.addCleanup(peer.close)
+            path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "trace"
+            trace[0].update(isolated_probe=True, controlled_seat=1)
+            with path.open("w") as out:
+                for row in trace[:2]:
+                    print(json.dumps(row), file=out)
+            peer.sendall((json.dumps(trace[1]) + "\n").encode())
+            env = NativeEpisode(client, path, 1, timeout=1)
+            env.reset()
+            with self.assertRaises(RuntimeError):
+                env.next_episode()
+            with path.open("a") as out:
+                for row in trace[2:] + [dict(trace[0], episode=number), dict(trace[-1], episode=number, winner="p1")]:
+                    print(json.dumps(row), file=out)
+            self.assertEqual(env.step(response["index"]), (None, -1, True, False))
+            second = env.next_episode()
+            self.assertEqual(second.reward, 0)
+            self.assertIsNone(second.reset())
+            self.assertEqual(second.truncated, number != 2)
+            self.assertEqual(second.reward, int(number == 2))
+            with self.assertRaises(RuntimeError):
+                env.next_episode()
+
+    def test_teacher_pairing_and_isolation_survive_prediction_marker_removal(self):
+        model, trace, response = self.evidence_run()
+        first = dict(trace[0], isolated_probe=True, controlled_seat=1)
+        teacher = dict(trace[0], event="fallback", seat=1, decision=0, kind="main_action",
+                       reason="teacher_unrepresented_native_action")
+        enter = dict(trace[0], event="teacher_main", seat=1, turn=2, phase="enter")
+        done = dict(enter, phase="return")
+        def check(reset, middle, expected):
+            result = audit([reset, *middle, *trace[1:]], [response], model=model, policy_sha="fixture")
+            game = result["episodes"][0]
+            self.assertEqual(game["status"], expected)
+            self.assertFalse(game["training_eligible"])
+            self.assertFalse(game["transitions"])
+        check(first, [], "verified")
+        check(first, [teacher, enter, done], "verified_mixed")
+        check(trace[0], [teacher], "verified_mixed")
+        for invalid in ([teacher], [enter, done], [teacher, enter], [teacher, enter, dict(done, turn=3)],
+                        [teacher, enter, dict(done, seat=2)], [teacher, enter, done, done],
+                        [dict(teacher, kind="counter", reason="isolated_counter_pass")]):
+            check(first, invalid, "quarantined")
+
+    def test_active_rejects_wrong_source_invalid_identity_and_unsafe_teacher(self):
+        for bad in (dict(source="forced"), dict(seat=True), dict(episode=True), dict(directed=True),
+                    dict(event="fallback", kind="clock", reason="bridge_or_reply"),
+                    dict(event="fallback", kind="counter", decision=0, reason="invalid_counter_participants"),
+                    dict(event="fallback", kind="main_action", decision=0, reason="v6_illegal_attacker_swap")):
+            env, trace, response, peer = self.active_request()
+            with env.trace.open("a") as out:
+                print(json.dumps(dict(trace[2], **bad)), file=out)
+                print(json.dumps(trace[-1]), file=out)
+            self.assertEqual(env.step(response["index"]), (None, 0, False, True))
+
     def test_active_missing_or_wrong_receipt_and_disconnect(self):
         for case in ("missing", "mismatch", "disconnect"):
             env, trace, response, peer = self.active_request()

@@ -501,6 +501,9 @@ class Tape:
         owner = self.gs.players[source.owner]
         if owner.level != 4 or self.gs.winner != 1 - owner.idx or not self.gs.game_over:
             self.fail("terminal_cost_context")
+        if any(row.get("turn") != self.gs.turn_no or row.get("phase") != self.gs.phase
+               or forced_choice(row) for row in self.rows[self.cursor:]):
+            self.fail("terminal_tail_order")
         if source.id == "BRD/W139-080":
             if self.gs.phase != "Main" or not source.on_stage or owner.deck.size < 2:
                 self.fail("terminal_stock_context")

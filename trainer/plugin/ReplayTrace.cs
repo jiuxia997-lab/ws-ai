@@ -640,6 +640,14 @@ namespace WsTrain
         private static void CounterStep(AIVersion6 __instance, DeckCard attacker, DeckCard defender,
                                         ref IEnumerator __result)
         {
+            // Only the isolated controlled seat can switch policy. Never change a V6 benchmark.
+            if (attacker != null && defender == null && __instance is RemoteAI
+                && Plugin.NativeProtocol.Value && Plugin.IsolatedEpisode.Value && !Enabled
+                && Plugin.ArenaSeat.Value == Seat(Of(__instance)))
+            {
+                __result = SafetyCounter(Of(__instance));
+                return;
+            }
             if (attacker == null || defender == null)
             {
                 Plugin.Log("COUNTER_NULL attacker=" + (attacker == null) + " defender=" + (defender == null));
@@ -652,6 +660,19 @@ namespace WsTrain
             }
             if (Active && __result != null)
                 __result = ObserveCounter(__result, Of(__instance), attacker, defender);
+        }
+
+        private static IEnumerator SafetyCounter(Player p)
+        {
+            // CounterStep already checked the queue. The alternate teacher explicitly
+            // chooses the optional pass, even if there are playable events. This is
+            // never a V6 answer, model execution receipt or training transition.
+            int episode = Plugin.GameCount + 1;
+            int count = p.hand.GetContents().Count(c => c.GetActionList(false, p).Any(a =>
+                a.actionType == CardActionType.UseBackup || a.actionType == CardActionType.PlayEvent));
+            Plugin.Log("SAFETY_COUNTER_PASS episode=" + episode + " seat=" + Seat(p) + " options=" + count);
+            NativeSession.Fallback(episode, Seat(p), "counter", "isolated_counter_pass");
+            yield break;
         }
 
         private static IEnumerator ObserveCounter(IEnumerator inner, Player p, DeckCard attacker, DeckCard defender)

@@ -326,6 +326,33 @@ class ParityTests(unittest.TestCase):
         stage["left"]["cards"].clear()
         self.assertFalse(execution(before, after))
 
+    def test_terminal_paid_tail_requires_real_choice_and_unchanged_defeat(self):
+        from collections import Counter
+        tape = Tape.__new__(Tape)
+        zone = SimpleNamespace()
+        source = SimpleNamespace(id="SFN/S108-T13r", owner=0, uid=1, zone=zone)
+        card = SimpleNamespace(uid=2, card=SimpleNamespace(traits=["魔法"]))
+        owner = SimpleNamespace(idx=0, level=4, deck=SimpleNamespace(cards=[card]),
+                                hand=[], wr=zone, memory=SimpleNamespace(size=3))
+        tape.gs = SimpleNamespace(game_over=True, winner=1, players=[owner], turn_no=13, phase="Encore")
+        tape.native_keys = {1: 10, 2: 20}
+        tape.boundaries = Counter()
+        tape.compare_state = lambda row: None
+        tape.shuffle = lambda zone: self.assertIs(zone, owner.deck)
+        row = dict(type="decision", decision="choose", seat=1, turn=13, phase="Encore",
+                   options=[20], answer=[], detail=dict(optional=True, amount=1, source=10))
+        for rows in ([], [dict(row, turn=14)], [dict(row, answer=[30])],
+                     [dict(row, detail=dict(row["detail"], source=11))], [dict(row, options=[])]):
+            tape.rows, tape.cursor = rows, 0
+            with self.assertRaises(Divergence):
+                tape.finish_clock_tail(source)
+        tape.rows, tape.cursor = [row], 0
+        tape.finish_clock_tail(source)
+        self.assertEqual(tape.boundaries["terminal_choice"], 1)
+        tape.gs.winner = 0
+        with self.assertRaises(Divergence):
+            tape.finish_clock_tail(source)
+
     def test_no_duplicate_by_session(self):
         row = dict(game=1, seq=1, menu={"session": "A"}, state=[side(1)])
         self.assertEqual(game_id([row]), game_id([dict(row, game=3, seq=9, menu=None)]))

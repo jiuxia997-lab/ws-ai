@@ -22,7 +22,15 @@ namespace WsTrain
             "{\"event\":\"" + kind + "\",\"session\":\"" + Id + "\",\"episode\":" + episode;
 
         public static void Reset(int episode) => Write(Event("reset", episode)
+            + (Plugin.IsolatedEpisode.Value ? ",\"isolated_probe\":true,\"controlled_seat\":" + Plugin.ArenaSeat.Value : "")
             + (Plugin.ExperimentalActEnabled ? ",\"act_experiment\":true" : "") + "}");
+
+        public static void Teacher(int episode, int seat, int turn, string phase)
+        {
+            if (Plugin.IsolatedEpisode.Value)
+                Write(Event("teacher_main", episode) + ",\"seat\":" + seat + ",\"turn\":" + turn
+                    + ",\"phase\":\"" + phase + "\"}");
+        }
 
         public static void ActObservation(NativeDecision decision, string stage)
         {
@@ -202,6 +210,11 @@ namespace WsTrain
             var frame = _sb.ToString();
             NativeSession.Write(frame);
             var reply = Bridge.Ask(frame);
+            if (Plugin.IsolatedEpisode.Value && reply == "reject " + NativeSession.Id + " " + decision.Episode + " " + decision.Id)
+            {
+                NativeSession.Fallback(decision.Episode, Seat, kind, "policy_rejected", decision.Id);
+                return null;
+            }
             var expected = "pick " + NativeSession.Id + " " + decision.Episode + " " + decision.Id + " ";
             if (reply == null || !reply.StartsWith(expected, StringComparison.Ordinal)
                 || !int.TryParse(reply.Substring(expected.Length), out var index)
@@ -407,8 +420,10 @@ namespace WsTrain
         {
             int episode = Plugin.GameCount + 1;
             string tag = " episode=" + episode + " seat=" + Seat + " turn=" + player.game.turnCounter;
+            NativeSession.Teacher(episode, Seat, player.game.turnCounter, "enter");
             Plugin.Log("TEACHER_MAIN_ENTER" + tag + " hand=" + player.hand.size);
             yield return base.AIMainPhase();
+            NativeSession.Teacher(episode, Seat, player.game.turnCounter, "return");
             Plugin.Log("TEACHER_MAIN_RETURN" + tag + " hand=" + player.hand.size);
         }
 

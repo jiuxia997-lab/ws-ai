@@ -317,6 +317,42 @@ def _log_identity(session, episode, decision=None, *, allow_zero=False):
     return (session, episode) if decision is None else (session, episode, decision)
 
 
+class TeacherLedger:
+    """Pair main handoffs with actual coroutine entry and return in isolated runs."""
+    def __init__(self, seat):
+        if type(seat) is not int or seat not in (1, 2):
+            raise ValueError("invalid controlled seat")
+        self.seat = seat
+        self.expected = None
+        self.turn = None
+        self.completed = 0
+
+    def record(self, row):
+        event = row["event"]
+        if event in ("decision", "execution", "teacher_main", "fallback"):
+            seat = row["p" if event == "decision" else "seat"]
+            if type(seat) is not int or seat != self.seat:
+                raise ValueError("wrong controlled seat")
+        if event == "teacher_main":
+            turn = row["turn"]
+            if type(turn) is not int or turn < 1:
+                raise ValueError("invalid teacher turn")
+            if row["phase"] == "enter" and self.expected == "enter":
+                self.expected, self.turn = "return", turn
+            elif row["phase"] == "return" and self.expected == "return" and self.turn == turn:
+                self.expected = self.turn = None
+                self.completed += 1
+            else:
+                raise ValueError("teacher order")
+        elif self.expected == "enter" or (self.expected and event in ("terminal", "decision")):
+            raise ValueError("incomplete teacher takeover")
+        elif event == "fallback" and row["kind"] == "main_action" and row["reason"] in (
+                "teacher_unrepresented_native_action", "policy_rejected"):
+            if self.expected:
+                raise ValueError("overlapping teacher handoff")
+            self.expected = "enter"
+
+
 def _index_evidence(trace, predictions, *, lifecycle):
     episodes = defaultdict(list)
     tables = {event: {} for event in ("decision", "execution", "fallback")}
@@ -326,11 +362,14 @@ def _index_evidence(trace, predictions, *, lifecycle):
     def fail(key, reason):
         failures.append({"identity": key, "reason": reason})
 
+    teachers = {}
     finished = set()
     last_decision = {}
     for row in trace:
         key = None
         try:
+            if not isinstance(row, dict):
+                raise ValueError("invalid trace")
             if row.get("directed", False) is not False:
                 fail(None, "directed_trace")
             event = row["event"]
@@ -344,6 +383,14 @@ def _index_evidence(trace, predictions, *, lifecycle):
             if lifecycle and not items and event != "reset":
                 fail(game, "event_before_reset")
             items.append(row)
+            if event == "reset" and "isolated_probe" in row:
+                if row["isolated_probe"] is not True:
+                    fail(game, "invalid_probe_marker")
+                teachers[game] = TeacherLedger(row["controlled_seat"])
+            if game in teachers:
+                teachers[game].record(row)
+                if event == "teacher_main":
+                    continue
             if event == "reset":
                 if "act_experiment" in row and type(row["act_experiment"]) is not bool:
                     fail(game, "invalid_act_experiment_mode")
@@ -387,6 +434,8 @@ def _index_evidence(trace, predictions, *, lifecycle):
     for row in predictions:
         key = None
         try:
+            if not isinstance(row, dict):
+                raise ValueError("invalid prediction")
             if row.get("directed", False) is not False:
                 fail(None, "directed_prediction")
             fields = row["identity"]
@@ -761,7 +810,8 @@ def audit(trace, predictions, *, legacy_v1=False, model=None, policy_sha=None):
     if (model is None) != (policy_sha is None):
         raise ValueError("model and policy hash must be provided together")
     episodes, tables, proposals, ledger_failures = _index_evidence(trace, predictions, lifecycle=True)
-    isolated = any(row.get("isolated_probe") is not None for row in predictions if isinstance(row, dict))
+    isolated = (any("isolated_probe" in row for row in predictions if isinstance(row, dict))
+                or any("isolated_probe" in row for rows in episodes.values() for row in rows))
     episode_failures = defaultdict(list)
     global_failures = []
     for failure in ledger_failures:
@@ -813,7 +863,7 @@ def audit(trace, predictions, *, legacy_v1=False, model=None, policy_sha=None):
                 outcomes["incomplete_evidence"] += 1
                 continue
             if "error" in row:
-                rejected = fallback and fallback["reason"] == "bridge_or_reply" and not receipt
+                rejected = fallback and fallback["reason"] in ("bridge_or_reply", "policy_rejected") and not receipt
                 outcomes["rejected_before_execution" if rejected else "abnormal_execution"] += 1
                 failures.append(f"prediction_rejected:{decision}")
                 continue
@@ -862,6 +912,11 @@ def audit(trace, predictions, *, legacy_v1=False, model=None, policy_sha=None):
                 trusted.pop("policy_ms", None)
                 transitions.append(dict(trusted, actions=frame["actions"], episode=number, reward=0,
                                         terminated=False, truncated=False))
+        # A delegation marker alone does not prove a safe execution by the teacher.
+        # Retain verified model counts for diagnostics, never export a mixed trajectory.
+        if delegated:
+            transitions.clear()
+            last_by_seat.clear()
         if len(policies) > 1:
             failures.append("mixed_policy_versions")
         quarantined = bool(failures or global_failures)

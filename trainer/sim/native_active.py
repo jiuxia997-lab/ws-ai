@@ -1,4 +1,4 @@
-"""One isolated native game, one controlled seat. No optimizer or replay buffer."""
+"""Isolated sequential native episodes, one controlled seat. No optimizer or replay buffer."""
 import argparse
 from hashlib import sha256
 import json
@@ -12,7 +12,7 @@ import native_arena as wire
 
 
 class NativeEpisode:
-    """The launcher supplies a fresh client. One reset per process, one reply per request."""
+    """The launcher supplies a fresh client. One reset per episode, one reply per request."""
     def __init__(self, channel, trace, seat, timeout=30):
         self.channel, self.trace, self.seat = channel, trace, seat
         self.timeout = timeout
@@ -25,6 +25,22 @@ class NativeEpisode:
         self.pending = {}
         self.offered = None
         self.offset = 0
+        self.expected_game = None
+        self.require_isolation = False
+        self.teacher = None
+        self.rejected = False
+
+    def next_episode(self):
+        """Advance a persistent bridge only across a confirmed native boundary."""
+        if not self.terminated or self.truncated or not self.teacher:
+            raise RuntimeError("no confirmed isolated boundary")
+        if hasattr(self, "_advanced"):
+            raise RuntimeError("boundary consumed")
+        self._advanced = True
+        other = NativeEpisode(self.channel, self.trace, self.seat, self.timeout)
+        other.offset, other.last = self.offset, self.last
+        other.expected_game = self.game[0], self.game[1] + 1
+        return other
 
     def observe(self):
         return self.observation
@@ -46,8 +62,9 @@ class NativeEpisode:
         # Consume before sending. A failed write must never replay a payment.
         frame, self.frame, self.observation = self.frame, None, None
         key = wire.identity(frame)
-        self.pending[key] = (index, frame["actions"][index] if index is not None else None)
-        reply = "reject" if index is None else "pick {} {} {} {}".format(*key, index)
+        source = "forced" if len(frame["actions"]) == 1 else "model"
+        self.pending[key] = (index, frame["actions"][index] if index is not None else None, source, frame["t"])
+        reply = "reject {} {} {}".format(*key) if index is None else "pick {} {} {} {}".format(*key, index)
         try:
             self.channel.sendall((reply + "\n").encode("ascii"))
         except OSError:
@@ -70,11 +87,34 @@ class NativeEpisode:
                     break
                 self.offset += len(line)
                 row = json.loads(line)
+                if not isinstance(row, dict):
+                    return self._stop("invalid_record")
                 event = row["event"]
                 if event in wire.TRACE_DIAGNOSTICS:
                     continue
-                game = row["session"], row["episode"]
+                if row.get("directed", False) is not False or row.get("act_experiment", False) is not False:
+                    return self._stop("unexpected_experiment")
+                game = wire._log_identity(row["session"], row["episode"])
+                if self.teacher is not None:
+                    if game != self.game:
+                        return self._stop("session_changed")
+                    self.teacher.record(row)
+                    if event == "teacher_main":
+                        continue
+                if event in ("execution", "fallback", "decision"):
+                    if len(wire._log_identity(*wire.identity(row), allow_zero=event == "fallback")) != 3:
+                        return self._stop("invalid_decision")
+                    if event != "decision" and (type(row["seat"]) is not int or row["seat"] != self.seat):
+                        return self._stop("wrong_seat")
                 if event == "reset" and self.game is None:
+                    if self.expected_game is not None and self.expected_game != game:
+                        return self._stop("nonconsecutive_reset")
+                    if self.require_isolation and game[1] != 1:
+                        return self._stop("invalid_first_game")
+                    if self.require_isolation or "isolated_probe" in row or self.expected_game is not None:
+                        if row.get("isolated_probe") is not True or row.get("controlled_seat") != self.seat:
+                            return self._stop("missing_isolation")
+                        self.teacher = wire.TeacherLedger(row["controlled_seat"])
                     self.game = game
                 elif game != self.game:
                     return self._stop("session_changed")
@@ -85,17 +125,25 @@ class NativeEpisode:
                     self.reward = 0 if row["winner"] == "draw" else (1 if row["winner"] == f"p{self.seat}" else -1)
                     return
                 elif event == "fallback" and row["decision"] == 0:
+                    if not isinstance(row["kind"], str) or not row["kind"]:
+                        return self._stop("invalid_handoff")
+                    if (self.teacher and row["kind"] == "counter"
+                            and row["reason"] == "isolated_counter_pass"):
+                        continue  # explicit alternate policy, quarantined by offline audit
                     if row["reason"] not in wire.TEACHER_WITHOUT_REQUEST:
                         return self._stop(row["reason"])
                 elif event in ("execution", "fallback"):
                     key = wire.identity(row)
                     if key not in self.pending or row["seat"] != self.seat:
                         return self._stop("unexpected_receipt")
-                    index, action = self.pending.pop(key)
+                    index, action, source, kind = self.pending.pop(key)
                     if event == "fallback":
-                        if index is not None or row["reason"] != "bridge_or_reply":
+                        if (index is not None or row["reason"] != "policy_rejected"
+                                or row["kind"] != kind or self.teacher is None):
                             return self._stop("unverified_execution")
-                    elif (index is None or type(row["index"]) is not int or row["index"] != index
+                        self.rejected = True
+                    elif (index is None or row["source"] != source or action.get("kind") == "use_act"
+                          or type(row["index"]) is not int or row["index"] != index
                           or not wire._same_wire_value(action, row["action"])):
                         return self._stop("receipt_mismatch")
                 elif event == "decision" and self.offered is None:
@@ -151,6 +199,7 @@ def main():
     parser.add_argument("--trace", type=Path, required=True)
     parser.add_argument("--seat", type=int, choices=(1, 2), required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--games", type=int, choices=range(1, 51), default=1)
     parser.add_argument("--reject-first-main", action="store_true")
     args = parser.parse_args()
     torch.set_num_threads(1)
@@ -161,23 +210,30 @@ def main():
         conn, _ = server.accept()
         with conn:
             env = NativeEpisode(conn, args.trace, args.seat)
-            env.reset()
+            env.require_isolation = True
             reject = args.reject_first_main
-            while env.frame is not None:
-                frame = env.frame
-                if not env.legal_actions() or (reject and frame["t"] == "main_action"):
-                    result = dict(identity=list(wire.identity(frame)), error="preflight_rejected")
-                    if frame["t"] == "main_action":
-                        reject = False
-                else:
-                    start = monotonic()
-                    result = wire.infer(model, frame)
-                    result.update(policy_sha256=digest, policy_ms=(monotonic() - start) * 1000)
-                result["isolated_probe"] = True
-                print(json.dumps(result), file=log, flush=True)
-                env.step(result.get("index"))
-            print(json.dumps(dict(terminated=env.terminated, truncated=env.truncated,
-                                  reward=env.reward, reason=env.reason, last=env.last)), flush=True)
+            for i in range(args.games):
+                if i:
+                    env = env.next_episode()
+                env.reset()
+                while env.frame is not None:
+                    frame = env.frame
+                    if not env.legal_actions() or (reject and frame["t"] == "main_action"):
+                        result = dict(identity=list(wire.identity(frame)), error="preflight_rejected")
+                        if frame["t"] == "main_action":
+                            reject = False
+                    else:
+                        start = monotonic()
+                        result = wire.infer(model, frame)
+                        result.update(policy_sha256=digest, policy_ms=(monotonic() - start) * 1000)
+                    result["isolated_probe"] = True
+                    print(json.dumps(result), file=log, flush=True)
+                    env.step(result.get("index"))
+                print(json.dumps(dict(terminated=env.terminated, truncated=env.truncated,
+                                      episode=env.game, reward=env.reward, training_eligible=False,
+                                      teachers=env.teacher.completed if env.teacher else 0, rejected=env.rejected, reason=env.reason, last=env.last)), flush=True)
+                if env.truncated or not env.teacher or env.game[1] != i + 1:
+                    raise SystemExit(1)
 
 
 if __name__ == "__main__":

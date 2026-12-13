@@ -34,8 +34,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($RejectFirstMain -and !$ActiveEpisode) { throw 'Rejection requires ActiveEpisode' }
-if ($ActiveEpisode -and ($Games -ne 1 -or $Seat -notin @(1,2) -or $ActExecuteExperiment -or $RecordReplay)) {
-    throw 'ActiveEpisode requires one isolated, single-seat game without ACT experiments or replay'
+if ($ActiveEpisode -and ($Seat -notin @(1,2) -or $ActExecuteExperiment -or $RecordReplay)) {
+    throw 'ActiveEpisode requires isolated, single-seat games without ACT experiments or replay'
 }
 if ($ReplayPhaseProbe -and (!$RecordReplay -or $Games -ne 1)) { throw 'Directed phase capture requires one isolated V6 replay' }
 if ($ReplayHandProbe -and !$RecordReplay) { throw 'ReplayHandProbe requires isolated V6 replay' }
@@ -156,6 +156,7 @@ UseTeacherP1 = true
 UseTeacherP2 = true
 ArenaSeat = $Seat
 NativeProtocol = true
+IsolatedEpisode = $($ActiveEpisode.IsPresent.ToString().ToLower())
 BridgePort = $Port
 NetworkPort = $NetworkPort
 "@ | Set-Content -LiteralPath $config -Encoding ascii
@@ -180,7 +181,7 @@ NetworkPort = $NetworkPort
             $adapter = Join-Path $repo 'trainer\sim\native_active.py'
             $serverArgs = @('-B','-X','utf8',(QuotePath $adapter),'--checkpoint',(QuotePath $Checkpoint),
                 '--port',$Port,'--output',(QuotePath (Join-Path $out 'predictions.jsonl')),
-                '--trace',(QuotePath $trace),'--seat',$Seat)
+                '--trace',(QuotePath $trace),'--seat',$Seat,'--games',$Games)
             if ($RejectFirstMain) { $serverArgs += '--reject-first-main' }
         }
         $server = Start-Process -FilePath $Python -ArgumentList $serverArgs -WorkingDirectory $out -WindowStyle Hidden -PassThru -RedirectStandardOutput $serverOut -RedirectStandardError (Join-Path $out 'server.err')
