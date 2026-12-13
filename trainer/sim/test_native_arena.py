@@ -3,6 +3,7 @@
 from copy import deepcopy
 import json
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,7 @@ import torch
 import act_map
 import arena
 from cards import Card
+from native_active import NativeEpisode
 from native_arena import audit, infer, project, shadow
 from native_curve import native_result
 from rules import Engine
@@ -145,6 +147,58 @@ class NativeArenaTests(unittest.TestCase):
                        index=response["index"], action=response["action"])
         trace = [dict(game, event="reset"), frame, receipt, dict(game, event="terminal", winner="p2")]
         return model, trace, response
+
+    def active_request(self):
+        _, trace, response = self.evidence_run()
+        client, peer = socket.socketpair()
+        self.addCleanup(client.close)
+        self.addCleanup(peer.close)
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        path = Path(folder) / "trace"
+        path.write_text("".join(json.dumps(x) + "\n" for x in trace[:2]), encoding="utf8")
+        peer.sendall((json.dumps(trace[1]) + "\n").encode())
+        env = NativeEpisode(client, path, 1, timeout=1)
+        self.assertIsNotNone(env.reset())
+        self.assertEqual(env.legal_actions(), (0, 1))
+        return env, trace, response, peer
+
+    def test_active_terminal_receipt_and_single_reply(self):
+        env, trace, response, peer = self.active_request()
+        with self.assertRaises(ValueError):
+            env.step(-1)
+        with env.trace.open("a") as f:
+            for x in trace[2:]:
+                print(json.dumps(x), file=f)
+        self.assertEqual(env.step(response["index"]), (None, -1, True, False))
+        self.assertEqual(peer.recv(256).decode().strip(), f"pick probe 1 2 {response['index']}")
+        with self.assertRaises(RuntimeError):
+            env.step(0)
+        with self.assertRaises(RuntimeError):
+            env.reset()
+
+    def test_active_missing_or_wrong_receipt_and_disconnect(self):
+        for case in ("missing", "mismatch", "disconnect"):
+            env, trace, response, peer = self.active_request()
+            if case == "disconnect":
+                peer.close()
+            else:
+                with env.trace.open("a") as f:
+                    if case == "mismatch":
+                        print(json.dumps(dict(trace[2], index=1-response["index"])), file=f)
+                    print(json.dumps(trace[-1]), file=f)
+            self.assertEqual(env.step(response["index"]), (None, 0, False, True))
+
+    def test_isolated_probe_and_invalid_v6_never_admit(self):
+        model, trace, response = self.evidence_run()
+        def check(trace, prediction):
+            ep = audit(trace, [prediction], model=model, policy_sha="fixture")["episodes"][0]
+            self.assertFalse(ep["training_eligible"])
+            self.assertEqual(ep["transitions"], [])
+            return ep["status"]
+        self.assertEqual(check(trace, dict(response, isolated_probe=True)), "verified")
+        for reason in ("invalid_counter_participants", "v6_illegal_attacker_swap", "v6_swap_check_failed"):
+            failure = dict(trace[0], event="fallback", decision=0, kind="main_action", reason=reason, seat=1)
+            self.assertEqual(check(trace[:-1] + [failure, trace[-1]], response), "quarantined")
 
     def test_audit_revalidates_raw_v2_header_and_candidate(self):
         _, _, frame = frame_for_clock()

@@ -761,6 +761,7 @@ def audit(trace, predictions, *, legacy_v1=False, model=None, policy_sha=None):
     if (model is None) != (policy_sha is None):
         raise ValueError("model and policy hash must be provided together")
     episodes, tables, proposals, ledger_failures = _index_evidence(trace, predictions, lifecycle=True)
+    isolated = any(row.get("isolated_probe") is not None for row in predictions if isinstance(row, dict))
     episode_failures = defaultdict(list)
     global_failures = []
     for failure in ledger_failures:
@@ -856,7 +857,7 @@ def audit(trace, predictions, *, legacy_v1=False, model=None, policy_sha=None):
                 continue
             outcomes[source] += 1
             game_executions[frame["t"], source, frame["p"]] += 1
-            if source == "model" and model is not None:
+            if source == "model" and model is not None and not isolated:
                 last_by_seat[frame["p"]] = len(transitions)
                 trusted.pop("policy_ms", None)
                 transitions.append(dict(trusted, actions=frame["actions"], episode=number, reward=0,

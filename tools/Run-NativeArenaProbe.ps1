@@ -16,6 +16,8 @@ param(
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck1 = 'bd2',
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck2 = 'tuizi',
     [ValidateRange(10,7200)][int]$TimeoutSeconds = 240,
+    [switch]$ActiveEpisode,
+    [switch]$RejectFirstMain,
     [switch]$RecordReplay,
     [switch]$ReplayHandProbe,
     [switch]$ReplayPhaseProbe,
@@ -31,6 +33,10 @@ param(
     [switch]$FixtureActRevoke
 )
 $ErrorActionPreference = 'Stop'
+if ($RejectFirstMain -and !$ActiveEpisode) { throw 'Rejection requires ActiveEpisode' }
+if ($ActiveEpisode -and ($Games -ne 1 -or $Seat -notin @(1,2) -or $ActExecuteExperiment -or $RecordReplay)) {
+    throw 'ActiveEpisode requires one isolated, single-seat game without ACT experiments or replay'
+}
 if ($ReplayPhaseProbe -and (!$RecordReplay -or $Games -ne 1)) { throw 'Directed phase capture requires one isolated V6 replay' }
 if ($ReplayHandProbe -and !$RecordReplay) { throw 'ReplayHandProbe requires isolated V6 replay' }
 if ($RecordReplay -and ($Seat -ne 0 -or !$ActEnumerate)) {
@@ -170,6 +176,13 @@ NetworkPort = $NetworkPort
             '--port',$Port,'--output',(QuotePath (Join-Path $out 'predictions.jsonl')))
         if ($FixtureBrdAct) { $serverArgs += @('--fixture-brd-act', $FixtureBrdAct) }
         if ($FixtureRecoveryCard) { $serverArgs += @('--fixture-recovery-card', $FixtureRecoveryCard) }
+        if ($ActiveEpisode) {
+            $adapter = Join-Path $repo 'trainer\sim\native_active.py'
+            $serverArgs = @('-B','-X','utf8',(QuotePath $adapter),'--checkpoint',(QuotePath $Checkpoint),
+                '--port',$Port,'--output',(QuotePath (Join-Path $out 'predictions.jsonl')),
+                '--trace',(QuotePath $trace),'--seat',$Seat)
+            if ($RejectFirstMain) { $serverArgs += '--reject-first-main' }
+        }
         $server = Start-Process -FilePath $Python -ArgumentList $serverArgs -WorkingDirectory $out -WindowStyle Hidden -PassThru -RedirectStandardOutput $serverOut -RedirectStandardError (Join-Path $out 'server.err')
         $ready = [Diagnostics.Stopwatch]::StartNew()
         while (!(Select-String -Quiet -LiteralPath $serverOut -Pattern '^READY ')) {

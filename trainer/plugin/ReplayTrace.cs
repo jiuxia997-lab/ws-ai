@@ -808,8 +808,10 @@ namespace WsTrain
         [HarmonyPrefix]
         private static void StageSwap(CardZone zone1, CardZone zone2)
         {
-            if (!Active || zone1?.owner == null || zone2?.owner != zone1.owner) return;
+            if (zone1?.owner == null || zone2?.owner != zone1.owner) return;
             var p = zone1.owner;
+            bool online = Plugin.NativeProtocol.Value && Plugin.ArenaSeat.Value != 0;
+            if (!Active && !online) return;
             string from = Slot(p, zone1), to = Slot(p, zone2);
             if (from != null && to != null)
             {
@@ -822,13 +824,30 @@ namespace WsTrain
                     var caller = new System.Diagnostics.StackTrace(false).GetFrames()?
                         .Select(f => f.GetMethod()?.DeclaringType)
                         .FirstOrDefault(t => t?.DeclaringType == typeof(AIVersion6));
+                    if (online && caller?.Name.StartsWith("<PositionCardAsAttacker>") == true)
+                    {
+                        // Observe the V6 call before mutation. Never change the benchmark move.
+                        try
+                        {
+                            if (zone1.topCard == null || !zone1.topCard.CanMove()
+                                || (zone2.topCard != null && !zone2.topCard.CanMove()))
+                                NativeSession.Fallback(Plugin.GameCount + 1, Seat(p), "main_action",
+                                                       "v6_illegal_attacker_swap");
+                        }
+                        catch (Exception)
+                        {
+                            NativeSession.Fallback(Plugin.GameCount + 1, Seat(p), "main_action",
+                                                   "v6_swap_check_failed");
+                        }
+                    }
+                    if (!Active) return;
                     var detail = Obj(new[] { Field("call", Q("SwapContents")),
                         Field("caller", Q(caller?.Name)), Field("zone1", Q(from)), Field("zone2", Q(to)),
                         Field("first", Key(zone1.topCard)), Field("second", Key(zone2.topCard)) });
                     Answer(p, Before(p, "main_action", Arr(MainOptions(p)), detail),
                         Action("move", card, zone1.topCard != null ? from : to, zone1.topCard != null ? to : from));
                 }
-                else Write("stage_swap", p, Field("from", Q(from)), Field("to", Q(to)), Field("state", Snapshot(p)));
+                else if (Active) Write("stage_swap", p, Field("from", Q(from)), Field("to", Q(to)), Field("state", Snapshot(p)));
             }
         }
 
