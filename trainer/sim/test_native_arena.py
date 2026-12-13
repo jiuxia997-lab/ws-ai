@@ -225,6 +225,23 @@ class NativeArenaTests(unittest.TestCase):
                         [dict(teacher, kind="counter", reason="isolated_counter_pass")]):
             check(first, invalid, "quarantined")
 
+    def test_counter_teacher_needs_exact_window_and_pass(self):
+        from native_arena import TeacherLedger
+        enter = dict(event="teacher_counter", phase="enter", seat=1, turn=3, options=["72:PlayEvent"])
+        passed = dict(event="fallback", seat=1, decision=0, kind="counter", reason="isolated_counter_pass")
+        done = dict(enter, phase="return")
+        ledger = TeacherLedger(1)
+        for row in (enter, passed, done):
+            ledger.record(row)
+        self.assertEqual(ledger.counter_passes, 1)
+        for rows in ([passed], [enter, done], [enter, passed, passed], [enter, passed, dict(done, turn=4)],
+                     [enter, passed, dict(done, options=[])], [enter, dict(passed, seat=2)],
+                     [enter, passed, dict(event="terminal")], [dict(enter, options=["72:PlayCharacter"])]):
+            with self.assertRaises(ValueError):
+                ledger = TeacherLedger(1)
+                for row in rows:
+                    ledger.record(row)
+
     def test_active_rejects_wrong_source_invalid_identity_and_unsafe_teacher(self):
         for bad in (dict(source="forced"), dict(seat=True), dict(episode=True), dict(directed=True),
                     dict(event="fallback", kind="clock", reason="bridge_or_reply"),

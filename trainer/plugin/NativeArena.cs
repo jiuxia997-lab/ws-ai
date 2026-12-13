@@ -427,8 +427,27 @@ namespace WsTrain
             Plugin.Log("TEACHER_MAIN_RETURN" + tag + " hand=" + player.hand.size);
         }
 
+        private bool counterBoardPrepared;
+
         private IEnumerator SemanticMain()
         {
+            if (!counterBoardPrepared && Plugin.CounterDepartureFixture.Value && Plugin.IsolatedEpisode.Value
+                && Plugin.ArenaSeat.Value == Seat && !ReplayTrace.Enabled)
+            {
+                counterBoardPrepared = true;
+                foreach (var zone in Slots(player).Where(z => z.topCard == null).ToArray())
+                {
+                    var ally = player.deck.GetContents().FirstOrDefault(c => c.IsCharacter()
+                        && c.GetTraits().Contains("RPG") && c.GetIdentity().level == 0);
+                    if (ally == null) break;
+                    yield return StartCoroutine(player.PlaceCardOnStage(ally, zone));
+                }
+                Plugin.Log("COUNTER_FIXTURE_BOARD seat=" + Seat);
+                // The setup phase belongs to the fixture, not a model or teacher decision.
+                // Tag the entire episode as a fixture for the independent audit.
+                NativeSession.Fallback(Plugin.GameCount + 1, Seat, "main_action", "counter_fixture_setup");
+                yield break;
+            }
             if (Plugin.ExperimentalActEnabled && Seat == 1)
             {
                 if (Plugin.FixtureBrdAct.Value != 0) yield return StartCoroutine(PrepareBrdFixture());

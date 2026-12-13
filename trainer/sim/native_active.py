@@ -99,7 +99,7 @@ class NativeEpisode:
                     if game != self.game:
                         return self._stop("session_changed")
                     self.teacher.record(row)
-                    if event == "teacher_main":
+                    if event in ("teacher_main", "teacher_counter"):
                         continue
                 if event in ("execution", "fallback", "decision"):
                     if len(wire._log_identity(*wire.identity(row), allow_zero=event == "fallback")) != 3:
@@ -127,6 +127,9 @@ class NativeEpisode:
                 elif event == "fallback" and row["decision"] == 0:
                     if not isinstance(row["kind"], str) or not row["kind"]:
                         return self._stop("invalid_handoff")
+                    if (self.teacher and row["kind"] == "main_action" and row["reason"] == "counter_fixture_setup"
+                            and getattr(self, "counter_fixture", False)):
+                        continue
                     if (self.teacher and row["kind"] == "counter"
                             and row["reason"] == "isolated_counter_pass"):
                         continue  # explicit alternate policy, quarantined by offline audit
@@ -201,6 +204,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--games", type=int, choices=range(1, 51), default=1)
     parser.add_argument("--reject-first-main", action="store_true")
+    parser.add_argument("--counter-fixture", action="store_true")
     args = parser.parse_args()
     torch.set_num_threads(1)
     model = wire.load_policy(args.checkpoint)
@@ -211,6 +215,7 @@ def main():
         with conn:
             env = NativeEpisode(conn, args.trace, args.seat)
             env.require_isolation = True
+            env.counter_fixture = args.counter_fixture
             reject = args.reject_first_main
             for i in range(args.games):
                 if i:
@@ -231,6 +236,7 @@ def main():
                     env.step(result.get("index"))
                 print(json.dumps(dict(terminated=env.terminated, truncated=env.truncated,
                                       episode=env.game, reward=env.reward, training_eligible=False,
+                                      counter_passes=env.teacher.counter_passes if env.teacher else 0,
                                       teachers=env.teacher.completed if env.teacher else 0, rejected=env.rejected, reason=env.reason, last=env.last)), flush=True)
                 if env.truncated or not env.teacher or env.game[1] != i + 1:
                     raise SystemExit(1)

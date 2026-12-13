@@ -16,6 +16,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck1 = 'bd2',
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck2 = 'tuizi',
     [ValidateRange(10,7200)][int]$TimeoutSeconds = 240,
+    [switch]$CounterDepartureFixture,
     [switch]$ActiveEpisode,
     [switch]$RejectFirstMain,
     [switch]$RecordReplay,
@@ -33,6 +34,10 @@ param(
     [switch]$FixtureActRevoke
 )
 $ErrorActionPreference = 'Stop'
+if ($CounterDepartureFixture -and (!$ActiveEpisode -or $Games -ne 1 -or $RejectFirstMain -or
+    ($Seat -eq 1 -and $Deck1 -ne 'bd2') -or ($Seat -eq 2 -and $Deck2 -ne 'bd2'))) {
+    throw 'Counter departure requires one isolated bd2 controlled seat'
+}
 if ($RejectFirstMain -and !$ActiveEpisode) { throw 'Rejection requires ActiveEpisode' }
 if ($ActiveEpisode -and ($Seat -notin @(1,2) -or $ActExecuteExperiment -or $RecordReplay)) {
     throw 'ActiveEpisode requires isolated, single-seat games without ACT experiments or replay'
@@ -156,6 +161,7 @@ UseTeacherP1 = true
 UseTeacherP2 = true
 ArenaSeat = $Seat
 NativeProtocol = true
+CounterDepartureFixture = $($CounterDepartureFixture.IsPresent.ToString().ToLower())
 IsolatedEpisode = $($ActiveEpisode.IsPresent.ToString().ToLower())
 BridgePort = $Port
 NetworkPort = $NetworkPort
@@ -182,6 +188,7 @@ NetworkPort = $NetworkPort
             $serverArgs = @('-B','-X','utf8',(QuotePath $adapter),'--checkpoint',(QuotePath $Checkpoint),
                 '--port',$Port,'--output',(QuotePath (Join-Path $out 'predictions.jsonl')),
                 '--trace',(QuotePath $trace),'--seat',$Seat,'--games',$Games)
+            if ($CounterDepartureFixture) { $serverArgs += '--counter-fixture' }
             if ($RejectFirstMain) { $serverArgs += '--reject-first-main' }
         }
         $server = Start-Process -FilePath $Python -ArgumentList $serverArgs -WorkingDirectory $out -WindowStyle Hidden -PassThru -RedirectStandardOutput $serverOut -RedirectStandardError (Join-Path $out 'server.err')

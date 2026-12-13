@@ -51,6 +51,7 @@ namespace WsTrain
         public static ConfigEntry<bool> MacroAttackHeuristic;
         public static ConfigEntry<int> ArenaSeat;
         public static ConfigEntry<bool> NativeProtocol;
+        public static ConfigEntry<bool> CounterDepartureFixture;
         public static ConfigEntry<bool> IsolatedEpisode;
         public static ConfigEntry<bool> UseTeacherP2;
         public static ConfigEntry<bool> RealClimaxRatio;
@@ -112,6 +113,8 @@ namespace WsTrain
             MacroAttackHeuristic = Config.Bind("General", "MacroAttackHeuristic", false, "When MacroAttackP1 is on, use the local heuristic attacker instead of asking the external policy");
             ArenaSeat = Config.Bind("General", "ArenaSeat", 1, "Arena seat (0 for stock V6 on both sides)");
             NativeProtocol = Config.Bind("General", "NativeProtocol", false, "Use versioned Arena frames (seat 3 controls both seats)");
+            CounterDepartureFixture = Config.Bind("General", "CounterDepartureFixture", false,
+                "Isolated single-game probe only: remove a defender through the native zone API.");
             IsolatedEpisode = Config.Bind("General", "IsolatedEpisode", false,
                 "Non-training active probe, controlled seat only");
             ModelTypes = Config.Bind("General", "ModelTypes",
@@ -144,6 +147,9 @@ namespace WsTrain
                              .Where(type => type.IsDefined(typeof(HarmonyPatch), false)))
                     h.PatchAll(patch);
             }
+
+            else if (NativeProtocol.Value && IsolatedEpisode.Value)
+                ReplayTrace.InstallSafety(h);
 
             SceneManager.sceneLoaded += OnSceneLoaded;
             _sessionStart = Time.realtimeSinceStartup;

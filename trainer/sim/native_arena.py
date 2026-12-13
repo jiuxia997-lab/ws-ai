@@ -6,6 +6,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+import re
 from math import isfinite
 from pathlib import Path
 import socketserver
@@ -326,6 +327,8 @@ class TeacherLedger:
         self.expected = None
         self.turn = None
         self.completed = 0
+        self.counter = None
+        self.counter_passes = 0
 
     def record(self, row):
         event = row["event"]
@@ -333,6 +336,29 @@ class TeacherLedger:
             seat = row["p" if event == "decision" else "seat"]
             if type(seat) is not int or seat != self.seat:
                 raise ValueError("wrong controlled seat")
+        if event == "teacher_counter":
+            turn, options = row["turn"], row["options"]
+            if (type(row["seat"]) is not int or row["seat"] != self.seat or self.expected
+                    or type(turn) is not int or turn < 1 or not isinstance(options, list)
+                    or any(not isinstance(x, str) or not re.fullmatch(r"-?[0-9]+:(PlayEvent|UseBackup)", x)
+                           for x in options) or len(set(options)) != len(options)):
+                raise ValueError("invalid counter window")
+            if row["phase"] == "enter" and self.counter is None:
+                self.counter = (turn, options, "pass")
+            elif row["phase"] == "return" and self.counter == (turn, options, "return"):
+                self.counter = None
+                self.counter_passes += 1
+            else:
+                raise ValueError("counter teacher order")
+            return
+        if event == "fallback" and row["reason"] == "isolated_counter_pass":
+            if (not self.counter or self.counter[2] != "pass" or row["kind"] != "counter"
+                    or type(row["decision"]) is not int or row["decision"] != 0):
+                raise ValueError("unpaired counter pass")
+            self.counter = (*self.counter[:2], "return")
+            return
+        if self.counter is not None:
+            raise ValueError("incomplete counter takeover")
         if event == "teacher_main":
             turn = row["turn"]
             if type(turn) is not int or turn < 1:
@@ -389,7 +415,7 @@ def _index_evidence(trace, predictions, *, lifecycle):
                 teachers[game] = TeacherLedger(row["controlled_seat"])
             if game in teachers:
                 teachers[game].record(row)
-                if event == "teacher_main":
+                if event in ("teacher_main", "teacher_counter"):
                     continue
             if event == "reset":
                 if "act_experiment" in row and type(row["act_experiment"]) is not bool:

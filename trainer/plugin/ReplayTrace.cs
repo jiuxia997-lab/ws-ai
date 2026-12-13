@@ -635,6 +635,18 @@ namespace WsTrain
 
         [ThreadStatic] private static CounterWindow currentCounter;
 
+        // RecordReplay is off for active clients. Install only the safety hooks there.
+        internal static void InstallSafety(Harmony harmony)
+        {
+            harmony.Patch(AccessTools.Method(typeof(AIVersion6), nameof(AIVersion6.AICounterStep)),
+                postfix: new HarmonyMethod(typeof(ReplayTrace), nameof(CounterStep)));
+            harmony.Patch(AccessTools.Method(typeof(CardZone), nameof(CardZone.SwapContents)),
+                prefix: new HarmonyMethod(typeof(ReplayTrace), nameof(StageSwap)));
+            if (Plugin.CounterDepartureFixture.Value)
+                harmony.Patch(AccessTools.Method(typeof(Player), nameof(Player.CounterStep)),
+                    postfix: new HarmonyMethod(typeof(ReplayTrace), nameof(DirectedDeparture)));
+        }
+
         [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.AICounterStep))]
         [HarmonyPostfix]
         private static void CounterStep(AIVersion6 __instance, DeckCard attacker, DeckCard defender,
@@ -662,16 +674,68 @@ namespace WsTrain
                 __result = ObserveCounter(__result, Of(__instance), attacker, defender);
         }
 
+        private static bool departureAttempted;
+
+        private static void DirectedDeparture(Player __instance, DeckCard attacker, DeckCard defender,
+                                              ref IEnumerator __result)
+        {
+            var p = __instance;
+            if (!Plugin.CounterDepartureFixture.Value || !Plugin.IsolatedEpisode.Value || Enabled
+                || !Plugin.NativeProtocol.Value || Plugin.ArenaSeat.Value != Seat(p) || departureAttempted
+                || attacker == null || defender == null || !defender.onStage || defender.owner != p
+                || p.opponent.battleOpponent != defender) return;
+
+            var card = p.hand.GetContents().Concat(p.deck.GetContents())
+                .FirstOrDefault(c => c.id == "BRD/W139-020");
+            if (card == null) return;
+            departureAttempted = true;
+            (__result as IDisposable)?.Dispose();
+            __result = DepartAndCounter(p, attacker, defender, card);
+        }
+
+        private static IEnumerator DepartAndCounter(Player p, DeckCard attacker, DeckCard defender, DeckCard card)
+        {
+            // Fixture setup only. Re-enter the real CounterStep with the actual battle reference.
+            if (card.location != p.hand)
+                yield return p.StartCoroutine(CardZone.MoveCard(card, p.hand, forceFaceUp: true));
+            var yellow = p.deck.GetContents().FirstOrDefault(c => c.GetColor() == card.GetColor());
+            if (yellow != null && p.level < 3)
+                yield return p.StartCoroutine(CardZone.MoveCard(yellow, p.levelZone, forceFaceUp: true));
+            int missing = 2 - p.GetCardsInLocation(GameLocation.Stage).Count(c => c != defender
+                && c.GetTraits().Contains("RPG"));
+            foreach (var zone in p.GetStageSlots(true, true, true, true).Take(missing).ToArray())
+            {
+                var ally = p.deck.GetContents().FirstOrDefault(c => c.IsCharacter() && c.GetTraits().Contains("RPG"));
+                if (ally == null) break;
+                yield return p.StartCoroutine(p.PlaceCardOnStage(ally, zone));
+            }
+            yield return p.StartCoroutine(p.SendCharacterFromStageToWaitingRoom(defender));
+            Plugin.Log("COUNTER_CONDITIONS level=" + p.level + " color=" + p.HasMatchingColor(card)
+                + " allies=" + p.GetCardsInLocation(GameLocation.Stage).Count(c => c.GetTraits().Contains("RPG"))
+                + " eventsBlocked=" + p.eventsBlocked + " inHand=" + (card.location == p.hand));
+            Plugin.Log("COUNTER_FIXTURE departed=" + (defender.location == p.waitingRoom)
+                + " defenderNull=" + (p.opponent.battleOpponent == null) + " event=" + card.cardInstanceID);
+            yield return p.StartCoroutine(p.CounterStep(attacker, p.opponent.battleOpponent));
+            Plugin.Log("COUNTER_FIXTURE_RETURN inHand=" + (card.location == p.hand));
+        }
+
         private static IEnumerator SafetyCounter(Player p)
         {
             // CounterStep already checked the queue. The alternate teacher explicitly
             // chooses the optional pass, even if there are playable events. This is
             // never a V6 answer, model execution receipt or training transition.
             int episode = Plugin.GameCount + 1;
-            int count = p.hand.GetContents().Count(c => c.GetActionList(false, p).Any(a =>
-                a.actionType == CardActionType.UseBackup || a.actionType == CardActionType.PlayEvent));
-            Plugin.Log("SAFETY_COUNTER_PASS episode=" + episode + " seat=" + Seat(p) + " options=" + count);
+            var legal = p.hand.GetContents().SelectMany(c => c.GetActionList(false, p)
+                .Where(a => a.actionType == CardActionType.UseBackup || a.actionType == CardActionType.PlayEvent)
+                .Select(a => c.cardInstanceID + ":" + a.actionType)).ToArray();
+            int turn = p.game.turnCounter;
+            string window = "{\"event\":\"teacher_counter\",\"session\":" + Q(NativeSession.Id)
+                + ",\"episode\":" + episode + ",\"seat\":" + Seat(p) + ",\"turn\":" + turn
+                + ",\"options\":" + Arr(legal.Select(Q));
+            NativeSession.Write(window + ",\"phase\":\"enter\"}");
             NativeSession.Fallback(episode, Seat(p), "counter", "isolated_counter_pass");
+            Plugin.Log("SAFETY_COUNTER_PASS episode=" + episode + " seat=" + Seat(p) + " options=" + legal.Length);
+            NativeSession.Write(window + ",\"phase\":\"return\"}");
             yield break;
         }
 
