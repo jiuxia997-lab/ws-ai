@@ -274,6 +274,7 @@ namespace WsTrain
             float elapsed = Time.realtimeSinceStartup - _sessionStart;
             string w = winner == null ? "draw" : (winner.isPlayer2 ? "p2" : "p1");
             LastResult = w;
+            if (NativeProtocol.Value && MixedProbe.Value && IsolatedEpisode.Value) MixedWindows.Finish();
             if (NativeProtocol.Value) NativeSession.Finish(_games, w);
             Log(string.Format("GAME_END n={0} winner={1} turns={2} elapsed={3:F1}s avg={4:F1}s decisions={5}",
                 _games, w, gm.turnCounter, elapsed, elapsed / _games, _decisions));

@@ -160,6 +160,7 @@ namespace WsTrain
     public partial class RemoteAI
     {
         internal bool MixedControlled => UsesArena;
+        internal Player MixedPlayer => player;
         private static readonly string[] NativeSlots = { "left", "mid", "right", "leftback", "rightback" };
         private const string ActMapSha256 = "a231a0ceed0e3d220c9df42bbc2ce11cd16854321508cf5f9e988ed98ba13bde";
         private int Seat => player.isPlayer2 ? 2 : 1;
@@ -703,6 +704,8 @@ namespace WsTrain
             var caller = new System.Diagnostics.StackTrace().GetFrames()
                 .Select(f => f.GetMethod().DeclaringType).FirstOrDefault(t => t != null && t.DeclaringType == typeof(Player));
             bool valid = caller != null && caller.Name.StartsWith("<" + method + ">");
+            if (!opening && caller != null && caller.Name.StartsWith("<PayCost>") &&
+                MixedWindows.ObserveDiscard(p, amount, options, selected)) return selected;
             episode = Plugin.GameCount + 1;
             owner = p;
             if (opening) MixedWindows.Ready(p);
@@ -782,12 +785,6 @@ namespace WsTrain
             if (p != null && p.opponent != null)
                 Plugin.Log("MIXED_DIAG playerAI=" + p.isAI + " missing=" + (p.ai == null)
                     + " opponentAI=" + p.opponent.isAI + " missing=" + (p.opponent.ai == null));
-        }
-
-        [HarmonyPrefix, HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ReorderTopCardsOfDeck))]
-        private static void Reorder(AIVersion6 __instance)
-        {
-            if (__instance is RemoteAI remote && remote.MixedControlled) Plugin.Log("MIXED_REJECT inherited_reorder");
         }
 
         private static IEnumerator After(IEnumerator routine, DeckCard card, CardZone dest, string key, Player p, bool fromHand)

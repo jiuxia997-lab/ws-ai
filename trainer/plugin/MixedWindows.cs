@@ -66,6 +66,12 @@ namespace WsTrain
         {
             if (returning != null) Plugin.Log("MIXED_REJECT incomplete_scry");
             peek = returning = null;
+            if (payer != null) Plugin.Log("MIXED_REJECT pending_payment");
+            payer = null;
+            paid = null;
+            cost = null;
+            if (reorderKey != null) Plugin.Log("MIXED_REJECT pending_reorder");
+            reorderKey = null;
             serial = 0;
         }
 
@@ -98,6 +104,126 @@ namespace WsTrain
                 p.deck.size != 1 || p.scryArea.size != 0) Plugin.Log("MIXED_REJECT scry_return");
             else Record(key, "return", ",\"instance\":" + card.cardInstanceID + ",\"deck\":1,\"scry\":0");
             returning = null;
+        }
+
+        private static string Ids(IEnumerable<DeckCard> cards) =>
+            "[" + string.Join(",", cards.Select(c => c.cardInstanceID.ToString())) + "]";
+
+        private static Player payer;
+        private static EffectCost cost;
+        private static DeckCard[] paid;
+        private static string paymentKey;
+
+        [HarmonyPostfix, HarmonyPatch(typeof(Player), nameof(Player.PayCost))]
+        private static void Payment(Player __instance, EffectCost cost, ref IEnumerator __result)
+        {
+            if (Plugin.ControlsSeat(__instance.isPlayer2 ? 2 : 1) && cost != null && cost.costType == CostType.Discard
+                && cost.and == null && cost.orOptions.Count == 0)
+                __result = WatchPayment(__result, __instance, cost);
+        }
+
+        private static IEnumerator WatchPayment(IEnumerator inner, Player p, EffectCost item)
+        {
+            if (payer != null)
+            {
+                Plugin.Log("MIXED_REJECT overlapping_payment");
+                yield return inner;
+                yield break;
+            }
+            payer = p;
+            cost = item;
+            yield return inner;
+            if (paid != null)
+            {
+                bool matched = p.cardsSentToPayTheCost.SequenceEqual(paid)
+                    && paid.All(c => c.location == p.waitingRoom && !p.hand.GetContents().Contains(c));
+                Record(paymentKey, "return", ",\"paid\":" + Ids(p.cardsSentToPayTheCost)
+                    + ",\"matched\":" + (matched ? "true" : "false") + ",\"hand\":" + Ids(p.hand.GetContents())
+                    + ",\"waiting\":" + Ids(p.waitingRoom.GetContents()));
+                // This receipt proves payment only. The enclosing effect still needs its own contract.
+                Plugin.Log("MIXED_REJECT payment_effect_unverified");
+            }
+            paid = null;
+            payer = null;
+            cost = null;
+        }
+
+        internal static bool ObserveDiscard(Player p, int amount, List<DeckCard> options, List<DeckCard> selected)
+        {
+            if (payer != p || paid != null || amount != cost.value1 || amount <= 0 ||
+                selected.Count != amount || selected.Distinct().Count() != amount ||
+                options.Any(c => c.location != p.hand) || selected.Any(c => !options.Contains(c))) return false;
+            paid = selected.ToArray();
+            paymentKey = Key(p, "discard_cost");
+            Record(paymentKey, "enter", ",\"options\":" + Ids(options) + ",\"selected\":" + Ids(paid)
+                + ",\"hand\":" + Ids(p.hand.GetContents()) + ",\"amount\":" + amount);
+            return true;
+        }
+
+        internal static void Target(Player p, List<DeckCard> options, bool optional, int amount,
+                                    DeckCard source, Action choose)
+        {
+            var key = Key(p, "target");
+            Record(key, "enter", ",\"options\":" + Ids(options) + ",\"amount\":" + amount
+                + ",\"optional\":" + (optional ? "true" : "false") + ",\"source\":" + (source == null ? "-1" : source.cardInstanceID.ToString()));
+            choose();
+            Record(key, "return", ",\"selected\":" + Ids(p.selectedCards));
+            Plugin.Log("MIXED_REJECT target_effect_unverified");
+        }
+
+        private static string reorderKey;
+        private static DeckCard[] domain;
+        private static List<DeckCard> expected;
+
+        [HarmonyPrefix, HarmonyPatch(typeof(CardZone), nameof(CardZone.SwapIndividualCards))]
+        private static void Swap(DeckCard __0, DeckCard __1)
+        {
+            if (reorderKey == null) return;
+            int a = expected.IndexOf(__0), b = expected.IndexOf(__1);
+            if (a < 0 || b < 0 || a == b || !domain.Contains(__0) || !domain.Contains(__1))
+            {
+                Plugin.Log("MIXED_REJECT reorder_domain");
+                return;
+            }
+            Record(reorderKey, "swap", ",\"a\":" + a + ",\"b\":" + b);
+            expected[a] = __1;
+            expected[b] = __0;
+        }
+
+        [HarmonyPostfix, HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ReorderTopCardsOfDeck))]
+        private static void ObserveOrder(AIVersion6 __instance, List<DeckCard> __0, ref IEnumerator __result)
+        {
+            if (__instance is RemoteAI remote && remote.MixedControlled)
+                __result = Order(__result, remote.MixedPlayer, __0.ToArray());
+        }
+
+        private static IEnumerator Order(IEnumerator inner, Player p, DeckCard[] cards)
+        {
+            var deck = p.deck.GetContents().ToList();
+            if (reorderKey != null || cards.Length == 0 || cards.Length > deck.Count ||
+                cards.Distinct().Count() != cards.Length ||
+                !deck.Skip(deck.Count - cards.Length).All(c => cards.Contains(c)))
+            {
+                Plugin.Log("MIXED_REJECT reorder_input");
+                yield return inner;
+                yield break;
+            }
+            reorderKey = Key(p, "reorder");
+            expected = deck;
+            domain = cards;
+            Record(reorderKey, "enter", ",\"count\":" + cards.Length + ",\"size\":" + deck.Count);
+            yield return inner;
+            bool ok = expected.SequenceEqual(p.deck.GetContents());
+            Record(reorderKey, "return", ",\"matched\":" + (ok ? "true" : "false"));
+            if (!ok) Plugin.Log("MIXED_REJECT reorder_result");
+            reorderKey = null;
+            expected = null;
+            domain = null;
+        }
+
+        internal static void Finish()
+        {
+            Plugin.Log("MIXED_END windows=" + serial + " pending=" + (returning != null || payer != null || reorderKey != null));
         }
 
         private static string[] Options(Player p) => p.hand.GetContents().SelectMany(c =>

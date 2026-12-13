@@ -987,6 +987,13 @@ namespace WsTrain
         {
             var snapshot = new List<DeckCard>(options);
             bool teach = Teach();
+            if (UsesArena && Plugin.NativeProtocol.Value && Plugin.MixedProbe.Value && Plugin.IsolatedEpisode.Value)
+            {
+                NativeSession.Fallback(Plugin.GameCount + 1, Seat, "target", "teacher_unsupported");
+                MixedWindows.Target(player, snapshot, optional, amount, effectOwner,
+                    () => base.ChooseEffectTargets(options, settings, optional, amount, effectOwner));
+                return;
+            }
             if (!teach && TeacherOnly("target"))
             {
                 base.ChooseEffectTargets(options, settings, optional, amount, effectOwner);

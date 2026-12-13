@@ -165,6 +165,57 @@ def preview(model, trace, predictions, events, terminal, *, seat, policy_sha, sa
                 if sample_seed is None else [])
 
 
+def check_windows(trace, log, seat, *, require_seal=True):
+    """Isolated sidecar only. Never infer a pass from a missing window."""
+    windows = [json.loads(s.split("WINDOW ", 1)[1]) for s in log.splitlines() if "WINDOW " in s]
+    startup = [s for s in log.splitlines() if "MIXED_GUARD " in s]
+    if startup:
+        require(len(startup) == 1 and "display_only unchanged=True" in startup[0]
+                and "MIXED_DIAG playerAI=False missing=True opponentAI=True missing=True" in log
+                and "MIXED_READY controlled=True opponent=AIVersion6 hand=5 deck=45" in log
+                and log.index("MIXED_DIAG ") < log.index("MIXED_GUARD ") < log.index("MIXED_READY "),
+                "startup guard")
+    completed = {}
+    previous = 0
+    groups = {}
+    for row in windows:
+        number = row["window"]
+        require(type(number) is int and number >= 1 and row["seat"] == seat
+                and row["session"] == trace[0]["session"] and row["episode"] == trace[0]["episode"]
+                and row["offset"] == row["cursor"] and 0 <= row["offset"] < len(trace) - 1
+                and row["offset"] >= previous, "window identity")
+        previous = row["offset"]
+        groups.setdefault(number, []).append(row)
+    require(list(groups) == list(range(1, len(groups)+1)), "window sequence")
+    if require_seal:
+        seals = [s.split("MIXED_END ", 1)[1] for s in log.splitlines() if "MIXED_END " in s]
+        require(seals == [f"windows={len(groups)} pending=False"], "unsealed windows")
+    for rows in groups.values():
+        first, last = rows[0], rows[-1]
+        kind = first["kind"]
+        require(first["phase"] == "enter" and last["phase"] == "return"
+                and all(x["kind"] == kind and x["offset"] == first["offset"] for x in rows),
+                "window return")
+        if kind == "counter":
+            require(len(rows) == 2 and first["options"] == [] and first["board"]
+                    and first["attacker"] != first["defender"]
+                    and dict(first, phase="return") == last, "not a forced counter")
+        elif kind == "sole_return":
+            require(len(rows) == 2 and (first["deck"], first["scry"]) == (0, 1)
+                    and (last["deck"], last["scry"]) == (1, 0)
+                    and all(type(x["instance"]) is int for x in rows), "sole card return")
+        elif kind == "reorder":
+            require(0 < first["count"] <= first["size"] and last["matched"] is True, "reorder")
+            for swap in rows[1:-1]:
+                require(swap["phase"] == "swap" and swap["a"] != swap["b"] and all(
+                    first["size"] - first["count"] <= swap[k] < first["size"] for k in ("a", "b")),
+                    "swap outside reorder")
+        else:
+            raise ValueError("unverified effect " + kind)
+        completed[kind] = completed.get(kind, 0) + 1
+    return completed
+
+
 def inspect(folder, checkpoint, frozen, *, evidence_sha=None):
     """Caller supplies a pre-run trusted freeze, never inferred from the inspected run."""
     def read(name):
@@ -202,9 +253,12 @@ def inspect(folder, checkpoint, frozen, *, evidence_sha=None):
         require("MIXED_REJECT" not in read("ws_train.log"), "unverified teacher")
         require(bool(events) and events[0].get("offset") == 1 and events[0].get("request") == 1,
                 "missing initial teacher")
-    report = preview(native.load_policy(checkpoint), native.records(folder / "native_policy.jsonl"),
+    trace = native.records(folder / "native_policy.jsonl")
+    windows = check_windows(trace, read("ws_train.log"), frozen["seat"]) if seed is not None else {}
+    report = preview(native.load_policy(checkpoint), trace,
                    native.records(folder / "predictions.jsonl"), events, terminal,
                      seat=frozen["seat"], policy_sha=frozen["policy"], sample_seed=seed)
+    report["windows"] = windows
     report["log_flags"] = anomalies
     if any(anomalies.values()):
         report["blockers"].append("log_anomaly")
