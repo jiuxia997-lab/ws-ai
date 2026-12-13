@@ -579,7 +579,9 @@ def _same_tensor_values(actual, expected):
     return type(actual) in (int, float) and actual == expected
 
 
-def _checked_prediction(frame, row, projected, *, legacy_v1, policy_sha=None):
+def _checked_prediction(frame, row, projected, *, legacy_v1, policy_sha=None, sampled=False):
+    if not sampled and ("behavior" in row or "candidate_order" in row):
+        raise ValueError("sampled prediction requires isolated verifier")
     if "error" in row:
         raise ValueError("prediction_rejected")
     if "fixture_index" in row:
@@ -606,7 +608,7 @@ def _checked_prediction(frame, row, projected, *, legacy_v1, policy_sha=None):
     if (type(index) is not int or not 0 <= index < len(actions)
             or not isinstance(logits, list) or len(logits) != len(actions)
             or any(type(v) not in (int, float) or not isfinite(v) for v in logits)
-            or index != max(range(len(actions)), key=logits.__getitem__)
+            or (not sampled and index != max(range(len(actions)), key=logits.__getitem__))
             or not _same_wire_value(row["action"], frame["actions"][index])):
         raise ValueError("invalid_policy_choice")
     # Allow only known metadata and rebuild features and action from the verified frame.
@@ -831,13 +833,20 @@ def shadow(model, trace, predictions, policy_sha, *, legacy_v1=False, full_trace
                        for (k, s), n in counts.items()], "failed": failures, "legacy_v1_predictions": migrated}
 
 
-def audit(trace, predictions, *, legacy_v1=False, model=None, policy_sha=None):
+def audit(trace, predictions, *, legacy_v1=False, model=None, policy_sha=None, sample_seed=None):
     """Audit evidence and admit samples only after checkpoint inference is reproduced."""
     if (model is None) != (policy_sha is None):
         raise ValueError("model and policy hash must be provided together")
     episodes, tables, proposals, ledger_failures = _index_evidence(trace, predictions, lifecycle=True)
     isolated = (any("isolated_probe" in row for row in predictions if isinstance(row, dict))
                 or any("isolated_probe" in row for rows in episodes.values() for row in rows))
+    sampler = None
+    if sample_seed is not None:
+        from native_sampling import Sampler
+        if (model is None or legacy_v1 or len(episodes) != 1 or not isolated
+                or not all(row.get("isolated_probe") is True for row in predictions)):
+            raise ValueError("sampling is isolated only")
+        sampler = Sampler(sample_seed)
     episode_failures = defaultdict(list)
     global_failures = []
     for failure in ledger_failures:
@@ -895,8 +904,11 @@ def audit(trace, predictions, *, legacy_v1=False, model=None, policy_sha=None):
                 continue
             try:
                 trusted, historical = _checked_prediction(
-                    frame, row, projected, legacy_v1=legacy_v1, policy_sha=policy_sha)
-                if model is not None and infer(model, frame)["logits"] != trusted["logits"]:
+                    frame, row, projected, legacy_v1=legacy_v1, policy_sha=policy_sha,
+                    sampled=sampler is not None)
+                if sampler is not None:
+                    sampler.verify(frame, row, infer(model, frame))
+                if sampler is None and model is not None and infer(model, frame)["logits"] != trusted["logits"]:
                     raise ValueError("prediction_logits_mismatch")
             except VALIDATION_ERRORS as exc:
                 outcomes["invalid_prediction"] += 1

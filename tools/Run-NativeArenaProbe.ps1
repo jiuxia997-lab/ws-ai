@@ -17,6 +17,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Deck2 = 'tuizi',
     [ValidateRange(10,7200)][int]$TimeoutSeconds = 240,
     [switch]$CounterDepartureFixture,
+    [int]$SampleSeed = -1,
     [switch]$MixedProbe,
     [switch]$ActiveEpisode,
     [switch]$RejectFirstMain,
@@ -39,6 +40,7 @@ if ($CounterDepartureFixture -and (!$ActiveEpisode -or $Games -ne 1 -or $RejectF
     ($Seat -eq 1 -and $Deck1 -ne 'bd2') -or ($Seat -eq 2 -and $Deck2 -ne 'bd2'))) {
     throw 'Counter departure requires one isolated bd2 controlled seat'
 }
+if ($SampleSeed -ne -1 -and (!$MixedProbe -or $SampleSeed -lt 0)) { throw "Sampling requires MixedProbe and nonnegative seed" }
 if ($MixedProbe -and (!$ActiveEpisode -or $Games -ne 1 -or $RejectFirstMain -or $CounterDepartureFixture)) { throw 'MixedProbe requires one isolated ordinary episode' }
 if ($RejectFirstMain -and !$ActiveEpisode) { throw 'Rejection requires ActiveEpisode' }
 if ($ActiveEpisode -and ($Seat -notin @(1,2) -or $ActExecuteExperiment -or $RecordReplay)) {
@@ -192,6 +194,7 @@ NetworkPort = $NetworkPort
                 '--port',$Port,'--output',(QuotePath (Join-Path $out 'predictions.jsonl')),
                 '--trace',(QuotePath $trace),'--seat',$Seat,'--games',$Games)
             if ($CounterDepartureFixture) { $serverArgs += '--counter-fixture' }
+            if ($SampleSeed -ge 0) { $serverArgs += @('--sample-seed', $SampleSeed) }
             if ($RejectFirstMain) { $serverArgs += '--reject-first-main' }
         }
         $server = Start-Process -FilePath $Python -ArgumentList $serverArgs -WorkingDirectory $out -WindowStyle Hidden -PassThru -RedirectStandardOutput $serverOut -RedirectStandardError (Join-Path $out 'server.err')

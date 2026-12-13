@@ -211,7 +211,14 @@ def main():
     parser.add_argument("--games", type=int, choices=range(1, 51), default=1)
     parser.add_argument("--reject-first-main", action="store_true")
     parser.add_argument("--counter-fixture", action="store_true")
+    parser.add_argument("--sample-seed", type=int)
     args = parser.parse_args()
+    sampler = None
+    if args.sample_seed is not None:
+        from native_sampling import Sampler
+        if args.games != 1 or args.reject_first_main or args.counter_fixture:
+            parser.error("sampling requires one ordinary isolated game")
+        sampler = Sampler(args.sample_seed)
     torch.set_num_threads(1)
     model = wire.load_policy(args.checkpoint)
     digest = sha256(args.checkpoint.read_bytes()).hexdigest()
@@ -236,6 +243,8 @@ def main():
                     else:
                         start = monotonic()
                         result = wire.infer(model, frame)
+                        if sampler is not None:
+                            result = sampler.sample(frame, result)
                         result.update(policy_sha256=digest, policy_ms=(monotonic() - start) * 1000)
                     result["isolated_probe"] = True
                     print(json.dumps(result), file=log, flush=True)

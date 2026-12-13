@@ -16,7 +16,13 @@ namespace WsTrain
 
         public static int NextDecision() => ++nextDecision;
 
-        public static void Write(string json) => File.AppendAllText(Trace, json + Environment.NewLine);
+        public static int Offset { get; private set; } = -1;
+
+        public static void Write(string json)
+        {
+            File.AppendAllText(Trace, json + Environment.NewLine);
+            Offset++;
+        }
 
         private static string Event(string kind, int episode) =>
             "{\"event\":\"" + kind + "\",\"session\":\"" + Id + "\",\"episode\":" + episode;
@@ -665,28 +671,120 @@ namespace WsTrain
     {
         private static int serial;
         private static readonly Dictionary<DeckCard, Func<IEnumerator, CardZone, IEnumerator>> Pending = new Dictionary<DeckCard, Func<IEnumerator, CardZone, IEnumerator>>();
-        public static void Clear() => Pending.Clear();
+        private static string active;
+        private static Player owner;
+        private static bool opening;
+        private static int episode;
+
+        public static void Clear()
+        {
+            if (active != null || Pending.Count != 0) Plugin.Log("MIXED_REJECT stale_episode");
+            Pending.Clear();
+            active = null;
+            owner = null;
+            serial = 0;
+        }
+
         private static string Ids(IEnumerable<DeckCard> cards) =>
             "[" + string.Join(",", cards.Select(c => c.cardInstanceID.ToString())) + "]";
 
         public static List<DeckCard> Observe(Player p, int seat, string kind, int amount,
                                              List<DeckCard> options, List<DeckCard> selected)
         {
-            string key = "{\"session\":\"" + NativeSession.Id + "\",\"episode\":" + (Plugin.GameCount + 1)
-                + ",\"seat\":" + seat + ",\"kind\":\"" + kind + "\",\"request\":" + (++serial);
+            if (active != null || Pending.Count != 0 || selected == null ||
+                selected.Distinct().Count() != selected.Count || selected.Any(c => !options.Contains(c)))
+            {
+                Plugin.Log("MIXED_REJECT overlapping_or_invalid");
+                return selected;
+            }
+            opening = kind == "mulligan";
+            string method = opening ? "FirstTurnDiscardStep" : "EndPhase";
+            var caller = new System.Diagnostics.StackTrace().GetFrames()
+                .Select(f => f.GetMethod().DeclaringType).FirstOrDefault(t => t != null && t.DeclaringType == typeof(Player));
+            bool valid = caller != null && caller.Name.StartsWith("<" + method + ">");
+            episode = Plugin.GameCount + 1;
+            owner = p;
+            string key = active = "{\"session\":\"" + NativeSession.Id + "\",\"episode\":" + episode
+                + ",\"seat\":" + seat + ",\"kind\":\"" + kind + "\",\"request\":" + (++serial)
+                + ",\"offset\":" + NativeSession.Offset;
             Plugin.Log("MIXED " + key + ",\"stage\":\"choice\",\"amount\":" + amount
-                + ",\"options\":" + Ids(options) + ",\"hand\":" + Ids(p.hand.GetContents())
+                + ",\"caller\":\"" + (valid ? method : "unknown") + "\",\"limit\":" + (opening ? -1 : p.GetMaxHandSize())
+                + ",\"deck\":" + p.deck.size + ",\"options\":" + Ids(options) + ",\"hand\":" + Ids(p.hand.GetContents())
                 + ",\"selected\":" + Ids(selected) + "}");
-            foreach (var card in selected) Pending[card] = (routine, dest) =>
-                After(routine, card, dest, key + ",\"origin_uid\":" + card.cardInstanceID, p, card.location == p.hand);
+            foreach (var card in selected) Pending.Add(card, (routine, dest) =>
+                After(routine, card, dest, key + ",\"origin_uid\":" + card.cardInstanceID, p, card.location == p.hand));
             return selected;
         }
 
         public static IEnumerator Watch(IEnumerator routine, DeckCard card, CardZone destination)
         {
-            if (card == null || !Pending.TryGetValue(card, out var key)) return routine;
+            if (active == null || card == null) return routine;
+            if (episode != Plugin.GameCount + 1)
+            {
+                Clear();
+                return routine;
+            }
+            if (opening && destination == owner.hand && card.location == owner.deck)
+                return Draw(routine, owner, card, active, card == owner.deck.topCard, card.cardInstanceID.ToString());
+            if (!Pending.TryGetValue(card, out var key)) return routine;
             Pending.Remove(card);
             return key(routine, destination);
+        }
+
+        private static IEnumerator Draw(IEnumerator routine, Player p, DeckCard card, string key, bool top, string old)
+        {
+            yield return routine;
+            Plugin.Log("MIXED " + key + ",\"stage\":\"draw\",\"origin_uid\":" + old + ",\"uid\":" + card.cardInstanceID
+                + ",\"top\":" + (top ? "true" : "false") + ",\"deck\":" + p.deck.size
+                + ",\"hand\":" + Ids(p.hand.GetContents()) + ",\"located\":" + (card.location == p.hand ? "true" : "false") + "}");
+        }
+
+        [HarmonyPostfix, HarmonyPatch(typeof(Player), nameof(Player.FirstTurnDiscardStep))]
+        private static void Opening(Player __instance, ref IEnumerator __result) => Wrap(__instance, ref __result);
+
+        [HarmonyPostfix, HarmonyPatch(typeof(Player), nameof(Player.EndPhase))]
+        private static void Wrap(Player __instance, ref IEnumerator __result)
+        {
+            if (Plugin.ControlsSeat(__instance.isPlayer2 ? 2 : 1))
+                __result = Finish(__result, __instance, Plugin.GameCount + 1);
+        }
+
+        private static IEnumerator Finish(IEnumerator inner, Player p, int game)
+        {
+            yield return inner;
+            if (active == null || owner != p || game != episode) yield break;
+            Plugin.Log("MIXED " + active + ",\"stage\":\"return\",\"hand\":" + Ids(p.hand.GetContents())
+                + ",\"deck\":" + p.deck.size + ",\"pending\":" + Pending.Count + ",\"end_offset\":" + NativeSession.Offset + "}");
+            active = null;
+            owner = null;
+            ClearPending();
+        }
+
+        private static void ClearPending()
+        {
+            if (Pending.Count != 0) Plugin.Log("MIXED_REJECT incomplete");
+            Pending.Clear();
+        }
+
+        [HarmonyPrefix, HarmonyPatch(typeof(DebugConsole), "Start")]
+        private static void Startup(DebugConsole __instance)
+        {
+            var p = __instance.player;
+            if (p != null && p.opponent != null)
+                Plugin.Log("MIXED_DIAG playerAI=" + p.isAI + " missing=" + (p.ai == null)
+                    + " opponentAI=" + p.opponent.isAI + " missing=" + (p.opponent.ai == null));
+        }
+
+        [HarmonyPrefix, HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.AICounterStep))]
+        private static void Counter(AIVersion6 __instance)
+        {
+            if (__instance is RemoteAI) Plugin.Log("MIXED_REJECT inherited_counter");
+        }
+
+        [HarmonyPrefix, HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ReorderTopCardsOfDeck))]
+        private static void Reorder(AIVersion6 __instance)
+        {
+            if (__instance is RemoteAI) Plugin.Log("MIXED_REJECT inherited_reorder");
         }
 
         private static IEnumerator After(IEnumerator routine, DeckCard card, CardZone dest, string key, Player p, bool fromHand)

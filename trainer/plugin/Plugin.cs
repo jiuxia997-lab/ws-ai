@@ -136,6 +136,7 @@ namespace WsTrain
             if (NativeProtocol.Value)
             {
                 h.PatchAll(typeof(NativeExecution));
+                if (MixedProbe.Value && IsolatedEpisode.Value) h.PatchAll(typeof(MixedEvidence));
                 h.PatchAll(typeof(NativeAttackExecution));
                 h.PatchAll(typeof(NativeActProbeMove));
                 h.PatchAll(typeof(NativeActProbePlace));
