@@ -26,3 +26,14 @@ v3 and deck_signature r14-isolated-untrained. Protocol testing only.
   A0 seat 2 airen/bd2. A1 seat 1 tuizi/xingta with RejectFirstMain once.
   Verify checkpoint recomputation, ledger, winner and zero training eligibility.
   Timeout 135 seconds per process. Keep every failure.
+
+## R14b independent addendum
+
+The original frozen results remain fixed at dab7c1c9b657f7e03bee46d1d9232037def0e411.
+N1 stopped at boundary 20 after discard then StageSend. N3 has a V6 counter
+exception. Following these observations and the backup legality review, freeze
+the Python-only correction at the commit adding this section. Keep the same
+plugin, assembly, deck and weight hashes. Recheck N0..N3 separately as known
+inputs. Reserve two more isolated V6 games, N4 airen/xingta (compound payment)
+then N5 tuizi/bd2 (counter risk), same natural settings, no replacements.
+A0/A1 used unchanged native and active code. No further policy runs planned.

@@ -353,6 +353,37 @@ class ParityTests(unittest.TestCase):
         with self.assertRaises(Divergence):
             tape.finish_clock_tail(source)
 
+    def test_stage_transfer_after_discard_needs_matching_actor(self):
+        from collections import Counter
+        from state import GameState
+        from rules import Engine
+        for actor in (42, 43):
+            tape = Tape.__new__(Tape)
+            gs = tape.gs = GameState(None, [[], []], seed=14)
+            eng = Engine(gs, None)
+            eng.tape = tape
+            owner = gs.players[0]
+            source, mate, discard = [gs.spawn(Card(name), 0) for name in ("source", "mate", "cost")]
+            gs.move(source, owner.stage["mid"])
+            gs.move(mate, owner.stage["left"])
+            gs.move(discard, owner.hand)
+            tape.native_keys = {mate.uid: 42, discard.uid: 44}
+            tape.rows = [dict(type="initial", transferEvidence=1),
+                         dict(seq=2, type="decision", decision="choose", detail=dict(cost="StageSend"),
+                              answer=[42]),
+                         dict(type="boundary", name="stage_payment", request=2, actor=actor, seat=1,
+                              phase=gs.phase, turn=gs.turn_no)]
+            tape.cursor = 1
+            tape.boundaries = Counter()
+            tape.compare_state = lambda row: self.assertEqual(owner.wr.cards, [discard, mate])
+            payment = ReplayEffects(eng)._pay_effect_cost(
+                "Discard 1 Any &&& Send 1 WaitingRoom Other", Ctx(source, owner), False, defer=True)
+            self.assertEqual(next(payment)["meta"], "Pay: StageSend")
+            tape.cursor += 1
+            with self.assertRaises(StopIteration if actor == 42 else Divergence):
+                payment.send([0])
+            self.assertEqual(tape.boundaries["stage_payment"], int(actor == 42))
+
     def test_no_duplicate_by_session(self):
         row = dict(game=1, seq=1, menu={"session": "A"}, state=[side(1)])
         self.assertEqual(game_id([row]), game_id([dict(row, game=3, seq=9, menu=None)]))

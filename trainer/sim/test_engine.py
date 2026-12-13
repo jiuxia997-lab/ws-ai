@@ -1082,6 +1082,7 @@ def test_departed_defender_keeps_event_counter_but_not_backup_target():
     attacker = put(gs, p, p.stage["mid"], cards_db.Card(id="attacker", power=3000))
     gone = put(gs, opp, opp.wr, cards_db.Card(id="gone", power=2000))
     backup = put(gs, opp, opp.hand, cards_db.Card(id="backup", backup_power=1000))
+    attacker.static_bonus["no_backup"] = 1
     assert list(eng.counter_step(opp, attacker, gone)) == []
     event = put(gs, opp, opp.hand, cards_db.Card(id="event", cat="Event", event_counter=True,
         blocks=[cards_db.Block("Effect", "", ["MoveCard Memory"])]))
@@ -1097,6 +1098,51 @@ def test_departed_defender_keeps_event_counter_but_not_backup_target():
         pass
     assert event.zone is opp.memory and backup.zone is opp.hand and gone.zone is opp.wr
     assert gs.battle_opponent is None
+    attacker.static_bonus.clear()
+    window = eng.counter_step(opp, attacker, gone)
+    assert next(window)["uids"] == [backup.uid]
+    assert list(window) == [] and backup.zone is opp.hand
+
+
+def test_backup_without_facing_still_pays_and_resolves_independent_auto():
+    gs, eng, p, opp = empty_game()
+    attacker = put(gs, p, p.stage["mid"], cards_db.Card("attacker"))
+    departed = put(gs, opp, opp.wr, "STS/W140-024")
+    # The separate AUTO still needs a live ally with the required trait.
+    ally = put(gs, opp, opp.stage["leftback"], "STS/W140-024")
+    backup = put(gs, opp, opp.hand, "STS/W140-011")
+    opp.level = 1
+    assert list(eng.counter_step(opp, attacker, None)) == []
+    stock = put(gs, opp, opp.stock, cards_db.Card("payment"))
+    for i in range(5):
+        put(gs, opp, opp.deck, cards_db.Card(str(i)))
+    window = eng.counter_step(opp, attacker, departed)
+    menu = next(window)
+    assert menu["uids"] == [backup.uid] and menu["power_needed"] == 0
+    assert window.send([0])["t"] == "yesno"
+    try:
+        window.send(True)
+    except StopIteration:
+        pass
+    assert opp.wr.cards[:3] == [departed, stock, backup] and opp.deck.size == 2
+    assert not departed.counter_power and not ally.counter_power and gs.battle_opponent is None
+
+
+def test_backup_without_facing_or_trait_ally_does_not_mill():
+    gs, eng, p, opp = empty_game()
+    attacker = put(gs, p, p.stage["mid"], cards_db.Card("attacker"))
+    stock = put(gs, opp, opp.stock, cards_db.Card("payment"))
+    backup = put(gs, opp, opp.hand, "STS/W140-011")
+    opp.level = 1
+    window = eng.counter_step(opp, attacker, None)
+    assert next(window)["uids"] == [backup.uid]
+    try:
+        window.send([0])
+    except StopIteration:
+        pass
+    else:
+        raise AssertionError("no trait ally, mill prompt is illegal")
+    assert opp.wr.cards == [stock, backup] and gs.battle_opponent is None
 
 
 def test_stock_return_event_stocks_back_the_original_amount():

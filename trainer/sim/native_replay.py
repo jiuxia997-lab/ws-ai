@@ -567,8 +567,11 @@ class Tape:
 
 class ReplayEffects(EffectRuntime):
     def _pay_effect_cost(self, spec, ctx, optional, *, defer=False):
+        start = self.eng.tape.cursor
         paid = yield from super()._pay_effect_cost(spec, ctx, optional, defer=defer)
-        if paid and spec.startswith("Send 1 WaitingRoom "):
+        # StageSend may follow a discard in a compound cost. Validate the
+        # recorded payment request and its immediate transfer, not a text prefix.
+        if paid and self.eng.tape.cursor > start:
             self.eng.tape.check_stage_payment(ctx.owner)
         if paid and self.gs.game_over and ctx.owner.level == 4 and ctx.source:
             tails = {
@@ -777,7 +780,7 @@ class NativeReplayEngine(Engine):
             req = next(routine, None)
             if req is None:
                 return
-            if req["t"] != "counter" or facing is None:
+            if req["t"] != "counter" or facing is None or not facing.on_stage:
                 self.tape.fail("counter_context_unavailable")
             req = dict(req, attacker=attacker.uid, defender=facing.uid,
                        reversed=facing.pos == Pos.REVERSE, stock=defender.stock.size)

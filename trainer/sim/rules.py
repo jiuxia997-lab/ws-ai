@@ -816,7 +816,11 @@ class Engine:
 
     def counter_step(self, defender: PlayerState, attacker: CardInst, facing: CardInst | None):
         self.hand_continuous(defender)
-        allow_backup = facing is not None and facing.on_stage and not attacker.bonus("no_backup")
+        # CH-0.7 GetActionList checks backup bans and cost even when the
+        # defending character has left. Only the power target disappears.
+        if facing is not None and not facing.on_stage:
+            facing = None
+        allow_backup = not attacker.bonus("no_backup")
         allow_events = not attacker.bonus("no_events")
         options = [c for c in defender.hand.cards
                    if (allow_backup and c.card.backup_power and c.level() <= defender.level
@@ -827,20 +831,21 @@ class Engine:
         reply = yield from self.ask({
             "t": "counter", "p": defender.idx + 1, "amt": 1, "opt": 1,
             "cards": [c.id for c in options], "uids": [c.uid for c in options],
-            "power_needed": attacker.power() - facing.power() if allow_backup else 0,
+            "power_needed": attacker.power() - facing.power() if allow_backup and facing else 0,
         })
         if not reply or not 0 <= reply[0] < len(options):
             return
         choice = options[reply[0]]
-        self.gs.battle_opponent = facing if facing and facing.on_stage else None
+        self.gs.battle_opponent = facing
         try:
             if choice.is_event:
                 yield from self.play_event(defender, choice)
             else:
                 self.pay_cost(defender, choice.cost())
                 self.gs.move(choice, defender.wr, face_up=True)
-                facing.counter_power += choice.card.backup_power
-                yield from self.fire("OnUseThisCardsBackup", defender, targets=[facing],
+                if facing is not None:
+                    facing.counter_power += choice.card.backup_power
+                yield from self.fire("OnUseThisCardsBackup", defender, targets=[facing] if facing else [],
                                      source=choice, mode="counter")
         finally:
             self.gs.battle_opponent = None
