@@ -140,6 +140,7 @@ namespace WsTrain
                 {
                     h.PatchAll(typeof(MixedEvidence));
                     h.PatchAll(typeof(MixedWindows));
+                    h.PatchAll(typeof(MixedTransactions));
                 }
                 h.PatchAll(typeof(NativeAttackExecution));
                 h.PatchAll(typeof(NativeActProbeMove));

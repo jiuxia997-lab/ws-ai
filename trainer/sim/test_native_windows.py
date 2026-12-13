@@ -32,6 +32,20 @@ class WindowTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.check(*events)
 
+    def test_dispatch_protocol_is_not_selected_by_log(self):
+        first = dict(self.start, version="legacy")
+        last = dict(first, phase="return")
+        for middle in [[], [self.calls, self.calls], [dict(self.calls, calls=["4:UseBackup"])],
+                       [dict(self.calls, phase="return")]]:
+            with self.assertRaises(ValueError):
+                self.check(first, *middle, last)
+        log = "".join("WINDOW " + json.dumps(x) + "\n" for x in (first, last))
+        plugin = next(iter(mixed.HISTORICAL_COUNTER_PLUGINS))
+        self.assertEqual(mixed.check_windows(self.trace, log, 1, require_seal=False,
+                                             historical_plugin=plugin), {"historical_counter": 1})
+        with self.assertRaises(ValueError):
+            mixed.check_windows(self.trace, log, 1, require_seal=False, historical_plugin="unknown")
+
     def test_unsealed_and_stale(self):
         last = dict(self.start, phase="return")
         with self.assertRaises(ValueError):

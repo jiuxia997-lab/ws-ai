@@ -199,7 +199,14 @@ def verify_main_return(trace, prediction, windows, *, policy_sha, rng_before):
     return key
 
 
-def check_windows(trace, log, seat, *, require_seal=True):
+# Pre-dispatch R19 probes. Historical diagnostics only, never candidate admission.
+HISTORICAL_COUNTER_PLUGINS = frozenset({
+    "2d441ec1d94555948241c5ef94ad027fbaf09d173ad7ac860621884713e63db9",
+    "49e09d13ce37be73dbe2076e644ead2fd5c3f372d7f6ec6aa08768d8fcb5ddaf",
+})
+
+
+def check_windows(trace, log, seat, *, require_seal=True, historical_plugin=None):
     """Isolated sidecar only. Never infer a pass from a missing window."""
     windows = [json.loads(s.split("WINDOW ", 1)[1]) for s in log.splitlines() if "WINDOW " in s]
     startup = [s for s in log.splitlines() if "MIXED_GUARD " in s]
@@ -209,6 +216,8 @@ def check_windows(trace, log, seat, *, require_seal=True):
                 and "MIXED_READY controlled=True opponent=AIVersion6 hand=5 deck=45" in log
                 and log.index("MIXED_DIAG ") < log.index("MIXED_GUARD ") < log.index("MIXED_READY "),
                 "startup guard")
+    historical = historical_plugin is not None
+    require(not historical or historical_plugin in HISTORICAL_COUNTER_PLUGINS, "untrusted counter version")
     completed = {}
     previous = 0
     groups = {}
@@ -234,11 +243,12 @@ def check_windows(trace, log, seat, *, require_seal=True):
             options = first["options"]
             require(isinstance(options, list) and first["board"] and first["attacker"] != first["defender"]
                     and dict(first, phase="return") == last, "changed counter state")
-            if len(rows) == 3:
+            if not historical:
+                require(len(rows) == 3, "missing counter dispatch")
                 require(rows[1]["phase"] == "dispatch" and rows[1]["calls"] == [], "counter used")
             else:
                 require(len(rows) == 2 and not options, "unproven counter pass")
-            kind = "teacher_counter_pass" if options else "forced_counter"
+            kind = "historical_counter" if historical else ("teacher_counter_pass" if options else "forced_counter")
         elif kind == "sole_return":
             require(len(rows) == 2 and (first["deck"], first["scry"]) == (0, 1)
                     and (last["deck"], last["scry"]) == (1, 0)
@@ -261,6 +271,7 @@ def inspect(folder, checkpoint, frozen, *, evidence_sha=None):
         return (folder / name).read_text(encoding="utf-8-sig")
 
     if "sample_seed" in frozen:
+        require(frozen["plugin"] not in HISTORICAL_COUNTER_PLUGINS, "historical counter evidence")
         # Require the sealed capture ledger outside the run being checked.
         for name in ("fingerprints.json", "summary.json", "com.ws.train.cfg", "ws_train.log",
                      "unity-player.log", "LogOutput.log", "server.log", "server.err",

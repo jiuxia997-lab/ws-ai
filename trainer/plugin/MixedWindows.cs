@@ -47,6 +47,7 @@ namespace WsTrain
                     return true;
             // Preserve Close's UI effects. No AI exists to receive printAIMessages.
             guarded = true;
+            // No changes to the frozen AI.
             var before = p.ai == null && p.opponent.ai == null && !p.isAI && p.opponent.isAI;
             ___isOpen = false;
             foreach (var button in ___buttons) button.gameObject.SetActive(false);
@@ -77,10 +78,12 @@ namespace WsTrain
             if (mainKey != null) Plugin.Log("MIXED_REJECT pending_main");
             mainKey = null;
             serial = 0;
+            MixedTransactions.Reset();
         }
 
         internal static void Move(DeckCard c, CardZone destination, ref IEnumerator routine)
         {
+            MixedTransactions.Move(c, destination, ref routine);
             MainCall("move", c);
             var p = c?.owner;
             if (p == null || !Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) return;
@@ -120,8 +123,9 @@ namespace WsTrain
         private static string paymentKey;
 
         [HarmonyPostfix, HarmonyPatch(typeof(Player), nameof(Player.PayCost))]
-        private static void Payment(Player __instance, EffectCost cost, ref IEnumerator __result)
+        private static void Payment(Player __instance, EffectCost cost, DeckCard effectOwner, ref IEnumerator __result)
         {
+            MixedTransactions.Payment(__instance, cost, effectOwner, ref __result);
             if (Plugin.ControlsSeat(__instance.isPlayer2 ? 2 : 1) && cost != null && cost.costType == CostType.Discard
                 && cost.and == null && cost.orOptions.Count == 0)
                 __result = WatchPayment(__result, __instance, cost);
@@ -160,6 +164,7 @@ namespace WsTrain
                 options.Any(c => c.location != p.hand) || selected.Any(c => !options.Contains(c))) return false;
             paid = selected.ToArray();
             paymentKey = Key(p, "discard_cost");
+            MixedTransactions.Choice(p, "discard", null, options, selected, amount, false, serial);
             Record(paymentKey, "enter", ",\"options\":" + Ids(options) + ",\"selected\":" + Ids(paid)
                 + ",\"hand\":" + Ids(p.hand.GetContents()) + ",\"amount\":" + amount);
             return true;
@@ -169,10 +174,12 @@ namespace WsTrain
                                     DeckCard source, Action choose)
         {
             var key = Key(p, "target");
+            int window = serial;
             var original = options.ToArray();
             Record(key, "enter", ",\"options\":" + Ids(options) + ",\"amount\":" + amount
                 + ",\"optional\":" + (optional ? "true" : "false") + ",\"source\":" + (source == null ? "-1" : source.cardInstanceID.ToString()));
             choose();
+            MixedTransactions.Choice(p, "target", source, options, p.selectedCards, amount, optional, window);
             var indices = p.selectedCards.Select(c => Array.FindIndex(original, x => ReferenceEquals(x, c))).ToArray();
             bool valid = original.Distinct().Count() == original.Length && indices.All(i => i >= 0)
                 && indices.Length == indices.Distinct().Count() && indices.Length <= amount
@@ -236,6 +243,7 @@ namespace WsTrain
 
         internal static void Finish()
         {
+            MixedTransactions.Seal();
             Plugin.Log("MIXED_END windows=" + serial + " pending=" + (returning != null || payer != null || reorderKey != null || responding != null || mainKey != null));
         }
 
@@ -257,6 +265,7 @@ namespace WsTrain
             }
             Record(mainKey, enter ? "enter" : "return", ",\"turn\":" + p.game.turnCounter
                 + ",\"board\":\"" + Board(p) + "\",\"calls\":[" + string.Join(",", mainCalls) + "]");
+            MixedTransactions.InMain = enter;
             if (!enter) mainKey = null;
         }
 

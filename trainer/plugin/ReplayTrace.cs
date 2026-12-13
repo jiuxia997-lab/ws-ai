@@ -34,7 +34,7 @@ namespace WsTrain
         private static CardZone[] Slots(Player p) => new[] { p.leftCenterStage, p.middleCenterStage,
             p.rightCenterStage, p.leftBackstage, p.rightBackstage };
 
-        private static string Q(string value)
+        internal static string Q(string value)
         {
             if (value == null) return "null";
             return "\"" + string.Concat(value.Select(c => c == '"' ? "\\\"" : c == '\\' ? "\\\\"
