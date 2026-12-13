@@ -1,0 +1,544 @@
+{
+  "freeze": "e7017c3df407236dedf563a8f2a599bcf4f5ae74",
+  "training_samples": 0,
+  "online": [
+    {
+      "id": 3,
+      "decks": [
+        "bd2",
+        "xingta"
+      ],
+      "seat": 1,
+      "terminal": 1,
+      "status": "requested_terminals",
+      "fingerprints": {
+        "p1": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+        "p2": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+        "plugin": "2EE2875770DA2F4C29C3321CAD2328990D2BCB1DA34BCD0BAC261EFCB9ED609D",
+        "weights": "5A21F5B91DD51A87A9E983EF2BE179E5666B54B4350CB7BB859878867D1CDB74",
+        "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7"
+      },
+      "audit": "quarantined",
+      "failures": [
+        "prediction_rejected:2"
+      ],
+      "training_samples": 0,
+      "observed": 63,
+      "outcomes": {
+        "model": 49,
+        "rejected_before_execution": 1,
+        "forced": 13
+      },
+      "teacher": [
+        "ENTER episode=1 seat=1 turn=1 hand=7",
+        "RETURN episode=1 seat=1 turn=1 hand=6"
+      ],
+      "requests": {
+        "clock": 8,
+        "main_action": 27,
+        "climax_play": 7,
+        "attack_choice": 12,
+        "attack_mode": 6,
+        "level": 3
+      },
+      "trace_sha256": "0705d63144d4025a138996b436e24be20683ef8b64536e809dcbc132fa25b8b2",
+      "predictions_sha256": "35f7ebf78ffe864ff907d60c01403eb1ef3d9b87e200a08e4b88c45168558920",
+      "log_sha256": "d0a595de61a416d3708ade5c2b7141f48ebef073c87208a72bf24ef542bc1500",
+      "receipts": 62,
+      "fallbacks": {
+        "teacher_unsupported": 26,
+        "bridge_or_reply": 1
+      },
+      "winner": "p2",
+      "rejected": [
+        2
+      ],
+      "native_act": [],
+      "client": {
+        "terminated": true,
+        "truncated": false,
+        "reward": -1,
+        "reason": null,
+        "last": 63
+      }
+    },
+    {
+      "id": 4,
+      "decks": [
+        "airen",
+        "bd2"
+      ],
+      "seat": 2,
+      "terminal": 1,
+      "status": "requested_terminals",
+      "fingerprints": {
+        "p1": "AB0B091A951F555FD02149C292EB97D40C6E28E8DBE3245017B7F94E3914F2E4",
+        "p2": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+        "plugin": "2EE2875770DA2F4C29C3321CAD2328990D2BCB1DA34BCD0BAC261EFCB9ED609D",
+        "weights": "5A21F5B91DD51A87A9E983EF2BE179E5666B54B4350CB7BB859878867D1CDB74",
+        "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7"
+      },
+      "audit": "verified_mixed",
+      "failures": [],
+      "training_samples": 0,
+      "observed": 53,
+      "outcomes": {
+        "model": 40,
+        "forced": 13
+      },
+      "teacher": [
+        "ENTER episode=1 seat=2 turn=6 hand=4",
+        "RETURN episode=1 seat=2 turn=6 hand=2",
+        "ENTER episode=1 seat=2 turn=12 hand=3",
+        "RETURN episode=1 seat=2 turn=12 hand=2"
+      ],
+      "requests": {
+        "clock": 4,
+        "main_action": 16,
+        "climax_play": 7,
+        "attack_choice": 15,
+        "attack_mode": 8,
+        "level": 3
+      },
+      "trace_sha256": "f2fddac5c3fd76bb6ba3b25431c541d154baa78f0b8d99001fee1f70c093e266",
+      "predictions_sha256": "3fbfd4a5a653ead0ccd8f9806685e61e232915ea1e6172950a1c9311862e5cd0",
+      "log_sha256": "99793138724c933f1efd66ad4ec79b34539bcbd9ed374e41cb26abf644acea21",
+      "receipts": 53,
+      "fallbacks": {
+        "teacher_unsupported": 29,
+        "teacher_unrepresented_native_action": 2
+      },
+      "winner": "p1",
+      "rejected": [],
+      "native_act": [],
+      "client": {
+        "terminated": true,
+        "truncated": false,
+        "reward": -1,
+        "reason": null,
+        "last": 53
+      }
+    }
+  ],
+  "fault": {
+    "id": 5,
+    "decks": [
+      "bd2",
+      "xingta"
+    ],
+    "seat": 1,
+    "terminal": 1,
+    "status": "requested_terminals",
+    "fingerprints": {
+      "p1": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+      "p2": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+      "plugin": "2EE2875770DA2F4C29C3321CAD2328990D2BCB1DA34BCD0BAC261EFCB9ED609D",
+      "weights": "5A21F5B91DD51A87A9E983EF2BE179E5666B54B4350CB7BB859878867D1CDB74",
+      "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7"
+    },
+    "audit": "quarantined",
+    "failures": [
+      "act_experimental_episode",
+      "invalid_prediction:2:fixture_selection_requires_independent_audit"
+    ],
+    "training_samples": 0,
+    "observed": 40,
+    "outcomes": {
+      "model": 33,
+      "invalid_prediction": 1,
+      "forced": 6
+    },
+    "teacher": [],
+    "requests": {
+      "clock": 4,
+      "main_action": 19,
+      "climax_play": 4,
+      "attack_choice": 7,
+      "level": 3,
+      "attack_mode": 3
+    },
+    "trace_sha256": "d3b71b01e41b7f242bac6f52880a1c0e6c91bc301a150dce58f1748c96b018e1",
+    "predictions_sha256": "5768b4d86c7cc22257aac304f73689b18df06af211c98a4ee8142c32e02dc91a",
+    "log_sha256": "da46b69ba048c31f745734928ae98e54f2d97f49c0ea0f78d195bd093f7659d4",
+    "receipts": 39,
+    "fallbacks": {
+      "teacher_unsupported": 22,
+      "act_experiment_unverified": 1
+    },
+    "winner": "p2",
+    "rejected": [
+      2
+    ],
+    "native_act": [
+      "invoking_use_act",
+      {
+        "costs": [
+          {
+            "scope": "activation",
+            "parts": [
+              "Stock"
+            ],
+            "stock_paid": 0,
+            "rested": 0,
+            "sent": 0,
+            "expected_stock": 0,
+            "expected_rested": 0,
+            "expected_sent": 0,
+            "moves": 0,
+            "engine_committed": true,
+            "verified": true
+          },
+          {
+            "scope": "effect",
+            "parts": [
+              "Stock",
+              "SendSelf"
+            ],
+            "stock_paid": 1,
+            "rested": 0,
+            "sent": 1,
+            "expected_stock": 1,
+            "expected_rested": 0,
+            "expected_sent": 1,
+            "moves": 2,
+            "engine_committed": true,
+            "verified": true
+          }
+        ],
+        "fault_injected": "after_stock_before_remaining_cost",
+        "outcome": "failed_after_payment",
+        "effect_completed": true,
+        "queue_completed": true
+      }
+    ]
+  },
+  "holdout": [
+    {
+      "id": 6,
+      "decks": [
+        "tuizi",
+        "airen"
+      ],
+      "seat": 0,
+      "terminal": 1,
+      "status": "requested_terminals",
+      "fingerprints": {
+        "p1": "3784F3E49F47D7DC9258E811D9BA77087E5561B782D68E689D731B6072F6F63D",
+        "p2": "AB0B091A951F555FD02149C292EB97D40C6E28E8DBE3245017B7F94E3914F2E4",
+        "plugin": "2EE2875770DA2F4C29C3321CAD2328990D2BCB1DA34BCD0BAC261EFCB9ED609D",
+        "weights": null,
+        "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7"
+      },
+      "sha256": "e538332404ea18f2227a28ea6a232d2c13e8654b6683c2126c6bedf408e8f585",
+      "errors": [],
+      "counts": {
+        "main": 63,
+        "main+exec": 63,
+        "multi_act": 2,
+        "clock": 18,
+        "clock+exec": 18,
+        "attack_choice": 43,
+        "attack_choice+exec": 43,
+        "Pay: StageSend": 5,
+        "Pay: StageSend+exec": 5,
+        "attack_mode": 30,
+        "attack_mode+exec": 30,
+        "ChoiceTarget": 3,
+        "ChoiceTarget+exec": 3,
+        "level": 6,
+        "level+exec": 6,
+        "climax_play": 6,
+        "climax_play+exec": 6,
+        "Pay: HandClock": 1,
+        "Pay: HandClock+exec": 1,
+        "counter": 4,
+        "counter+exec": 4
+      },
+      "seats": [
+        {
+          "main": 32,
+          "clock": 9,
+          "attack_choice": 22,
+          "Pay: StageSend": 5,
+          "attack_mode": 18,
+          "level": 3,
+          "climax_play": 6,
+          "counter": 4
+        },
+        {
+          "main": 31,
+          "clock": 9,
+          "attack_choice": 21,
+          "attack_mode": 12,
+          "ChoiceTarget": 3,
+          "level": 3,
+          "Pay: HandClock": 1
+        }
+      ],
+      "mask_frames": 179,
+      "fallback": {
+        "unverified_act": 15,
+        "formal_menu+unverified_act": 5,
+        "no_live_adapter:Pay: StageSend": 5,
+        "no_live_adapter:ChoiceTarget": 3,
+        "no_live_adapter:Pay: HandClock": 1,
+        "no_live_adapter:counter": 4
+      },
+      "formal_gap": 5,
+      "first": null,
+      "strict": true,
+      "checked": true,
+      "ordinary": true,
+      "ordinary_first": null,
+      "matched": 225,
+      "native": 225,
+      "boundaries": {
+        "start_turn": 18,
+        "attack_rest": 43,
+        "recorded_forced_choices": 1,
+        "stage_payment": 5,
+        "shuffle": 6,
+        "empty_choice_trigger": 2,
+        "observed_auto_decline_encore": 26,
+        "stage_swap": 1,
+        "counter_declined": 4,
+        "winner": 1
+      }
+    },
+    {
+      "id": 7,
+      "decks": [
+        "airen",
+        "bd2"
+      ],
+      "seat": 0,
+      "terminal": 1,
+      "status": "requested_terminals",
+      "fingerprints": {
+        "p1": "AB0B091A951F555FD02149C292EB97D40C6E28E8DBE3245017B7F94E3914F2E4",
+        "p2": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+        "plugin": "2EE2875770DA2F4C29C3321CAD2328990D2BCB1DA34BCD0BAC261EFCB9ED609D",
+        "weights": null,
+        "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7"
+      },
+      "sha256": "ff08ea76bb9234a0648ecceb974d049aa674dfff36d447ab38f08377ce57a779",
+      "errors": [],
+      "counts": {
+        "main": 54,
+        "main+exec": 54,
+        "hand_menu": 17,
+        "multi_act": 7,
+        "clock": 13,
+        "clock+exec": 13,
+        "climax_play": 7,
+        "climax_play+exec": 7,
+        "attack_choice": 34,
+        "attack_choice+exec": 34,
+        "Pay: HandClock": 3,
+        "Pay: HandClock+exec": 2,
+        "attack_mode": 25,
+        "attack_mode+exec": 25,
+        "level": 6,
+        "level+exec": 6,
+        "ChoiceTarget": 4,
+        "ChoiceTarget+exec": 4
+      },
+      "seats": [
+        {
+          "main": 23,
+          "clock": 6,
+          "attack_choice": 15,
+          "attack_mode": 10,
+          "level": 3,
+          "ChoiceTarget": 4,
+          "Pay: HandClock": 1
+        },
+        {
+          "main": 31,
+          "hand_menu": 17,
+          "clock": 7,
+          "climax_play": 7,
+          "attack_choice": 19,
+          "Pay: HandClock": 2,
+          "level": 3,
+          "attack_mode": 15
+        }
+      ],
+      "mask_frames": 146,
+      "fallback": {
+        "formal_menu+hand_action": 17,
+        "unverified_act": 14,
+        "no_live_adapter:Pay: HandClock": 3,
+        "no_live_adapter:ChoiceTarget": 4
+      },
+      "formal_gap": 17,
+      "first": {
+        "kind": "different_event",
+        "seq": 272,
+        "decision_index": 194,
+        "expected": "winner",
+        "python_location": {
+          "turn": 13,
+          "phase": "Encore"
+        },
+        "source_card": "SFN/S108-T13r"
+      },
+      "strict": false,
+      "checked": false,
+      "ordinary": false,
+      "ordinary_first": "ambiguous_legacy_action",
+      "matched": 192,
+      "native": 195,
+      "boundaries": {
+        "start_turn": 13,
+        "attack_rest": 34,
+        "shuffle": 10,
+        "empty_optional_search": 1,
+        "observed_auto_decline_encore": 19,
+        "stage_swap": 1
+      }
+    },
+    {
+      "id": 8,
+      "decks": [
+        "bd2",
+        "xingta"
+      ],
+      "seat": 0,
+      "terminal": 1,
+      "status": "requested_terminals",
+      "fingerprints": {
+        "p1": "98140F29887559C3E9E1BFEA67815136702A14EDBFD22E0B5F0F40B8353AAA2E",
+        "p2": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+        "plugin": "2EE2875770DA2F4C29C3321CAD2328990D2BCB1DA34BCD0BAC261EFCB9ED609D",
+        "weights": null,
+        "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7"
+      },
+      "sha256": "902704e7aee89100b0f82186b7582991176be5c6bf5593c35364e37c3693d3fb",
+      "errors": [],
+      "counts": {
+        "main": 44,
+        "main+exec": 44,
+        "multi_act": 12,
+        "clock": 13,
+        "clock+exec": 13,
+        "attack_choice": 31,
+        "attack_choice+exec": 31,
+        "attack_mode": 23,
+        "attack_mode+exec": 23,
+        "climax_play": 6,
+        "climax_play+exec": 6,
+        "level": 5,
+        "level+exec": 5,
+        "Pay: HandClock": 2,
+        "Pay: HandClock+exec": 2
+      },
+      "seats": [
+        {
+          "main": 26,
+          "clock": 7,
+          "attack_choice": 13,
+          "climax_play": 3,
+          "attack_mode": 11,
+          "level": 3,
+          "Pay: HandClock": 2
+        },
+        {
+          "main": 18,
+          "clock": 6,
+          "attack_choice": 18,
+          "attack_mode": 12,
+          "level": 2,
+          "climax_play": 3
+        }
+      ],
+      "mask_frames": 124,
+      "fallback": {
+        "formal_menu+unverified_act": 4,
+        "no_live_adapter:Pay: HandClock": 2
+      },
+      "formal_gap": 4,
+      "first": {
+        "kind": "state_difference",
+        "seq": 248,
+        "decision_index": null,
+        "field": "p1.deck",
+        "python_location": {
+          "turn": 13,
+          "phase": "Main"
+        },
+        "source_card": "BRD/W139-080"
+      },
+      "strict": false,
+      "checked": false,
+      "ordinary": false,
+      "ordinary_first": "ambiguous_legacy_action",
+      "matched": 175,
+      "native": 175,
+      "boundaries": {
+        "start_turn": 13,
+        "attack_rest": 31,
+        "shuffle": 7,
+        "stage_swap": 5,
+        "observed_auto_decline_encore": 15
+      }
+    },
+    {
+      "id": 9,
+      "decks": [
+        "xingta",
+        "tuizi"
+      ],
+      "seat": 0,
+      "terminal": 1,
+      "status": "requested_terminals",
+      "fingerprints": {
+        "p1": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+        "p2": "3784F3E49F47D7DC9258E811D9BA77087E5561B782D68E689D731B6072F6F63D",
+        "plugin": "2EE2875770DA2F4C29C3321CAD2328990D2BCB1DA34BCD0BAC261EFCB9ED609D",
+        "weights": null,
+        "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7"
+      },
+      "sha256": "4deb97a07ccf8a7dd78cecf52a15632154e95d574e0349724647445da6616cfb",
+      "errors": [
+        "counter_exception",
+        "probe_or_rule_error"
+      ]
+    }
+  ],
+  "valid_totals": {
+    "valid": 3,
+    "strict": 1,
+    "checked": 1,
+    "ordinary": 1,
+    "matched": 592,
+    "native": 595,
+    "mask_frames": 449,
+    "formal_gap": 26,
+    "fallback": 77
+  },
+  "natural_frames": {
+    "main": 161,
+    "main+exec": 161,
+    "multi_act": 21,
+    "clock": 44,
+    "clock+exec": 44,
+    "attack_choice": 108,
+    "attack_choice+exec": 108,
+    "Pay: StageSend": 5,
+    "Pay: StageSend+exec": 5,
+    "attack_mode": 78,
+    "attack_mode+exec": 78,
+    "ChoiceTarget": 7,
+    "ChoiceTarget+exec": 7,
+    "level": 17,
+    "level+exec": 17,
+    "climax_play": 19,
+    "climax_play+exec": 19,
+    "Pay: HandClock": 6,
+    "Pay: HandClock+exec": 5,
+    "counter": 4,
+    "counter+exec": 4,
+    "hand_menu": 17
+  }
+}
