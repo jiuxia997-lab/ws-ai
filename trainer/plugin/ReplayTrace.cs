@@ -640,14 +640,22 @@ namespace WsTrain
         private static void CounterStep(AIVersion6 __instance, DeckCard attacker, DeckCard defender,
                                         ref IEnumerator __result)
         {
+            if (attacker == null || defender == null)
+            {
+                Plugin.Log("COUNTER_NULL attacker=" + (attacker == null) + " defender=" + (defender == null));
+                // Fail the entire online episode before V6 dereferences a missing participant.
+                // No bridge request, fabricated decline or replacement of the V6 coroutine.
+                if (Plugin.NativeProtocol.Value && Plugin.ArenaSeat.Value != 0)
+                    NativeSession.Fallback(Plugin.GameCount + 1, Seat(Of(__instance)), "counter",
+                                           "invalid_counter_participants");
+                return;
+            }
             if (Active && __result != null)
                 __result = ObserveCounter(__result, Of(__instance), attacker, defender);
         }
 
         private static IEnumerator ObserveCounter(IEnumerator inner, Player p, DeckCard attacker, DeckCard defender)
         {
-            if (attacker == null || defender == null)
-                Plugin.Log("COUNTER_NULL attacker=" + (attacker == null) + " defender=" + (defender == null));
             CounterWindow window = null;
             try
             {

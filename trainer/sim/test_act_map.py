@@ -95,6 +95,30 @@ class ActMapTests(unittest.TestCase):
         with self.assertRaises(StopIteration):
             main.send({"kind": "pass"})
 
+    def test_osk_opponent_mill_pays_once_and_preserves_live_gate(self):
+        self.fixture("OSK/S133-079", stock=2)
+        for i in range(5):
+            self.put(self.opp.deck, Card(f"more-{i}"))
+        deck, stock = list(self.opp.deck.cards), list(self.p.stock.cards)
+        main, req = self.begin(1)
+        self.assertEqual(self.source.pos, Pos.REST)
+        self.assertEqual(self.p.stock.size, 0)
+        self.assertCountEqual(self.p.wr.cards, stock)
+        self.assertEqual(self.opp.wr.cards, deck[:2:-1])
+        self.assertEqual(self.opp.deck.cards, deck[:3])
+        self.assertEqual(self.p.deck.size, 10)
+        self.assertFalse(any(a["kind"] == "use_act" for a in req["acts"]))
+        self.assertNotIn((self.source.id, 1), act_map.VERIFIED_BLOCKS)
+        self.finish(main, req)
+
+    def test_osk_rest_and_stock_are_both_required(self):
+        for stock, pos in [(1, Pos.STAND), (2, Pos.REST)]:
+            self.fixture("OSK/S133-079", stock=stock)
+            self.source.pos = pos
+            self.assertFalse(any(a["kind"] == "use_act" for a in self.eng.legal_main_actions(self.p)))
+            self.assertEqual(self.p.stock.size, stock)
+            self.assertEqual(self.opp.deck.size, 10)
+
     def test_offline_self_grant_requires_same_instance_and_registered_effect(self):
         from native_parity import replay_index
 

@@ -36,6 +36,7 @@ def fingerprint(card, block):
 
 # Calibrated against the supported ACT definitions in CH-0.7.
 FINGERPRINTS = {
+    "OSK/S133-079": {1: "a5184ba0fa50c765ef6295428caf652fb9372429a63e6755442015860006ed53"},
     "BRD/W139-001": {
         0: "6bad7185288920e4a9e53c72e592264c3b17dd734cdaee0efe9d09b2230bdfb7",
         1: "0b451328fb806ef947db8d8d166983bf0d4ed54dbb9f7fc1f4949ce6152a3b2e",

@@ -403,6 +403,15 @@ namespace WsTrain
             return actions;
         }
 
+        private IEnumerator TeacherMain()
+        {
+            int episode = Plugin.GameCount + 1;
+            string tag = " episode=" + episode + " seat=" + Seat + " turn=" + player.game.turnCounter;
+            Plugin.Log("TEACHER_MAIN_ENTER" + tag + " hand=" + player.hand.size);
+            yield return base.AIMainPhase();
+            Plugin.Log("TEACHER_MAIN_RETURN" + tag + " hand=" + player.hand.size);
+        }
+
         private IEnumerator SemanticMain()
         {
             if (Plugin.ExperimentalActEnabled && Seat == 1)
@@ -427,13 +436,13 @@ namespace WsTrain
                 if (actions == null || PlayToSlot == null)
                 {
                     Unsupported("main_action", "teacher_unrepresented_native_action");
-                    yield return base.AIMainPhase();
+                    yield return TeacherMain();
                     yield break;
                 }
                 var decision = Decide("main_action", actions, true, 0);
                 if (decision == null)
                 {
-                    yield return base.AIMainPhase();
+                    yield return TeacherMain();
                     yield break;
                 }
                 var action = decision.Action;
@@ -448,7 +457,7 @@ namespace WsTrain
                     {
                         NativeSession.Fallback(decision.Episode, Seat, "main_action",
                             "teacher_act_execution_disabled", decision.Id);
-                        yield return base.AIMainPhase();
+                        yield return TeacherMain();
                         yield break;
                     }
 
@@ -463,7 +472,7 @@ namespace WsTrain
                         if (rejection != "active_execution" && rejection != "stale_turn_or_phase"
                             && !player.game.gameEnded && player.game.turnPlayer == player
                             && player.game.phase.ToString() == "Main")
-                            yield return base.AIMainPhase();
+                            yield return TeacherMain();
                         yield break;
                     }
 
@@ -499,7 +508,7 @@ namespace WsTrain
             if (!player.game.gameEnded)
             {
                 Unsupported("main_action", "action_limit");
-                yield return base.AIMainPhase();
+                yield return TeacherMain();
             }
         }
 
