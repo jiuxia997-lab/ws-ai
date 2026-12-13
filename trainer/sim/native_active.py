@@ -164,6 +164,12 @@ class NativeEpisode:
                     return
                 if not select.select([self.channel], [], [], .05)[0]:
                     continue
+                # The bridge writes the trace before sending. A terminal and the
+                # next reset may both have arrived while waiting for readability.
+                # Leave the next request in the socket for next_episode().
+                self._receipts()
+                if self.terminated or self.truncated:
+                    return
                 chunk = self.channel.recv(65536)
                 if not chunk:
                     self._receipts()

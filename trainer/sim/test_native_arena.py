@@ -176,6 +176,38 @@ class NativeArenaTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             env.reset()
 
+    def test_next_game_frame_arriving_during_select_is_not_consumed(self):
+        from unittest.mock import patch
+        _, trace, response = self.evidence_run()
+        client, peer = socket.socketpair()
+        self.addCleanup(client.close)
+        self.addCleanup(peer.close)
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "trace"
+        trace[0].update(isolated_probe=True, controlled_seat=1)
+        def append(rows):
+            with path.open("a") as out:
+                for row in rows:
+                    print(json.dumps(row), file=out)
+        append(trace[:2])
+        peer.sendall((json.dumps(trace[1]) + "\n").encode())
+        first = NativeEpisode(client, path, 1, timeout=.5)
+        first.reset()
+        new_frame = dict(trace[1], episode=2, decision=3)
+        def ready(*args):
+            append(trace[2:] + [dict(trace[0], episode=2), new_frame])
+            peer.sendall((json.dumps(new_frame) + "\n").encode())
+            return [client], [], []
+        with patch("native_active.select.select", side_effect=ready):
+            self.assertEqual(first.step(response["index"]), (None, -1, True, False))
+        second = first.next_episode()
+        self.assertIsNotNone(second.reset())
+        self.assertEqual(second.frame, new_frame)
+        self.assertFalse(second.rejected)
+        self.assertFalse(second.pending)
+        self.assertEqual(second.teacher.counter_passes, 0)
+        append([dict(trace[2], episode=2, decision=3), dict(trace[3], episode=2, winner="p1")])
+        self.assertEqual(second.step(response["index"]), (None, 1, True, False))
+
     def test_sequential_active_episodes_share_only_trace_offset_and_order(self):
         for number in (2, 1, 3):
             _, trace, response = self.evidence_run()
