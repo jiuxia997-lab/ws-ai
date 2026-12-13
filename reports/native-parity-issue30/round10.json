@@ -1,0 +1,2145 @@
+{
+  "legacy": {
+    "totals": {
+      "valid": 26,
+      "strict": 23,
+      "checked": 19,
+      "matched": 4392,
+      "native": 4717,
+      "main": 1088,
+      "main+execution": 1088,
+      "same_print_instances": 549,
+      "act_menu": 264,
+      "multi_act_menu": 118,
+      "clock": 316,
+      "clock+execution": 316,
+      "attack_choice": 754,
+      "attack_choice+execution": 746,
+      "ChoiceTarget": 23,
+      "ChoiceTarget+execution": 23,
+      "level": 137,
+      "level+execution": 137,
+      "Pay: HandClock": 49,
+      "Pay: HandClock+execution": 49,
+      "hand_menu": 38,
+      "post_swap": 63,
+      "counter": 25,
+      "counter+execution": 25,
+      "counter_False": 25,
+      "Pay: StageSend": 26,
+      "Pay: StageSend+execution": 26,
+      "attack_mode": 121,
+      "attack_mode+execution": 121,
+      "attack_mode_frontal": 106,
+      "climax_play": 52,
+      "climax_play+execution": 52,
+      "climax_play_False": 52,
+      "attack_mode_side": 15
+    },
+    "layers": {
+      "airen@1": {
+        "main": 157,
+        "main+execution": 157,
+        "same_print_instances": 81,
+        "clock": 45,
+        "clock+execution": 45,
+        "attack_choice": 99,
+        "attack_choice+execution": 98,
+        "ChoiceTarget": 15,
+        "ChoiceTarget+execution": 15,
+        "level": 18,
+        "level+execution": 18,
+        "Pay: HandClock": 11,
+        "Pay: HandClock+execution": 11,
+        "act_menu": 71,
+        "post_swap": 14,
+        "multi_act_menu": 21,
+        "counter": 3,
+        "counter+execution": 3,
+        "counter_False": 3,
+        "climax_play": 17,
+        "climax_play+execution": 17,
+        "climax_play_False": 17,
+        "attack_mode": 23,
+        "attack_mode+execution": 23,
+        "attack_mode_frontal": 20,
+        "attack_mode_side": 3
+      },
+      "bd2@2": {
+        "main": 229,
+        "main+execution": 229,
+        "same_print_instances": 126,
+        "act_menu": 38,
+        "multi_act_menu": 34,
+        "clock": 69,
+        "clock+execution": 69,
+        "attack_choice": 172,
+        "attack_choice+execution": 171,
+        "level": 31,
+        "level+execution": 31,
+        "hand_menu": 32,
+        "Pay: HandClock": 16,
+        "Pay: HandClock+execution": 16,
+        "post_swap": 8,
+        "counter": 8,
+        "counter+execution": 8,
+        "counter_False": 8,
+        "attack_mode": 19,
+        "attack_mode+execution": 19,
+        "attack_mode_frontal": 17,
+        "attack_mode_side": 2,
+        "climax_play": 7,
+        "climax_play+execution": 7,
+        "climax_play_False": 7
+      },
+      "bd2@1": {
+        "main": 186,
+        "main+execution": 186,
+        "hand_menu": 6,
+        "post_swap": 4,
+        "same_print_instances": 102,
+        "clock": 53,
+        "clock+execution": 53,
+        "attack_choice": 119,
+        "attack_choice+execution": 114,
+        "level": 25,
+        "level+execution": 25,
+        "counter": 8,
+        "counter+execution": 8,
+        "counter_False": 8,
+        "Pay: HandClock": 18,
+        "Pay: HandClock+execution": 18,
+        "act_menu": 29,
+        "multi_act_menu": 26,
+        "attack_mode": 14,
+        "attack_mode+execution": 14,
+        "attack_mode_side": 7,
+        "climax_play": 4,
+        "climax_play+execution": 4,
+        "climax_play_False": 4,
+        "attack_mode_frontal": 7
+      },
+      "xingta@2": {
+        "main": 116,
+        "main+execution": 116,
+        "post_swap": 11,
+        "act_menu": 37,
+        "multi_act_menu": 21,
+        "same_print_instances": 40,
+        "clock": 35,
+        "clock+execution": 35,
+        "attack_choice": 86,
+        "attack_choice+execution": 86,
+        "level": 15,
+        "level+execution": 15,
+        "Pay: StageSend": 3,
+        "Pay: StageSend+execution": 3,
+        "climax_play": 5,
+        "climax_play+execution": 5,
+        "climax_play_False": 5,
+        "attack_mode": 9,
+        "attack_mode+execution": 9,
+        "attack_mode_frontal": 9
+      },
+      "airen@2": {
+        "main": 84,
+        "main+execution": 84,
+        "same_print_instances": 50,
+        "post_swap": 6,
+        "act_menu": 14,
+        "multi_act_menu": 2,
+        "clock": 23,
+        "clock+execution": 23,
+        "attack_choice": 57,
+        "attack_choice+execution": 57,
+        "Pay: HandClock": 4,
+        "Pay: HandClock+execution": 4,
+        "ChoiceTarget": 8,
+        "ChoiceTarget+execution": 8,
+        "level": 11,
+        "level+execution": 11,
+        "climax_play": 6,
+        "climax_play+execution": 6,
+        "climax_play_False": 6,
+        "attack_mode": 12,
+        "attack_mode+execution": 12,
+        "attack_mode_frontal": 10,
+        "attack_mode_side": 2
+      },
+      "tuizi@1": {
+        "main": 95,
+        "main+execution": 95,
+        "clock": 28,
+        "clock+execution": 28,
+        "attack_choice": 63,
+        "attack_choice+execution": 62,
+        "Pay: StageSend": 9,
+        "Pay: StageSend+execution": 9,
+        "level": 12,
+        "level+execution": 12,
+        "same_print_instances": 31,
+        "post_swap": 4,
+        "act_menu": 16,
+        "multi_act_menu": 2,
+        "attack_mode": 9,
+        "attack_mode+execution": 9,
+        "attack_mode_frontal": 9,
+        "climax_play": 4,
+        "climax_play+execution": 4,
+        "climax_play_False": 4
+      },
+      "tuizi@2": {
+        "main": 106,
+        "main+execution": 106,
+        "clock": 32,
+        "clock+execution": 32,
+        "attack_choice": 78,
+        "attack_choice+execution": 78,
+        "same_print_instances": 74,
+        "act_menu": 9,
+        "Pay: StageSend": 13,
+        "Pay: StageSend+execution": 13,
+        "level": 13,
+        "level+execution": 13,
+        "counter": 6,
+        "counter+execution": 6,
+        "counter_False": 6,
+        "post_swap": 4,
+        "attack_mode": 25,
+        "attack_mode+execution": 25,
+        "attack_mode_frontal": 24,
+        "climax_play": 7,
+        "climax_play+execution": 7,
+        "climax_play_False": 7,
+        "attack_mode_side": 1
+      },
+      "xingta@1": {
+        "main": 115,
+        "main+execution": 115,
+        "same_print_instances": 45,
+        "post_swap": 12,
+        "act_menu": 50,
+        "multi_act_menu": 12,
+        "clock": 31,
+        "clock+execution": 31,
+        "attack_choice": 80,
+        "attack_choice+execution": 80,
+        "level": 12,
+        "level+execution": 12,
+        "Pay: StageSend": 1,
+        "Pay: StageSend+execution": 1,
+        "attack_mode": 10,
+        "attack_mode+execution": 10,
+        "attack_mode_frontal": 10,
+        "climax_play": 2,
+        "climax_play+execution": 2,
+        "climax_play_False": 2
+      }
+    },
+    "games": [
+      {
+        "id": "6-0",
+        "sha256": "ac231d14e0500633ba1ae7ce28e8cecdea675e41a59a8a8481a51c14bbb6fc0c",
+        "decks": [
+          "airen",
+          "bd2"
+        ],
+        "errors": [],
+        "first": [
+          "compound_menu_missing",
+          108
+        ],
+        "strict": false,
+        "checked": false,
+        "native": 205,
+        "matched": 87,
+        "boundaries": {
+          "start_turn": 8,
+          "recorded_forced_choices": 2,
+          "stage_swap": 2,
+          "empty_choice_trigger": 1,
+          "observed_auto_decline_encore": 5,
+          "shuffle": 2
+        }
+      },
+      {
+        "id": "6-1",
+        "sha256": "9dd0471f78b25d1df50850b0e2513b68eb81f69eddd31c4a767264eee0231a3e",
+        "decks": [
+          "bd2",
+          "xingta"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 218,
+        "matched": 218,
+        "boundaries": {
+          "start_turn": 16,
+          "recorded_forced_choices": 3,
+          "stage_swap": 8,
+          "observed_auto_decline_encore": 17,
+          "counter_declined": 4,
+          "shuffle": 8,
+          "winner": 1
+        }
+      },
+      {
+        "id": "6-2",
+        "sha256": "6cecb89415915df9b8fea67a45aa44fe0cabe43d1097eea572b1bf61445be30b",
+        "decks": [
+          "bd2",
+          "bd2"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": false,
+        "native": 158,
+        "matched": 158,
+        "boundaries": {
+          "start_turn": 16,
+          "recorded_forced_choices": 2,
+          "stage_swap": 4,
+          "observed_auto_decline_encore": 15,
+          "shuffle": 3,
+          "winner": 1
+        }
+      },
+      {
+        "id": "6-3",
+        "sha256": "b494abf68b9851e655c498fbab8cb74d9c5d0511a27d124648db4697f97d7cde",
+        "decks": [
+          "bd2",
+          "bd2"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": false,
+        "native": 160,
+        "matched": 160,
+        "boundaries": {
+          "start_turn": 11,
+          "shuffle": 10,
+          "observed_auto_decline_encore": 11,
+          "recorded_forced_choices": 2,
+          "stage_swap": 6,
+          "winner": 1
+        }
+      },
+      {
+        "id": "6-4",
+        "sha256": "99960526fc5570211cb98ca9e74b791c94a1a493cd075a33501c27af8f082949",
+        "decks": [
+          "xingta",
+          "tuizi"
+        ],
+        "errors": [
+          "counter_exception"
+        ]
+      },
+      {
+        "id": "6-5",
+        "sha256": "4a994e2470d52d8c1cc160c9c5019f92e9f555f412429dba8d826efa5f9c8d66",
+        "decks": [
+          "tuizi",
+          "airen"
+        ],
+        "errors": [],
+        "first": [
+          "compound_menu_missing",
+          132
+        ],
+        "strict": false,
+        "checked": false,
+        "native": 154,
+        "matched": 107,
+        "boundaries": {
+          "start_turn": 10,
+          "empty_optional_search": 2,
+          "shuffle": 2,
+          "observed_auto_decline_encore": 9
+        }
+      },
+      {
+        "id": "6-6",
+        "sha256": "256c8c1b32ebd29fef690f66c968fdfda4b9c38257427e348bdfd5f3d1de082c",
+        "decks": [
+          "bd2",
+          "tuizi"
+        ],
+        "errors": [],
+        "first": [
+          "compound_menu_missing",
+          39
+        ],
+        "strict": false,
+        "checked": false,
+        "native": 184,
+        "matched": 32,
+        "boundaries": {
+          "start_turn": 3,
+          "recorded_forced_choices": 1,
+          "shuffle": 1
+        }
+      },
+      {
+        "id": "6-7",
+        "sha256": "8ebbce1aba91d851e2d402e8c1b003414be4d4f0b48f9d62d485d9c0e41e58c0",
+        "decks": [
+          "xingta",
+          "bd2"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": false,
+        "native": 180,
+        "matched": 179,
+        "boundaries": {
+          "start_turn": 12,
+          "empty_optional_search": 1,
+          "observed_auto_decline_encore": 16,
+          "shuffle": 6,
+          "winner": 1
+        }
+      },
+      {
+        "id": "6-8",
+        "sha256": "11d362f0b5c919b00ee63fa4f7d846afdddd6d0319fb6a68cb199fce5f04f85f",
+        "decks": [
+          "xingta",
+          "tuizi"
+        ],
+        "errors": [
+          "counter_exception"
+        ]
+      },
+      {
+        "id": "6-9",
+        "sha256": "d7aeb01373e1892bdf0e641959c1fceb60a24f013fc11882cc4515f0c4500708",
+        "decks": [
+          "tuizi",
+          "airen"
+        ],
+        "errors": [
+          "counter_exception"
+        ]
+      },
+      {
+        "id": "6-10",
+        "sha256": "11cfca7f9a1844d1503123c84bc407a3e18d078c2eef0d606b3a99622ffc8019",
+        "decks": [
+          "airen",
+          "bd2"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 196,
+        "matched": 195,
+        "boundaries": {
+          "start_turn": 13,
+          "shuffle": 9,
+          "observed_auto_decline_encore": 17,
+          "empty_optional_search": 1,
+          "winner": 1
+        }
+      },
+      {
+        "id": "6-11",
+        "sha256": "884d661ea18e6c4f0eab862b57308499e0cbbec867d945bd2f2fa7846032c1b4",
+        "decks": [
+          "bd2",
+          "xingta"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": false,
+        "native": 187,
+        "matched": 187,
+        "boundaries": {
+          "start_turn": 15,
+          "recorded_forced_choices": 1,
+          "observed_auto_decline_encore": 18,
+          "stage_swap": 4,
+          "shuffle": 4,
+          "winner": 1
+        }
+      },
+      {
+        "id": "6-12",
+        "sha256": "d7e8a09051048cc1da088e4326f974c14c5d9ba5890b0fe164b45f1961a35723",
+        "decks": [
+          "xingta",
+          "bd2"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 226,
+        "matched": 226,
+        "boundaries": {
+          "start_turn": 13,
+          "shuffle": 10,
+          "observed_auto_decline_encore": 22,
+          "recorded_forced_choices": 2,
+          "stage_swap": 2,
+          "counter_declined": 5,
+          "winner": 1
+        }
+      },
+      {
+        "id": "7-0",
+        "sha256": "b789b3900961643c03911575a2a7599ed937a802ffb6ab7c4f04b70f8e1d444a",
+        "decks": [
+          "xingta",
+          "tuizi"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 185,
+        "matched": 185,
+        "boundaries": {
+          "start_turn": 11,
+          "attack_rest": 27,
+          "shuffle": 6,
+          "observed_auto_decline_encore": 13,
+          "recorded_forced_choices": 1,
+          "counter_declined": 2,
+          "winner": 1
+        }
+      },
+      {
+        "id": "7-1",
+        "sha256": "9d761f54e4783eebb3f5861da14df6dc931b5037608177d7d6160b99f6ed41fa",
+        "decks": [
+          "tuizi",
+          "airen"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 168,
+        "matched": 168,
+        "boundaries": {
+          "start_turn": 11,
+          "attack_rest": 28,
+          "empty_choice_trigger": 2,
+          "observed_auto_decline_encore": 14,
+          "shuffle": 6,
+          "winner": 1
+        }
+      },
+      {
+        "id": "7-2",
+        "sha256": "1b5d305755ed3118a0779ffdca982c3a213d23c27800460fd250bfad1f34d29b",
+        "decks": [
+          "airen",
+          "bd2"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 179,
+        "matched": 179,
+        "boundaries": {
+          "start_turn": 14,
+          "attack_rest": 30,
+          "stage_swap": 7,
+          "observed_auto_decline_encore": 13,
+          "shuffle": 6,
+          "counter_declined": 3,
+          "winner": 1
+        }
+      },
+      {
+        "id": "7-3",
+        "sha256": "49c761a84f9ef62f88e8dd360c1c278f17b9995757fb5749840d04034a65c94e",
+        "decks": [
+          "bd2",
+          "xingta"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 178,
+        "matched": 178,
+        "boundaries": {
+          "start_turn": 12,
+          "attack_rest": 31,
+          "recorded_forced_choices": 2,
+          "shuffle": 8,
+          "observed_auto_decline_encore": 18,
+          "winner": 1
+        }
+      },
+      {
+        "id": "7-4",
+        "sha256": "4dd9800cca8d6ec0a4809c835e21d3af69aa8b712df4712db5667c36cf80973b",
+        "decks": [
+          "tuizi",
+          "tuizi"
+        ],
+        "errors": [
+          "counter_exception",
+          "probe_or_rule_error"
+        ]
+      },
+      {
+        "id": "7-5",
+        "sha256": "1c30362466752760b0e4d921eb65c030250bd0b43c8dbfe41cfb88106ea673a7",
+        "decks": [
+          "tuizi",
+          "bd2"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 156,
+        "matched": 154,
+        "boundaries": {
+          "start_turn": 13,
+          "attack_rest": 28,
+          "shuffle": 4,
+          "observed_auto_decline_encore": 15,
+          "recorded_forced_choices": 4,
+          "stage_swap": 2,
+          "empty_optional_search": 2,
+          "winner": 1
+        }
+      },
+      {
+        "id": "7-6",
+        "sha256": "f6eb96e1e384f0473b5eabb0ef364402d08f133785aef211f5c1494c5143c0c0",
+        "decks": [
+          "bd2",
+          "bd2"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 192,
+        "matched": 192,
+        "boundaries": {
+          "start_turn": 12,
+          "attack_rest": 31,
+          "recorded_forced_choices": 1,
+          "shuffle": 12,
+          "observed_auto_decline_encore": 20,
+          "counter_declined": 3,
+          "stage_swap": 4,
+          "winner": 1
+        }
+      },
+      {
+        "id": "8-0",
+        "sha256": "cc94c2348a5de71baa87802e5674173d0a29d2ccb02b058ca5513c029252238f",
+        "decks": [
+          "bd2",
+          "airen"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 167,
+        "matched": 166,
+        "boundaries": {
+          "start_turn": 11,
+          "attack_rest": 29,
+          "empty_optional_search": 1,
+          "observed_auto_decline_encore": 15,
+          "shuffle": 10,
+          "counter_declined": 4,
+          "stage_swap": 1,
+          "recorded_forced_choices": 1,
+          "winner": 1
+        }
+      },
+      {
+        "id": "8-1",
+        "sha256": "fb37147dc9c7679035ca4f52a6f46d0623a522684a65047f440cc10cd634809d",
+        "decks": [
+          "airen",
+          "xingta"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 195,
+        "matched": 195,
+        "boundaries": {
+          "start_turn": 13,
+          "attack_rest": 32,
+          "observed_auto_decline_encore": 16,
+          "recorded_forced_choices": 2,
+          "shuffle": 4,
+          "stage_swap": 1,
+          "winner": 1
+        }
+      },
+      {
+        "id": "8-2",
+        "sha256": "9106142fea8d21a2e9e2584f1d4f0e3cedd3b18bcd57fefa751b1857e04797d3",
+        "decks": [
+          "xingta",
+          "tuizi"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 178,
+        "matched": 178,
+        "boundaries": {
+          "start_turn": 13,
+          "attack_rest": 33,
+          "observed_auto_decline_encore": 21,
+          "shuffle": 4,
+          "counter_declined": 1,
+          "winner": 1
+        }
+      },
+      {
+        "id": "8-3",
+        "sha256": "92b6b44f810cdd9f44a2aea0ef3ba24434d0fd1ef05eaeb860d09bb4f9df5569",
+        "decks": [
+          "tuizi",
+          "bd2"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 155,
+        "matched": 155,
+        "boundaries": {
+          "start_turn": 10,
+          "attack_rest": 24,
+          "shuffle": 4,
+          "stage_swap": 2,
+          "observed_auto_decline_encore": 10,
+          "winner": 1
+        }
+      },
+      {
+        "id": "8-4",
+        "sha256": "1638b0c60303ec568263dc9fc907d87cc163491bdf7f826c37d577bdf84bec97",
+        "decks": [
+          "airen",
+          "bd2"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 213,
+        "matched": 213,
+        "boundaries": {
+          "start_turn": 19,
+          "attack_rest": 37,
+          "recorded_forced_choices": 4,
+          "observed_auto_decline_encore": 15,
+          "shuffle": 6,
+          "stage_swap": 10,
+          "winner": 1
+        }
+      },
+      {
+        "id": "8-5",
+        "sha256": "3766ead298fd5f7e421eeefb15ff7638115cf53e886573490566a2b808fff898",
+        "decks": [
+          "bd2",
+          "xingta"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 204,
+        "matched": 203,
+        "boundaries": {
+          "start_turn": 14,
+          "attack_rest": 34,
+          "shuffle": 13,
+          "observed_auto_decline_encore": 17,
+          "stage_swap": 4,
+          "recorded_forced_choices": 2,
+          "terminal_coroutine_search": 1,
+          "winner": 1
+        }
+      },
+      {
+        "id": "8-6",
+        "sha256": "3ef9bcc04b11ed48a4b86433db98174d7d8210922199dae94a23300f20c7ba3a",
+        "decks": [
+          "xingta",
+          "tuizi"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 170,
+        "matched": 169,
+        "boundaries": {
+          "start_turn": 13,
+          "attack_rest": 32,
+          "observed_auto_decline_encore": 15,
+          "recorded_forced_choices": 2,
+          "shuffle": 2,
+          "empty_optional_search": 1,
+          "winner": 1
+        }
+      },
+      {
+        "id": "8-7",
+        "sha256": "f1795e20f8079c94f6e28d017d67608db0ebca48e56e0211919582f73687cb13",
+        "decks": [
+          "tuizi",
+          "airen"
+        ],
+        "errors": [
+          "counter_exception",
+          "probe_or_rule_error"
+        ]
+      },
+      {
+        "id": "8-8",
+        "sha256": "de2d86003336222e2e73501c3ff9f2ad1bde1ee6fbc32a73edb2ccef971a5aa5",
+        "decks": [
+          "airen",
+          "airen"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 178,
+        "matched": 177,
+        "boundaries": {
+          "start_turn": 12,
+          "attack_rest": 32,
+          "empty_choice_trigger": 2,
+          "shuffle": 6,
+          "observed_auto_decline_encore": 15,
+          "stage_swap": 4,
+          "empty_optional_search": 1,
+          "winner": 1
+        }
+      },
+      {
+        "id": "8-9",
+        "sha256": "71798229a15c81714145e78e5b39009e52225b3f0c8381a92c78cc3ff1ca097f",
+        "decks": [
+          "airen",
+          "tuizi"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 172,
+        "matched": 172,
+        "boundaries": {
+          "start_turn": 12,
+          "attack_rest": 29,
+          "shuffle": 4,
+          "observed_auto_decline_encore": 15,
+          "recorded_forced_choices": 1,
+          "counter_declined": 2,
+          "winner": 1
+        }
+      },
+      {
+        "id": "8-10",
+        "sha256": "55fae2703460c2ce5ff187aa43c24ec6597f2e3c7a6283ab2d15db916d73a438",
+        "decks": [
+          "tuizi",
+          "tuizi"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 159,
+        "matched": 159,
+        "boundaries": {
+          "start_turn": 12,
+          "attack_rest": 28,
+          "observed_auto_decline_encore": 15,
+          "counter_declined": 1,
+          "shuffle": 4,
+          "winner": 1
+        }
+      }
+    ]
+  },
+  "directed": {
+    "totals": {
+      "valid": 5,
+      "strict": 5,
+      "checked": 5,
+      "matched": 905,
+      "native": 906,
+      "main": 221,
+      "main+execution": 221,
+      "same_print_instances": 105,
+      "hand_menu": 3,
+      "hand_selected": 1,
+      "act_menu": 39,
+      "multi_act_menu": 13,
+      "clock": 64,
+      "clock+execution": 64,
+      "attack_choice": 156,
+      "attack_choice+execution": 156,
+      "Pay: HandClock": 8,
+      "Pay: HandClock+execution": 8,
+      "climax_play": 46,
+      "climax_play+execution": 46,
+      "climax_play_False": 42,
+      "attack_mode": 88,
+      "attack_mode+execution": 88,
+      "attack_mode_frontal": 77,
+      "level": 30,
+      "level+execution": 30,
+      "attack_mode_side": 11,
+      "counter": 10,
+      "counter+execution": 10,
+      "counter_False": 8,
+      "post_swap": 9,
+      "climax_play_True": 4,
+      "Pay: StageSend": 11,
+      "Pay: StageSend+execution": 11,
+      "counter_True": 2
+    },
+    "layers": {
+      "bd2@2": {
+        "main": 48,
+        "main+execution": 48,
+        "same_print_instances": 41,
+        "hand_menu": 1,
+        "hand_selected": 1,
+        "clock": 15,
+        "clock+execution": 15,
+        "attack_choice": 33,
+        "attack_choice+execution": 33,
+        "Pay: HandClock": 4,
+        "Pay: HandClock+execution": 4,
+        "level": 6,
+        "level+execution": 6,
+        "attack_mode": 20,
+        "attack_mode+execution": 20,
+        "attack_mode_frontal": 19,
+        "climax_play": 11,
+        "climax_play+execution": 11,
+        "climax_play_False": 11,
+        "attack_mode_side": 1,
+        "counter": 1,
+        "counter+execution": 1,
+        "counter_True": 1
+      },
+      "bd2@1": {
+        "main": 46,
+        "main+execution": 46,
+        "same_print_instances": 11,
+        "act_menu": 13,
+        "multi_act_menu": 13,
+        "clock": 13,
+        "clock+execution": 13,
+        "climax_play": 9,
+        "climax_play+execution": 9,
+        "climax_play_False": 8,
+        "attack_choice": 33,
+        "attack_choice+execution": 33,
+        "attack_mode": 17,
+        "attack_mode+execution": 17,
+        "attack_mode_frontal": 9,
+        "Pay: HandClock": 4,
+        "Pay: HandClock+execution": 4,
+        "level": 6,
+        "level+execution": 6,
+        "attack_mode_side": 8,
+        "counter": 1,
+        "counter+execution": 1,
+        "counter_False": 1,
+        "post_swap": 1,
+        "hand_menu": 2,
+        "climax_play_True": 1
+      },
+      "tuizi@2": {
+        "main": 44,
+        "main+execution": 44,
+        "same_print_instances": 18,
+        "act_menu": 6,
+        "post_swap": 3,
+        "clock": 12,
+        "clock+execution": 12,
+        "attack_choice": 30,
+        "attack_choice+execution": 30,
+        "level": 6,
+        "level+execution": 6,
+        "climax_play": 7,
+        "climax_play+execution": 7,
+        "climax_play_False": 6,
+        "attack_mode": 17,
+        "attack_mode+execution": 17,
+        "attack_mode_frontal": 16,
+        "Pay: StageSend": 7,
+        "Pay: StageSend+execution": 7,
+        "attack_mode_side": 1,
+        "counter": 4,
+        "counter+execution": 4,
+        "counter_True": 1,
+        "climax_play_True": 1,
+        "counter_False": 3
+      },
+      "tuizi@1": {
+        "main": 42,
+        "main+execution": 42,
+        "same_print_instances": 19,
+        "act_menu": 11,
+        "post_swap": 3,
+        "clock": 12,
+        "clock+execution": 12,
+        "climax_play": 9,
+        "climax_play+execution": 9,
+        "climax_play_True": 1,
+        "attack_choice": 29,
+        "attack_choice+execution": 29,
+        "attack_mode": 15,
+        "attack_mode+execution": 15,
+        "attack_mode_frontal": 15,
+        "Pay: StageSend": 4,
+        "Pay: StageSend+execution": 4,
+        "level": 6,
+        "level+execution": 6,
+        "climax_play_False": 8,
+        "counter": 4,
+        "counter+execution": 4,
+        "counter_False": 4
+      },
+      "xingta@1": {
+        "main": 20,
+        "main+execution": 20,
+        "act_menu": 6,
+        "same_print_instances": 6,
+        "post_swap": 1,
+        "clock": 6,
+        "clock+execution": 6,
+        "climax_play": 5,
+        "climax_play+execution": 5,
+        "climax_play_True": 1,
+        "attack_choice": 14,
+        "attack_choice+execution": 14,
+        "level": 3,
+        "level+execution": 3,
+        "attack_mode": 9,
+        "attack_mode+execution": 9,
+        "attack_mode_frontal": 9,
+        "climax_play_False": 4
+      },
+      "xingta@2": {
+        "main": 21,
+        "main+execution": 21,
+        "same_print_instances": 10,
+        "act_menu": 3,
+        "post_swap": 1,
+        "clock": 6,
+        "clock+execution": 6,
+        "attack_choice": 17,
+        "attack_choice+execution": 17,
+        "attack_mode": 10,
+        "attack_mode+execution": 10,
+        "attack_mode_frontal": 9,
+        "climax_play": 5,
+        "climax_play+execution": 5,
+        "climax_play_False": 5,
+        "attack_mode_side": 1,
+        "level": 3,
+        "level+execution": 3
+      }
+    },
+    "games": [
+      {
+        "id": "9-d0",
+        "sha256": "60d2e33f6f5f967b19c384e50d3f08d3a556633243c3aede2525ff6aad3aa4a7",
+        "decks": [
+          "bd2",
+          "bd2"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 199,
+        "matched": 199,
+        "boundaries": {
+          "start_turn": 14,
+          "attack_rest": 32,
+          "shuffle": 10,
+          "recorded_forced_choices": 1,
+          "hand_action_return": 1,
+          "stage_swap": 14,
+          "observed_auto_decline_encore": 13,
+          "counter_declined": 1,
+          "winner": 1
+        }
+      },
+      {
+        "id": "9-d1",
+        "sha256": "57f1f54eb2a7f1f3125a00f644fad1bef7451e19d92c7fd9502050c3fd0bc9e3",
+        "decks": [
+          "tuizi",
+          "tuizi"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 187,
+        "matched": 187,
+        "boundaries": {
+          "start_turn": 13,
+          "attack_rest": 30,
+          "shuffle": 4,
+          "observed_auto_decline_encore": 15,
+          "counter_used": 1,
+          "winner": 1
+        }
+      },
+      {
+        "id": "9-d2",
+        "sha256": "80f1cc98ec32406845f9920f7e955b43621b7a99d2757500aefb1437c39bca78",
+        "decks": [
+          "xingta",
+          "xingta"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 166,
+        "matched": 166,
+        "boundaries": {
+          "start_turn": 12,
+          "attack_rest": 31,
+          "shuffle": 5,
+          "observed_auto_decline_encore": 13,
+          "recorded_forced_choices": 3,
+          "winner": 1
+        }
+      },
+      {
+        "id": "9-d3",
+        "sha256": "3b7be3bc7169b39723490315dcb7af0f4f4101fa109b02e024dddc98bd87d733",
+        "decks": [
+          "bd2",
+          "bd2"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 184,
+        "matched": 184,
+        "boundaries": {
+          "start_turn": 15,
+          "attack_rest": 34,
+          "recorded_forced_choices": 1,
+          "shuffle": 6,
+          "observed_auto_decline_encore": 12,
+          "stage_swap": 11,
+          "counter_used": 1,
+          "winner": 1
+        }
+      },
+      {
+        "id": "9-d4",
+        "sha256": "1e8f4a81b6bc8f93beaa234f8e0842d912a59567ae63e944463149a8118e9b2b",
+        "decks": [
+          "tuizi",
+          "tuizi"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 170,
+        "matched": 169,
+        "boundaries": {
+          "start_turn": 11,
+          "attack_rest": 29,
+          "empty_optional_search": 1,
+          "shuffle": 6,
+          "observed_auto_decline_encore": 16,
+          "counter_declined": 7,
+          "winner": 1
+        }
+      }
+    ]
+  },
+  "prior": {
+    "totals": {
+      "valid": 2,
+      "strict": 2,
+      "checked": 2,
+      "matched": 376,
+      "native": 377,
+      "main": 98,
+      "main+execution": 98,
+      "same_print_instances": 48,
+      "act_menu": 25,
+      "post_swap": 7,
+      "multi_act_menu": 5,
+      "clock": 26,
+      "clock+execution": 26,
+      "attack_choice": 64,
+      "attack_choice+execution": 64,
+      "climax_play": 17,
+      "climax_play+execution": 17,
+      "climax_play_False": 17,
+      "attack_mode": 38,
+      "attack_mode+execution": 38,
+      "attack_mode_frontal": 35,
+      "level": 12,
+      "level+execution": 12,
+      "Pay: HandClock": 1,
+      "Pay: HandClock+execution": 1,
+      "attack_mode_side": 3,
+      "ChoiceTarget": 2,
+      "ChoiceTarget+execution": 2,
+      "counter": 2,
+      "counter+execution": 2,
+      "counter_False": 2,
+      "Pay: StageSend": 3,
+      "Pay: StageSend+execution": 3
+    },
+    "layers": {
+      "airen@2": {
+        "main": 29,
+        "main+execution": 29,
+        "same_print_instances": 16,
+        "act_menu": 13,
+        "post_swap": 3,
+        "multi_act_menu": 1,
+        "clock": 8,
+        "clock+execution": 8,
+        "attack_choice": 17,
+        "attack_choice+execution": 17,
+        "climax_play": 1,
+        "climax_play+execution": 1,
+        "climax_play_False": 1,
+        "attack_mode": 6,
+        "attack_mode+execution": 6,
+        "attack_mode_frontal": 4,
+        "level": 3,
+        "level+execution": 3,
+        "Pay: HandClock": 1,
+        "Pay: HandClock+execution": 1,
+        "attack_mode_side": 2,
+        "ChoiceTarget": 2,
+        "ChoiceTarget+execution": 2
+      },
+      "bd2@1": {
+        "main": 29,
+        "main+execution": 29,
+        "same_print_instances": 17,
+        "post_swap": 1,
+        "clock": 7,
+        "clock+execution": 7,
+        "climax_play": 7,
+        "climax_play+execution": 7,
+        "climax_play_False": 7,
+        "attack_choice": 17,
+        "attack_choice+execution": 17,
+        "attack_mode": 13,
+        "attack_mode+execution": 13,
+        "attack_mode_frontal": 12,
+        "level": 3,
+        "level+execution": 3,
+        "attack_mode_side": 1,
+        "counter": 2,
+        "counter+execution": 2,
+        "counter_False": 2
+      },
+      "xingta@2": {
+        "main": 20,
+        "main+execution": 20,
+        "same_print_instances": 13,
+        "post_swap": 3,
+        "act_menu": 9,
+        "multi_act_menu": 4,
+        "clock": 6,
+        "clock+execution": 6,
+        "attack_choice": 16,
+        "attack_choice+execution": 16,
+        "level": 3,
+        "level+execution": 3,
+        "attack_mode": 7,
+        "attack_mode+execution": 7,
+        "attack_mode_frontal": 7,
+        "climax_play": 4,
+        "climax_play+execution": 4,
+        "climax_play_False": 4
+      },
+      "tuizi@1": {
+        "main": 20,
+        "main+execution": 20,
+        "same_print_instances": 2,
+        "act_menu": 3,
+        "clock": 5,
+        "clock+execution": 5,
+        "climax_play": 5,
+        "climax_play+execution": 5,
+        "climax_play_False": 5,
+        "attack_choice": 14,
+        "attack_choice+execution": 14,
+        "attack_mode": 12,
+        "attack_mode+execution": 12,
+        "attack_mode_frontal": 12,
+        "Pay: StageSend": 3,
+        "Pay: StageSend+execution": 3,
+        "level": 3,
+        "level+execution": 3
+      }
+    },
+    "games": [
+      {
+        "id": "9-0",
+        "sha256": "6ca0cbecdaea1e4cd9c082d971f3dfe2ebf15ac9a0608107782f9006ab46cccc",
+        "decks": [
+          "bd2",
+          "airen"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 205,
+        "matched": 204,
+        "boundaries": {
+          "start_turn": 15,
+          "attack_rest": 34,
+          "stage_swap": 10,
+          "recorded_forced_choices": 2,
+          "shuffle": 10,
+          "observed_auto_decline_encore": 15,
+          "counter_declined": 2,
+          "empty_optional_search": 1,
+          "empty_choice_trigger": 2,
+          "winner": 1
+        }
+      },
+      {
+        "id": "9-1",
+        "sha256": "60da96f0c86c48a149a3432a8c8e7e918c430c39bfd21b7621ea901ff638eebb",
+        "decks": [
+          "tuizi",
+          "xingta"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 172,
+        "matched": 172,
+        "boundaries": {
+          "start_turn": 11,
+          "attack_rest": 30,
+          "recorded_forced_choices": 1,
+          "observed_auto_decline_encore": 16,
+          "shuffle": 5,
+          "winner": 1
+        }
+      }
+    ]
+  },
+  "diagnostic": {
+    "totals": {
+      "valid": 3,
+      "strict": 2,
+      "checked": 2,
+      "matched": 583,
+      "native": 615,
+      "main": 152,
+      "main+execution": 152,
+      "same_print_instances": 80,
+      "act_menu": 73,
+      "multi_act_menu": 29,
+      "post_swap": 15,
+      "clock": 45,
+      "clock+execution": 45,
+      "attack_choice": 101,
+      "attack_choice+execution": 101,
+      "climax_play": 36,
+      "climax_play+execution": 36,
+      "climax_play_False": 36,
+      "attack_mode": 60,
+      "attack_mode+execution": 60,
+      "attack_mode_frontal": 53,
+      "ChoiceTarget": 7,
+      "ChoiceTarget+execution": 7,
+      "attack_mode_side": 7,
+      "level": 16,
+      "level+execution": 16,
+      "counter": 3,
+      "counter+execution": 3,
+      "counter_False": 3,
+      "Pay: HandClock": 2,
+      "Pay: HandClock+execution": 2,
+      "Pay: StageSend": 3,
+      "Pay: StageSend+execution": 3
+    },
+    "layers": {
+      "airen@2": {
+        "main": 29,
+        "main+execution": 29,
+        "act_menu": 25,
+        "multi_act_menu": 15,
+        "post_swap": 6,
+        "same_print_instances": 17,
+        "clock": 9,
+        "clock+execution": 9,
+        "attack_choice": 14,
+        "attack_choice+execution": 14,
+        "climax_play": 8,
+        "climax_play+execution": 8,
+        "climax_play_False": 8,
+        "ChoiceTarget": 4,
+        "ChoiceTarget+execution": 4,
+        "attack_mode": 3,
+        "attack_mode+execution": 3,
+        "attack_mode_frontal": 2,
+        "attack_mode_side": 1,
+        "level": 3,
+        "level+execution": 3,
+        "counter": 2,
+        "counter+execution": 2,
+        "counter_False": 2
+      },
+      "bd2@1": {
+        "main": 35,
+        "main+execution": 35,
+        "same_print_instances": 25,
+        "act_menu": 14,
+        "multi_act_menu": 11,
+        "post_swap": 4,
+        "clock": 9,
+        "clock+execution": 9,
+        "climax_play": 8,
+        "climax_play+execution": 8,
+        "climax_play_False": 8,
+        "attack_choice": 22,
+        "attack_choice+execution": 22,
+        "attack_mode": 18,
+        "attack_mode+execution": 18,
+        "attack_mode_frontal": 17,
+        "attack_mode_side": 1,
+        "level": 3,
+        "level+execution": 3
+      },
+      "xingta@2": {
+        "main": 24,
+        "main+execution": 24,
+        "same_print_instances": 15,
+        "act_menu": 8,
+        "post_swap": 2,
+        "multi_act_menu": 1,
+        "clock": 8,
+        "clock+execution": 8,
+        "attack_choice": 20,
+        "attack_choice+execution": 20,
+        "attack_mode": 12,
+        "attack_mode+execution": 12,
+        "attack_mode_side": 1,
+        "attack_mode_frontal": 11,
+        "climax_play": 5,
+        "climax_play+execution": 5,
+        "climax_play_False": 5,
+        "level": 2,
+        "level+execution": 2
+      },
+      "airen@1": {
+        "main": 22,
+        "main+execution": 22,
+        "act_menu": 7,
+        "post_swap": 1,
+        "same_print_instances": 3,
+        "clock": 7,
+        "clock+execution": 7,
+        "climax_play": 7,
+        "climax_play+execution": 7,
+        "climax_play_False": 7,
+        "attack_choice": 16,
+        "attack_choice+execution": 16,
+        "attack_mode": 11,
+        "attack_mode+execution": 11,
+        "attack_mode_frontal": 9,
+        "attack_mode_side": 2,
+        "level": 3,
+        "level+execution": 3,
+        "ChoiceTarget": 3,
+        "ChoiceTarget+execution": 3,
+        "Pay: HandClock": 2,
+        "Pay: HandClock+execution": 2
+      },
+      "xingta@1": {
+        "main": 24,
+        "main+execution": 24,
+        "act_menu": 14,
+        "post_swap": 2,
+        "same_print_instances": 11,
+        "multi_act_menu": 2,
+        "clock": 6,
+        "clock+execution": 6,
+        "attack_choice": 15,
+        "attack_choice+execution": 15,
+        "level": 3,
+        "level+execution": 3,
+        "climax_play": 5,
+        "climax_play+execution": 5,
+        "climax_play_False": 5,
+        "attack_mode": 10,
+        "attack_mode+execution": 10,
+        "attack_mode_side": 1,
+        "attack_mode_frontal": 9,
+        "Pay: StageSend": 1,
+        "Pay: StageSend+execution": 1
+      },
+      "tuizi@2": {
+        "main": 18,
+        "main+execution": 18,
+        "same_print_instances": 9,
+        "act_menu": 5,
+        "clock": 6,
+        "clock+execution": 6,
+        "attack_choice": 14,
+        "attack_choice+execution": 14,
+        "Pay: StageSend": 2,
+        "Pay: StageSend+execution": 2,
+        "climax_play": 3,
+        "climax_play+execution": 3,
+        "climax_play_False": 3,
+        "attack_mode": 6,
+        "attack_mode+execution": 6,
+        "attack_mode_frontal": 5,
+        "attack_mode_side": 1,
+        "level": 2,
+        "level+execution": 2,
+        "counter": 1,
+        "counter+execution": 1,
+        "counter_False": 1
+      }
+    },
+    "games": [
+      {
+        "id": "10-0",
+        "sha256": "1bbaffffc8e0957af63de430347743c93126fa38f27b8aaffff894c6334c8474",
+        "decks": [
+          "bd2",
+          "airen"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 206,
+        "matched": 206,
+        "boundaries": {
+          "start_turn": 18,
+          "attack_rest": 36,
+          "stage_swap": 8,
+          "observed_auto_decline_encore": 19,
+          "counter_declined": 2,
+          "shuffle": 3,
+          "winner": 1
+        }
+      },
+      {
+        "id": "10-1",
+        "sha256": "f37d8c2fb80177deb9accac0c61e528b560862ebb58fd2db82debcf2c3741dfc",
+        "decks": [
+          "airen",
+          "xingta"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 198,
+        "matched": 198,
+        "boundaries": {
+          "start_turn": 15,
+          "attack_rest": 36,
+          "stage_swap": 1,
+          "observed_auto_decline_encore": 17,
+          "recorded_forced_choices": 1,
+          "shuffle": 4,
+          "winner": 1
+        }
+      },
+      {
+        "id": "10-2",
+        "sha256": "2142f79bf6f33fa486f9a93c29be6cdef562efc6ca98dcf23b3e3c193820972c",
+        "decks": [
+          "xingta",
+          "tuizi"
+        ],
+        "errors": [],
+        "first": [
+          "missing_encore_evidence",
+          241
+        ],
+        "strict": false,
+        "checked": false,
+        "native": 211,
+        "matched": 179,
+        "boundaries": {
+          "start_turn": 12,
+          "attack_rest": 29,
+          "shuffle": 4,
+          "observed_auto_decline_encore": 14,
+          "counter_declined": 1
+        }
+      },
+      {
+        "id": "10-3",
+        "sha256": "b60226e40e730221b800e702419131183b37f3b3323784a9aaf3edfc78ecd238",
+        "decks": [
+          "tuizi",
+          "bd2"
+        ],
+        "errors": [
+          "counter_exception",
+          "probe_or_rule_error"
+        ]
+      }
+    ]
+  },
+  "frozen": {
+    "totals": {
+      "valid": 2,
+      "strict": 2,
+      "checked": 2,
+      "matched": 401,
+      "native": 401,
+      "main": 109,
+      "main+execution": 109,
+      "same_print_instances": 65,
+      "act_menu": 39,
+      "multi_act_menu": 20,
+      "post_swap": 8,
+      "clock": 29,
+      "clock+execution": 29,
+      "attack_choice": 74,
+      "attack_choice+execution": 74,
+      "climax_play": 22,
+      "climax_play+execution": 22,
+      "climax_play_False": 22,
+      "attack_mode": 50,
+      "attack_mode+execution": 50,
+      "attack_mode_frontal": 36,
+      "Pay: HandClock": 5,
+      "Pay: HandClock+execution": 5,
+      "level": 10,
+      "level+execution": 10,
+      "attack_mode_side": 14,
+      "ChoiceTarget": 3,
+      "ChoiceTarget+execution": 3
+    },
+    "layers": {
+      "bd2@1": {
+        "main": 25,
+        "main+execution": 25,
+        "act_menu": 13,
+        "multi_act_menu": 13,
+        "same_print_instances": 19,
+        "post_swap": 1,
+        "clock": 6,
+        "clock+execution": 6,
+        "attack_choice": 15,
+        "attack_choice+execution": 15,
+        "climax_play": 4,
+        "climax_play+execution": 4,
+        "climax_play_False": 4,
+        "attack_mode": 14,
+        "attack_mode+execution": 14,
+        "attack_mode_frontal": 12,
+        "Pay: HandClock": 4,
+        "Pay: HandClock+execution": 4,
+        "level": 3,
+        "level+execution": 3,
+        "attack_mode_side": 2
+      },
+      "airen@2": {
+        "main": 26,
+        "main+execution": 26,
+        "same_print_instances": 19,
+        "act_menu": 16,
+        "multi_act_menu": 3,
+        "post_swap": 2,
+        "clock": 7,
+        "clock+execution": 7,
+        "climax_play": 6,
+        "climax_play+execution": 6,
+        "climax_play_False": 6,
+        "attack_choice": 16,
+        "attack_choice+execution": 16,
+        "attack_mode": 5,
+        "attack_mode+execution": 5,
+        "attack_mode_frontal": 3,
+        "attack_mode_side": 2,
+        "level": 2,
+        "level+execution": 2,
+        "Pay: HandClock": 1,
+        "Pay: HandClock+execution": 1,
+        "ChoiceTarget": 1,
+        "ChoiceTarget+execution": 1
+      },
+      "xingta@2": {
+        "main": 28,
+        "main+execution": 28,
+        "post_swap": 4,
+        "act_menu": 3,
+        "same_print_instances": 11,
+        "clock": 9,
+        "clock+execution": 9,
+        "attack_choice": 23,
+        "attack_choice+execution": 23,
+        "climax_play": 8,
+        "climax_play+execution": 8,
+        "climax_play_False": 8,
+        "attack_mode": 14,
+        "attack_mode+execution": 14,
+        "attack_mode_frontal": 14,
+        "level": 2,
+        "level+execution": 2
+      },
+      "airen@1": {
+        "main": 30,
+        "main+execution": 30,
+        "same_print_instances": 16,
+        "act_menu": 7,
+        "multi_act_menu": 4,
+        "post_swap": 1,
+        "clock": 7,
+        "clock+execution": 7,
+        "attack_choice": 20,
+        "attack_choice+execution": 20,
+        "attack_mode": 17,
+        "attack_mode+execution": 17,
+        "attack_mode_side": 10,
+        "attack_mode_frontal": 7,
+        "ChoiceTarget": 2,
+        "ChoiceTarget+execution": 2,
+        "level": 3,
+        "level+execution": 3,
+        "climax_play": 4,
+        "climax_play+execution": 4,
+        "climax_play_False": 4
+      }
+    },
+    "games": [
+      {
+        "id": "10-4",
+        "sha256": "3554c08d3e813c197dcdab29ab98f97d64b171364ca443edc366b64c5d7e071d",
+        "decks": [
+          "bd2",
+          "airen"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 186,
+        "matched": 186,
+        "boundaries": {
+          "start_turn": 14,
+          "attack_rest": 31,
+          "shuffle": 10,
+          "stage_swap": 12,
+          "observed_auto_decline_encore": 12,
+          "empty_choice_trigger": 1,
+          "winner": 1
+        }
+      },
+      {
+        "id": "10-5",
+        "sha256": "06e72f7cc9dda44b23587b0e9de242cc548e060f7766fa5c91367e71ad99617d",
+        "decks": [
+          "airen",
+          "xingta"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 215,
+        "matched": 215,
+        "boundaries": {
+          "start_turn": 17,
+          "attack_rest": 43,
+          "recorded_forced_choices": 4,
+          "observed_auto_decline_encore": 21,
+          "empty_choice_trigger": 1,
+          "stage_swap": 3,
+          "shuffle": 3,
+          "winner": 1
+        }
+      },
+      {
+        "id": "10-6",
+        "sha256": "87f75a6ce679ed895e9b07fb7267f310f704286b632156041611f61ece7c7973",
+        "decks": [
+          "xingta",
+          "tuizi"
+        ],
+        "errors": [
+          "counter_exception",
+          "probe_or_rule_error"
+        ]
+      },
+      {
+        "id": "10-7",
+        "sha256": "b9d1602a0ae9e3d03449e56e89ff83a60d18dbffb808e1f09e0f7bb459d8e608",
+        "decks": [
+          "tuizi",
+          "bd2"
+        ],
+        "errors": [
+          "counter_exception",
+          "probe_or_rule_error"
+        ]
+      }
+    ]
+  },
+  "supplement": {
+    "totals": {
+      "valid": 2,
+      "strict": 2,
+      "checked": 2,
+      "matched": 334,
+      "native": 334,
+      "main": 78,
+      "main+execution": 78,
+      "same_print_instances": 48,
+      "act_menu": 9,
+      "post_swap": 3,
+      "clock": 23,
+      "clock+execution": 23,
+      "attack_choice": 52,
+      "attack_choice+execution": 52,
+      "attack_mode": 31,
+      "attack_mode+execution": 31,
+      "attack_mode_frontal": 30,
+      "level": 11,
+      "level+execution": 11,
+      "climax_play": 18,
+      "climax_play+execution": 18,
+      "climax_play_False": 18,
+      "Pay: StageSend": 5,
+      "Pay: StageSend+execution": 5,
+      "hand_menu": 5,
+      "attack_mode_side": 1,
+      "counter": 5,
+      "counter+execution": 5,
+      "counter_False": 5
+    },
+    "layers": {
+      "xingta@1": {
+        "main": 24,
+        "main+execution": 24,
+        "same_print_instances": 15,
+        "act_menu": 5,
+        "clock": 6,
+        "clock+execution": 6,
+        "attack_choice": 16,
+        "attack_choice+execution": 16,
+        "level": 3,
+        "level+execution": 3,
+        "climax_play": 5,
+        "climax_play+execution": 5,
+        "climax_play_False": 5,
+        "attack_mode": 8,
+        "attack_mode+execution": 8,
+        "attack_mode_frontal": 8
+      },
+      "tuizi@2": {
+        "main": 22,
+        "main+execution": 22,
+        "same_print_instances": 6,
+        "act_menu": 1,
+        "post_swap": 1,
+        "clock": 6,
+        "clock+execution": 6,
+        "attack_choice": 12,
+        "attack_choice+execution": 12,
+        "attack_mode": 9,
+        "attack_mode+execution": 9,
+        "attack_mode_frontal": 9,
+        "level": 3,
+        "level+execution": 3,
+        "climax_play": 5,
+        "climax_play+execution": 5,
+        "climax_play_False": 5,
+        "Pay: StageSend": 4,
+        "Pay: StageSend+execution": 4
+      },
+      "tuizi@1": {
+        "main": 18,
+        "main+execution": 18,
+        "same_print_instances": 15,
+        "post_swap": 2,
+        "act_menu": 3,
+        "clock": 6,
+        "clock+execution": 6,
+        "attack_choice": 13,
+        "attack_choice+execution": 13,
+        "attack_mode": 7,
+        "attack_mode+execution": 7,
+        "attack_mode_frontal": 6,
+        "Pay: StageSend": 1,
+        "Pay: StageSend+execution": 1,
+        "climax_play": 3,
+        "climax_play+execution": 3,
+        "climax_play_False": 3,
+        "attack_mode_side": 1,
+        "level": 2,
+        "level+execution": 2,
+        "counter": 2,
+        "counter+execution": 2,
+        "counter_False": 2
+      },
+      "bd2@2": {
+        "main": 14,
+        "main+execution": 14,
+        "same_print_instances": 12,
+        "hand_menu": 5,
+        "clock": 5,
+        "clock+execution": 5,
+        "climax_play": 5,
+        "climax_play+execution": 5,
+        "climax_play_False": 5,
+        "attack_choice": 11,
+        "attack_choice+execution": 11,
+        "level": 3,
+        "level+execution": 3,
+        "attack_mode": 7,
+        "attack_mode+execution": 7,
+        "attack_mode_frontal": 7,
+        "counter": 3,
+        "counter+execution": 3,
+        "counter_False": 3
+      }
+    },
+    "games": [
+      {
+        "id": "10-8",
+        "sha256": "c322e031d94a42d2102af2106dd39d8865a2b79edbdb080d0a5514386f07cff1",
+        "decks": [
+          "xingta",
+          "tuizi"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 196,
+        "matched": 196,
+        "boundaries": {
+          "start_turn": 12,
+          "attack_rest": 28,
+          "recorded_forced_choices": 2,
+          "observed_auto_decline_encore": 20,
+          "shuffle": 4,
+          "winner": 1
+        }
+      },
+      {
+        "id": "10-9",
+        "sha256": "c8ca0788fb94b877a2b4c05d30b203bb52fb2083651da8f93b7eef320226ca4b",
+        "decks": [
+          "tuizi",
+          "bd2"
+        ],
+        "errors": [],
+        "first": [
+          null,
+          null
+        ],
+        "strict": true,
+        "checked": true,
+        "native": 138,
+        "matched": 138,
+        "boundaries": {
+          "start_turn": 11,
+          "attack_rest": 24,
+          "shuffle": 5,
+          "observed_auto_decline_encore": 11,
+          "counter_declined": 5,
+          "winner": 1
+        }
+      }
+    ]
+  },
+  "marked_natural": {
+    "valid": 9,
+    "strict": 8,
+    "checked": 8,
+    "matched": 1694,
+    "native": 1727,
+    "main": 437,
+    "main+execution": 437,
+    "same_print_instances": 241,
+    "act_menu": 146,
+    "post_swap": 33,
+    "multi_act_menu": 54,
+    "clock": 123,
+    "clock+execution": 123,
+    "attack_choice": 291,
+    "attack_choice+execution": 291,
+    "climax_play": 93,
+    "climax_play+execution": 93,
+    "climax_play_False": 93,
+    "attack_mode": 179,
+    "attack_mode+execution": 179,
+    "attack_mode_frontal": 154,
+    "level": 49,
+    "level+execution": 49,
+    "Pay: HandClock": 8,
+    "Pay: HandClock+execution": 8,
+    "attack_mode_side": 25,
+    "ChoiceTarget": 12,
+    "ChoiceTarget+execution": 12,
+    "counter": 10,
+    "counter+execution": 10,
+    "counter_False": 10,
+    "Pay: StageSend": 11,
+    "Pay: StageSend+execution": 11,
+    "hand_menu": 5
+  },
+  "code": "ac651322d03ff51f3708ea3521aeb121bddaf60d",
+  "engine": "d144dccf77fad7754c37d18992c68a3ec56d78821f358638234ddf56f8843aba",
+  "plugin": "D6D5C7031D39ACE301CEE0102F7418B6552A298DD9206CAF55860C21F1443433",
+  "training_samples": 0
+}
