@@ -77,7 +77,7 @@ namespace WsTrain
             z == p.scryArea ? "scry" : z == p.stock ? "stock" : z == p.clock ? "clock" :
             z == p.memory ? "memory" : z == p.flippedCards ? "flipped" : "other";
 
-        private static string Prefix(Player p) =>
+        private static string Header(Player p) =>
             "{\"session\":\"" + NativeSession.Id + "\",\"episode\":" + (Plugin.GameCount + 1)
             + ",\"seat\":" + (p.isPlayer2 ? 2 : 1) + ",\"turn\":" + p.game.turnCounter
             + ",\"phase\":" + Q(p.game.phase.ToString());
@@ -106,7 +106,7 @@ namespace WsTrain
         {
             var parent = current;
             var call = new Call { Id = ++serial, Inner = inner, Line = line, End = end };
-            call.Key = Prefix(p) + ",\"id\":" + call.Id + ",\"parent\":" + (parent?.Id ?? 0)
+            call.Key = Header(p) + ",\"id\":" + call.Id + ",\"parent\":" + (parent?.Id ?? 0)
                 + ",\"at\":" + (parent?.Line() ?? -1) + ",\"kind\":" + Q(kind) + Source(source);
             pending++;
             Emit(call.Key, "begin", data + ",\"state\":" + State(p));
@@ -187,7 +187,7 @@ namespace WsTrain
         internal static void Choice(Player p, string kind, DeckCard source, List<DeckCard> options,
                                     IEnumerable<DeckCard> selected, int amount, bool optional, int window)
         {
-            Emit(Prefix(p), "choice", ",\"id\":" + (current?.Id ?? 0) + ",\"at\":" + (current?.Line() ?? -1)
+            Emit(Header(p), "choice", ",\"id\":" + (current?.Id ?? 0) + ",\"at\":" + (current?.Line() ?? -1)
                 + ",\"kind\":" + Q(kind) + Source(source) + ",\"window\":" + window
                 + ",\"options\":" + Tokens(options) + ",\"selected\":" + Tokens(selected)
                 + ",\"amount\":" + amount + ",\"optional\":" + (optional ? "true" : "false"));
