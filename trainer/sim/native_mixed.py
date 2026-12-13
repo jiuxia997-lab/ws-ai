@@ -14,7 +14,7 @@ def require(condition, field):
         raise ValueError(field)
 
 
-def check_moves(fallbacks, events):
+def check_moves(fallbacks, events, offsets=None):
     """Verify the observed hand subset and reference-linked movement, not caller intent."""
     it = iter(events)
     counts = {}
@@ -24,6 +24,8 @@ def check_moves(fallbacks, events):
                 and f["reason"] == "teacher_unsupported" and f["decision"] == 0, "authority")
         key = {k: f[k] for k in ("session", "episode", "seat", "kind")}
         key["request"] = number
+        if offsets is not None:
+            key["offset"] = offsets[number-1]
 
         def take(stage):
             row = next(it, None)
@@ -39,6 +41,12 @@ def check_moves(fallbacks, events):
         require(type(choice["amount"]) is int and (
             choice["amount"] == -1 and options == hand and len(hand) == 5 if kind == "mulligan"
             else choice["amount"] == len(selected) > 0), "teacher quantity")
+        if offsets is not None:
+            require(options == hand and type(choice["deck"]) is int and choice["deck"] >= 0
+                    and type(choice["limit"]) is int and (
+                        choice["caller"] == "FirstTurnDiscardStep" and choice["limit"] == -1
+                        if kind == "mulligan" else choice["caller"] == "EndPhase"
+                        and 0 <= choice["limit"] == len(hand) - len(selected)), "teacher caller")
         remaining = set(hand)
         moved = set()
         for uid in selected:
@@ -51,15 +59,29 @@ def check_moves(fallbacks, events):
                     and len(row["hand"]) == len(remaining) and set(row["hand"]) == remaining,
                     "teacher move")
             moved.add(row["uid"])
+        if offsets is not None:
+            deck = choice["deck"]
+            for _ in range(len(selected) if kind == "mulligan" else 0):
+                draw = take("draw")
+                deck -= 1
+                require(draw["located"] is True and draw["top"] is True and deck >= 0
+                        and draw["deck"] == deck and type(draw["uid"]) is int
+                        and draw["uid"] not in remaining | moved and type(draw["origin_uid"]) is int,
+                        "invalid draw")
+                remaining.add(draw["uid"])
+                require(sorted(draw["hand"]) == sorted(remaining), "draw hand")
+            end = take("return")
+            require(end["end_offset"] == key["offset"] and end["pending"] == 0
+                    and end["deck"] == deck and sorted(end["hand"]) == sorted(remaining), "teacher return")
         counts[kind] = counts.get(kind, 0) + len(moved)
     require(fallbacks and next(it, None) is None, "missing or orphan teacher evidence")
     return counts
 
 
 @torch.inference_mode()
-def preview(model, trace, predictions, events, terminal, *, seat, policy_sha):
+def preview(model, trace, predictions, events, terminal, *, seat, policy_sha, sample_seed=None):
     require(not model.training and native.DECISION_TYPES == SCOPE and seat in (1, 2), "scope")
-    result = native.audit(trace, predictions, model=model, policy_sha=policy_sha)
+    result = native.audit(trace, predictions, model=model, policy_sha=policy_sha, sample_seed=sample_seed)
     require(not result["failures"] and len(result["episodes"]) == 1, "ledger")
     game = result["episodes"][0]
     require(game["status"] == "verified_mixed" and not game["training_eligible"]
@@ -91,7 +113,13 @@ def preview(model, trace, predictions, events, terminal, *, seat, policy_sha):
             require(pending is None and kind in ("reset", "fallback", "terminal"), "open request")
         timeline.append((offset, kind, event.get("decision"), event.get("source", event.get("kind"))))
     require(pending is None, "missing receipt")
-    moves = check_moves(delegated, events)
+    if sample_seed is not None:
+        require(trace[1]["event"] == "fallback" and trace[1]["kind"] == "mulligan"
+                and all(type(row.get("decision")) is int for row in frames)
+                and all(a["decision"] < b["decision"] for a, b in zip(frames, frames[1:])),
+                "unordered sampling ledger")
+    offsets = [i for i, x in enumerate(trace) if x["event"] == "fallback"]
+    moves = check_moves(delegated, events, offsets if sample_seed is not None else None)
     decisions, keys, scores = [], [], []
     for frame, row in zip(frames, predictions, strict=True):
         require(frame["p"] == seat and frame["t"] in SCOPE
@@ -113,21 +141,42 @@ def preview(model, trace, predictions, events, terminal, *, seat, policy_sha):
     for i, expected in enumerate(scores):
         require(mask[i].sum() == len(expected) and torch.allclose(
             logits[i, mask[i]], torch.tensor(expected), atol=1e-5, rtol=1e-5), "batch projection")
+    loss_preview = None
+    if sample_seed is not None:
+        by_id = {row["identity"][2]: row for row in predictions}
+        logged = torch.tensor([by_id[i]["behavior"]["log_prob"] for i in keys], dtype=torch.float64)
+        logp = logits.double().masked_fill(~mask, -torch.inf).log_softmax(1)
+        chosen = logp.gather(1, indices[:, None]).squeeze(1)
+        require(torch.allclose(chosen, logged, atol=1e-5, rtol=1e-5), "batch behavior")
+        entropy = -(logp.exp() * logp.masked_fill(~mask, 0)).sum(1).mean()
+        actor = -((returns - values).clamp(-2, 2) * chosen).mean()
+        critic = torch.nn.functional.smooth_l1_loss(values, returns)
+        require(torch.isfinite(actor + critic + entropy), "loss")
+        loss_preview = dict(actor=float(actor), critic=float(critic), entropy=float(entropy))
     return dict(session=game["session"], episode=game["episode"], seat=seat,
                 status="shape_only", training_eligible=False, policy_sha256=policy_sha,
-                behavior="greedy", chosen_probability=1, model_decisions=keys,
+                behavior="greedy" if sample_seed is None else "masked-categorical-cpu-v1",
+                loss_preview=loss_preview, model_decisions=keys,
                 forced=game["decision_outcomes"].get("forced", 0), delegated=len(delegated),
                 timeline=timeline, physical_moves=moves, reward=reward, terminated=True, truncated=False,
                 states=list(states.shape), candidates=list(candidates.shape), mask=list(mask.shape),
                 card_ids=None if ids is None else list(ids.shape),
-                blockers=["greedy", "teacher_caller_and_redraw_unverified", "inherited_v6_not_exhaustive"])
+                blockers=["greedy", "teacher_caller_and_redraw_unverified", "inherited_v6_not_exhaustive"]
+                if sample_seed is None else [])
 
 
-def inspect(folder, checkpoint, frozen):
+def inspect(folder, checkpoint, frozen, *, evidence_sha=None):
     """Caller supplies a pre-run trusted freeze, never inferred from the inspected run."""
     def read(name):
         return (folder / name).read_text(encoding="utf-8-sig")
 
+    if "sample_seed" in frozen:
+        # Require the sealed capture ledger outside the run being checked.
+        for name in ("fingerprints.json", "summary.json", "com.ws.train.cfg", "ws_train.log",
+                     "unity-player.log", "LogOutput.log", "server.log", "server.err",
+                     "native_policy.jsonl", "predictions.jsonl", "lifecycle.jsonl"):
+            require(evidence_sha and evidence_sha.get(name) == hashlib.sha256((folder / name).read_bytes()).hexdigest(),
+                    "unsealed evidence: " + name)
     fp = json.loads(read("fingerprints.json"))
     for key in ("assembly", "plugin", "p1", "p2"):
         require(fp[key].lower() == frozen[key] and len(frozen[key]) == 64, key)
@@ -146,10 +195,19 @@ def inspect(folder, checkpoint, frozen):
     anomalies = {name: [i for i, line in enumerate(read(name).splitlines(), 1)
                         if any(token in line.lower() for token in ("exception", "[error", "watchdog", "abort"))]
                  for name in ("unity-player.log", "LogOutput.log", "ws_train.log")}
+    seed = frozen.get("sample_seed")
+    if seed is not None:
+        from native_sampling import VERSION
+        require(frozen["version"] == VERSION and type(seed) is int, "frozen behavior")
+        require("MIXED_REJECT" not in read("ws_train.log"), "unverified teacher")
+        require(bool(events) and events[0].get("offset") == 1 and events[0].get("request") == 1,
+                "missing initial teacher")
     report = preview(native.load_policy(checkpoint), native.records(folder / "native_policy.jsonl"),
                    native.records(folder / "predictions.jsonl"), events, terminal,
-                     seat=frozen["seat"], policy_sha=frozen["policy"])
+                     seat=frozen["seat"], policy_sha=frozen["policy"], sample_seed=seed)
     report["log_flags"] = anomalies
     if any(anomalies.values()):
         report["blockers"].append("log_anomaly")
+    if seed is not None:
+        report["status"] = "quarantined" if report["blockers"] else "candidate_only"
     return report

@@ -159,6 +159,7 @@ namespace WsTrain
 
     public partial class RemoteAI
     {
+        internal bool MixedControlled => UsesArena;
         private static readonly string[] NativeSlots = { "left", "mid", "right", "leftback", "rightback" };
         private const string ActMapSha256 = "a231a0ceed0e3d220c9df42bbc2ce11cd16854321508cf5f9e988ed98ba13bde";
         private int Seat => player.isPlayer2 ? 2 : 1;
@@ -711,6 +712,13 @@ namespace WsTrain
                 + ",\"caller\":\"" + (valid ? method : "unknown") + "\",\"limit\":" + (opening ? -1 : p.GetMaxHandSize())
                 + ",\"deck\":" + p.deck.size + ",\"options\":" + Ids(options) + ",\"hand\":" + Ids(p.hand.GetContents())
                 + ",\"selected\":" + Ids(selected) + "}");
+            if (!valid)
+            {
+                Plugin.Log("MIXED_REJECT unsupported_caller");
+                owner = null;
+                active = null;
+                return selected;
+            }
             foreach (var card in selected) Pending.Add(card, (routine, dest) =>
                 After(routine, card, dest, key + ",\"origin_uid\":" + card.cardInstanceID, p, card.location == p.hand));
             return selected;
@@ -778,13 +786,13 @@ namespace WsTrain
         [HarmonyPrefix, HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.AICounterStep))]
         private static void Counter(AIVersion6 __instance)
         {
-            if (__instance is RemoteAI) Plugin.Log("MIXED_REJECT inherited_counter");
+            if (__instance is RemoteAI remote && remote.MixedControlled) Plugin.Log("MIXED_REJECT inherited_counter");
         }
 
         [HarmonyPrefix, HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ReorderTopCardsOfDeck))]
         private static void Reorder(AIVersion6 __instance)
         {
-            if (__instance is RemoteAI) Plugin.Log("MIXED_REJECT inherited_reorder");
+            if (__instance is RemoteAI remote && remote.MixedControlled) Plugin.Log("MIXED_REJECT inherited_reorder");
         }
 
         private static IEnumerator After(IEnumerator routine, DeckCard card, CardZone dest, string key, Player p, bool fromHand)
