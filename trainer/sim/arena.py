@@ -436,6 +436,12 @@ class RolloutPool:
         self.executor.shutdown(cancel_futures=True)
 
 
+def batch_mask(count, width):
+    if count.ndim != 1 or (count <= 0).any() or (count > width).any():
+        raise ValueError("invalid candidate count")
+    return torch.arange(width, device=count.device)[None, :] < count[:, None]
+
+
 def update(model, optimizer, episodes, imitation, entropy_coef):
     rows = [(d, result) for result, traj in episodes if result is not None for d in traj]
     if not rows:
@@ -446,8 +452,10 @@ def update(model, optimizer, episodes, imitation, entropy_coef):
     if model.card_vocab:
         card_ids = nn.utils.rnn.pad_sequence([d.card_ids for d, _ in rows], batch_first=True)
     count = torch.tensor([len(d.candidates) for d, _ in rows])
-    mask = torch.arange(candidates.shape[1])[None, :] < count[:, None]
+    mask = batch_mask(count, candidates.shape[1])
     indices = torch.tensor([d.index for d, _ in rows])
+    if ((indices < 0) | (indices >= count)).any():
+        raise ValueError('selection outside legal prefix')
     returns = torch.tensor([result for _, result in rows], dtype=torch.float32)
     logits, values = model(states, candidates, card_ids)
     logp = F.log_softmax(logits.masked_fill(~mask, -1e9), dim=1)

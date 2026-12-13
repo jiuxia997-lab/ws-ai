@@ -146,16 +146,31 @@ def align(native, python):
     return [indexes[k] for k in native]
 
 
+def check_masks(native, python, order, native_support, python_support, *, wire=None, batch=None):
+    """Check legality in each engine's ordering, then compare the portable subset."""
+    n = len(native)
+    if not n or align(native, python) != order or len(native_support) != n or len(python_support) != n:
+        raise ValueError("mask_identity")
+    width = n + 2
+    if wire is None:
+        wire = native_arena.wire_mask(native, width)
+    if batch is None:
+        batch = arena.batch_mask(torch.tensor([len(python)]), width)[0]
+    for mask in (wire, batch):
+        if (mask.dtype != torch.bool or mask.shape != (width,)
+                or not mask[:n].all() or mask[n:].any()):
+            raise ValueError("mask_padding_or_illegal_hole")
+    if (any(type(v) is not bool for v in (*native_support, *python_support))
+            or list(native_support) != [python_support[i] for i in order]):
+        raise ValueError("mask_support_mismatch")
+    return dict(mask_checked=True, legal_count=n, portable_count=sum(native_support),
+                fallback_required=not all(native_support))
+
+
 def compare_encoded(native, python, order):
     ns, nc = native
     ps, pc = python
-    # Both menus are dense legal prefixes. Include one padding column as in Arena.update.
-    width = max(len(nc), len(pc)) + 1
-    # Native projection exposes a dense valid table. Python batches by candidate count.
-    native_mask = torch.zeros(width, dtype=torch.bool)
-    native_mask[:len(nc)] = True
-    python_mask = torch.arange(width) < len(pc)
-    if not torch.equal(native_mask, python_mask):
+    if len(nc) != len(pc) or sorted(order) != list(range(len(pc))):
         return "mask", []
     if not torch.equal(ns, ps):
         return "state_encoding", (ns != ps).nonzero().tolist()[:8]
@@ -334,6 +349,29 @@ class ParityTape(Tape):
             left, right = menu[i].card["id"], actions[j].card["id"]
             if left != right:
                 self.fail("card_id_difference", row, field="candidate.id", native=left, python=right)
+        # Resolve production identities again without the offline replay binder.
+        native_support = []
+        for action in menu:
+            portable = action.kind != "hand_action"
+            if action.kind == "use_act":
+                try:
+                    act_map.resolve(action.card["id"], action.ability_ref, card_instance=action.instance)
+                except act_map.MappingError:
+                    portable = False
+            native_support.append(portable)
+        from rules import Engine
+        formal = Engine(self.gs, None, stage_moves=True)
+        legal = formal.legal_main_actions(self.gs.players[req["p"] - 1])
+        frame["formal_only"] = sum(a not in req["acts"] for a in legal)
+        frame["offline_only"] = sum(a not in legal for a in req["acts"])
+        portable = [a.kind != "hand_action" and (a.kind != "use_act" or
+                    (a.card["id"], a.ability_index) in act_map.VERIFIED_BLOCKS) for a in actions]
+        try:
+            frame.update(check_masks(native, python, order, native_support, portable))
+        except ValueError as exc:
+            self.fail("mask", row, reason=str(exc))
+        if frame["formal_only"] or frame["offline_only"]:
+            frame["fallback_required"] = True
         frame.update(order=order, moves=sum(a.kind == "move" for a in actions),
                      kinds=dict(Counter(a.kind for a in actions)))
         kind, indexes = compare_encoded((ns, nc), encoded, order)
@@ -390,6 +428,17 @@ def project_cards(row, ids, contract, *, mode_row=None):
     for i, (uid, card, index) in enumerate(zip(menu["uids"], menu["cards"], public["slots"], strict=True)):
         if type(uid) is not int or card["i"] != i or card["id"] != ids[uid]:
             raise ValueError("card_template_identity")
+        snapshot = by_seat[p]
+        zone = {"clock": "hand", "counter": "hand", "climax_play": "hand", "level": "clock"}.get(kind)
+        if contract.get("meta") == "ChoiceTarget":
+            zone = "wr"
+        if contract.get("meta") == "Pay: HandClock":
+            zone = "hand"
+        if zone and uid not in snapshot[zone]:
+            raise ValueError("illegal_candidate_zone")
+        if contract.get("meta") == "Pay: StageSend" and not any(
+                z["cards"][-1:] == [uid] for z in snapshot["stage"].values()):
+            raise ValueError("illegal_stage_payment")
         slot = None
         if kind == "attack_choice":
             slot = native_arena.slot_name(index)
@@ -413,7 +462,7 @@ def project_cards(row, ids, contract, *, mode_row=None):
         uid, slot = keys[pick]
         card = actions[pick].card
         modes = mode_row["options"]
-        if len(modes) < 2 or len(set(modes)) != len(modes):
+        if len(modes) < 2 or len(set(modes)) != len(modes) or set(modes) != {"frontal", "side"}:
             raise ValueError("mode_options")
         keys = [(uid, slot, m) for m in modes]
         actions = [arena.Action(m, dict(card, mode=m), slot, kind=m) for m in modes]
@@ -503,6 +552,12 @@ class CardParityTape(ParityTape):
             order = align(keys, py_keys)
             if order is None:
                 self.fail("mode_identity", row)
+            try:
+                masks = check_masks(keys, py_keys, order,
+                                    [m in native_arena.KINDS["attack_mode"] for m in row["options"]],
+                                    [a.kind in req["modes"] for a in actions])
+            except ValueError as exc:
+                self.fail("mask", row, reason=str(exc))
             error, indices = compare_encoded(native, arena.observe(self.engine, req, actions), order)
             if error:
                 self.fail(error, row, indexes=indices)
@@ -510,7 +565,7 @@ class CardParityTape(ParityTape):
             if actions[order[pick]].answer != answer:
                 self.fail("mode_index", row)
             self.waiting_mode = dict(seq=row["seq"], seat=row["seat"], kind="attack_mode",
-                subtype=None, selected=answer, order=order, inferred=self.inferred(),
+                subtype=None, selected=answer, order=order, inferred=self.inferred(), **masks,
                 native_index=pick, python_index=order[pick],
                 encoding_sha256=sha256(b"".join(t.numpy().tobytes() for t in native)).hexdigest())
             self.card_frames.append(self.waiting_mode)
@@ -606,6 +661,12 @@ class CardParityTape(ParityTape):
         for i, (uid, _) in enumerate(keys):
             if uid is not None and actions[order[i]].card["id"] != self.ids[uid]:
                 self.fail("card_id_difference", row)
+        try:
+            record.update(check_masks(keys, py_keys, order,
+                [kind in native_arena.KINDS for _ in keys],
+                [req["t"] in arena.LIVE_DECISIONS for _ in actions]))
+        except ValueError as exc:
+            self.fail("mask", row, reason=str(exc))
         python = arena.observe(self.engine, req, actions)
         error, indices = compare_encoded(native, python, order)
         if error:

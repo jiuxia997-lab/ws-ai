@@ -183,13 +183,20 @@ def load_policy(checkpoint):
     return model
 
 
+def wire_mask(actions, width):
+    """Dense, already projected native menu. Padding is never a candidate."""
+    if not actions or len(actions) > width or len(set(a if isinstance(a, tuple) else a.semantic_key for a in actions)) != len(actions):
+        raise ValueError("invalid native mask domain")
+    return torch.tensor([True for _ in actions] + [False] * (width - len(actions)), dtype=torch.bool)
+
+
 @torch.inference_mode()
 def infer(model, frame):
     state, candidates, actions = project(frame)
     ids = None
     if model.card_lookup:
         ids = torch.tensor([[model.card_lookup.get((a.card or {}).get("id"), 0) for a in actions]])
-    mask = torch.ones(len(actions), dtype=torch.bool)
+    mask = wire_mask(actions, len(actions))
     logits, _ = model(state[None], candidates[None], ids)
     if not torch.isfinite(logits).all():
         raise ValueError("non-finite policy score")

@@ -1354,6 +1354,32 @@ def test_puck_cannot_stand_without_another_emilia_or_puck():
     assert puck.pos == Pos.STAND
 
 
+def test_sts_block_backup_decline_before_encore_and_payment():
+    for accept in (False, True):
+        gs, eng, p, opp = empty_game()
+        attacker = put(gs, p, p.stage["mid"], cards_db.Card("attacker"))
+        facing = put(gs, opp, opp.stage["mid"], "STS/W140-024")
+        backup = put(gs, opp, opp.hand, "STS/W140-011")
+        opp.level = 1
+        assert list(eng.counter_step(opp, attacker, facing)) == []
+        stock = put(gs, opp, opp.stock, cards_db.Card("payment"))
+        for i in range(5):
+            put(gs, opp, opp.deck, cards_db.Card(str(i)))
+        window = eng.counter_step(opp, attacker, facing)
+        assert next(window)["uids"] == [backup.uid]
+        if accept:
+            assert window.send([0])["t"] == "yesno"
+            try:
+                window.send(True)
+            except StopIteration:
+                pass
+            assert opp.wr.cards[:2] == [stock, backup] and opp.deck.size == 2
+            assert facing.counter_power == 2000
+        else:
+            assert list(window) == []
+            assert stock.zone is opp.stock and backup.zone is opp.hand and facing.counter_power == 0
+
+
 def test_puck_backup_targets_the_defender_and_expires_this_turn():
     gs, eng, p, opp = empty_game()
     attacker = put(gs, p, p.stage["mid"], cards_db.Card("attacker", power=5500))

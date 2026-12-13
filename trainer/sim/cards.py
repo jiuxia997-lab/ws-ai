@@ -470,6 +470,15 @@ class CardDB:
                         expand_card(c, self.macros)
                         extract_nested_blocks(c)
                         link_detached_grants(c)
+                        # CH-0.7 also describes Backup as an executable Act_Backup.
+                        # Bind only the reviewed simple stock/power contract.
+                        if c.id == "STS/W140-011" and c.cost == 1 and not c.backup_power:
+                            backups = [b for b in c.blocks if b.label == "Act_Backup"]
+                            if (len(backups) == 1 and not backups[0].granted
+                                    and not backups[0].activation_requirement and backups[0].arg == "1"
+                                    and [s.strip() for s in backups[0].body] ==
+                                    ["TargetMyCharacterInBattle", "GainPower 2000"]):
+                                c.backup_power = 2000
                         self.cards[c.id] = c
 
     def __len__(self) -> int:

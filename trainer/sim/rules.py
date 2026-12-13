@@ -530,6 +530,8 @@ class Engine:
                 if self.rule_audit is not None:
                     self.rule_audit["safety limit: main actions"] += 1
                 return
+            # OnPlay and stage-entry effects may attach markers after placement.
+            self.recompute_static()
             acts = self.legal_main_actions(p)
             cards = []
             for i, a in enumerate(acts):

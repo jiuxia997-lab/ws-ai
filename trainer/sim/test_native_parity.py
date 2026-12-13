@@ -94,12 +94,19 @@ class ParityTests(unittest.TestCase):
         def project():
             return project_cards(row, ids, card_contract(row))
         initial, encoded = project()
+        from native_parity import check_masks
+        row["state"][0]["hand"] = [11, 90]
+        with self.assertRaisesRegex(ValueError, "illegal_candidate_zone"):
+            project()
+        row["state"][0]["hand"] = [11, 12]
         row["state"][1].update(deck=[98], hand=[90, 91], stock=[92])
         row["menu"]["uids"].reverse()
         row["options"].reverse()
         row["menu"]["cards"] = [dict(c, i=i) for i, c in enumerate(reversed(cards))]
         keys, other = project()
         self.assertEqual(compare_encoded(encoded, other, align(initial, keys)), (None, []))
+        self.assertFalse(check_masks(initial, keys, align(initial, keys),
+                                     [True]*len(keys), [True]*len(keys))["fallback_required"])
         row["menu"]["uids"][0] = 11
         with self.assertRaises(ValueError):
             project()
@@ -273,6 +280,29 @@ class ParityTests(unittest.TestCase):
         wire["p"] = 2
         with self.assertRaisesRegex(ValueError, "frame_identity"):
             native_inputs(row, ids)
+
+    def test_independent_masks_permutation_padding_and_fallback(self):
+        from native_parity import check_masks
+        from arena import batch_mask
+        a, b = ("pass", None), ("hand_action", 4)
+        args = ([a, b], [b, a], [1, 0], [True, False], [False, True])
+        verdict = check_masks(*args)
+        self.assertTrue(verdict["fallback_required"])
+        self.assertEqual((verdict["legal_count"], verdict["portable_count"]), (2, 1))
+        for field in ("wire", "batch"):
+            for bits in ([True, False, False, False], [True, True, True, False]):
+                with self.assertRaises(ValueError):
+                    check_masks(*args, **{field: torch.tensor(bits)})
+        for change in ([0, 1], [0, 0]):
+            with self.assertRaises(ValueError):
+                check_masks(*args[:2], change, *args[3:])
+        with self.assertRaises(ValueError):
+            check_masks(*args[:4], [True, False])
+        with self.assertRaises(ValueError):
+            check_masks([a, a], *args[1:])
+        mask = batch_mask(torch.tensor([1, 3]), 3)
+        logits = torch.tensor([[1., 9., 7.], [1., 2., 3.]])
+        self.assertEqual(logits.masked_fill(~mask, -torch.inf).argmax(1).tolist(), [0, 2])
 
     def test_permutation_state_mask_and_encoding_are_distinct(self):
         s = torch.tensor([1.])
