@@ -496,7 +496,44 @@ class Tape:
         self.matched[kind] += 1
         return answer
 
+    def finish_clock_tail(self, source):
+        """Drain an already-paid auto after rule defeat. Never call Engine.ask."""
+        owner = self.gs.players[source.owner]
+        if owner.level != 4 or self.gs.winner != 1 - owner.idx or not self.gs.game_over:
+            self.fail("terminal_cost_context")
+        if source.id == "BRD/W139-080":
+            if self.gs.phase != "Main" or not source.on_stage or owner.deck.size < 2:
+                self.fail("terminal_stock_context")
+            self.gs.move(owner.deck.top, owner.stock, face_up=False)
+            self.boundaries["terminal_stock"] += 1
+            return
+        if source.id != "SFN/S108-T13r" or self.gs.phase != "Encore" or source.zone is not owner.wr:
+            self.fail("terminal_encore_context")
+
+        def search(pool, destination):
+            if not pool:
+                return
+            row = self.take("decision")
+            if (row.get("decision") != "choose" or row["seat"] != owner.idx + 1
+                    or row["phase"] != self.gs.phase or row["turn"] != self.gs.turn_no
+                    or (row.get("detail") or {}).get("optional") is not True
+                    or type(row["detail"].get("amount")) is not int):
+                self.fail("terminal_choice_context", row)
+            self.compare_state(row)
+            indices = Tape.card_choice(self, dict(t="choose", p=row["seat"], amt=1, opt=True,
+                                                source_uid=source.uid, uids=[c.uid for c in pool]), row)
+            if indices:
+                self.gs.move(pool[indices[0]], destination)
+            self.boundaries["terminal_choice"] += 1
+
+        search([c for c in owner.deck.cards if {"冒険者", "魔法"}.intersection(c.card.traits)], owner.hand)
+        self.shuffle(owner.deck)
+        if owner.memory.size <= 2:
+            search([c for c in owner.wr.cards if c.card.name == "蒼月草 ヒンメル"], owner.memory)
+
     def winner(self):
+        if getattr(self, "clock_tail", None) is not None:
+            self.finish_clock_tail(self.clock_tail)
         # Replay only after Engine.play_game has stopped, never query the policy.
         source = getattr(self, "terminal_search", None)
         if source and self.cursor < len(self.rows) and self.rows[self.cursor]["type"] == "decision":
@@ -531,6 +568,22 @@ class ReplayEffects(EffectRuntime):
         if paid and spec.startswith("Send 1 WaitingRoom "):
             self.eng.tape.check_stage_payment(ctx.owner)
         if paid and self.gs.game_over and ctx.owner.level == 4 and ctx.source:
+            tails = {
+                "BRD/W139-080": ("OnPlay", "SendFromWaitingRoomToBottom 1 Clock HasTrait RPG",
+                                 ["TargetTop Deck 1", "MoveCard Stock"]),
+                "SFN/S108-T13r": ("OnSentFromStageToWaitingRoom", "HandClock Any", [
+                    "SearchLocationForTargets Deck 0 1 HasTrait 冒険者|魔法", "RevealTargets",
+                    "MoveCard Hand", "ShuffleLocation Deck", "If LocationContainsOrLess Memory 2 Any",
+                    "{", "SearchLocationForTargets WaitingRoom 0 1 NameEquals 蒼月草 ヒンメル",
+                    "MoveCard Memory", "}"]),
+            }
+            if ctx.source.id in tails:
+                trigger, cost, body = tails[ctx.source.id]
+                if cost == spec and sum(
+                        b.label == "Auto" and b.arg == trigger and not b.granted
+                        and [line.strip() for line in b.body] == ["PayCost " + spec, "{", *body, "}"]
+                        for b in ctx.source.card.blocks) == 1:
+                    self.eng.tape.clock_tail = ctx.source
             # Replay only the observed remaining search of the current iteration.
             # Never ask for a new payment or advance production after level four.
             if (spec == "HandClock Any" and self.gs.phase == "Attack"
@@ -647,8 +700,8 @@ class ReplayEffects(EffectRuntime):
                                           chooser=chooser, refresh_options=refresh_options))
 
 
-# Frozen Python block identity. Replay can enumerate it without seeing any
-# native frame. Never register comparison-only blocks in live play.
+# Independent calibration for comparing captures. Python playability is
+# registered in python_acts, native execution separately in act_map.
 REPLAY_BLOCKS = {
     "OSK/S133-079": (1, "a5184ba0fa50c765ef6295428caf652fb9372429a63e6755442015860006ed53"),
     "STS/W140-018": (1, "9643d44a0a1ee0877f51ddec8e1cb71dcef2de4a312bd00f7aeb64a9445479d3"),

@@ -832,7 +832,7 @@ class Engine:
         if not reply or not 0 <= reply[0] < len(options):
             return
         choice = options[reply[0]]
-        self.gs.battle_opponent = facing
+        self.gs.battle_opponent = facing if facing and facing.on_stage else None
         try:
             if choice.is_event:
                 yield from self.play_event(defender, choice)

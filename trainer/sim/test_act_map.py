@@ -95,6 +95,48 @@ class ActMapTests(unittest.TestCase):
         with self.assertRaises(StopIteration):
             main.send({"kind": "pass"})
 
+    def test_formal_main_costs_and_resolutions_keep_native_gate(self):
+        self.fixture("OSK/S133-046", stock=2)
+        discard = self.put(self.p.hand, Card("discard"))
+        clock = self.put(self.p.clock, Card("clock"))
+        main, req = self.begin(1)
+        self.finish(main, req)
+        self.assertEqual(self.source.pos, Pos.REST)
+        self.assertEqual(self.p.stock.size, 0)
+        self.assertIs(discard.zone, self.p.wr)
+        self.assertIs(clock.zone, self.p.hand)
+
+        self.fixture("OSK/S107-070", stock=1)
+        top = self.put(self.p.deck, Card("idol", traits=("芸能界",)))
+        main, req = self.begin(1)
+        for _ in range(3):
+            self.assertEqual(req["t"], "yesno")
+            req = main.send(True)
+        self.finish(main, self.choose(main, req, top, [top]))
+        self.assertIs(self.source.zone, self.p.memory)
+        self.assertEqual(self.p.stock.size, 0)
+        self.assertIs(top.zone, self.p.hand)
+        self.assertEqual(self.p.wr.size, 3)
+
+        self.fixture("STS/W140-018")
+        event = self.put(self.p.wr, Card("event", cat="Event"))
+        self.assertFalse(self.eng.supported_main_acts(self.p, self.source))
+        mate = self.put(self.p.stage["right"], Card("ally", name="黎明の刻 レイス"))
+        main, req = self.begin(1)
+        self.finish(main, self.choose(main, req, event, [event]))
+        self.assertIs(mate.zone, self.p.wr)
+        self.assertIs(self.source.zone, self.p.wr)
+        self.assertIs(event.zone, self.p.hand)
+
+        self.fixture("STS/W140-072")
+        discard = self.put(self.p.hand, Card("discard"))
+        target = self.put(self.p.deck, Card("target", traits=("巡遊者",)))
+        main, req = self.begin(1)
+        self.finish(main, self.choose(main, req, target, [target]))
+        self.assertIs(discard.zone, self.p.wr)
+        self.assertIs(self.source.zone, self.p.wr)
+        self.assertIs(target.zone, self.p.hand)
+
     def test_osk_opponent_mill_pays_once_and_preserves_live_gate(self):
         self.fixture("OSK/S133-079", stock=2)
         for i in range(5):
@@ -209,7 +251,9 @@ class ActMapTests(unittest.TestCase):
             self.assertFalse(replay.supported_main_acts(self.p, source))
             self.put(self.p.hand, Card("discard"))
             self.assertEqual([i for i, _ in replay.supported_main_acts(self.p, source)], [1])
-            self.assertFalse(self.eng.supported_main_acts(self.p, source))
+            self.assertEqual(self.eng.supported_main_acts(self.p, source),
+                             replay.supported_main_acts(self.p, source))
+            self.assertNotIn(1, act_map.supported_blocks().get(cid, ()))
             if stock:
                 source.pos = Pos.REST
                 self.assertFalse(replay.supported_main_acts(self.p, source))
@@ -218,15 +262,17 @@ class ActMapTests(unittest.TestCase):
                 self.assertFalse(replay.supported_main_acts(self.p, source))
             self.assertEqual(self.p.hand.size, 1)
 
-    def test_replay_only_memory_act_keeps_live_candidates_and_cost_gates(self):
+    def test_memory_act_keeps_native_gate_and_requires_live_cost(self):
         from types import SimpleNamespace
         from native_replay import NativeReplayEngine, replay_blocks
 
         source = self.fixture("OSK/S107-070")
         replay = NativeReplayEngine(SimpleNamespace(gs=self.gs))
         self.assertEqual(replay.supported_main_acts(self.p, source), [])
-        self.put(self.p.stock, Card("payment"))
         self.assertEqual(self.eng.supported_main_acts(self.p, source), [])
+        self.put(self.p.stock, Card("payment"))
+        self.assertEqual([i for i, _ in self.eng.supported_main_acts(self.p, source)], [1])
+        self.assertNotIn(1, act_map.supported_blocks().get(source.id, ()))
         self.assertEqual([index for index, _ in replay.supported_main_acts(self.p, source)], [1])
         changed = deepcopy(source.card)
         changed.blocks[1].body.append("DrawCard 1")

@@ -1077,6 +1077,28 @@ def test_counter_event_requires_its_stage_condition_and_obeys_event_lock():
     assert facing.power() == 2000 and backup.zone is opp.hand
 
 
+def test_departed_defender_keeps_event_counter_but_not_backup_target():
+    gs, eng, p, opp = empty_game()
+    attacker = put(gs, p, p.stage["mid"], cards_db.Card(id="attacker", power=3000))
+    gone = put(gs, opp, opp.wr, cards_db.Card(id="gone", power=2000))
+    backup = put(gs, opp, opp.hand, cards_db.Card(id="backup", backup_power=1000))
+    assert list(eng.counter_step(opp, attacker, gone)) == []
+    event = put(gs, opp, opp.hand, cards_db.Card(id="event", cat="Event", event_counter=True,
+        blocks=[cards_db.Block("Effect", "", ["MoveCard Memory"])]))
+    for target in (gone, None):
+        counter = eng.counter_step(opp, attacker, target)
+        assert next(counter)["uids"] == [event.uid]
+        counter.close()
+    counter = eng.counter_step(opp, attacker, gone)
+    next(counter)
+    try:
+        counter.send([0])
+    except StopIteration:
+        pass
+    assert event.zone is opp.memory and backup.zone is opp.hand and gone.zone is opp.wr
+    assert gs.battle_opponent is None
+
+
 def test_stock_return_event_stocks_back_the_original_amount():
     gs, eng, p, opp = empty_game()
     source = put(gs, p, gs.effect_zone, cards_db.Card(id="event", cat="Event"))
