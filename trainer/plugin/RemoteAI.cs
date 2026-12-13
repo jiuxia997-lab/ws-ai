@@ -922,6 +922,12 @@ namespace WsTrain
 
         public override DeckCard ChooseCardToAddToHand(List<DeckCard> choices)
         {
+            if (UsesArena && Plugin.NativeProtocol.Value && Plugin.MixedProbe.Value && Plugin.IsolatedEpisode.Value)
+            {
+                NativeSession.Fallback(Plugin.GameCount + 1, Seat, "add_hand", "teacher_unsupported");
+                var menu = new List<DeckCard>(choices);
+                return MixedTransactions.Add(player, menu, base.ChooseCardToAddToHand(choices));
+            }
             var snapshot = new List<DeckCard>(choices);
             bool teach = Teach();
             if (!teach && TeacherOnly("add_hand")) return base.ChooseCardToAddToHand(choices);
@@ -1064,6 +1070,11 @@ namespace WsTrain
 
         public override bool ShouldUseAutoEffect(DeckCard card, CardEffect effect, AIChoiceSettings choiceSettings, DeckCard otherCard = null)
         {
+            if (UsesArena && Plugin.NativeProtocol.Value && Plugin.MixedProbe.Value && Plugin.IsolatedEpisode.Value)
+            {
+                NativeSession.Fallback(Plugin.GameCount + 1, Seat, "use_effect", "teacher_unsupported");
+                return MixedTransactions.Use(player, card, effect, base.ShouldUseAutoEffect(card, effect, choiceSettings, otherCard));
+            }
             bool teach = Teach();
             if (!teach && TeacherOnly("use_effect"))
                 return NativeActSettlement.ObserveBrdPaymentAnswer(card, effect, choiceSettings,
@@ -1097,6 +1108,12 @@ namespace WsTrain
 
         public override GameManager.QueuedAction ChooseEffectToResolveFirst(List<GameManager.QueuedAction> actions)
         {
+            if (UsesArena && Plugin.NativeProtocol.Value && Plugin.MixedProbe.Value && Plugin.IsolatedEpisode.Value)
+            {
+                NativeSession.Fallback(Plugin.GameCount + 1, Seat, "effect_order", "teacher_unsupported");
+                var menu = new List<GameManager.QueuedAction>(actions);
+                return MixedTransactions.Order(player, menu, base.ChooseEffectToResolveFirst(actions));
+            }
             bool teach = Teach();
             if (!teach && TeacherOnly("effect_order")) return base.ChooseEffectToResolveFirst(actions);
             var teacher = teach ? base.ChooseEffectToResolveFirst(actions) : null;

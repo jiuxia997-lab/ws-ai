@@ -52,6 +52,167 @@ namespace WsTrain
         private static void Place(Player __instance, DeckCard card, CardZone slot, ref IEnumerator __result) =>
             Dispatch(__instance, card, null, CardActionType.PlayFromHand, slot, ref __result);
 
+        // Side ledger: schedulers are not synchronous DoEffect children.
+        private static int relations;
+        private static int targetWindow;
+        private static GameManager.QueuedAction resolving;
+        private static string Relation(Player p, string kind) => Header(p)
+            + ",\"seq\":" + (++relations) + ",\"offset\":" + NativeSession.Offset
+            + ",\"call\":" + (current?.Id ?? 0) + ",\"line\":" + (current?.Line() ?? -1)
+            + ",\"kind\":" + Q(kind);
+
+        private static void Log(string key, string data) => Plugin.Log("REL " + key + data + "}");
+
+        private static string Nodes(EffectCost head)
+        {
+            var nodes = new List<string>();
+            var seen = new HashSet<EffectCost>();
+            for (var c = head; c != null && seen.Add(c); c = c.and)
+                nodes.Add("{\"ref\":" + Token(c) + ",\"type\":" + Q(c.costType.ToString()) +
+                    ",\"amount\":" + c.value1 + ",\"and\":" + Token(c.and) + ",\"or\":["
+                    + string.Join(",", c.orOptions.Select(x => Token(x))) + "]}");
+            return "[" + string.Join(",", nodes) + "]";
+        }
+
+        [HarmonyPostfix, HarmonyPatch(typeof(Player), nameof(Player.CanPayCost))]
+        private static void Check(Player __instance, EffectCost __0, DeckCard __1, bool __result)
+        {
+            if (current == null || !Plugin.ControlsSeat(__instance.isPlayer2 ? 2 : 1)) return;
+            Log(Relation(__instance, "check"), Source(__1) + ",\"nodes\":" + Nodes(__0)
+                + ",\"ok\":" + (__result ? "true" : "false"));
+        }
+
+        private static int PayingNode()
+        {
+            if (current == null) return 0;
+            var field = AccessTools.Field(current.Inner.GetType(), "cost");
+            return field == null ? 0 : Token(field.GetValue(current.Inner));
+        }
+
+        [HarmonyPostfix, HarmonyPatch(typeof(Player), nameof(Player.PayStock))]
+        private static void Stock(Player __instance, int __0, ref IEnumerator __result)
+        {
+            if (current == null || !Plugin.ControlsSeat(__instance.isPlayer2 ? 2 : 1)) return;
+            var p = __instance;
+            var node = PayingNode();
+            Log(Relation(p, "stock"), ",\"node\":" + node + ",\"amount\":" + __0 + ",\"stock\":" + Tokens(p.stock.GetContents()));
+            __result = StockReturn(__result, p, node, current.Id);
+        }
+
+        private static IEnumerator StockReturn(IEnumerator inner, Player p, int node, int id)
+        {
+            yield return inner;
+            Log(Relation(p, "stock_return"), ",\"node\":" + node + ",\"payment\":" + id + ",\"stock\":" + Tokens(p.stock.GetContents()));
+        }
+
+        internal static void Discard(Player p, List<DeckCard> options, List<DeckCard> selected)
+        {
+            if (current == null || selected == null) return;
+            Log(Relation(p, "discard"), ",\"node\":" + PayingNode() + ",\"options\":" + Tokens(options)
+                + ",\"selected\":" + Tokens(selected) + ",\"uids\":[" + string.Join(",", selected.Select(c => c.cardInstanceID)) + "]");
+        }
+
+        internal static bool Use(Player p, DeckCard source, CardEffect effect, bool answer)
+        {
+            Log(Relation(p, "use_effect"), Source(source) + ",\"ability\":" + Token(effect)
+                + ",\"yes\":" + (answer ? "true" : "false"));
+            return answer;
+        }
+
+        internal static void Choose(int window, Action choose)
+        {
+            var previous = targetWindow;
+            targetWindow = window;
+            try { choose(); }
+            finally { targetWindow = previous; }
+        }
+
+        internal static DeckCard Add(Player p, List<DeckCard> options, DeckCard card)
+        {
+            Log(Relation(p, "add_hand"), ",\"window\":" + targetWindow + ",\"options\":" + Tokens(options)
+                + ",\"selected\":" + Token(card));
+            return card;
+        }
+
+        private static string Queue(GameManager.QueuedAction a) =>
+            "{\"ref\":" + Token(a) + ",\"source\":" + Token(a.card) + ",\"ability\":" + Token(a.autoEffect) + "}";
+        private static string Pool(Player p)
+        {
+            var list = (List<GameManager.QueuedAction>)AccessTools.Field(typeof(GameManager), "actionPool").GetValue(p.game);
+            return "[" + string.Join(",", list.Select(a => Token(a))) + "]";
+        }
+
+        internal static GameManager.QueuedAction Order(Player p, List<GameManager.QueuedAction> options, GameManager.QueuedAction selected)
+        {
+            Log(Relation(p, "order"), ",\"pool\":" + Pool(p) + ",\"options\":[" + string.Join(",", options.Select(Queue))
+                + "],\"selected\":" + Token(selected));
+            return selected;
+        }
+
+        [HarmonyPostfix, HarmonyPatch(typeof(GameManager), "ResolveQueueAction")]
+        private static void Resolve(GameManager.QueuedAction act, ref IEnumerator __result)
+        {
+            if (act?.card != null && act.autoEffect != null && Plugin.ControlsSeat(act.card.owner.isPlayer2 ? 2 : 1))
+                __result = ResolveInner(__result, act, act.card.owner);
+        }
+
+        private static IEnumerator ResolveInner(IEnumerator inner, GameManager.QueuedAction a, Player p)
+        {
+            Log(Relation(p, "resolve"), ",\"item\":" + Queue(a) + ",\"pool\":" + Pool(p)
+                + ",\"chosen\":" + Token(p.game.selectedAction));
+            while (true)
+            {
+                var prior = resolving;
+                bool more;
+                resolving = a;
+                try { more = inner.MoveNext(); }
+                finally { resolving = prior; }
+                if (!more) break;
+                yield return inner.Current;
+            }
+            Log(Relation(p, "resolved"), ",\"item\":" + Queue(a));
+        }
+
+        [HarmonyPostfix, HarmonyPatch(typeof(GameManager), nameof(GameManager.CheckQueue))]
+        private static void Drain(GameManager __instance, ref IEnumerator __result)
+        {
+            __result = AfterQueue(__result, __instance);
+        }
+
+        private static IEnumerator AfterQueue(IEnumerator inner, GameManager game)
+        {
+            yield return inner;
+            var p = game.turnPlayer;
+            if (p == null) yield break;
+            if (!Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) p = p.opponent;
+            if (p != null) Log(Relation(p, "after_queue"), ",\"pool\":" + Pool(p));
+        }
+
+        private static string Place(Player p, CardZone z) =>
+            Q(ReferenceEquals(z,p.leftBackstage) ? "LB" : ReferenceEquals(z,p.rightBackstage) ? "RB" :
+              ReferenceEquals(z,p.leftCenterStage) ? "LC" : ReferenceEquals(z,p.middleCenterStage) ? "MC" :
+              ReferenceEquals(z,p.rightCenterStage) ? "RC" : "?");
+
+        private static string Pair(Player p, CardZone a, CardZone b) =>
+            ",\"slots\":[" + Place(p,a) + "," + Place(p,b) + "],\"cards\":[" + Token(a.topCard) + "," + Token(b.topCard) + "]";
+
+        [HarmonyPostfix, HarmonyPatch(typeof(CardZone), nameof(CardZone.SwapContents))]
+        private static void Swap(CardZone __0, CardZone __1, ref IEnumerator __result)
+        {
+            if (!InMain || __0?.owner == null || __0.owner != __1?.owner) return;
+            var p = __0.owner;
+            bool legal = __0 != __1 && (__0.topCard != null || __1.topCard != null)
+                && (__0.topCard == null || __0.topCard.CanMove()) && (__1.topCard == null || __1.topCard.CanMove());
+            Log(Relation(p,"swap"), Pair(p,__0,__1) + ",\"legal\":" + (legal ? "true" : "false"));
+            __result = SwapReturn(__result,p,__0,__1,relations);
+        }
+
+        private static IEnumerator SwapReturn(IEnumerator inner, Player p, CardZone a, CardZone b, int id)
+        {
+            yield return inner;
+            Log(Relation(p,"swap_return"), Pair(p,a,b) + ",\"request\":" + id);
+        }
+
         private static Call current;
         private static int serial, sequence, pending;
         private static readonly List<object> refs = new List<object>();
@@ -91,11 +252,16 @@ namespace WsTrain
             InMain = false;
             refs.Clear();
             current = null;
+            resolving = null;
+            relations = targetWindow = 0;
             pending = serial = sequence = 0;
         }
 
-        internal static void Seal() =>
+        internal static void Seal()
+        {
             Plugin.Log("TX_END events=" + sequence + " pending=" + pending);
+            Plugin.Log("REL_END events=" + relations);
+        }
 
         private static string Source(DeckCard c) =>
             ",\"source\":" + Token(c) + ",\"template\":" + Q(c == null ? null : c.id)
@@ -156,6 +322,8 @@ namespace WsTrain
             string hash;
             using (var h = SHA256.Create())
                 hash = BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(lines))).Replace("-", "").ToLowerInvariant();
+            if (resolving != null)
+                Log(Relation(p,"effect_entry"), ",\"item\":" + Queue(resolving) + ",\"effect\":" + (serial + 1));
             __result = Track(inner, p, __instance, "effect", ",\"ability\":" + Token(effect)
                 + ",\"ordinal\":" + effectNumber + ",\"category\":" + Q(cardEffectCategory.ToString())
                 + ",\"hash\":" + Q(hash) + ",\"lines\":" + lines, () => (int)field.GetValue(inner),
@@ -166,6 +334,7 @@ namespace WsTrain
         internal static void Payment(Player p, EffectCost cost, DeckCard source, ref IEnumerator inner)
         {
             if (current == null || cost == null || p == null || !Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) return;
+            Log(Relation(p,"payment"), Source(source) + ",\"nodes\":" + Nodes(cost) + ",\"payment\":" + (serial + 1));
             var raw = inner;
             var done = AccessTools.Field(raw.GetType(), "<done>5__2");
             inner = Track(raw, p, source, "pay", ",\"cost\":" + Q(cost.costType.ToString())

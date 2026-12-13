@@ -223,3 +223,256 @@ def audit(trace, log, seat):
     return dict(calls=len(opened), choices=len(choices), chains=chains, dispatches=dispatches,
                 main=check_main(trace, windows, opened, ends, seat),
                 training_eligible=False)
+
+
+# Scope is deliberately narrower than the native interpreter. Only independently
+# sealed definitions and the observed full three-card reveal branch qualify.
+S133_SHA = "f54a77f2b56a130717977b12a277d53f1aa1137f0a2cc9c47d738e0cbebaf79e"
+
+
+def definitions(path):
+    raw = path.read_bytes()
+    require(sha256(raw).hexdigest() == S133_SHA, "untrusted card data")
+    result = {}
+    for block in re.split(r"(?m)^(?:Character|Event|Climax): ", raw.decode("utf-8-sig"))[1:]:
+        name, *lines = block.splitlines()
+        require(name not in result, "duplicate definition")
+        result[name] = [v.strip() for v in lines]
+    return result
+
+
+def verify_reveal_domain(trace, opened, ends, chain, cards):
+    a = opened[chain["parent"]]
+    lines = cards[a["template"]]
+    index = lines.index("Auto: OnSentFromStageToWaitingRoom")
+    require(a["ordinal"] == sum(x.startswith("Auto: ") for x in lines[:index+1])
+            and lines[index+1:index+1+len(a["lines"])] == a["lines"], "ability definition")
+    for name in chain["revealed"]:
+        require(any(re.fullmatch(r"Trait[0-9]+ 芸能界", x) for x in cards[name]), "target trait")
+    frame, receipt = trace[a["offset"]-1:a["offset"]+1]
+    following = trace[chain["offsets"][-1]+1]
+    action = receipt["action"]
+    require(frame["event"] == "decision" and frame["p"] == a["seat"] and frame["turn"] == a["turn"]
+            and frame["t"] == "main_action" and receipt["decision"] == frame["decision"]
+            and all(frame[k] == a[k] for k in ("session", "episode"))
+            and action["kind"] == "play_char" and type(receipt["index"]) is int
+            and 0 <= receipt["index"] < len(frame["actions"])
+            and frame["actions"][receipt["index"]] == action, "source play")
+    played = frame["cards"][receipt["index"]]["id"]
+    hand, stage = list(frame["me"]["hand"]), list(frame["me"]["stage"])
+    slot = action["destination"]
+    require(hand.count(played) == 1 and 0 <= slot < len(stage)
+            and stage[slot] == a["template"], "trigger source")
+    hand.remove(played)
+    stage[slot] = played
+    state = a["state"]
+    require(len(hand) == len(state["hand"]) and state["waiting"][-1] == a["source"]
+            and len(state["waiting"]) == frame["me"]["wr"]+1
+            and len(state["deck"]) == frame["me"]["dk"], "pre-state")
+    objects = dict(zip(state["hand"], hand, strict=True))
+    require(len(objects) == len(hand), "ambiguous hand")
+    for obj in opened.values():
+        if obj["source"] in objects:
+            require(obj["template"] == objects[obj["source"]], "hand reference")
+    picked = next(m for m in opened.values() if m["parent"] == a["id"] and m["at"] == 5)
+    require(picked["source"] == chain["target"] and picked["source"] not in objects, "new hand card")
+    objects[picked["source"]] = picked["template"]
+    result = ends[a["id"]]["state"]
+    require(following["me"]["hand"] == [objects[token] for token in result["hand"]]
+            and following["me"]["stage"] == stage and following["me"]["mem"] == frame["me"]["mem"]
+            and following["me"]["clx"] == frame["me"]["clx"], "successor order")
+
+
+def coverage(trace, log, seat, card_data):
+    """Return a one-to-one proof map for this sealed ledger, never a training trajectory."""
+    events, windows = read_log(log)
+    opened, ends, choices = ledger(trace, events, windows, seat)
+    report = audit(trace, log, seat)
+    cards = definitions(card_data) if report["chains"] else {}
+    proofs = {}
+    for chain in report["chains"]:
+        verify_reveal_domain(trace, opened, ends, chain, cards)
+        for offset, kind in zip(chain["offsets"], ("target", "discard"), strict=True):
+            row = choices[offset]
+            require(offset not in proofs and row["kind"] == kind and row["offset"] == offset
+                    and row["window"] not in {x["window"] for x in proofs.values()}, "reused evidence")
+            proofs[offset] = dict(session=row["session"], episode=row["episode"], seat=seat,
+                                  offset=offset, kind=kind, window=row["window"], parent=chain["parent"])
+    report["verified_events"] = list(proofs.values())
+    return report
+
+
+def unresolved(log, verified):
+    # The native marker immediately follows its window return. A missing,
+    # duplicate or detached marker cannot be explained by a different window.
+    available = {p["window"]: p for p in verified}
+    require(len(available) == len(verified) and len({p["offset"] for p in verified}) == len(verified),
+            "duplicate explanation")
+    remaining = []
+    lines = log.splitlines()
+    for i, line in enumerate(lines):
+        if "MIXED_REJECT" not in line:
+            continue
+        reason = line.split("MIXED_REJECT", 1)[1].strip()
+        if not i or " WINDOW " not in lines[i-1]:
+            remaining.append(reason)
+            continue
+        row = json.loads(lines[i-1].split(" WINDOW ", 1)[1])
+        proof = available.get(row["window"])
+        if proof and row["phase"] == "return" and row["offset"] == row["cursor"] == proof["offset"] and all(
+                row[k] == proof[k] for k in ("session", "episode", "seat")) and (
+                (row["kind"], reason, proof["kind"]) in (
+                    ("target", "target_effect_unverified", "target"),
+                    ("discard_cost", "payment_effect_unverified", "discard"))):
+            del available[row["window"]]
+        else:
+            remaining.append(reason)
+    require(not available, "missing rejection marker")
+    return remaining
+
+
+def composite(rows, opened, ends):
+    """One accepted native branch only: Stock 0 AND exactly one unrestricted discard."""
+    check, answer, start, stock, returned, pick = rows
+    require([x["kind"] for x in rows] ==
+            ["check", "use_effect", "payment", "stock", "stock_return", "discard"]
+            and all(a["seq"] < b["seq"] for a,b in zip(rows, rows[1:])), "cost order")
+    effect = opened[start["call"]]
+    payment = opened[start["payment"]]
+    parent_end = ends[effect["id"]]
+    end = ends[payment["id"]]
+    require(effect["kind"] == "effect" and payment["kind"] == "pay" and
+            payment["parent"] == effect["id"] == answer["call"] == check["call"]
+            and payment["at"] == start["line"] == answer["line"] == check["line"]
+            and effect["lines"][payment["at"]] == "PayCost Discard 1 Any"
+            and all(x["source"] == effect["source"] for x in (check, answer, start, payment))
+            and answer["ability"] == effect["ability"] and answer["yes"] is True and check["ok"] is True,
+            "unchecked offer")
+    zero, discard = start["nodes"]
+    require(check["nodes"] == start["nodes"] and zero["type"] == payment["cost"] == "Stock"
+            and zero["amount"] == payment["amount"] == 0 and not payment["simple"]
+            and zero["ref"] != discard["ref"] and zero["and"] == discard["ref"] > 0
+            and discard["type"] == "Discard" and discard["amount"] == 1 and discard["and"] == 0
+            and zero["or"] == discard["or"] == [], "cost tree")
+    require(stock["call"] == returned["payment"] == pick["call"] == payment["id"]
+            and stock["node"] == returned["node"] == zero["ref"] and stock["amount"] == 0
+            and stock["stock"] == returned["stock"] == payment["state"]["stock"] == end["state"]["stock"]
+            and pick["node"] == discard["ref"] and pick["options"] == payment["state"]["hand"]
+            and len(pick["selected"]) == 1 and pick["selected"][0] in pick["options"], "node execution")
+    moves = [x for x in opened.values() if x["parent"] == payment["id"]]
+    require(len(moves) == 1, "missing or repeated payment")
+    move, = moves
+    state = deepcopy(payment["state"])
+    token, = pick["selected"]
+    state["hand"].remove(token)
+    state["waiting"].append(token)
+    require(move["kind"] == "move" and move["source"] == token and [move["uid"]] == pick["uids"]
+            and move["from"] == "hand" and move["to"] == "waiting" and move["state"] == payment["state"]
+            and ends[move["id"]]["located"] is True and ends[move["id"]]["state"] == end["state"] == state
+            and end["done"] is True and end["paid"] == [token]
+            and payment["seq"] < move["seq"] < ends[move["id"]]["seq"] < end["seq"] < parent_end["seq"]
+            and parent_end["line"] == len(effect["lines"]) and parent_end["unchanged"] is True
+            and any(c["parent"] == effect["id"] and c["at"] > payment["at"]
+                    and c["seq"] > end["seq"] and c["state"] == state for c in opened.values()),
+            "partial payment or no continuation")
+    return dict(parent=effect["id"], payment=payment["id"], token=token,
+                nodes=[zero["ref"], discard["ref"]], status="paid_and_resumed")
+
+
+def swap_contract(begin, end):
+    a,b = begin["cards"]
+    require(begin["kind"] == "swap" and end["kind"] == "swap_return" and begin["legal"] is True
+            and begin["seq"] == end["request"] < end["seq"] and a != b
+            and begin["slots"] == end["slots"] and len(set(begin["slots"])) == 2
+            and set(begin["slots"]) <= {"LB","RB","LC","MC","RC"}
+            and end["cards"] == [b,a] and all(begin[k] == end[k] for k in
+                ("session","episode","seat","turn","phase","offset")), "illegal or stale swap")
+    return "occupied" if a and b else "empty"
+
+
+def order_contract(order, resolve, entry, done, drain, opened, ends):
+    require(order["seq"] < resolve["seq"] < entry["seq"] < done["seq"] < drain["seq"], "queue order")
+    selected = order["selected"]
+    items = [x for x in order["options"] if x["ref"] == selected]
+    require(len(items) == 1 and len({x["ref"] for x in order["options"]}) == len(order["options"])
+            and all(item["ref"] in order["pool"] for item in order["options"])
+            and items[0] == resolve["item"] == entry["item"] == done["item"]
+            and resolve["chosen"] == selected and selected in resolve["pool"]
+            and selected not in drain["pool"], "queue identity")
+    a = opened[entry["effect"]]
+    require(a["kind"] == "effect" and a["source"] == items[0]["source"]
+            and a["ability"] == items[0]["ability"] and ends[a["id"]]["unchanged"] is True
+            and ends[a["id"]]["line"] == len(a["lines"]), "queue effect")
+    return a["id"]
+
+
+def nested_contract(row, choices, opened, ends):
+    choice, = [x for x in choices.values() if x["window"] == row["window"]]
+    require(choice["kind"] == "target" and row["call"] == choice["id"] and row["line"] == choice["at"]
+            and row["offset"] == choice["offset"] and row["selected"] in row["options"]
+            and set(row["options"]) <= set(choice["options"]) and choice["selected"] == [row["selected"]],
+            "nested target mismatch")
+    moves = [x for x in opened.values() if x["parent"] == choice["id"] and x["kind"] == "move"
+             and x["source"] == row["selected"] and x["to"] == "hand" and x["seq"] > choice["seq"]]
+    require(len(moves) == 1 and ends[moves[0]["id"]]["located"] is True and
+            row["selected"] in ends[choice["id"]]["state"]["hand"], "nested movement")
+    return row["selected"]
+
+
+def relations(trace, log, seat):
+    events, windows = read_log(log)
+    opened, ends, choices = ledger(trace, events, windows, seat)
+    rows = [json.loads(s.split(" REL ", 1)[1]) for s in log.splitlines() if " REL " in s]
+    require([s.split("REL_END ", 1)[1] for s in log.splitlines() if "REL_END " in s] ==
+            [f"events={len(rows)}"], "relation seal")
+    result = defaultdict(list)
+    def matching(kind, **keys):
+        return [x for x in rows if x["kind"] == kind and all(x[k] == v for k,v in keys.items())]
+    def only(items):
+        require(len(items) == 1, "missing or duplicate relation")
+        return items[0]
+    last = -1
+    for seq,x in enumerate(rows,1):
+        require(x["seq"] == seq and x["session"] == trace[0]["session"] and x["episode"] == trace[0]["episode"]
+                and x["seat"] == seat and last <= x["offset"] < len(trace), "relation identity")
+        last = x["offset"]
+        kind = x["kind"]
+        teacher = {"order":"effect_order","use_effect":"use_effect","add_hand":"add_hand","discard":"discard"}
+        if kind in teacher:
+            f = trace[last]
+            require(f.get("kind") == teacher[kind] and f.get("reason") == "teacher_unsupported"
+                    and f["seat"] == seat and f["event"] == "fallback", "relation request")
+        try:
+            if kind == "swap":
+                result["swap"].append(swap_contract(x, only(matching("swap_return", request=seq))))
+            elif kind == "order":
+                selected = x["selected"]
+                def same(k):
+                    return only([r for r in matching(k) if r["item"]["ref"] == selected])
+                done = same("resolved")
+                drain = next(r for r in matching("after_queue") if r["seq"] > done["seq"])
+                result["order"].append(order_contract(x, same("resolve"), same("effect_entry"), done,
+                                                       drain, opened, ends))
+            elif kind == "add_hand":
+                result["nested"].append(nested_contract(x, choices, opened, ends))
+            elif kind == "payment":
+                parent, node = x["call"], x["payment"]
+                require(x["nodes"] and x["nodes"][0]["type"] == "Stock", "not stock led")
+                head = x["nodes"][0]["ref"]
+                checks = [c for c in matching("check", call=parent) if c["nodes"] and c["nodes"][0]["ref"] == head]
+                part = [only(checks), only(matching("use_effect", call=parent)), x,
+                        only(matching("stock", call=node)), only(matching("stock_return", payment=node)),
+                        only(matching("discard", call=node))]
+                result["compound"].append(composite(part, opened, ends))
+            elif kind == "use_effect":
+                calls = matching("payment", call=x["call"])
+                parent = opened[x["call"]]
+                require(x["source"] == parent["source"] and x["ability"] == parent["ability"]
+                        and parent["lines"][x["line"]].startswith("PayCost ")
+                        and len(calls) == int(x["yes"]) and any(c["ok"] and c["line"] == x["line"]
+                            and c["seq"] < seq for c in matching("check",call=x["call"]))
+                        and ends[parent["id"]]["line"] == len(parent["lines"]), "activation")
+                result["use"].append([parent["id"],x["yes"]])
+        except (ValueError, StopIteration, KeyError, IndexError, TypeError) as exc:
+            result["unverified"].append([seq,kind,str(exc)])
+    return dict(result)

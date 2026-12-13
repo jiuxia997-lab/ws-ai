@@ -178,7 +178,7 @@ namespace WsTrain
             var original = options.ToArray();
             Record(key, "enter", ",\"options\":" + Ids(options) + ",\"amount\":" + amount
                 + ",\"optional\":" + (optional ? "true" : "false") + ",\"source\":" + (source == null ? "-1" : source.cardInstanceID.ToString()));
-            choose();
+            MixedTransactions.Choose(window, choose);
             MixedTransactions.Choice(p, "target", source, options, p.selectedCards, amount, optional, window);
             var indices = p.selectedCards.Select(c => Array.FindIndex(original, x => ReferenceEquals(x, c))).ToArray();
             bool valid = original.Distinct().Count() == original.Length && indices.All(i => i >= 0)

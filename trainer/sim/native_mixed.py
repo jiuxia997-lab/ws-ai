@@ -80,6 +80,12 @@ def check_moves(fallbacks, events, offsets=None):
 
 @torch.inference_mode()
 def preview(model, trace, predictions, events, terminal, *, seat, policy_sha, sample_seed=None):
+    return _preview(model, trace, predictions, events, terminal, seat=seat, policy_sha=policy_sha,
+                    sample_seed=sample_seed, verified=())
+
+
+@torch.inference_mode()
+def _preview(model, trace, predictions, events, terminal, *, seat, policy_sha, sample_seed, verified):
     require(not model.training and native.DECISION_TYPES == SCOPE and seat in (1, 2), "scope")
     result = native.audit(trace, predictions, model=model, policy_sha=policy_sha, sample_seed=sample_seed)
     require(not result["failures"] and len(result["episodes"]) == 1, "ledger")
@@ -118,8 +124,8 @@ def preview(model, trace, predictions, events, terminal, *, seat, policy_sha, sa
                 and all(type(row.get("decision")) is int for row in frames)
                 and all(a["decision"] < b["decision"] for a, b in zip(frames, frames[1:])),
                 "unordered sampling ledger")
-    offsets = [i for i, x in enumerate(trace) if x["event"] == "fallback"]
-    moves = check_moves(delegated, events, offsets if sample_seed is not None else None)
+    offsets = hand_offsets(trace, verified)
+    moves = check_moves([trace[i] for i in offsets], events, offsets if sample_seed is not None else None)
     decisions, keys, scores = [], [], []
     for frame, row in zip(frames, predictions, strict=True):
         require(frame["p"] == seat and frame["t"] in SCOPE
@@ -206,7 +212,17 @@ HISTORICAL_COUNTER_PLUGINS = frozenset({
 })
 
 
-def check_windows(trace, log, seat, *, require_seal=True, historical_plugin=None):
+def hand_offsets(trace, verified):
+    remaining = {i for i, row in enumerate(trace) if row["event"] == "fallback"}
+    for proof in verified:
+        i = proof["offset"]
+        require(i in remaining and all(trace[i][k] == proof[k] for k in ("session","episode","seat","kind"))
+                and trace[i]["reason"] == "teacher_unsupported" and trace[i]["decision"] == 0, "event identity")
+        remaining.remove(i)
+    return sorted(remaining)
+
+
+def check_windows(trace, log, seat, *, require_seal=True, historical_plugin=None, verified=()):
     """Isolated sidecar only. Never infer a pass from a missing window."""
     windows = [json.loads(s.split("WINDOW ", 1)[1]) for s in log.splitlines() if "WINDOW " in s]
     startup = [s for s in log.splitlines() if "MIXED_GUARD " in s]
@@ -233,13 +249,21 @@ def check_windows(trace, log, seat, *, require_seal=True, historical_plugin=None
     if require_seal:
         seals = [s.split("MIXED_END ", 1)[1] for s in log.splitlines() if "MIXED_END " in s]
         require(seals == [f"windows={len(groups)} pending=False"], "unsealed windows")
-    for rows in groups.values():
+    explained = {p["window"]: p for p in verified}
+    require(len(explained) == len(verified), "duplicate window proof")
+    for number, rows in groups.items():
         first, last = rows[0], rows[-1]
         kind = first["kind"]
         require(first["phase"] == "enter" and last["phase"] == "return"
                 and all(x["kind"] == kind and x["offset"] == first["offset"] for x in rows),
                 "window return")
-        if kind == "counter":
+        if number in explained:
+            proof = explained.pop(number)
+            require(len(rows) == 2 and first["offset"] == proof["offset"] and
+                    (kind, proof["kind"]) in (("target","target"), ("discard_cost","discard")),
+                    "wrong transaction window")
+            kind = "verified_" + kind
+        elif kind == "counter":
             options = first["options"]
             require(isinstance(options, list) and first["board"] and first["attacker"] != first["defender"]
                     and dict(first, phase="return") == last, "changed counter state")
@@ -262,10 +286,11 @@ def check_windows(trace, log, seat, *, require_seal=True, historical_plugin=None
         else:
             raise ValueError("unverified effect " + kind)
         completed[kind] = completed.get(kind, 0) + 1
+    require(not explained, "missing window proof")
     return completed
 
 
-def inspect(folder, checkpoint, frozen, *, evidence_sha=None):
+def inspect(folder, checkpoint, frozen, *, evidence_sha=None, card_data=None):
     """Caller supplies a pre-run trusted freeze, never inferred from the inspected run."""
     def read(name):
         return (folder / name).read_text(encoding="utf-8-sig")
@@ -299,25 +324,35 @@ def inspect(folder, checkpoint, frozen, *, evidence_sha=None):
     # Validate observed parent/child evidence before applying the existing, stricter
     # whole-episode gates. Partial chains never suppress a refusal.
     transactions = None
+    verified = ()
     if (frozen.get("transactions") == "tx-v1" or "tx-v1-observe-only" in frozen.get("contracts", [])
             or " TX " in read("ws_train.log")):
         import native_transactions
         require(frozen.get("transactions") == "tx-v1"
                 or "tx-v1-observe-only" in frozen.get("contracts", []), "unfrozen transactions")
-        transactions = native_transactions.audit(native.records(folder / "native_policy.jsonl"),
-                                                 read("ws_train.log"), frozen["seat"])
+        require(card_data is not None, "missing frozen trait data")
+        transactions = native_transactions.coverage(native.records(folder / "native_policy.jsonl"),
+                                                     read("ws_train.log"), frozen["seat"], card_data)
+        verified = transactions["verified_events"]
+        if "relations-v1" in frozen.get("contracts", []):
+            transactions["relations"] = native_transactions.relations(
+                native.records(folder / "native_policy.jsonl"), read("ws_train.log"), frozen["seat"])
+            require(not transactions["relations"].get("unverified"), "unverified relation")
     seed = frozen.get("sample_seed")
     if seed is not None:
         from native_sampling import VERSION
         require(frozen["version"] == VERSION and type(seed) is int, "frozen behavior")
-        require("MIXED_REJECT" not in read("ws_train.log"), "unverified teacher")
+        if transactions is not None:
+            require(not native_transactions.unresolved(read("ws_train.log"), verified), "unverified teacher")
+        else:
+            require("MIXED_REJECT" not in read("ws_train.log"), "unverified teacher")
         require(bool(events) and events[0].get("offset") == 1 and events[0].get("request") == 1,
                 "missing initial teacher")
     trace = native.records(folder / "native_policy.jsonl")
-    windows = check_windows(trace, read("ws_train.log"), frozen["seat"]) if seed is not None else {}
-    report = preview(native.load_policy(checkpoint), trace,
+    windows = check_windows(trace, read("ws_train.log"), frozen["seat"], verified=verified) if seed is not None else {}
+    report = _preview(native.load_policy(checkpoint), trace,
                    native.records(folder / "predictions.jsonl"), events, terminal,
-                     seat=frozen["seat"], policy_sha=frozen["policy"], sample_seed=seed)
+                     seat=frozen["seat"], policy_sha=frozen["policy"], sample_seed=seed, verified=verified)
     report["transactions"] = transactions
     report["windows"] = windows
     report["log_flags"] = anomalies

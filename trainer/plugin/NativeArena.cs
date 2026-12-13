@@ -703,6 +703,7 @@ namespace WsTrain
                 return selected;
             }
             opening = kind == "mulligan";
+            if (!opening) MixedTransactions.Discard(p, options, selected);
             string method = opening ? "FirstTurnDiscardStep" : "EndPhase";
             var caller = new System.Diagnostics.StackTrace().GetFrames()
                 .Select(f => f.GetMethod().DeclaringType).FirstOrDefault(t => t != null && t.DeclaringType == typeof(Player));
