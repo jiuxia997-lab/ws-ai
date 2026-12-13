@@ -35,7 +35,9 @@
 
 ### #30 独立对照（已启动，未通过）
 
-[第十轮矩阵](reports/native-parity-issue30/round10.md)及[分层数据](reports/native-parity-issue30/round10.json)。R8-5、D1、D2 已核至胜者。冻结及定额补采 6 局，隔离 2，4 局有效共 735/735。旧采集缺失仍单列。R10-2:241、每类自然帧数、正向执行和全类型 Mask 仍有缺口。#30 未通过，正式训练关闭。
+[第十一轮验收矩阵](reports/native-parity-issue30/round11.md)及[分层数据](reports/native-parity-issue30/round11.json)。R10-2 完整。明确自然 18 局隔离 3，13/15 严格到胜者，12/15 登记后继全过。冻结补采两局首差 R11-4:323、R11-5:148。反击与手牌能力样本数、正向执行及生产 Mask 范围仍有限，#30 未通过，训练关闭。
+
+历史记录见[第十轮矩阵](reports/native-parity-issue30/round10.md)及[分层数据](reports/native-parity-issue30/round10.json)。R8-5、D1、D2 已核至胜者。冻结及定额补采 6 局，隔离 2，4 局有效共 735/735。旧采集缺失仍单列。R10-2:241、每类自然帧数、正向执行和全类型 Mask 仍有缺口。#30 未通过，正式训练关闭。
 
 历史记录见[第九轮报告](reports/native-parity-issue30/round9.md)及[逐局分层](reports/native-parity-issue30/round9.json)。33 局自然输入隔离 5，24/28 无推断到胜者，20/28 的现有编码帧后继全过。5 局定向单列，手牌、事件反击、非空重排各有完整回放，助太刀仅有原生执行证据。仍有 R8-5:288、三处旧菜单缺失、两处定向首差和自然正向证据缺口。未通过，训练关闭。
 
