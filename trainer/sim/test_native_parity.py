@@ -417,6 +417,34 @@ class ParityTests(unittest.TestCase):
                 self.assertEqual(list(fx._choose(ctx, [], 0, 1, label)), [])
                 self.assertEqual(tape.cursor, expected)
 
+    def test_last_card_scry_requires_independent_return_and_viewed_uid(self):
+        tape = Tape.__new__(Tape)
+        tape.native_keys = {5: 42}
+        tape.gs = SimpleNamespace(effect_zone=SimpleNamespace(cards=[SimpleNamespace(uid=5, owner=0)]))
+        tape.cursor = 2
+        before = dict(seat=1, deck=[42], scry=[])
+        viewed = dict(seat=1, deck=[], scry=[42])
+        row = dict(state=[viewed], answer=False)
+        req = dict(p=1, meta="是否将此卡放到卡组底?")
+        tape.rows = [dict(state=[before]), row, dict(state=[before])]
+        tape.boundaries = {"empty_deck_scry_return": 0}
+        tape.check_empty_scry(row, req)
+        self.assertEqual(tape.boundaries["empty_deck_scry_return"], 1)
+        tape.gs.turn_no, tape.gs.phase = 1, "Main"
+        for change in (dict(answer=True), dict(state=[dict(viewed, scry=[43])]),
+                       dict(state=[dict(viewed, scry=[42, 43])]), dict(state=[])):
+            with self.assertRaises(Divergence):
+                tape.check_empty_scry({**row, **change}, req)
+        for index in (0, 2):
+            saved = tape.rows[index]
+            tape.rows[index] = dict(state=[dict(before, deck=[43])])
+            with self.assertRaises(Divergence):
+                tape.check_empty_scry(row, req)
+            tape.rows[index] = saved
+        tape.rows.pop()
+        with self.assertRaises(Divergence):
+            tape.check_empty_scry(row, req)
+
     def test_scry_needs_top_instance_and_matching_prompt(self):
         top = SimpleNamespace(uid=1)
         p = SimpleNamespace(deck=SimpleNamespace(top=top))

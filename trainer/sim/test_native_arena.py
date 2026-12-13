@@ -305,7 +305,7 @@ class NativeArenaTests(unittest.TestCase):
             self.assertEqual(ep["transitions"], [])
             return ep["status"]
         self.assertEqual(check(trace, dict(response, isolated_probe=True)), "verified")
-        for reason in ("invalid_counter_participants", "v6_illegal_attacker_swap", "v6_swap_check_failed"):
+        for reason in ("invalid_counter_participants", "v6_illegal_attacker_swap", "v6_swap_check_failed", "null_scry_argument"):
             failure = dict(trace[0], event="fallback", decision=0, kind="main_action", reason=reason, seat=1)
             self.assertEqual(check(trace[:-1] + [failure, trace[-1]], response), "quarantined")
 
@@ -336,6 +336,27 @@ class NativeArenaTests(unittest.TestCase):
         self.assertEqual(transition["state"], response["state"])
         self.assertNotIn("private_field", transition)
         self.assertEqual(transition["logits"], response["logits"])
+
+    def test_only_last_verified_model_action_receives_terminal_reward(self):
+        model, trace, prediction = self.evidence_run()
+        rows, proposals = [trace[0]], []
+        for number in range(1, 4):
+            frame = dict(trace[1], decision=number)
+            if number == 3:
+                frame.update(actions=frame["actions"][-1:], cards=frame["cards"][-1:])
+            choice = dict(infer(model, frame), policy_sha256="fixture")
+            receipt = dict(trace[2], decision=number, index=choice["index"], action=choice["action"],
+                           source="forced" if number == 3 else "model")
+            rows.extend([frame, receipt])
+            proposals.append(choice)
+        for winner, reward in (("p1", 1), ("draw", 0), ("p2", -1)):
+            episode = audit(rows + [dict(trace[-1], winner=winner)], proposals, model=model,
+                            policy_sha="fixture")["episodes"][0]
+            self.assertEqual([(a["identity"][-1], a["reward"], a["terminated"])
+                              for a in episode["transitions"]], [(1, 0, False), (2, reward, True)])
+        failed = audit(rows, proposals, model=model, policy_sha="fixture")["episodes"][0]
+        self.assertEqual(failed["transitions"], [])
+        self.assertTrue(failed["truncated"])
 
     def test_audit_requires_checkpoint_recomputation_for_training_admission(self):
         model, trace, response = self.evidence_run()

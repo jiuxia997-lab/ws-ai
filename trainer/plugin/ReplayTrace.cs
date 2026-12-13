@@ -635,16 +635,26 @@ namespace WsTrain
 
         [ThreadStatic] private static CounterWindow currentCounter;
 
-        // RecordReplay is off for active clients. Install only the safety hooks there.
+        // Online seats need observation even without replay capture. Only isolated fixtures may intervene.
         internal static void InstallSafety(Harmony harmony)
         {
             harmony.Patch(AccessTools.Method(typeof(AIVersion6), nameof(AIVersion6.AICounterStep)),
                 postfix: new HarmonyMethod(typeof(ReplayTrace), nameof(CounterStep)));
+            harmony.Patch(AccessTools.Method(typeof(AIVersion6), nameof(AIVersion6.ScryQuestion)),
+                prefix: new HarmonyMethod(typeof(ReplayTrace), nameof(CheckScryArgument)));
             harmony.Patch(AccessTools.Method(typeof(CardZone), nameof(CardZone.SwapContents)),
                 prefix: new HarmonyMethod(typeof(ReplayTrace), nameof(StageSwap)));
-            if (Plugin.CounterDepartureFixture.Value)
+            if (Plugin.IsolatedEpisode.Value && Plugin.CounterDepartureFixture.Value)
                 harmony.Patch(AccessTools.Method(typeof(Player), nameof(Player.CounterStep)),
                     postfix: new HarmonyMethod(typeof(ReplayTrace), nameof(DirectedDeparture)));
+        }
+
+        private static void CheckScryArgument(AIVersion6 __instance, DeckCard card)
+        {
+            // A replay may verify the physical return independently. A null policy
+            // input is never a valid model observation or a teacher handoff.
+            if (card == null)
+                NativeSession.Fallback(Plugin.GameCount + 1, Seat(Of(__instance)), "scry", "null_scry_argument");
         }
 
         [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.AICounterStep))]

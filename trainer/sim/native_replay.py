@@ -195,6 +195,25 @@ class Tape:
         zone.cards[:] = [cards[uid] for uid in expected]
         self.boundaries["shuffle"] += 1
 
+    def check_empty_scry(self, row, req):
+        # PeekTop moves the card out before ScryQuestion(deck.topCard).
+        # Only accept an observed last-card return, never synthesize the AI argument.
+        def snapshot(event):
+            seats = [s for s in event.get("state", []) if s.get("seat") == req["p"]]
+            return seats[0] if len(seats) == 1 else {}
+
+        viewed = snapshot(row).get("scry")
+        previous = snapshot(self.rows[self.cursor - 2]) if self.cursor >= 2 else {}
+        following = snapshot(self.rows[self.cursor]) if self.cursor < len(self.rows) else {}
+        if (row["answer"] is not False or not req["meta"].startswith("是否将此卡放到卡组底?")
+                or not isinstance(viewed, list) or len(viewed) != 1 or type(viewed[0]) is not int
+                or previous.get("deck") != viewed or previous.get("scry") != []
+                or snapshot(row).get("deck") != [] or following.get("deck") != viewed
+                or following.get("scry") != []
+                or self.native_ids(c for c in self.gs.effect_zone.cards if c.owner == req["p"] - 1) != viewed):
+            self.fail("scry_identity_difference", row, python_prompt=req["meta"])
+        self.boundaries["empty_deck_scry_return"] += 1
+
     def compare_options(self, row, expected, actual):
         expected, actual = Counter(expected), Counter(actual)
         missing = list((expected - actual).elements())
@@ -473,8 +492,9 @@ class Tape:
                 self.fail("missing_scry_evidence", row)
             if "scry" in detail:
                 top = self.gs.players[req["p"] - 1].deck.top
-                if (top is None or self.native_keys[top.uid] != detail["scry"]
-                        or not scry):
+                if scry and top is None and detail["scry"] is None:
+                    self.check_empty_scry(row, req)
+                elif top is None or self.native_keys[top.uid] != detail["scry"] or not scry:
                     self.fail("scry_identity_difference", row, python_prompt=python_prompt)
             native_book = "抽1张卡" in prompt or "draw a card" in prompt.lower()
             if native_book and python_prompt.startswith("Pay "):

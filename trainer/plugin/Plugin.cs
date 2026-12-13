@@ -148,7 +148,7 @@ namespace WsTrain
                     h.PatchAll(patch);
             }
 
-            else if (NativeProtocol.Value && IsolatedEpisode.Value)
+            else if (NativeProtocol.Value && ArenaSeat.Value != 0)
                 ReplayTrace.InstallSafety(h);
 
             SceneManager.sceneLoaded += OnSceneLoaded;
