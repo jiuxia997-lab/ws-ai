@@ -1354,6 +1354,24 @@ def test_puck_cannot_stand_without_another_emilia_or_puck():
     assert puck.pos == Pos.STAND
 
 
+def test_attack_grant_already_pending_precedes_new_encore():
+    gs, eng, p, _ = empty_game()
+    source = put(gs, p, p.stage["mid"], cards_db.Card("src", blocks=[
+        cards_db.Block("Auto", "OnAttack", ["PayCost Send 1 WaitingRoom Other", "{", "Question paid", "}"])]))
+    victim = put(gs, p, p.stage["left"], cards_db.Card("grantor"))
+    for i in range(3):
+        put(gs, p, p.stock, cards_db.Card(str(i)))
+    eng.recompute_static()
+    source.static_grants.append(cards_db.Block("Auto", "OnAttack", ["Question granted"], granted=True))
+    action = eng.fire("OnAttack", p, source=source)
+    assert next(action)["t"] == "yesno"
+    assert action.send(True)["meta"] == "paid"
+    assert action.send(False)["meta"] == "granted" and victim.zone is p.wr
+    prompt = action.send(False)
+    assert prompt["t"] == "encore" and prompt["uids"] == [victim.uid]
+    assert list(action) == [] and p.stock.size == 3
+
+
 def test_sts_block_backup_decline_before_encore_and_payment():
     for accept in (False, True):
         gs, eng, p, opp = empty_game()

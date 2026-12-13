@@ -510,10 +510,15 @@ class Tape:
 class ReplayEffects(EffectRuntime):
     def _pay_effect_cost(self, spec, ctx, optional, *, defer=False):
         paid = yield from super()._pay_effect_cost(spec, ctx, optional, defer=defer)
-        if (paid and self.gs.game_over and ctx.owner.level == 4 and ctx.source
-                and ctx.source.id == "STS/W140-001"
-                and spec == "1 SendFromWaitingRoomToBottom 1 Clock HasTrait 巡遊者|魔王"):
-            self.eng.tape.terminal_search = ctx.source
+        if paid and self.gs.game_over and ctx.owner.level == 4 and ctx.source:
+            expected = {"STS/W140-001": "1 SendFromWaitingRoomToBottom 1 Clock HasTrait 巡遊者|魔王",
+                        "SFN/S136-002": "1 Clock"}
+            if expected.get(ctx.source.id) == spec and any(
+                    b.label == "Auto" and b.arg == "OnPlay" and not b.granted
+                    and [line.strip() for line in b.body] == [
+                        "PayCost " + spec, "{", "SearchDeck IsCharacter && Compare ThatCardsLevel 1 OrLower", "}"]
+                    for b in ctx.source.card.blocks):
+                self.eng.tape.terminal_search = ctx.source
         return paid
 
     def _deck_reorder(self, ctx):

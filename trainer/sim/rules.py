@@ -172,6 +172,9 @@ class Engine:
             pending.extend((c, b) for b in effects if b.label == "Auto" and b.alarm == (c is clock_top)
                            and (b.arg == label or AUTO_TIMING_ALIASES.get(b.arg) == label
                                 or "|" in b.arg and label in b.arg.split("|")))
+        # Same attack declaration: already triggered abilities (including grants)
+        # precede Encore generated later by their costs. Keep the queue local.
+        encore_queue = [] if label == "OnAttack" and len(pending) > 1 else None
         for c, b in pending:
             if c.id == "RZ/S46-E061" and label == "OnReverseOpponent" and not b.granted:
                 if (c.played_from_hand_turn != self.gs.turn_no
@@ -189,9 +192,12 @@ class Engine:
                     continue
                 c.auto_uses[usage_key] = (turn, used + 1)
             yield from self.fx.run(b.body, c, p, targets=targets or [c],
-                                   mode=mode, grants=b.grants, other=other, from_auto=True, usage_key=usage_key)
+                                   mode=mode, grants=b.grants, other=other, from_auto=True,
+                                   usage_key=usage_key, encore_queue=encore_queue)
             if self.gs.game_over:
                 return
+        for card, slot in encore_queue or ():
+            yield from self.offer_encore(card, slot)
 
     def stage_waiting_triggers(self, card: CardInst):
         owner = self.gs.players[card.owner]

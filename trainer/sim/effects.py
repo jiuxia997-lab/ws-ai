@@ -324,7 +324,8 @@ class EffectRuntime:
     # ------------------------------------------------------------------
     def run(self, body: list[str], source: CardInst | None, owner: PlayerState,
             targets: list[CardInst] | None = None, optional: bool = True,
-            mode: str = "active", grants=None, other=None, from_auto=False, usage_key=None, payment=None):
+            mode: str = "active", grants=None, other=None, from_auto=False, usage_key=None, payment=None,
+            encore_queue=None):
         ctx = Ctx(source, owner)
         if payment is not None:
             ctx.stage_departures.extend(payment.stage_departures)
@@ -352,7 +353,10 @@ class EffectRuntime:
             if self.gs.game_over:
                 break
             yield from self.eng.stage_waiting_triggers(card)
-            yield from self.eng.offer_encore(card, slot)
+            if encore_queue is None:
+                yield from self.eng.offer_encore(card, slot)
+            else:
+                encore_queue.append((card, slot))
         return ctx
 
     def _exec(self, lines, i, end, ctx: Ctx, mode):
