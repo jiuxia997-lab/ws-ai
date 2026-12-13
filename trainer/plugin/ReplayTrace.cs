@@ -149,8 +149,9 @@ namespace WsTrain
         {
             if (!Enabled || Active || __instance.game == null || __instance.opponent == null
                 || __instance.game.phase.ToString() != "StartingHand") return;
+            pendingSend = null;
             startedGame = Plugin.GameCount + 1;
-            Write("initial", __instance, Field("phaseMenus", "true"),
+            Write("initial", __instance, Field("phaseMenus", "true"), Field("transferEvidence", "1"),
                 Field("directed", Directed || Plugin.ReplayHandProbe.Value ? "true" : "false"), Field("first", Seat(__instance.game.turnPlayer).ToString()),
                 Field("state", Snapshot(__instance)), Field("cards", Arr(new[] { __instance, __instance.opponent }
                     .SelectMany(p => p.deck.GetContents().Select(card => Obj(new[] {
@@ -353,8 +354,31 @@ namespace WsTrain
 
             private static void Postfix(AIVersion6 __instance, List<DeckCard> __result, Choice __state)
             {
-                if (__state != null) Answer(Of(__instance), __state, Keys(__result));
+                if (__state == null) return;
+                Answer(Of(__instance), __state, Keys(__result));
+                pendingSend = __result.Count == 1 ? __result[0] : null;
+                sendSeq = sequence;
             }
+        }
+
+        private static DeckCard pendingSend;
+        private static int sendSeq;
+
+        [HarmonyPatch(typeof(Player), nameof(Player.SendCharacterFromStageToWaitingRoom))]
+        [HarmonyPostfix]
+        private static void StagePayment(Player __instance, DeckCard card, ref IEnumerator __result)
+        {
+            if (!Active || pendingSend == null || pendingSend != card || sequence != sendSeq) return;
+            pendingSend = null;
+            __result = ObserveTransfer(__result, __instance, card, sendSeq);
+        }
+
+        private static IEnumerator ObserveTransfer(IEnumerator inner, Player p, DeckCard card, int decision)
+        {
+            while (inner.MoveNext()) yield return inner.Current;
+            if (Active && card.location == p.waitingRoom)
+                Write("boundary", p, Field("name", Q("stage_payment")), Field("actor", Key(card)),
+                      Field("request", decision.ToString()), Field("state", Snapshot(p)));
         }
 
         // Do not patch the large MoveNext method. Observe the existing
@@ -784,8 +808,17 @@ namespace WsTrain
                 if (p.game.turnPlayer == p && p.game.phase.ToString() == "Main")
                 {
                     var card = zone1.topCard ?? zone2.topCard;
-                    if (card != null) Main(p, Action("move", card, zone1.topCard != null ? from : to,
-                        zone1.topCard != null ? to : from));
+                    if (card == null) return;
+                    // Preserve actual argument order and V6 caller before SwapContents starts.
+                    // A callable primitive is not proof of a legal movement candidate.
+                    var caller = new System.Diagnostics.StackTrace(false).GetFrames()?
+                        .Select(f => f.GetMethod()?.DeclaringType)
+                        .FirstOrDefault(t => t?.DeclaringType == typeof(AIVersion6));
+                    var detail = Obj(new[] { Field("call", Q("SwapContents")),
+                        Field("caller", Q(caller?.Name)), Field("zone1", Q(from)), Field("zone2", Q(to)),
+                        Field("first", Key(zone1.topCard)), Field("second", Key(zone2.topCard)) });
+                    Answer(p, Before(p, "main_action", Arr(MainOptions(p)), detail),
+                        Action("move", card, zone1.topCard != null ? from : to, zone1.topCard != null ? to : from));
                 }
                 else Write("stage_swap", p, Field("from", Q(from)), Field("to", Q(to)), Field("state", Snapshot(p)));
             }

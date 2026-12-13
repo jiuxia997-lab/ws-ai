@@ -309,6 +309,55 @@ class ReplaySafetyTests(unittest.TestCase):
         tape.compare_state = lambda row: None
         return tape
 
+    def test_transfer_receipt_requires_exact_request_actor_and_zone(self):
+        for change in ({}, {"actor": 8}, {"request": 2}, {"seat": 2}, {"missing": True}):
+            tape = self.tape("choose", [7], [7])
+            tape.rows[0].update(transferEvidence=1, detail={"cost": "StageSend"})
+            tape.cursor = 1
+            p = tape.gs.players[0]
+            card = tape.gs.spawn(Card("a"), 0)
+            tape.gs.move(card, p.wr)
+            tape.native_keys = {card.uid: 7}
+            if not change.get("missing"):
+                receipt = dict(type="boundary", name="stage_payment", seq=2, seat=1,
+                               turn=0, phase="Main", request=1, actor=7)
+                tape.rows.append({**receipt, **change})
+            if change:
+                with self.assertRaises(native_replay.Divergence):
+                    tape.check_stage_payment(p)
+            else:
+                tape.check_stage_payment(p)
+                self.assertEqual(tape.boundaries["stage_payment"], 1)
+
+    def test_terminal_hand_clock_checks_exact_disposal(self):
+        from native_parity import card_execution
+        old = dict(seat=1, hand=[7], level=[11, 12, 13], clock=list(range(1, 7)), wr=[])
+        new = dict(seat=1, hand=[], level=[11, 12, 13, 1], clock=[], wr=list(range(2, 8)))
+        before = dict(seat=1, decision="choose", answer=[7], detail={"cost": "HandClock"}, state=[old])
+        self.assertTrue(card_execution(before, dict(state=[new])))
+        new["wr"].reverse()
+        self.assertFalse(card_execution(before, dict(state=[new])))
+
+    def test_terminal_rpg_search_keeps_trait_and_source(self):
+        for source in (1, 2):
+            tape = self.tape("choose", [2], [2])
+            p = tape.gs.players[0]
+            cards = [tape.gs.spawn(c, 0) for c in (Card("BRD/W139-075"),
+                     Card("a", traits=("RPG",), level=2), Card("b"))]
+            for c in cards:
+                tape.gs.move(c, p.stage["mid"] if c is cards[0] else p.deck)
+            tape.native_keys = {c.uid: i for i, c in enumerate(cards, 1)}
+            tape.gs.winner = 1
+            tape.terminal_search = cards[0]
+            tape.rows[0]["detail"] = dict(source=source, optional=True, amount=1)
+            tape.rows.extend([dict(type="shuffle", seat=1, order=[3]), dict(type="winner", winner=2)])
+            if source == 1:
+                tape.winner()
+                self.assertEqual(p.hand.cards, [cards[1]])
+            else:
+                with self.assertRaises(native_replay.Divergence):
+                    tape.winner()
+
     def test_boolean_candidate_mismatch_is_a_divergence(self):
         with self.assertRaises(native_replay.Divergence) as exc:
             self.tape("yesno", [True], True).answer({"t": "yesno", "p": 1})

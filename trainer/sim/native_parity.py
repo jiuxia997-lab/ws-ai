@@ -372,6 +372,10 @@ class ParityTape(Tape):
             self.fail("mask", row, reason=str(exc))
         if frame["formal_only"] or frame["offline_only"]:
             frame["fallback_required"] = True
+        frame["fallback_reasons"] = sorted(
+            {("hand_action" if a.kind == "hand_action" else "unverified_act")
+             for a, supported in zip(menu, native_support) if not supported}
+            | ({"formal_menu"} if frame["formal_only"] or frame["offline_only"] else set()))
         frame.update(order=order, moves=sum(a.kind == "move" for a in actions),
                      kinds=dict(Counter(a.kind for a in actions)))
         kind, indexes = compare_encoded((ns, nc), encoded, order)
@@ -387,6 +391,10 @@ class ParityTape(Tape):
                 continue
             matches.append(i)
         if len(matches) != 1:
+            if answer[0] == "move":
+                self.fail("swap_menu_conflict", row, call=row.get("detail"),
+                          legal_destinations=[a.destination for a, uid in zip(menu, uids)
+                                              if uid == answer[1] and a.kind == "move"])
             self.fail("answer_identity", row)
         i = matches[0]
         action = actions[order[i]].answer
@@ -493,7 +501,14 @@ def card_execution(before, after):
         return (kind == "clock" and old == new and after["phase"] != before["phase"]
                 or kind == "attack_choice" and after["phase"] != before["phase"])
     uid = choice[0]
-    if kind == "clock" or (before.get("detail") or {}).get("cost") == "HandClock":
+    hand_clock = (before.get("detail") or {}).get("cost") == "HandClock"
+    if hand_clock and len(old["clock"]) == 6 and len(old["level"]) == 3:
+        # Player_Actions: at max level the oldest clock levels automatically.
+        return (len(choice) == 1 and uid in old["hand"]
+                and new["hand"] == [c for c in old["hand"] if c != uid]
+                and not new["clock"] and new["level"] == old["level"] + old["clock"][:1]
+                and new["wr"] == old["wr"] + old["clock"][1:] + [uid])
+    if kind == "clock" or hand_clock:
         return uid in old["hand"] and uid not in new["hand"] and uid in new["clock"]
     if kind == "level":
         return uid in old["clock"][:7] and uid in new["level"] and new["lv"] == old["lv"] + 1
@@ -667,6 +682,8 @@ class CardParityTape(ParityTape):
                 [req["t"] in arena.LIVE_DECISIONS for _ in actions]))
         except ValueError as exc:
             self.fail("mask", row, reason=str(exc))
+        if record["fallback_required"]:
+            record["fallback_reasons"] = ["no_live_adapter:" + (record.get("subtype") or kind)]
         python = arena.observe(self.engine, req, actions)
         error, indices = compare_encoded(native, python, order)
         if error:

@@ -169,6 +169,22 @@ class Tape:
         self.compare_state(row)
         self.boundaries["start_turn"] += 1
 
+    def check_stage_payment(self, owner):
+        if not self.rows or self.rows[0].get("transferEvidence") != 1:
+            return
+        request = self.rows[self.cursor - 1]
+        if (request.get("detail") or {}).get("cost") != "StageSend":
+            return
+        row = self.take("boundary")
+        actor = row.get("actor")
+        if (row.get("name") != "stage_payment" or row.get("request") != request["seq"]
+                or request["answer"] != [actor] or actor not in self.native_ids(owner.wr.cards)
+                or row.get("seat") != owner.idx + 1 or row.get("turn") != self.gs.turn_no
+                or row.get("phase") != self.gs.phase):
+            self.fail("stage_payment_identity", row)
+        self.compare_state(row)
+        self.boundaries["stage_payment"] += 1
+
     def shuffle(self, zone):
         row = self.take("shuffle")
         expected = row["order"]
@@ -487,11 +503,13 @@ class Tape:
             row = self.take("decision")
             owner = self.gs.players[source.owner]
             if (self.gs.winner != 1 - owner.idx or row["seat"] != owner.idx + 1
-                    or row["turn"] != self.gs.turn_no or row["phase"] != "Main"
+                    or row["turn"] != self.gs.turn_no or row["phase"] != self.gs.phase
+                    or row["phase"] != ("Attack" if source.id == "BRD/W139-054" else "Main")
                     or row.get("decision") != "choose" or not source.on_stage):
                 self.fail("terminal_search_identity", row)
             self.compare_state(row)
-            pool = [c for c in owner.deck.cards if c.is_character and c.level() <= 1]
+            pool = [c for c in owner.deck.cards if c.is_character and
+                    ("RPG" in c.card.traits if source.id in ("BRD/W139-075", "BRD/W139-054") else c.level() <= 1)]
             indices = Tape.card_choice(self, dict(t="choose", p=row["seat"], amt=1, opt=True,
                                             source_uid=source.uid, uids=[c.uid for c in pool]), row)
             if indices:
@@ -510,13 +528,29 @@ class Tape:
 class ReplayEffects(EffectRuntime):
     def _pay_effect_cost(self, spec, ctx, optional, *, defer=False):
         paid = yield from super()._pay_effect_cost(spec, ctx, optional, defer=defer)
+        if paid and spec.startswith("Send 1 WaitingRoom "):
+            self.eng.tape.check_stage_payment(ctx.owner)
         if paid and self.gs.game_over and ctx.owner.level == 4 and ctx.source:
+            # Replay only the observed remaining search of the current iteration.
+            # Never ask for a new payment or advance production after level four.
+            if (spec == "HandClock Any" and self.gs.phase == "Attack"
+                    and ctx.source.id == "BRD/W139-054" and self.eng.attacking is ctx.source
+                    and ctx.source.played_from_hand_turn == self.gs.turn_no
+                    and any(b.label == "Auto" and b.arg == "OnAttack" and not b.granted
+                            and [s.strip() for s in b.body] == [
+                                "If PlayedThisTurn", "{", "Repeat 2", "{", "PayCost HandClock Any", "{",
+                                "SearchLocationForTargets Deck 0 1 IsCharacter && HasTrait RPG",
+                                "RevealTargets", "MoveCard Hand", "ShuffleLocation Deck", "}", "}", "}"]
+                            for b in ctx.source.card.blocks)):
+                self.eng.tape.terminal_search = ctx.source
             expected = {"STS/W140-001": "1 SendFromWaitingRoomToBottom 1 Clock HasTrait 巡遊者|魔王",
-                        "SFN/S136-002": "1 Clock"}
+                        "SFN/S136-002": "1 Clock", "BRD/W139-075": "1 Clock"}
+            search = ("SearchDeck IsCharacter && HasTrait RPG" if ctx.source.id == "BRD/W139-075"
+                      else "SearchDeck IsCharacter && Compare ThatCardsLevel 1 OrLower")
             if expected.get(ctx.source.id) == spec and any(
                     b.label == "Auto" and b.arg == "OnPlay" and not b.granted
                     and [line.strip() for line in b.body] == [
-                        "PayCost " + spec, "{", "SearchDeck IsCharacter && Compare ThatCardsLevel 1 OrLower", "}"]
+                        "PayCost " + spec, "{", search, "}"]
                     for b in ctx.source.card.blocks):
                 self.eng.tape.terminal_search = ctx.source
         return paid
