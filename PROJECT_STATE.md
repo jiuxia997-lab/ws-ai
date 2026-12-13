@@ -65,3 +65,7 @@
 
 - [运行说明](README.md)、[第一阶段实验](第一阶段_决策协议修复与原生无头实验报告.md)、[回放首差](REPLAY_CHECK.md)、[迁移验证](reports/migration-audit-2026-12-10/README.md)、[训练恢复与风险](reports/deep-risk-audit-2026-12-10/README.md)。
 - [长期计划 v2](长期计划_v2_2026-12-09.md)用于追溯早期计划。当前执行顺序以上述阶段报告和已认领 Issue 为准。
+
+### Issue #30 第十二轮（2026-12-13，未通过）
+
+[验收报告与准入矩阵](reports/native-parity-issue30/round12.md) · [分局证据](reports/native-parity-issue30/round12.json)。冻结 fe0c635，V6 留出严格 3/4，8 反击异常隔离，普通 Tape 2/4。诊断 1/2，2:85 非法换位冲突保留，平均首差非强制决策序号 63（仅 1 局有可比首差）。独立策略 4/4 单列。150 项单测与 92 项正式规则通过。未启动训练，待独立复核。

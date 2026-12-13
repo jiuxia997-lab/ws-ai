@@ -109,3 +109,7 @@
 ### #30 第六轮 · 反击、非主阶段编码与跨机回放（未验收）
 
 见[分层报告](reports/native-parity-issue30/round6.md)及[逐局摘要](reports/native-parity-issue30/round6.json)。新轨迹独立编号，严格保留首差。原工具外可用 native_parity.py --card-parity 追加非主阶段门禁。先核实 Unity 日志，存在 AICounterStep 空引用的整局隔离。
+
+### Issue #30 第十二轮（2026-12-13，未通过）
+
+[验收报告与准入矩阵](reports/native-parity-issue30/round12.md) · [分局证据](reports/native-parity-issue30/round12.json)。冻结 fe0c635，V6 留出严格 3/4，8 反击异常隔离，普通 Tape 2/4。诊断 1/2，2:85 非法换位冲突保留，平均首差非强制决策序号 63（仅 1 局有可比首差）。独立策略 4/4 单列。150 项单测与 92 项正式规则通过。未启动训练，待独立复核。
