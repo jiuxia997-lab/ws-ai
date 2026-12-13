@@ -1078,6 +1078,9 @@ namespace WsTrain
 
         public override bool ScryQuestion(DeckCard card)
         {
+            // Isolated policy only. Keep the physically observed sole card on top.
+            if (card == null && UsesArena && Plugin.NativeProtocol.Value && Plugin.MixedProbe.Value
+                && Plugin.IsolatedEpisode.Value && MixedWindows.KeepSoleCard(player)) return false;
             bool teach = Teach();
             if (!teach && TeacherOnly("scry")) return base.ScryQuestion(card);
             bool teacher = teach && base.ScryQuestion(card);

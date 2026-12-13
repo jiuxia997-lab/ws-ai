@@ -705,6 +705,7 @@ namespace WsTrain
             bool valid = caller != null && caller.Name.StartsWith("<" + method + ">");
             episode = Plugin.GameCount + 1;
             owner = p;
+            if (opening) MixedWindows.Ready(p);
             string key = active = "{\"session\":\"" + NativeSession.Id + "\",\"episode\":" + episode
                 + ",\"seat\":" + seat + ",\"kind\":\"" + kind + "\",\"request\":" + (++serial)
                 + ",\"offset\":" + NativeSession.Offset;
@@ -783,12 +784,6 @@ namespace WsTrain
                     + " opponentAI=" + p.opponent.isAI + " missing=" + (p.opponent.ai == null));
         }
 
-        [HarmonyPrefix, HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.AICounterStep))]
-        private static void Counter(AIVersion6 __instance)
-        {
-            if (__instance is RemoteAI remote && remote.MixedControlled) Plugin.Log("MIXED_REJECT inherited_counter");
-        }
-
         [HarmonyPrefix, HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ReorderTopCardsOfDeck))]
         private static void Reorder(AIVersion6 __instance)
         {
@@ -819,7 +814,7 @@ namespace WsTrain
             pending[destination] = decision;
         }
 
-        public static void Clear() { pending.Clear(); MixedEvidence.Clear(); }
+        public static void Clear() { pending.Clear(); MixedEvidence.Clear(); MixedWindows.Reset(); }
 
         public static void CancelMove(NativeDecision decision)
         {
@@ -830,7 +825,10 @@ namespace WsTrain
         private static void Postfix(DeckCard card, CardZone destination, ref IEnumerator __result)
         {
             if (Plugin.MixedProbe.Value && Plugin.IsolatedEpisode.Value)
+            {
+                MixedWindows.Move(card, destination, ref __result);
                 __result = MixedEvidence.Watch(__result, card, destination);
+            }
             if (!pending.TryGetValue(destination, out var decision)
                 || card != (decision.Action.Card ?? decision.Action.Target)) return;
             pending.Remove(destination);

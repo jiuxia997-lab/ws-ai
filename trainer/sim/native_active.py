@@ -201,6 +201,12 @@ class NativeEpisode:
             self._stop("transport_or_trace_error")
 
 
+def requires_teacher(frame):
+    # Isolated sampling has no online ACT execution authority. Preserve the whole menu.
+    return frame["t"] == "main_action" and any(
+        a["kind"] in ("use_act", "hand_action") for a in frame["actions"])
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", type=Path, required=True)
@@ -236,7 +242,11 @@ def main():
                 env.reset()
                 while env.frame is not None:
                     frame = env.frame
-                    if not env.legal_actions() or (reject and frame["t"] == "main_action"):
+                    if sampler is not None and requires_teacher(frame):
+                        result = dict(identity=list(wire.identity(frame)), error="teacher_before_sampling",
+                                      candidate_order=frame["actions"], policy_sha256=digest,
+                                      rng_unchanged=sampler.state())
+                    elif not env.legal_actions() or (reject and frame["t"] == "main_action"):
                         result = dict(identity=list(wire.identity(frame)), error="preflight_rejected")
                         if frame["t"] == "main_action":
                             reject = False

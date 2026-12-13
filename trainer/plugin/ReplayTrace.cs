@@ -680,6 +680,9 @@ namespace WsTrain
                                            "invalid_counter_participants");
                 return;
             }
+            if (__instance is RemoteAI remote && remote.MixedControlled && Plugin.NativeProtocol.Value
+                && Plugin.MixedProbe.Value && Plugin.IsolatedEpisode.Value && !Enabled && __result != null)
+                __result = MixedWindows.Counter(__result, Of(__instance), attacker, defender);
             if (Active && __result != null)
                 __result = ObserveCounter(__result, Of(__instance), attacker, defender);
         }
