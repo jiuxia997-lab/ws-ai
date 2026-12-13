@@ -165,6 +165,40 @@ def preview(model, trace, predictions, events, terminal, *, seat, policy_sha, sa
                 if sample_seed is None else [])
 
 
+def verify_main_return(trace, prediction, windows, *, policy_sha, rng_before):
+    """Verify a narrow, action-free handoff. Does not grant training eligibility."""
+    from native_active import requires_teacher
+
+    start, end = windows
+    i = start["offset"]
+    require(type(i) is int and 2 <= i < len(trace) - 2, "main offset")
+    frame, reject, enter, leave, successor = trace[i-2:i+3]
+    key = list(native.identity(frame))
+    require(frame["event"] == "decision" and requires_teacher(frame)
+            and prediction["identity"] == key and prediction["error"] == "teacher_before_sampling"
+            and prediction["policy_sha256"] == policy_sha and prediction["rng_unchanged"] == rng_before
+            and native._same_wire_value(prediction["candidate_order"], frame["actions"])
+            and not {"index", "action", "behavior", "logits"}.intersection(prediction), "sampled handoff")
+    require(reject["event"] == "fallback" and reject["decision"] == key[2]
+            and reject["kind"] == "main_action" and reject["reason"] == "policy_rejected"
+            and enter["event"] == "teacher_main" and enter["phase"] == "enter"
+            and leave == dict(enter, phase="return") and enter["turn"] == frame["turn"]
+            and successor["event"] == "decision" and successor["t"] == "climax_play"
+            and successor["turn"] == frame["turn"] and successor["p"] == frame["p"]
+            and successor["decision"] > key[2], "main order")
+    require(all((x["session"], x["episode"]) == tuple(key[:2]) for x in
+                (reject, enter, leave, start, end, successor))
+            and all(x["seat"] == frame["p"] for x in (reject, enter, leave, start, end))
+            and not any(x["event"] == "execution" and x["decision"] == key[2] for x in trace),
+            "ambiguous handoff")
+    require(start["kind"] == "teacher_main" and start["phase"] == "enter" and start["cursor"] == i
+            and start["turn"] == frame["turn"] and start["board"] and start["calls"] == []
+            and end == dict(start, phase="return"), "teacher action or changed board")
+    require(all(native._same_wire_value(frame[k], successor[k]) for k in ("me", "op")),
+            "changed successor")
+    return key
+
+
 def check_windows(trace, log, seat, *, require_seal=True):
     """Isolated sidecar only. Never infer a pass from a missing window."""
     windows = [json.loads(s.split("WINDOW ", 1)[1]) for s in log.splitlines() if "WINDOW " in s]

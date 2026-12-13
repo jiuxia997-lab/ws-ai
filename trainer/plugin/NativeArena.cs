@@ -430,7 +430,10 @@ namespace WsTrain
             string tag = " episode=" + episode + " seat=" + Seat + " turn=" + player.game.turnCounter;
             NativeSession.Teacher(episode, Seat, player.game.turnCounter, "enter");
             Plugin.Log("TEACHER_MAIN_ENTER" + tag + " hand=" + player.hand.size);
+            bool observe = Plugin.MixedProbe.Value && Plugin.IsolatedEpisode.Value;
+            if (observe) MixedWindows.Main(player, true);
             yield return base.AIMainPhase();
+            if (observe) MixedWindows.Main(player, false);
             NativeSession.Teacher(episode, Seat, player.game.turnCounter, "return");
             Plugin.Log("TEACHER_MAIN_RETURN" + tag + " hand=" + player.hand.size);
         }

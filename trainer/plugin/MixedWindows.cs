@@ -74,11 +74,14 @@ namespace WsTrain
             reorderKey = null;
             if (responding != null) Plugin.Log("MIXED_REJECT pending_counter");
             responding = null;
+            if (mainKey != null) Plugin.Log("MIXED_REJECT pending_main");
+            mainKey = null;
             serial = 0;
         }
 
         internal static void Move(DeckCard c, CardZone destination, ref IEnumerator routine)
         {
+            MainCall("move", c);
             var p = c?.owner;
             if (p == null || !Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) return;
             if (c == returning && returning != null && c.location == p.scryArea && destination == p.deck)
@@ -187,6 +190,7 @@ namespace WsTrain
         [HarmonyPrefix, HarmonyPatch(typeof(CardZone), nameof(CardZone.SwapIndividualCards))]
         private static void Swap(DeckCard __0, DeckCard __1)
         {
+            MainCall("swap_cards", __0);
             if (reorderKey == null) return;
             int a = expected.IndexOf(__0), b = expected.IndexOf(__1);
             if (a < 0 || b < 0 || a == b || !domain.Contains(__0) || !domain.Contains(__1))
@@ -232,7 +236,51 @@ namespace WsTrain
 
         internal static void Finish()
         {
-            Plugin.Log("MIXED_END windows=" + serial + " pending=" + (returning != null || payer != null || reorderKey != null || responding != null));
+            Plugin.Log("MIXED_END windows=" + serial + " pending=" + (returning != null || payer != null || reorderKey != null || responding != null || mainKey != null));
+        }
+
+        private static string mainKey;
+        private static List<string> mainCalls;
+
+        internal static void Main(Player p, bool enter)
+        {
+            if (enter)
+            {
+                if (mainKey != null) Plugin.Log("MIXED_REJECT overlapping_main");
+                mainKey = Key(p, "teacher_main");
+                mainCalls = new List<string>();
+            }
+            if (mainKey == null)
+            {
+                Plugin.Log("MIXED_REJECT missing_main");
+                return;
+            }
+            Record(mainKey, enter ? "enter" : "return", ",\"turn\":" + p.game.turnCounter
+                + ",\"board\":\"" + Board(p) + "\",\"calls\":[" + string.Join(",", mainCalls) + "]");
+            if (!enter) mainKey = null;
+        }
+
+        private static void MainCall(string action, DeckCard card)
+        {
+            if (mainKey != null)
+                mainCalls.Add("\"" + action + ":" + (card == null ? "-" : card.cardInstanceID.ToString()) + "\"");
+        }
+
+        [HarmonyPrefix, HarmonyPatch(typeof(Player), nameof(Player.UseAct))]
+        private static void Act(DeckCard __0) => MainCall("act", __0);
+
+        [HarmonyPrefix, HarmonyPatch(typeof(Player), nameof(Player.UseHandAction))]
+        private static void Hand(DeckCard __0) => MainCall("hand", __0);
+
+        [HarmonyPrefix, HarmonyPatch(typeof(Player), nameof(Player.PlaceCardOnStage))]
+        private static void Stage(DeckCard __0) => MainCall("place", __0);
+
+        [HarmonyPrefix, HarmonyPatch(typeof(CardZone), nameof(CardZone.SwapContents))]
+        private static void Exchange(CardZone __0, CardZone __1)
+        {
+            if (mainKey == null) return;
+            MainCall("swap_from", __0?.topCard);
+            MainCall("swap_to", __1?.topCard);
         }
 
         private static Player responding;
@@ -247,6 +295,7 @@ namespace WsTrain
         [HarmonyPrefix, HarmonyPatch(typeof(Player), nameof(Player.PlayEvent))]
         private static void Event(Player __instance, DeckCard __0)
         {
+            MainCall("event", __0);
             if (responding == __instance) calls.Add("\"" + __0.cardInstanceID + ":PlayEvent\"");
         }
 

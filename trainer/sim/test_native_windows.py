@@ -55,6 +55,35 @@ class WindowTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.check(*events)
 
+    def test_teacher_main_requires_no_dispatch_and_unchanged_successor(self):
+        base = dict(session="test", episode=1)
+        frame = dict(base, event="decision", decision=7, p=1, turn=5, t="main_action",
+                     actions=[dict(kind="use_act"), dict(kind="skip")], me={"stk": 1}, op={})
+        row = dict(identity=["test", 1, 7], error="teacher_before_sampling", policy_sha256="model",
+                   candidate_order=frame["actions"], rng_unchanged="state")
+        enter = dict(base, event="teacher_main", seat=1, turn=5, phase="enter")
+        trace = [frame, dict(base, event="fallback", decision=7, seat=1, kind="main_action",
+                             reason="policy_rejected"), enter, dict(enter, phase="return"),
+                 dict(frame, decision=8, t="climax_play")]
+        start = dict(self.key, kind="teacher_main", phase="enter", turn=5, offset=2, cursor=2,
+                     board="same", calls=[])
+        end = dict(start, phase="return")
+
+        def verify():
+            return mixed.verify_main_return(trace, row, [start, end], policy_sha="model", rng_before="state")
+
+        self.assertEqual(verify(), row["identity"])
+        for part, key, wrong in [(end, "calls", ["swap_from:12"]), (end, "calls", ["act:7"]),
+                                 (end, "board", "other"), (trace[-1], "me", {"stk": 0}),
+                                 (row, "candidate_order", []), (row, "rng_unchanged", "advanced")]:
+            old, part[key] = part[key], wrong
+            with self.assertRaises(ValueError):
+                verify()
+            part[key] = old
+        row["index"] = 0
+        with self.assertRaises(ValueError):
+            verify()
+
     def test_transfer_is_menu_wide(self):
         frame = dict(t="main_action", actions=[dict(kind="skip"), dict(kind="move")])
         self.assertFalse(requires_teacher(frame))
