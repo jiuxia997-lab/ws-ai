@@ -47,3 +47,28 @@ class TeacherContracts(unittest.TestCase):
         for wrong in [dict(entry,seq=1),dict(entry,item=dict(item,source=5)),dict(entry,item=dict(item,ref=11))]:
             with self.assertRaises(ValueError):
                 nt.order_contract(order,dispatch,wrong,done,drain,opened,ends)
+
+    def test_attack_joint_receipt(self):
+        a = dict(kind="attack_choice", instance=3, source="mid", slot=1)
+        rows = [dict(event="decision", decision=3, t="attack_choice", p=1),
+                dict(event="decision", decision=4, t="attack_mode", p=1),
+                dict(event="execution", decision=3, action=a),
+                dict(event="execution", decision=4, action=dict(a, kind="direct"))]
+        mix.attack_pair(rows)
+        for bad in (rows[:3], rows[:2]+rows[2:][::-1], rows[:3]+[dict(rows[3],action=dict(a,kind="direct",instance=4))],
+                    [rows[0],dict(rows[1],p=2)]+rows[2:]):
+            with self.assertRaises(ValueError):
+                mix.attack_pair(bad)
+
+    def test_nested_add_requires_actual_move(self):
+        row = dict(call=23,line=3,offset=160,window=8,options=[11,17],selected=17)
+        choices = {159:dict(kind="target",window=8,id=23,at=3,seq=54,offset=160,
+                            options=[11,12,17],selected=[17])}
+        moves = {27:dict(parent=23,kind="move",source=17,to="hand",seq=57,id=27)}
+        ends = {23:dict(state=dict(hand=[17])),27:dict(located=True)}
+        self.assertEqual(nt.nested_contract(row,choices,moves,ends),17)
+        for bad in (dict(row,selected=11),dict(row,line=4),dict(row,call=25)):
+            with self.assertRaises(ValueError):
+                nt.nested_contract(bad,choices,moves,ends)
+        with self.assertRaises(ValueError):
+            nt.nested_contract(row,choices,{},ends)

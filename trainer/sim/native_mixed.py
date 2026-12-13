@@ -105,20 +105,21 @@ def _preview(model, trace, predictions, events, terminal, *, seat, policy_sha, s
             "control mismatch")
     # The isolated profile is synchronous. Keep all observations and receipts in
     # the original ledger, including teacher segments after the last model choice.
-    pending = None
+    pending = []
     timeline = []
     for offset, event in enumerate(trace):
         kind = event["event"]
         if kind == "decision":
-            require(pending is None, "overlapping requests")
-            pending = event["decision"]
+            if pending or event["t"] == "attack_mode":
+                require(len(pending) == 1, "orphan attack mode")
+                attack_pair(trace[offset-1:offset+3])
+            pending.append(event["decision"])
         elif kind == "execution":
-            require(pending is not None and pending == event["decision"], "receipt order")
-            pending = None
+            require(pending and pending.pop(0) == event["decision"], "receipt order")
         else:
-            require(pending is None and kind in ("reset", "fallback", "terminal"), "open request")
+            require(not pending and kind in ("reset", "fallback", "terminal"), "open request")
         timeline.append((offset, kind, event.get("decision"), event.get("source", event.get("kind"))))
-    require(pending is None, "missing receipt")
+    require(not pending, "missing receipt")
     if sample_seed is not None:
         require(trace[1]["event"] == "fallback" and trace[1]["kind"] == "mulligan"
                 and all(type(row.get("decision")) is int for row in frames)
@@ -158,7 +159,8 @@ def _preview(model, trace, predictions, events, terminal, *, seat, policy_sha, s
         actor = -((returns - values).clamp(-2, 2) * chosen).mean()
         critic = torch.nn.functional.smooth_l1_loss(values, returns)
         require(torch.isfinite(actor + critic + entropy), "loss")
-        loss_preview = dict(actor=float(actor), critic=float(critic), entropy=float(entropy))
+        loss_preview = dict(actor=float(actor), critic=float(critic), entropy=float(entropy),
+                            entropy_coef=0.01, total=float(actor + 0.5 * critic - 0.01 * entropy))
     return dict(session=game["session"], episode=game["episode"], seat=seat,
                 status="shape_only", training_eligible=False, policy_sha256=policy_sha,
                 behavior="greedy" if sample_seed is None else "masked-categorical-cpu-v1",
@@ -212,6 +214,20 @@ HISTORICAL_COUNTER_PLUGINS = frozenset({
 })
 
 
+def attack_pair(rows):
+    """NativeAttackExecution.CheckDeclaration emits two ordered receipts at one declaration."""
+    require(len(rows) == 4, "incomplete attack")
+    first, mode, a, b = rows
+    require([x["event"] for x in rows] == ["decision","decision","execution","execution"]
+            and first["t"] == "attack_choice" and mode["t"] == "attack_mode"
+            and {k:v for k,v in first.items() if k not in ("decision","t","opt","actions","cards")} ==
+                {k:v for k,v in mode.items() if k not in ("decision","t","opt","actions","cards")}
+            and first["decision"] == a["decision"] < b["decision"] == mode["decision"]
+            and a["action"]["kind"] == "attack_choice" and b["action"]["kind"] in ("direct","side","frontal")
+            and a["action"]["instance"] is not None and all(a["action"][k] == b["action"][k]
+                for k in ("instance","source","slot")), "invalid joint declaration")
+
+
 def hand_offsets(trace, verified):
     remaining = {i for i, row in enumerate(trace) if row["event"] == "fallback"}
     for proof in verified:
@@ -249,6 +265,7 @@ def check_windows(trace, log, seat, *, require_seal=True, historical_plugin=None
     if require_seal:
         seals = [s.split("MIXED_END ", 1)[1] for s in log.splitlines() if "MIXED_END " in s]
         require(seals == [f"windows={len(groups)} pending=False"], "unsealed windows")
+    verified = [p for p in verified if not (p["kind"] == "effect_order" and p["window"] is None)]
     explained = {p["window"]: p for p in verified}
     require(len(explained) == len(verified), "duplicate window proof")
     for number, rows in groups.items():
@@ -332,12 +349,18 @@ def inspect(folder, checkpoint, frozen, *, evidence_sha=None, card_data=None):
                 or "tx-v1-observe-only" in frozen.get("contracts", []), "unfrozen transactions")
         require(card_data is not None, "missing frozen trait data")
         transactions = native_transactions.coverage(native.records(folder / "native_policy.jsonl"),
-                                                     read("ws_train.log"), frozen["seat"], card_data)
+                                                     read("ws_train.log"), frozen["seat"], card_data,
+                                                     relations_enabled="relations-v1" in frozen.get("contracts", []))
         verified = transactions["verified_events"]
         if "relations-v1" in frozen.get("contracts", []):
             transactions["relations"] = native_transactions.relations(
                 native.records(folder / "native_policy.jsonl"), read("ws_train.log"), frozen["seat"])
             require(not transactions["relations"].get("unverified"), "unverified relation")
+            native_transactions.passive_queue(native.records(folder / "native_policy.jsonl"),
+                                              read("ws_train.log"), frozen["seat"])
+        else:
+            require(" REL " not in read("ws_train.log") and "REL_END " not in read("ws_train.log"),
+                    "unfrozen relations")
     seed = frozen.get("sample_seed")
     if seed is not None:
         from native_sampling import VERSION
