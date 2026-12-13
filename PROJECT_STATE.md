@@ -73,3 +73,7 @@
 ### Issue #30 第十三轮（2026-12-13，未通过）
 
 [生产准入矩阵与复核](reports/native-parity-issue30/round13.md) · [分局证据](reports/native-parity-issue30/round13.json)。冻结 e7017c3，隔离 Trainer 单席单局实测六类请求，整帧拒绝与支付后异常隔离分开验证。OSK/S133-079 正式 Python 绑定，不放开线上 ACT。自然留出严格及普通各 1/4，7:272 首差，8:248 胜负边界差异，9 反击异常隔离。有效 592/595，平均首差决策序号 194（仅 7 号有定义）。155 单测、92 正式规则通过。正式训练关闭。
+
+### Issue #30 第十四轮（2026-12-13，待独立复核）
+
+[验收矩阵与关闭建议](reports/native-parity-issue30/round14.md) · [分局证据](reports/native-parity-issue30/round14.json) · [两次冻结](reports/native-parity-issue30/round14-freeze.md)。开发分支 feat/independent-engine-parity 的代码冻结 73292c16c3e4e9569e7d8f7bf60c9d570876a91b。R13-7/8 原输入终局核对通过，保留原失败。恢复四个 Python 菜单，隔离主动接口两组各连续两局，零训练准入。N1:20 修复后原局与独立 N4 同卡通过。N3/N5 冻结 V6 空守方反击异常隔离。累计 28 份去重自然日志中有效 22，严格 21、登记后继全过 20、普通严格 15。161 单测、95 正式规则、13 路径及 16 反射检查通过。受控备用教师实际命中、换位冲突、StageSend 中间证据及低频正选仍需处理或审定范围。保持开放，禁止正式训练。
