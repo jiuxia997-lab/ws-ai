@@ -14,6 +14,8 @@ namespace WsTrain
         private sealed class Call
         {
             public int Id;
+            public DeckCard Moving;
+            public CardZone Destination;
             public string Key;
             public IEnumerator Inner;
             public Func<int> Line;
@@ -268,10 +270,11 @@ namespace WsTrain
             + ",\"uid\":" + (c == null ? "-1" : c.cardInstanceID.ToString());
 
         private static IEnumerator Track(IEnumerator inner, Player p, DeckCard source, string kind,
-                                         string data, Func<int> line, Func<string> end)
+                                         string data, Func<int> line, Func<string> end, CardZone destination = null)
         {
             var parent = current;
-            var call = new Call { Id = ++serial, Inner = inner, Line = line, End = end };
+            var call = new Call { Id = ++serial, Inner = inner, Line = line, End = end,
+                Moving = destination == null ? null : source, Destination = destination };
             call.Key = Header(p) + ",\"id\":" + call.Id + ",\"parent\":" + (parent?.Id ?? 0)
                 + ",\"at\":" + (parent?.Line() ?? -1) + ",\"kind\":" + Q(kind) + Source(source);
             pending++;
@@ -343,6 +346,19 @@ namespace WsTrain
                 + ",\"done\":" + (done != null && (bool)done.GetValue(raw) ? "true" : "false"));
         }
 
+        // Observe the intermediate arrival before MoveCard yields CheckForEmptyDeck.
+        // Do not replace the iterator or alter the final located flag.
+        [HarmonyPrefix, HarmonyPatch(typeof(Player), nameof(Player.CheckForEmptyDeck))]
+        private static void ObserveEmptyDeck(Player __instance)
+        {
+            var call = current;
+            if (call?.Moving == null || call.Moving.owner != __instance
+                || call.Destination != __instance.waitingRoom || __instance.deck.size != 0) return;
+            Plugin.Log("TX_ARRIVAL " + call.Key + ",\"current_uid\":" + call.Moving.cardInstanceID
+                + ",\"in_waiting\":" + (call.Moving.location == call.Destination ? "true" : "false")
+                + ",\"state\":" + State(__instance) + "}");
+        }
+
         internal static void Move(DeckCard card, CardZone destination, ref IEnumerator inner)
         {
             if (current == null || card == null || card.owner == null) return;
@@ -350,7 +366,7 @@ namespace WsTrain
             if (!Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) return;
             inner = Track(inner, p, card, "move", ",\"from\":" + Q(Zone(p, card.location))
                 + ",\"to\":" + Q(Zone(p, destination)), () => -1,
-                () => ",\"located\":" + (card.location == destination ? "true" : "false"));
+                () => ",\"located\":" + (card.location == destination ? "true" : "false"), destination);
         }
 
         internal static void Choice(Player p, string kind, DeckCard source, List<DeckCard> options,

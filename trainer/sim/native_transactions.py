@@ -557,6 +557,57 @@ def unresolved(log, verified):
     return remaining
 
 
+def stock_self(rows, opened, ends):
+    """Observed payment only. Never discharges the enclosing effect or its target."""
+    check, offer, start, debit, returned = rows
+    parent, pay = opened[start["call"]], opened[start["payment"]]
+    pid, cid = parent["id"], pay["id"]
+    stock, send = start["nodes"]
+    source = parent["source"]
+    require(parent["kind"] == "effect" and pay["kind"] == "pay" and pay["parent"] == pid
+            and check["call"] == offer["call"] == pid and offer["ability"] == parent["ability"]
+            and check["line"] == offer["line"] == start["line"] == pay["at"]
+            and parent["lines"][pay["at"]] == "PayCost 1 SendSelf Memory"
+            and all(all(x[k] == parent[k] for k in ("source","uid","template"))
+                    for x in (check,offer,start,pay))
+            and check["ok"] is True and offer["yes"] is True and check["nodes"] == [send]
+            and stock["type"] == pay["cost"] == "Stock" and stock["amount"] == pay["amount"] == 1
+            and pay["simple"] is False and stock["and"] == send["ref"] != stock["ref"]
+            and send["type"] == "SendSelf" and send["amount"] == 6 and send["and"] == 0
+            and stock["or"] == send["or"] == [], "self payment tree")
+    require(all(x["seq"]+1 == y["seq"] for x,y in zip(rows,rows[1:]))
+            and debit["call"] == returned["payment"] == cid
+            and debit["node"] == returned["node"] == stock["ref"] and debit["amount"] == 1
+            and check["offset"]+1 == offer["offset"] == start["offset"] == pay["offset"]
+            == debit["offset"] == returned["offset"], "stock order")
+    state = deepcopy(pay["state"])
+    require(state["stock"] and state["stock"] == debit["stock"] and state["stage"].count(source) == 1,
+            "payment resources")
+    paid, moved = [x for x in opened.values() if x["parent"] == cid]
+    for child, token, origin, dest in ((paid,state["stock"][-1],"stock","waiting"),
+                                       (moved,source,"other","memory")):
+        end = ends[child["id"]]
+        require(child["kind"] == "move" and child["source"] == token and child["from"] == origin
+                and child["to"] == dest and child["state"] == state and end["located"] is True
+                and child["seq"]+1 == end["seq"], "payment movement")
+        if origin == "stock":
+            state["waiting"].append(state["stock"].pop())
+            require(state["stock"] == returned["stock"], "wrong debit")
+        else:
+            require(child["uid"] == pay["uid"] and child["template"] == pay["template"], "self identity")
+            state["stage"].remove(source)
+        require(end["state"] == state, "payment successor")
+    end = ends[cid]
+    follow, = [x for x in opened.values() if x["parent"] == pid and x["seq"] > end["seq"]]
+    require(pay["seq"]+1 == paid["seq"] and paid["seq"]+2 == moved["seq"] == end["seq"]-2
+            and end["state"] == state and end["done"] is True and end["paid"] == [source]
+            and follow["seq"] == end["seq"]+1 and follow["state"] == state and follow["at"] > pay["at"]
+            and follow["kind"] == "move" and ends[follow["id"]]["located"] is True
+            and ends[pid]["line"] == len(parent["lines"]) and ends[pid]["unchanged"] is True,
+            "partial or repeated payment")
+    return dict(parent=pid,payment=cid,stock=paid["source"],source=source,status="payment_only")
+
+
 def composite(rows, opened, ends):
     """One accepted native branch only: Stock 0 AND exactly one unrestricted discard."""
     check, answer, start, pick = rows
@@ -686,6 +737,12 @@ def relations(trace, log, seat):
             elif kind == "payment":
                 parent, node = x["call"], x["payment"]
                 require(x["nodes"] and x["nodes"][0]["type"] == "Stock", "not stock led")
+                if len(x["nodes"]) == 2 and x["nodes"][1]["type"] == "SendSelf":
+                    part = [only(matching("check", call=parent, line=x["line"])),
+                            only(matching("use_effect", call=parent)), only(matching("payment", call=parent)),
+                            only(matching("stock", call=node)), only(matching("stock_return", payment=node))]
+                    result["stock_self"].append(stock_self(part, opened, ends))
+                    continue
                 require(not matching("stock", call=node) and not matching("stock_return", payment=node),
                         "unexpected stock operation")
                 checks = matching("check", call=parent, line=x["line"])
