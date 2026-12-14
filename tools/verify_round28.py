@@ -4,6 +4,7 @@ import sys
 import copy
 import json
 
+baseline = sys.argv.pop() if __name__=="__main__" and len(sys.argv)==5 else None
 from audit_round27 import out, inputs, g
 from loops_round28 import repeats
 import effect_contracts as ec
@@ -21,9 +22,9 @@ def negative(reason, fn, *args):
 
 def read(batch,worker,i):
     root = out/batch
-    if batch=="before" and len(sys.argv)>4:
+    if batch=="before" and baseline:
         from pathlib import Path
-        root = Path(sys.argv[4])
+        root = Path(baseline)
     return json.loads((root/f"w{worker}-{i}.json").read_bytes())
 
 
