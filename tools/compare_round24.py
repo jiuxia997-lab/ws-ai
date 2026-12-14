@@ -32,13 +32,15 @@ def negative_probe(trace,log):
                 bad[n]=prefix+tag+json.dumps(dict(row,**change))
                 break
         cases[label]=bad
+    expected={'missing': 'shadow: arrival seal', 'duplicate': 'shadow: arrival seal', 'reordered': 'shadow: arrival seal', 'wrong object': 'shadow: arrival identity', 'stale uid': 'shadow: intermediate', 'offset': 'shadow: arrival identity', 'parent': 'shadow: arrival identity', 'session': 'shadow: arrival identity', 'sequence': 'shadow: arrival identity', 'wrong destination': 'shadow: move result', 'final location': 'shadow: intermediate', 'missing parent return': 'shadow: fixture context'}
     reasons={}
     for label,bad in cases.items():
         try:shadow.directed(trace,"\n".join(bad))
         except ValueError as e:
-            assert str(e).startswith("shadow:"),e
+            assert str(e)==expected[label],(label,e)
             reasons[label]=str(e)
         else:raise AssertionError(label)
+    assert reasons==expected
     return reasons
 
 

@@ -557,6 +557,22 @@ def unresolved(log, verified):
     return remaining
 
 
+def payment_context(rows, opened, ends):
+    check, offer, start = rows[:3]
+    parent, pay = opened[start["call"]], opened[start["payment"]]
+    key = ("session","episode","seat","turn","phase")
+    require(all(all(x[k] == parent[k] for k in key) for x in
+                [*rows,pay,ends[pay["id"]],ends[parent["id"]]]), "payment context")
+    require(all(x["seq"]+1==y["seq"] for x,y in zip(rows,rows[1:]))
+            and parent["offset"]==check["offset"] and parent["seq"]<pay["seq"]
+            and all(x["uid"]==parent["uid"] and x["template"]==parent["template"]
+                    for x in (check,offer,start,pay)), "payment linkage")
+    require(all(x["offset"] == ends[x["id"]]["offset"] == ends[pay["id"]]["offset"]
+                for x in opened.values() if x["parent"]==pay["id"]), "payment movement offset")
+    require(sum(x["parent"]==parent["id"] and x["kind"]=="pay" for x in opened.values())==1,
+            "payment reuse")
+
+
 def stock_self(rows, opened, ends):
     """Observed payment only. Never discharges the enclosing effect or its target."""
     check, offer, start, debit, returned = rows
@@ -575,6 +591,7 @@ def stock_self(rows, opened, ends):
             and pay["simple"] is False and stock["and"] == send["ref"] != stock["ref"]
             and send["type"] == "SendSelf" and send["amount"] == 6 and send["and"] == 0
             and stock["or"] == send["or"] == [], "self payment tree")
+    payment_context(rows, opened, ends)
     require(all(x["seq"]+1 == y["seq"] for x,y in zip(rows,rows[1:]))
             and debit["call"] == returned["payment"] == cid
             and debit["node"] == returned["node"] == stock["ref"] and debit["amount"] == 1
@@ -625,6 +642,7 @@ def composite(rows, opened, ends):
             and all(x["source"] == effect["source"] for x in (check, answer, start, payment))
             and answer["ability"] == effect["ability"] and answer["yes"] is True and check["ok"] is True,
             "unchecked offer")
+    payment_context(rows, opened, ends)
     zero, discard = start["nodes"]
     require(check["nodes"] == [discard] and zero["type"] == payment["cost"] == "Stock"
             and zero["amount"] == payment["amount"] == 0 and not payment["simple"]
@@ -655,7 +673,7 @@ def composite(rows, opened, ends):
                     and c["seq"] > end["seq"] and c["state"] == state for c in opened.values()),
             "partial payment or no continuation")
     return dict(parent=effect["id"], payment=payment["id"], token=token,
-                nodes=[zero["ref"], discard["ref"]], status="paid_and_resumed")
+                nodes=[zero["ref"], discard["ref"]], status="payment_only")
 
 
 def swap_contract(begin, end):
@@ -745,6 +763,7 @@ def relations(trace, log, seat):
                     continue
                 require(not matching("stock", call=node) and not matching("stock_return", payment=node),
                         "unexpected stock operation")
+                only(matching("payment", call=parent))
                 checks = matching("check", call=parent, line=x["line"])
                 part = [only(checks), only(matching("use_effect", call=parent)), x,
                         only(matching("discard", call=node))]

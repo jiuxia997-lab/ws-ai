@@ -82,6 +82,49 @@ def directed(trace, log):
                 uids=[c["uid"],m["uid"],row["current_uid"],end["final_uid"]],penalty=final["clock"][-1])
 
 
+def selected_cycle(rows, j, opened, ends):
+    """Only an explicit two-item selection followed by singleton drain."""
+    order = rows[j]
+    pool = order["pool"]
+    selected = order["selected"]
+    need(len(pool)==len(set(pool))==2 and selected in pool
+         and [x["ref"] for x in order["options"]]==pool, "options")
+    cursor = j+1
+    offset = order["offset"]
+    previous = 0
+    for ref in (selected,next(v for v in pool if v!=selected)):
+        item = order["options"][pool.index(ref)]
+        start,entry = rows[cursor:cursor+2]
+        need(start["kind"]=="resolve" and entry["kind"]=="effect_entry", "dispatch order")
+        need(start["chosen"]==selected, "chosen")
+        need(start["pool"]==(pool if ref==selected else [ref])
+             and start["item"]==entry["item"]==item, "item")
+        need(sum(x.get("item",{}).get("ref")==ref for x in rows)==3
+             and sum(x.get("effect")==entry["effect"] for x in rows)==1, "reuse")
+        i=entry["effect"]
+        a,z=opened[i],ends[i]
+        need(a["kind"]=="effect" and a["parent"]==0 and a["seq"]>previous
+             and a["source"]==item["source"] and a["ability"]==item["ability"]
+             and z["unchanged"] is True and z["line"]==len(a["lines"])
+             and start["offset"]==entry["offset"]==offset==a["offset"], "effect")
+        cursor+=2
+        while rows[cursor]["kind"] in ("check","use_effect","payment","stock","stock_return","discard"):
+            cursor+=1
+        done=rows[cursor]
+        need(done["kind"]=="resolved" and done["item"]==item and done["offset"]==z["offset"]
+             and all(a[k]==order[k] for k in KEY), "completion")
+        if ref==selected:
+            witness=[start["seq"],i,done["seq"]]
+        offset=z["offset"]
+        previous=z["seq"]
+        cursor+=1
+    drain=rows[cursor]
+    need(drain["kind"]=="after_queue" and drain["pool"]==[] and drain["offset"]==offset, "drain")
+    need(all(x["seq"]==n+1 and all(x[k]==order[k] for k in KEY)
+             for n,x in enumerate(rows[j:cursor+1],j)), "queue context")
+    return witness+[drain["seq"]]
+
+
 def compare(trace,log,seat):
     bad=[i for i,x in enumerate(trace) if x.get("reason") in
          ("v6_illegal_attacker_swap","v6_swap_check_failed")]
@@ -113,23 +156,14 @@ def compare(trace,log,seat):
         result["payments"]=relations.get("stock_self",[])+relations.get("compound",[])
         result["unverified"]=relations.get("unverified",[])
         rows=[json.loads(l.split(" REL ")[1]) for l in log.splitlines() if " REL " in l]
+        result["queue_errors"]=[]
         for j,x in enumerate(rows):
-            if x["kind"]!="resolve":
+            if x["kind"]!="order":
                 continue
-            item=x["item"]
-            related=[r for r in rows[j+1:] if r.get("item")==item]
-            if [r["kind"] for r in related]!=["effect_entry","resolved"]:
-                continue
-            entry,done=related
-            i=entry["effect"]
-            a,z=opened[i],ends[i]
-            drain=next((r for r in rows[done["seq"]:] if "pool" in r),None)
-            if (item["ref"] in x["pool"] and drain and item["ref"] not in drain["pool"]
-                    and a["kind"]=="effect" and a["source"]==item["source"] and a["ability"]==item["ability"]
-                    and entry["offset"]==a["offset"] and done["offset"]==z["offset"]
-                    and all(r[k]==a[k] for r in (x,entry,done) for k in KEY)
-                    and z["unchanged"] is True and z["line"]==len(a["lines"])):
-                result["queue"].append([x["seq"],i,done["seq"],drain["seq"]])
+            try:
+                result["queue"].append(selected_cycle(rows,j,opened,ends))
+            except (KeyError,ValueError,IndexError,TypeError) as exc:
+                result["queue_errors"].append([x["seq"],str(exc)])
     # Lifecycle witnesses cannot prove dynamic status, permissions or model visibility.
     if not bad:
         result["status"]="unsupported" if " REL " in log else "insufficient_evidence"
