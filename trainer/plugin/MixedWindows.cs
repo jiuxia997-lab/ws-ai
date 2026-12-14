@@ -265,6 +265,8 @@ namespace WsTrain
             }
             Record(mainKey, enter ? "enter" : "return", ",\"turn\":" + p.game.turnCounter
                 + ",\"board\":\"" + Board(p) + "\",\"calls\":[" + string.Join(",", mainCalls) + "]");
+            if (enter) MixedTransactions.MainWindow = serial;
+            else MixedTransactions.MainWindow = 0;
             MixedTransactions.InMain = enter;
             if (!enter) mainKey = null;
         }

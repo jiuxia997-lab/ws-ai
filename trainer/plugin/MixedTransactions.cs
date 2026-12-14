@@ -195,19 +195,86 @@ namespace WsTrain
               ReferenceEquals(z,p.leftCenterStage) ? "LC" : ReferenceEquals(z,p.middleCenterStage) ? "MC" :
               ReferenceEquals(z,p.rightCenterStage) ? "RC" : "?");
 
+        // Only the synchronous creation of the iterator is tagged. Never hold
+        // model authority across a yield or infer it from the resulting board.
+        private static int swapDecision;
+        internal static int MainWindow;
+        internal static IEnumerator RequestedSwap(CardZone a, CardZone b, int decision)
+        {
+            int prior = swapDecision;
+            try { swapDecision = decision; return CardZone.SwapContents(a,b); }
+            finally { swapDecision = prior; }
+        }
+
+        private static string Side(CardZone zone)
+        {
+            var c = zone.topCard;
+            if (c == null) return "null";
+            return "{" + Source(c).Substring(1) + ",\"located\":" +
+                (ReferenceEquals(c.location,zone) ? "true" : "false") + "}";
+        }
+
         private static string Pair(Player p, CardZone a, CardZone b) =>
-            ",\"slots\":[" + Place(p,a) + "," + Place(p,b) + "],\"cards\":[" + Token(a.topCard) + "," + Token(b.topCard) + "]";
+            ",\"slots\":[" + Place(p,a) + "," + Place(p,b) + "],\"cards\":[" + Token(a.topCard) + "," + Token(b.topCard) +
+            "],\"objects\":[" + Side(a) + "," + Side(b) + "],\"own\":" + (p.game.turnPlayer==p ? "true":"false");
 
         [HarmonyPostfix, HarmonyPatch(typeof(CardZone), nameof(CardZone.SwapContents))]
         private static void Swap(CardZone __0, CardZone __1, ref IEnumerator __result)
         {
-            if (!InMain || __0?.owner == null || __0.owner != __1?.owner) return;
+            if (__0?.owner == null || __0.owner != __1?.owner) return;
             var p = __0.owner;
-            bool legal = __0 != __1 && (__0.topCard != null || __1.topCard != null)
-                && (__0.topCard == null || __0.topCard.CanMove()) && (__1.topCard == null || __1.topCard.CanMove());
-            Log(Relation(p,"swap"), Pair(p,__0,__1) + ",\"legal\":" + (legal ? "true" : "false"));
+            if (!Plugin.MixedProbe.Value || !Plugin.IsolatedEpisode.Value ||
+                !Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) return;
+            var origin = current != null ? "transaction" : swapDecision > 0 ? "model" :
+                swapDecision < 0 ? "fixture" : InMain ? "teacher_window" : "unknown";
+            var caller = new System.Diagnostics.StackTrace(false).GetFrames()?
+                .Select(f => f.GetMethod()?.DeclaringType).FirstOrDefault(t =>
+                    t?.DeclaringType == typeof(AIVersion6) || t?.DeclaringType == typeof(DeckCard));
+            bool? left = __0.topCard?.CanMove(), right = __1.topCard?.CanMove();
+            bool legal = __0 != __1 && left == true && right != false && p.game.turnPlayer == p
+                && p.game.phase.ToString() == "Main" && (origin=="fixture" || origin=="model");
+            Log(Relation(p,"swap"), Pair(p,__0,__1) + ",\"origin\":" + Q(origin) +
+                ",\"decision\":" + swapDecision + ",\"window\":" + MainWindow +
+                ",\"caller\":" + Q(caller?.Name ?? "unknown") + ",\"can\":[" +
+                Flag(left) + "," + Flag(right) + "],\"legal\":" + Flag(legal));
             __result = SwapReturn(__result,p,__0,__1,relations);
         }
+
+        private static string Flag(bool? value) => value == null ? "null" : value.Value ? "true" : "false";
+
+#if R25_SWAP_PROBE
+        private static bool swapped;
+        internal static IEnumerator ProbeSwap(Player p)
+        {
+            if (swapped || !Plugin.MixedProbe.Value || !Plugin.IsolatedEpisode.Value ||
+                !Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) yield break;
+            swapped = true;
+            Plugin.Log("MIXED_REJECT directed_swap_probe");
+            var a = p.leftCenterStage;
+            var b = p.middleCenterStage;
+            var c = p.rightCenterStage;
+            if (a.topCard != null || b.topCard != null || c.topCard != null) yield break;
+            foreach (var z in new[] {a,c})
+            {
+                var card = p.deck.GetContents().First(x => x.IsCharacter() && x.GetIdentity().level==0);
+                yield return p.StartCoroutine(CardZone.MoveCard(card,z));
+            }
+            p.game.UpdateStageStats();
+            int request = 0;
+            foreach (var dst in new[] {b,c})
+            {
+                var from = request==0 ? a : b;
+                var card = from.topCard;
+                if (card == null || !card.CanMove() || (dst.topCard!=null && !dst.topCard.CanMove())
+                    || !card.GetActionList(false,p).Any(x => x.actionType==CardActionType.MoveCard)
+                    || !p.GetStageSlots(false,true,true,false).Contains(dst)) yield break;
+                Log(Relation(p,"fixture_request"), Pair(p,from,dst) + ",\"decision\":" + (--request)
+                    + ",\"menu\":true,\"destination\":true");
+                yield return p.StartCoroutine(RequestedSwap(from,dst,request));
+                p.game.UpdateStageStats();
+            }
+        }
+#endif
 
         private static IEnumerator SwapReturn(IEnumerator inner, Player p, CardZone a, CardZone b, int id)
         {
@@ -251,6 +318,7 @@ namespace WsTrain
         internal static void Reset()
         {
             if (pending != 0 || current != null) Plugin.Log("MIXED_REJECT residual_tx");
+            MainWindow = swapDecision = 0;
             InMain = false;
             refs.Clear();
             current = null;

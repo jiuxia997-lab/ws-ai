@@ -442,6 +442,9 @@ namespace WsTrain
 
         private IEnumerator SemanticMain()
         {
+#if R25_SWAP_PROBE
+            yield return MixedTransactions.ProbeSwap(player);
+#endif
 #if R24_REFRESH_PROBE
             yield return MixedTransactions.ProbeRefresh(player);
 #endif
@@ -532,7 +535,7 @@ namespace WsTrain
                 }
                 if (action.Kind == "move")
                 {
-                    yield return StartCoroutine(CardZone.SwapContents(action.Card.location, action.MoveTo));
+                    yield return StartCoroutine(MixedTransactions.RequestedSwap(action.Card.location, action.MoveTo, decision.Id));
                     player.game.UpdateStageStats();
                     if (action.MoveTo.topCard == action.Card) NativeSession.Receipt(decision, action);
                     else Unsupported("main_action", "execution_mismatch");
