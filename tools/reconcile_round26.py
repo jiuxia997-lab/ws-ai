@@ -17,7 +17,8 @@ import native_shadow as c
 
 
 def sealed(path, digest):
-    data = path.read_bytes()
+    # Only generated text reports may differ by shell BOM and line endings.
+    data = path.read_text(encoding="utf-8-sig").encode() if path.parent == out else path.read_bytes()
     assert hashlib.sha256(data).hexdigest() == digest, path.name
     return json.loads(data)
 
@@ -81,7 +82,7 @@ def executions(book, trace, ps):
             d = x["decision"]
             need(d not in frames and scope(x) == book.context, "decision")
             p = ps[n]
-            need(p["identity"] == [*book.context[:2], d] and p["candidate_order"] == x["actions"], "prediction")
+            need(p["seat"] == book.context[2] and p["identity"] == [*book.context[:2], d] and p["candidate_order"] == x["actions"], "prediction")
             frames[d] = i, n, p
             n += 1
         if x["event"] == "execution":
@@ -106,6 +107,7 @@ def join(a, history, trace, ps, log, rel):
     assert a["loss_preview"]["total"] == -2.3445878656897468
     book = Book(scope(a))
     executions(book, trace, ps)
+    assert [x["decision"] for x in trace if x["event"] == "execution" and x["source"] == "model"] == a["model_decisions"]
     events, windows = tx.read_log(log)
     starts, ends, choices = tx.ledger(trace, events, windows, a["seat"])
     local = json.loads(json.dumps(c.compare(trace, log, a["seat"])))
@@ -248,15 +250,48 @@ def negatives(raw, directed):
         if a["kind"] == "move" and a["instance"] == 120:
             a["instance"] = 104
     reject("instance",instance_check,bad,r[360],r[361])
+    reject("shadow: mobility",c.swap_pair,dict(r[360],can=[None,None],legal=None),r[361])
     wrong = r[:]
     wrong[593] = dict(r[593],window=16)
     reject("window",probe,t,p,l,wrong)
     return passed
 
 
+
+def partial(run, local):
+    # Join C witnesses to their own source calls, never transfer approval
+    # across a parent edge. Unsupported moves stay in the original C ledger.
+    trace, _, log, rel = read(run, index[run]["hashes"])
+    first = trace[0]
+    book = Book((first["session"], first["episode"], first["controlled_seat"]))
+    events, _ = tx.read_log(log)
+    starts = {x["id"]: x for x in events if x["event"] == "begin"}
+    ends = {x["id"]: x for x in events if x["event"] == "return"}
+    for i, seq, status in local["moves"]:
+        if status != "verified":
+            continue
+        x = starts[i]
+        assert x["seq"] == seq and x["kind"] == "move" and scope(ends[i]) == book.context
+        book.add(f"move:{i}", x, ["movement_only","semantic_proof"],
+                 {"movement_only": ("C",[f"TX:{seq}",f"TX:{ends[i]['seq']}"])},
+                 parent=x["parent"], source=x["source"], uid=x["uid"])
+    for pay in local["payments"]:
+        i = pay["payment"]
+        x = starts[i]
+        assert x["parent"] == pay["parent"] and x["kind"] == "pay" and scope(ends[i]) == book.context
+        book.add(f"payment:{i}", x, ["payment_only","semantic_proof"],
+                 {"payment_only": ("C",[f"TX:{x['seq']}",f"TX:{ends[i]['seq']}"])},
+                 parent=pay["parent"])
+    for start, i, end, drain in local["queue"]:
+        assert all(scope(rel[j-1]) == book.context for j in (start,end,drain))
+        book.add(f"queue:{i}", starts[i], ["queue_only","semantic_proof"],
+                 {"queue_only": ("C",[f"REL:{j}" for j in (start,end,drain)])}, effect=i)
+    return dict(context=book.context, events=book.rows, complete=False, training_eligible=False)
+
+
 index = sealed(root/"r24/inputs.json","1e796a5832e6e8833ad25374cb566dec065a3ba08d7e16de75e03de175734bc7")
-history = sealed(out/"compare_round24.log","b3d2ccf38422f6c6408d8853d6372d061a0aeeb941e07f95c96241a692698317")
-preview = sealed(out/"r21.json","053b96d1bf6e419c6c19573156fa07a76a7bdd69877106e447a0c7480ca9f935")[0]["preview"]
+history = sealed(out/"compare_round24.log","c41106be0e494e91a6604bd9ab5906a2b1a99abdbeee3b334c28b8433a0b41fe")
+preview = sealed(out/"r21.json","5ad7f8e46eeb740cfcc62748a036f67aa1d3d1ecdbe26baa742c6a8fbaac5bb9")[0]["preview"]
 raw = read("r21run2",index["r21run2"]["hashes"])
 result = join(preview, history["r21run2"], *raw)
 print(len(result["events"]),result["complete"])
@@ -266,6 +301,8 @@ for run, row in history.items():
     row["complete"] = run == "r21run2" and result["complete"]
     if not row["complete"]:
         assert row["A"].startswith("rejected")
+        if run.startswith(("r20","r21","r22")):
+            row["join"] = partial(run,row["C"])
         row["missing"] = [row["A"], *row["C"].get("unverified",[])]
 history["r21run2"]["join"] = result
 history["r25probe1"] = dict(A="isolated directed_swap_probe", **probe(*directed))
