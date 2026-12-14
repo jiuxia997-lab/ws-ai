@@ -19,9 +19,9 @@ import torch
 
 need = g.require
 root = Path("D:/temp/ws-d11-native-9bfda18")
-dest = root/"r38"
+dest = root/"r39"
 prior = root/"r37"
-initial = "9f56161d2b8ad850f47816d2e93dcb922897b5da"
+initial = "dc32ee36d7a398c57083beb30215bd2e1dcb2c55"
 MODE, CHOICE, MAIN = "attack_mode", "attack_choice", "main_action"
 W = {"level": .2, MODE: .3, CHOICE: .1, MAIN: .4}
 actions = {"action_encoder.0.weight", "action_encoder.0.bias", "action_bias.weight", "action_bias.bias"}
@@ -32,7 +32,7 @@ vocab = "1ce1e9efeee48e026b9e49b9693acd3fe20d619d74df71765ccce965a0d4cdf1"
 models = {"R19":"r19/r19-test-v2.pt", "R32":"r32/isolated/step1.pt",
           "R34":"r34/best.pt", "R37":"r37/best.pt"}
 extra = {"state_encoder.0.weight","state_encoder.0.bias"}
-studies = {"A": actions, "B": actions | extra}
+studies = {name: actions | extra for name in ("M1","M2","P1","P2")}
 nodes = (0,20,50,100,200,300)
 budget = 300
 pins = {
@@ -157,7 +157,7 @@ def metrics(rows):
 def evaluate(m):
     z=logits(m,full)
     need(torch.isfinite(z[full[3]]).all(),"finite")
-    result={"logits":sha256(z.numpy().tobytes()).hexdigest()}
+    result={"decoding":[],"logits":sha256(z.numpy().tobytes()).hexdigest()}
     groups={}
     actions=m.action_encoder(full[1])+m.card_embedding(full[2])
     biases=m.action_bias(actions).squeeze(-1)
@@ -177,6 +177,20 @@ def evaluate(m):
                     "opening" if x["turn"]==1 else "ordinary",
                     "turn1" if x["turn"]==1 else "turn2" if x["turn"]==2 else "later",
                     x["decks"][x["seat"]-1],groups_by_size(len(s))]
+            probs=[math.exp(v-max(s))/den for v in s]
+            play=[k for k,c in enumerate(kinds) if c=="play_char"]
+            cont=max((k for k in range(len(s)) if k!=end),key=s.__getitem__)
+            gate=end if probs[end]>=.5 else cont
+            def decoding(k):
+                return [kinds[k],k==i,kinds[i]==kinds[k] and x["uids"][i]==x["uids"][k]]
+            result["decoding"].append(dict(split=x["split"],game=x["game"],seq=x["seq"],
+                labels=labels,truth=kinds[i],flat=decoding(j),gate=decoding(gate),
+                n=len(s),instances=len({x["uids"][k] for k in play}),
+                slots=len({x["menu"][k]["slot"] for k in play}),
+                highest=probs[cont],end=probs[end],continuing=1-probs[end],
+                exact=probs[i],instance=sum(probs[k] for k in play if x["uids"][i]==x["uids"][k]),
+                mass={c:sum(p for p,w in zip(probs,kinds) if w==c)
+                      for c in ("play_char","move","use_act","play_event")}))
             if x["kind"]=="play_char":
                 labels.append("paid" if x.get("paid") else "free")
             y.update(true=kinds[i],pred=kinds[j],class_hit=int(kinds[i]==kinds[j]),
@@ -198,7 +212,7 @@ def evaluate(m):
             y.update(true=x["menu"][i][-1],pred=x["menu"][j][-1])
         if x["decision"]==CHOICE:
             need(x["menu"][-1]==[None,None],"skip")
-            y.update(stop=int(j==len(s)-1),skip=math.exp(s[-1]-max(s))/den,
+            y.update(gap=s[-1]-s[i],offset=bias[len(s)-1]-bias[i],stop=int(j==len(s)-1),skip=math.exp(s[-1]-max(s))/den,
                      rank="all" if len(x["ties"])==len(s)-1 else "single" if len(x["ties"])==1 else "partial")
         groups.setdefault((x["split"],x["decision"]),[]).append(y)
     for (part,k),ys in groups.items():
@@ -212,9 +226,10 @@ def evaluate(m):
             classes=("frontal","side")
             a["classes"]={v:metrics([y for y in ys if y["true"]==v]) for v in classes}
             a["balanced"]=avg([v["hit"] for v in a["classes"].values()])
+            a["balanced_ce"]=avg([v["nll"] for v in a["classes"].values()])
             a["matrix"]=[[sum(y["true"]==v and y["pred"]==w for y in ys) for w in classes] for v in classes]
         if k==CHOICE:
-            a.update(stop=sum(y["stop"] for y in ys),skip=avg([y["skip"] for y in ys]))
+            a.update(gap=avg([y["gap"] for y in ys]),offset=avg([y["offset"] for y in ys]),stop=sum(y["stop"] for y in ys),skip=avg([y["skip"] for y in ys]))
             for key in ("all","single","partial","distinct"):
                 subset=[y for y in ys if (y["rank"]!="all" if key=="distinct" else y["rank"]==key)]
                 if subset:
@@ -330,21 +345,42 @@ def checkpoint(folder,m,o,step,allowed):
          g.weights(clone)==p["weights"]==g.weights(m) and evaluate(clone)==stats==p["metrics"],"reload")
     for index,state in o.state_dict()["state"].items():
         need(all(torch.equal(t,new.state_dict()["state"][index][k]) for k,t in state.items()),"moments")
-    if folder.name=="R38-A" and step==20:
-        need(p["weights"]==history[20]["weights"] and stats["logits"]==history[20]["logits"],"R37 replay")
     write(folder/f"metrics-{step}.json",dict(step=step,sha256=sha(path),weights=p["weights"],**stats))
     print(folder.name,step,stats["weighted"],stats["macro"],flush=True)
     return stats
 
 
 def losses(m):
-    scores=logits(m,train)
-    finite(scores[train[3]])
-    ce=torch.nn.functional.cross_entropy(scores,train[-1],reduction="none")
-    parts={k:ce[indices[k]].mean() for k in W}
-    loss=sum(W[k]*parts[k] for k in W)
+    z=logits(m,train)
+    finite(z[train[3]])
+    target=train[-1]
+    ce=torch.nn.functional.cross_entropy(z,target,reduction="none")
+    stats={"ce":ce.mean()}
+    if study.startswith("M"):
+        front=torch.tensor([x["menu"][x["index"]][-1]=="frontal" for x in subset])
+        need(int(front.sum())==337 and len(front)==408,"class sizes")
+        stats["balanced"]=(ce[front].mean()+ce[~front].mean())*.5
+        loss=stats["balanced"] if study=="M2" else stats["ce"]
+    else:
+        end=torch.tensor([next(i for i,u in enumerate(x["menu"]) if u["kind"]=="pass") for x in subset])
+        stop=end==target
+        cont=z.scatter(1,end[:,None],-torch.inf).logsumexp(1)
+        chosen=z.gather(1,target[:,None]).flatten()
+        gate=z.logsumexp(1)-torch.where(stop,chosen,cont)
+        cond=torch.where(stop,0.,cont-chosen)
+        need(torch.allclose(gate+cond,ce,atol=1e-6),"factorization")
+        stats.update(gate=gate.mean(),conditional=cond.mean())
+        loss=(2*gate+cond).mean() if study=="P2" else stats["ce"]
     finite(loss)
-    return loss,parts
+    return loss,stats
+
+
+def independent(stats):
+    if study.startswith("M"):
+        return stats["train"][MODE]["balanced_ce" if study=="M2" else "nll"]
+    return avg([-math.log(x["exact"])-(math.log(x["end"] if x["truth"]=="pass"
+                else x["continuing"]) if study=="P2" else 0.)
+                for x in stats["decoding"] if x["split"]=="train"])
 
 
 def guard(n,spent):
@@ -358,7 +394,7 @@ def run(folder,allowed):
     m,o=initialize(allowed)
     verify(m,o,0,allowed)
     zero=checkpoint(folder,m,o,0,allowed)
-    best=zero["macro"]
+    best=independent(zero)
     selected=0
     with (folder/"steps.jsonl").open("xb") as stream:
         for step in range(1,budget+1):
@@ -392,10 +428,10 @@ def run(folder,allowed):
             if step in nodes:
                 check_inputs()
                 obs=checkpoint(folder,m,o,step,allowed)
-                need(abs(obs["weighted"]-after.item())<1e-6,"objective")
-                if (obs["macro"]<best-1e-10 and obs["validation"][MAIN]["nll"]<zero["validation"][MAIN]["nll"]-1e-10
-                    and all(obs["validation"][k]["nll"]<=zero["validation"][k]["nll"]+.02 for k in W)):
-                    selected,best=step,obs["macro"]
+                value=independent(obs)
+                need(abs(value-after.item())<2e-6,"objective")
+                if value<best-1e-10:
+                    selected,best=step,value
     check_inputs()
     write(folder/"result.json",dict(backward=step,adam=step,stop="budget",nll_screen=selected,
                                     deploy=False,rollback="unchanged R34",reload=True))
@@ -404,14 +440,14 @@ def run(folder,allowed):
 def freeze(code,refs):
     write(dest/"baseline.json",refs)
     for name,allowed in studies.items():
-        folder=dest/("R38-"+name)
+        folder=dest/("R39-"+name)
         folder.mkdir()
         write(folder/"plan.json",dict(code=code,source=sha(Path(__file__)),inputs=pins,
             torch=str(torch.__version__),seed=37001,threads=1,device="cpu",optimizer=adam,
-            initial=origin,output=folder.name,allowed=sorted(allowed),weights=W,
-            batch="911 full train only",validation=327,nodes=nodes,limit=budget,
+            initial=origin,output=folder.name,allowed=sorted(allowed),objective=name,
+            batch="408 attack_mode" if name.startswith("M") else "65 main_action",validation=327,nodes=nodes,limit=budget,
             stop="budget; quarantine on any data, scope, finite, budget, integrity or reload failure",
-            screen="nodes only, macro and main improved, per-type degradation <= .02, lowest macro, first tie; research only"))
+            screen="minimum node training objective, first tie, diagnostic only; no promotion"))
 
 
 def execute(code,refs):
@@ -421,31 +457,58 @@ def execute(code,refs):
          "tools/bc_experiment.py","freeze")
     freeze(code,refs)
     for name,allowed in studies.items():
-        folder=dest/("R38-"+name)
+        folder=dest/("R39-"+name)
         spent=folder/"spent.json"
         check_inputs()
         guard(0,spent.exists())
         write(spent,dict(code=code,plan=sha(folder/"plan.json"),authorized=budget))
         try:
+            select(name)
             run(folder,allowed)
         except BaseException as e:
             write(folder/"quarantine.json",dict(error=str(e),rollback="R34",usable=False))
             raise
 
 
+def select(name):
+    global study,subset,train
+    study=name
+    subset=[x for x in training if x["decision"]==(MODE if name.startswith("M") else MAIN)]
+    train=batch(subset)
+
+
+def previous():
+    import zipfile
+    archive=root/"r38/R38-audit.zip"
+    need(sha(archive)=="7f1761739917976a70372899d9e1051b5d24b3f46f6a969fd1283dac295db209","archive")
+    result={}
+    with zipfile.ZipFile(archive) as z:
+        hashes={x["path"]:x["sha256"] for x in json.loads(z.read("manifest.json"))}
+    for group in "AB":
+        for step in nodes[1:]:
+            path=f"r38/R38-{group}/step-{step}.pt"
+            need(sha(root/path)==hashes[path],"history")
+            obj=load(root/path)
+            stats=evaluate(model_of(obj,set()))
+            need(stats["logits"]==obj["metrics"]["logits"],"prior")
+            result[group+str(step)]=stats["decoding"]
+    return result
+
+
 torch.set_num_threads(1)
 rows=dataset()
 training=[x for x in rows if x["split"]=="train"]
-indices={k:[i for i,x in enumerate(training) if x["decision"]==k] for k in W}
-full,train=batch(rows),batch(training)
+full=batch(rows)
 history=lines(prior/"curve.jsonl")
 source=load(root/models["R34"])["model"]
 refs=reference()
-for allowed in studies.values():
+refs["prior_decoding"]=previous()
+for name,allowed in studies.items():
+    select(name)
     m,o=initialize(allowed)
     verify(m,o,0,allowed)
     with torch.no_grad():
-        need(abs(losses(m)[0].item()-refs["R34"]["weighted"])<1e-6,"loss")
+        need(abs(losses(m)[0].item()-independent(refs["R34"]))<1e-6,"loss")
     for fn,args in [(guard,(budget,False)),(guard,(0,True)),(scope,(m,o,allowed|{"critic.0.bias"}))]:
         try:
             fn(*args)
