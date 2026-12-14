@@ -41,6 +41,7 @@ def load_rewards(pattern):
 
 
 def main():
+    raise PermissionError("parameter updates disabled")
     ap = argparse.ArgumentParser()
     ap.add_argument("--eval", default="trainer/data/eval_inst*.jsonl")
     ap.add_argument("--reward", default="trainer/data/reward_inst*.jsonl")

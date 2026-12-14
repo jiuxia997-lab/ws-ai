@@ -129,6 +129,8 @@ class Engine:
                     cacheable = cacheable and stage_only_continuous(tuple(block.body))
                     grants.extend(b for b in c.static_grants[known_static:] if b.label == "Cont")
                     known_static = len(c.static_grants)
+                if next_grant < len(grants) and self.rule_audit is not None:
+                    self.rule_audit[f"{c.id} safety limit: continuous grants"] += 1
         for player in self.gs.players:
             for card in player.all_stage_cards():
                 card.static_grant_instances[:] = [entry for entry in card.static_grant_instances
@@ -693,6 +695,8 @@ class Engine:
         while True:
             guard += 1
             if guard > 40:
+                if self.rule_audit is not None:
+                    self.rule_audit["safety limit: attacks"] += 1
                 return
             # The previous attack may have removed a continuous-effect source.
             self.recompute_static()

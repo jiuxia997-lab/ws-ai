@@ -443,6 +443,7 @@ def batch_mask(count, width):
 
 
 def prepare_update_batch(model, episodes):
+    """Tensor utility only. Neither admission nor proof of action provenance."""
     rows = [(d, result) for result, traj in episodes if result is not None for d in traj]
     if not rows:
         return None
@@ -461,6 +462,13 @@ def prepare_update_batch(model, episodes):
 
 
 def update(model, optimizer, episodes, imitation, entropy_coef):
+    # No episode format (including legacy tuples) conveys update authority.
+    raise PermissionError("parameter updates disabled")
+
+
+@torch.inference_mode()
+def diagnostic_loss(model, episodes, imitation, entropy_coef):
+    """Original loss formula without any optimization capability."""
     batch = prepare_update_batch(model, episodes)
     if batch is None:
         return None
@@ -477,10 +485,6 @@ def update(model, optimizer, episodes, imitation, entropy_coef):
     loss = actor_loss + 0.5 * F.smooth_l1_loss(values, returns)
     if not torch.isfinite(loss).item():
         raise FloatingPointError("non-finite training loss")
-    optimizer.zero_grad()
-    loss.backward()
-    nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
-    optimizer.step()
     return float(loss.detach())
 
 
@@ -738,6 +742,8 @@ def main():
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--entropy", type=float, default=0.01)
     args = ap.parse_args()
+    if not args.evaluate:
+        ap.error("parameter updates disabled")
     if min(args.games, args.batch_games, args.eval_every, args.eval_pairs, args.workers) < 1:
         ap.error("game, batch, evaluation and worker counts must be positive")
     if args.eval_warmup_pairs < 0:
@@ -803,6 +809,8 @@ def main():
 
 
 def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel):
+    if not args.evaluate or args.init or args.resume:
+        raise PermissionError("parameter updates disabled")
     effect_signature = effect_fingerprint(db, decks)
     vocab = checkpoint.get("card_vocab", []) if checkpoint is not None else []
     if args.card_id_embedding and not vocab:
@@ -859,6 +867,8 @@ def run_arena(args, db, decks, signature, engine_signature, checkpoint, parallel
                                   "games_per_second": round(result["games"] / elapsed, 2)}), flush=True)
         return
 
+    # Also fail closed if the evaluation branch ever falls through.
+    raise PermissionError("parameter updates disabled")
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
     league = deque(maxlen=4)
     done = 0

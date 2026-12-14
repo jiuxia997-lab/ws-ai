@@ -104,6 +104,7 @@ class RLPolicy:
 
     # -- learning -----------------------------------------------------
     def update(self):
+        raise PermissionError("parameter updates disabled")
         if not self.episodes:
             return {}
         returns = [r for _, r in self.episodes]

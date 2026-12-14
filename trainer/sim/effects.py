@@ -284,12 +284,12 @@ class EffectRuntime:
                 ok = lhs is not None and rhs is not None and COMPARISONS[words[3]](lhs, rhs)
                 missing_relative_target = target is None and any(word.startswith("ThatCards") for word in words[1:3])
                 if ((lhs is None or rhs is None) and not missing_relative_target
-                        and self.eng.rule_audit is not None and ctx.source is not None):
-                    self.eng.rule_audit[f"{ctx.source.id} condition: {part}"] += 1
+                        and self.eng.rule_audit is not None):
+                    self.eng.rule_audit[f"{ctx.source.id if ctx.source else '?'} condition: {part}"] += 1
             else:
                 ok = True  # unknown clause: be permissive
-                if self.eng.rule_audit is not None and ctx.source is not None:
-                    self.eng.rule_audit[f"{ctx.source.id} condition: {head}"] += 1
+                if self.eng.rule_audit is not None:
+                    self.eng.rule_audit[f"{ctx.source.id if ctx.source else '?'} condition: {head}"] += 1
             if neg:
                 ok = not ok
             if not ok:
@@ -343,10 +343,10 @@ class EffectRuntime:
         if grants:
             ctx.grants = grants
         yield from self._exec(body, 0, len(body), ctx, mode)
-        if self.eng.rule_audit is not None and source is not None:
+        if self.eng.rule_audit is not None:
             for line in ctx.unsupported:
                 label = line if line.startswith("GainSpecialEffect ") else line.partition(" ")[0]
-                self.eng.rule_audit[f"{source.id} command: {label}"] += 1
+                self.eng.rule_audit[f"{source.id if source else '?'} command: {label}"] += 1
         # Finish the paying effect before resolving AUTO abilities of departing cards.
         self.gs.marker_departures.extend(ctx.payment_markers)
         for card, slot in ctx.stage_departures:
@@ -1034,6 +1034,8 @@ class EffectRuntime:
                 operation, "Pay: select a card")
             chosen = yield from self._choose(ctx, [card for card in pool if card not in reserved],
                                             amount, amount, label)
+            if len(chosen) != amount and self.eng.rule_audit is not None:
+                self.eng.rule_audit[f"partial payment: {operation}"] += 1
             reserved.update(chosen)
             if operation == "clock":
                 if not p.deck.size:

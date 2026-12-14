@@ -111,6 +111,7 @@ def evaluate(model, examples, device, bs=128):
 
 
 def main():
+    raise PermissionError("parameter updates disabled")
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", nargs="+", default=["../data/decisions_v2.jsonl"])
     ap.add_argument("--out", default="../models/bc.pt")

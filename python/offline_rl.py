@@ -41,6 +41,7 @@ def load_records():
 
 
 def main():
+    raise PermissionError("parameter updates disabled")
     ap = argparse.ArgumentParser()
     ap.add_argument("--init", default="../models/bcv5.pt")
     ap.add_argument("--out", default="../models/rwr.pt")

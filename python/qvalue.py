@@ -32,6 +32,7 @@ def load_results(pattern):
 
 
 def main():
+    raise PermissionError("parameter updates disabled")
     ap = argparse.ArgumentParser()
     ap.add_argument("--eval", default="trainer/data/eval_inst*.jsonl")
     ap.add_argument("--results", default="trainer/data/results_inst*.jsonl")
