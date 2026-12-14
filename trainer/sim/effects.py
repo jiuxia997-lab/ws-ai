@@ -366,6 +366,8 @@ class EffectRuntime:
             i += 1
             if not line or line in ("{", "}"):
                 continue
+            if hasattr(self, "command"):
+                self.command(i - 1)
             cmd, _, rest = line.partition(" ")
             rest = rest.strip()
 

@@ -9,6 +9,7 @@ import torch
 
 import arena
 import effects
+import effect_contracts as ec
 
 
 def require(condition, reason):
@@ -62,13 +63,25 @@ class ObservedState(arena.GameState):
         return result
 
 
-class StrictEffects(effects.EffectRuntime):
+class StrictEffects(ec.Observer, effects.EffectRuntime):
     # No generic effect return is a semantic proof. Keep the executed
     # program identity distinct from actual unsupported-command findings.
     def run(self, body, source, owner, *args, **kwargs):
         key = source.id if source else "?"
-        self.eng.rule_audit[f"unverified program: {key} {kwargs.get('mode','active')} {digest(body)}"] += 1
-        return (yield from super().run(body, source, owner, *args, **kwargs))
+        obligation = f"unverified program: {key} {kwargs.get('mode','active')} {digest(body)}"
+        self.eng.rule_audit[obligation] += 1
+        e = self.eng
+        tx = self.begin(body,source,owner,kwargs,obligation)
+        e.stack.append(tx)
+        start = len(getattr(self.gs,"moves",()))
+        try:
+            ctx = yield from super().run(body, source, owner, *args, **kwargs)
+            if tx:
+                tx.update(after=ec.area(owner),end_stats=ec.attributes(owner),returned=not self.gs.game_over,
+                          unsupported=ctx.unsupported,moves=self.gs.moves[start:],targets=[c.uid for c in ctx.targets])
+            return ctx
+        finally:
+            e.stack.pop()
 
     def _choose(self, ctx, options, minimum, maximum, label, **kwargs):
         picked = yield from super()._choose(ctx, options, minimum, maximum, label, **kwargs)
@@ -91,6 +104,21 @@ class StrictEngine(arena.Engine):
         self.rule_audit = Counter()
         self.fx = StrictEffects(self)
         self.attacks = []
+        self.pending_act = None
+        self.programs, self.stack = [], []
+
+    def ask(self, req):
+        tx = self.stack[-1] if self.stack else None
+        answer = yield from super().ask(req)
+        if tx:
+            row = self.rows[-1]
+            row["parent"] = tx["id"]
+            tx["requests"].append(dict(tx=tx["id"],episode=self.episode,seq=row["seq"],seat=req["p"],
+                                       pc=tx["path"][-1] if tx["path"] else -1,t=req["t"],
+                                       meta=req.get("meta"),source=req.get("effect_source"),
+                                       uids=list(req.get("uids",[])),amt=req.get("amt"),opt=req.get("opt"),
+                                       answer=answer))
+        return answer
 
     def legal_main_actions(self, p):
         actions = super().legal_main_actions(p)
@@ -104,6 +132,18 @@ class StrictEngine(arena.Engine):
             if c.static_grants or c.timed_grants:
                 self.rule_audit[f"unverified grants: {c.id}"] += 1
         return actions
+
+    def resolve_trigger_icon(self, p, tc, icon):
+        start = len(self.programs)
+        prior = getattr(self,"icon",None)
+        self.icon = tc, icon
+        try:
+            result = yield from super().resolve_trigger_icon(p,tc,icon)
+            if len(self.programs)==start+1 and self.programs[start]["kind"]=="Trigger":
+                self.programs[start]["trigger_return"] = tc.zone is self.gs.trigger_zone
+            return result
+        finally:
+            self.icon = prior
 
     def perform_attack(self, p, slot, card):
         self.attacks.append([card.uid, slot])
@@ -120,6 +160,9 @@ def validate_teacher(req, answer):
 def validate_row(r, episode, n):
     require(r["episode"] == episode and r["seq"] == n, "episode identity")
     require(r.get("receipt") is True and r.get("after"), "missing successor")
+    if r["source"] == "effect_teacher":
+        require(r["t"] in ("choose","yesno") and r.get("parent"), "teacher parent")
+        return
     if r["source"] == "teacher":
         validate_teacher(r, r["answer"])
         return
@@ -148,12 +191,64 @@ def check_results(records, expected):
         require(record["seal"] == digest({k:v for k,v in record.items() if k != "seal"}), "worker seal")
 
 
-def review(record, job, model, db, decks):
+# A caller can never grant itself natural-sample authority.
+APPROVED_PLANS = frozenset()
+FIXTURE = "fc643dce9c4c76a1394b6e20c29359dc80d35f9a230aaa077789cef1a2eb6e8e"
+
+
+def synthetic_inputs():
+    # No playable cards, effects or attacks. Exercise real draw, clock,
+    # level, compulsory main passes, hand limit and terminal resolution.
+    cid = "SYNTHETIC/UNPLAYABLE"
+    return {cid: arena.cards.Card(id=cid,name="Synthetic",level=4)}, {"fixture":[cid]*50}
+
+
+def synthetic_job(model, checkpoint):
+    import platform
+    import subprocess
+    from pathlib import Path
+    root = arena.SIM.parents[1]
+    def git(*args):
+        return subprocess.check_output(["git","-C",root,*args]).decode().strip()
+    def fingerprint(path):
+        return sha256(Path(path).read_bytes()).hexdigest()
+    db,decks = synthetic_inputs()
+    require(fingerprint(checkpoint)==FIXTURE, "fixture file")
+    policy = arena.load_checkpoint(checkpoint)
+    require(tuple(policy["card_vocab"])==model.card_vocab and len(model.card_vocab)==79
+            and all(torch.equal(t,policy["model"][k]) for k,t in model.state_dict().items()), "fixture model")
+    job = dict(kind="synthetic",frozen=False,episode="R28-synthetic-1",first=1,seat=1,
+               decks=["fixture","fixture"],seed=280001,teacher=["mulligan","end_discard"],
+               decisions=sorted(arena.LIVE_DECISIONS),policy_mode="CPU multinomial selfplay",
+               policy=FIXTURE,weights=weights(model),vocab=digest(model.card_vocab),
+               encoding=arena.ACTION_ENCODING_VERSION,engine=arena.engine_fingerprint(),
+               effects=arena.effect_fingerprint(db,decks),decks_sha=digest(decks),
+               gate=fingerprint(__file__),contracts=fingerprint(ec.__file__),
+               runner=fingerprint(root/"tools/synthetic_round28.py"),
+               version=git("rev-parse","HEAD"),python=platform.python_version(),torch=str(torch.__version__),
+               criteria="no gaps, complete replay, synthetic preview only")
+    return dict(job,plan=digest(job))
+
+
+def check_plan(job, db, decks, model, checkpoint):
+    if job.get("kind") != "synthetic":
+        require(job.get("plan") in APPROVED_PLANS, "no approved natural plan")
+        raise ValueError("natural plan verification not enabled")
+    require(job.get("frozen") is False, "synthetic freeze")
+    require(checkpoint is not None, "fixture required")
+    expected = synthetic_job(model,checkpoint)
+    require(db == synthetic_inputs()[0] and decks == synthetic_inputs()[1], "synthetic inputs")
+    for k,v in expected.items():
+        require(job.get(k)==v, "plan mismatch: "+k)
+    require(job==expected, "plan fields")
+
+
+def review(record, job, model, db, decks, *, checkpoint=None):
     """Recheck the untouched report before any prospective tensor preview."""
     check_results([record], [job])
     require(job["weights"] == weights(model) and job["vocab"] == digest(model.card_vocab), "wrong model")
     require(job["encoding"] == model.action_encoding == arena.ACTION_ENCODING_VERSION, "wrong encoding")
-    require(job["frozen"] and record["status"] == "candidate_only" and not record["reasons"] and not record["rules"]
+    require((job["frozen"] or job.get("kind")=="synthetic") and record["status"] in ("candidate_only","synthetic_only") and not record["reasons"] and not record["rules"]
             and not record.get("exception") and not record["truncated"], "quarantine")
     require(record["winner"] in (1,2) and record["terminated"] and
             record["reward"] == (1 if record["winner"] == job["seat"] else -1), "terminal")
@@ -166,6 +261,7 @@ def review(record, job, model, db, decks):
         if r["source"] == "model" and r["seat"] == job["seat"]:
             selected.append(i)
     require(previous == record["final"] and selected and selected == record["actor_rows"], "actor ownership")
+    check_plan(job,db,decks,model,checkpoint)
     # Seals check transport only. Never trust a worker-supplied verdict.
     require(record == collect(job, db, decks, model), "replay mismatch")
     return selected
@@ -298,6 +394,8 @@ def collect(job, db, decks, model):
         gs.moves = []
         eng = StrictEngine(gs,seed)
         eng.rule_audit = rules
+        eng.episode,eng.rows = job["episode"], rows
+        record["programs"] = eng.programs
         modes = []
         eng.attack_observer = lambda *row: modes.append(list(row))
         rng = torch.Generator().manual_seed(seed)
@@ -313,7 +411,22 @@ def collect(job, db, decks, model):
             r = dict(seq=len(rows), episode=job["episode"], seat=req["p"], t=req["t"], before=before,
                      turn=gs.turn_no, phase=gs.phase)
             rows.append(r)
+            if req["t"]=="main_action":
+                p = gs.players[req["p"]-1]
+                r.update(zones=ec.area(p),stats=ec.attributes(p),
+                         attackers=[c.uid for _,c in eng.attackers(p)])
             r["answer"] = choose(driver,req,r,reasons)
+            if req["t"]=="main_action":
+                eng.pending_act = None
+                a = r["answer"]
+                if a["kind"]=="use_act":
+                    c = p.stage[a["slot"]].top
+                    block = eng.supported_main_act(p,c,a["ability"])
+                    require(block is not None and c.uid==a["uid"],"act eligibility")
+                    eng.pending_act = dict(offset=r["seq"],index=a["ability"],source=c.uid,
+                        ability=next((i for i,b in enumerate(c.card.blocks) if b is block),None),
+                        cost=block.arg,activation=block.activation_requirement,limit=block.uses_per_turn,
+                        slot=a["slot"],pos=c.pos,markers=c.marker_count,before=ec.area(p),start=len(gs.moves))
             planned = expected(eng,r)
             start, attacks, mode = len(gs.moves), len(eng.attacks), len(modes)
             try:
@@ -328,6 +441,7 @@ def collect(job, db, decks, model):
                 reasons["unverified successor: "+r["t"]] += 1
             else:
                 validate_row(r,job["episode"],r["seq"])
+        ec.settle(eng,rows,reasons)
         record["final"] = before
         record["terminated"] = bool(req is None and gs.game_over and gs.winner in (0,1))
         record["truncated"] = not record["terminated"] or any("safety limit" in key for key in rules)
@@ -346,9 +460,9 @@ def collect(job, db, decks, model):
         reasons["empty actor"] += 1
     if record["terminated"] and gs.players[gs.winner].level >= 4:
         reasons["invalid winner"] += 1
-    if not job["frozen"]:
-        reasons["diagnostic only"] += 1
-    record.update(status="rejected" if reasons else "candidate_only",
+    if job.get("kind") != "synthetic":
+        reasons["no approved natural plan" if job["frozen"] else "diagnostic only"] += 1
+    record.update(status="rejected" if reasons else "synthetic_only",
                   actor_rows=[] if reasons else actor)
     record["seal"] = digest(record)
     return record
@@ -367,9 +481,9 @@ def unpack(packet):
 
 
 @torch.inference_mode()
-def preview(record, job, model, db, decks, entropy_coef):
+def preview(record, job, model, db, decks, entropy_coef, *, checkpoint=None):
     """Only reviewed learner decisions. No optimizer argument or gradient path."""
-    indices = review(record, job, model, db, decks)
+    indices = review(record, job, model, db, decks, checkpoint=checkpoint)
     decisions = []
     for i in indices:
         row = record["rows"][i]
