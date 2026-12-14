@@ -222,3 +222,43 @@ class Observer:
         if self.eng.stack and self.eng.stack[-1]:
             self.eng.stack[-1]["paid"].append(result)
         return result
+
+
+def review_teachers(record):
+    """Rebind each delegated decision to its unique originating call and observed return."""
+    rows = record["rows"]
+    episode = record["job"]["episode"]
+    used, parents, pending = set(), set(), {}
+    for tx in record.get("programs",()):
+        parent = tx["id"]
+        need(type(parent) is int and parent not in parents and tx["episode"]==episode, "parent identity")
+        parents.add(parent)
+        if "proof" not in tx:
+            key = tx["obligation"]
+            pending[key] = pending.get(key,0)+1
+            continue
+        need("gap" not in tx and tx["proof"]==prove(tx), "parent proof")
+        if tx["act"] is not None:
+            i = check_act(tx,rows)
+            need(rows[i].get("parent")==parent and rows[i]["receipt"] is True, "act proof")
+        indices = [q["seq"] for q in tx["requests"]]
+        need(indices==sorted(indices), "request order")
+        for q in tx["requests"]:
+            i = q["seq"]
+            need(type(i) is int and 0<=i<len(rows) and i not in used,"request reuse")
+            used.add(i)
+            row = rows[i]
+            need(row["seq"]==i and row["episode"]==episode and row.get("parent")==parent
+                 and row["source"]=="effect_teacher" and row["receipt"] is True, "teacher link")
+            raw = row.get("effect_input")
+            need(raw and raw["parent"]==parent and raw["source_uid"]==tx["source"]
+                 and raw["pc"]==q["pc"] and q["pc"] in tx["path"]
+                 and raw["seat"]==row["seat"]==q["seat"] and raw["t"]==row["t"]==q["t"]
+                 and all(raw[k]==q[k] for k in ("meta","amt","opt","uids","source"))
+                 and type(row["answer"]) is type(q["answer"]) and row["answer"]==q["answer"],
+                 "teacher evidence")
+        if indices:
+            moves = [m for i in indices for m in rows[i]["moves"]]
+            need(moves[:len(tx["moves"])]==tx["moves"], "teacher moves")
+    need(used=={i for i,r in enumerate(rows) if r["source"]=="effect_teacher"}, "orphan teacher")
+    need(all(record["rules"].get(k,0)>=n for k,n in pending.items()),"deleted program rejection")

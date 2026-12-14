@@ -76,3 +76,35 @@ class PublicEffects(unittest.TestCase):
             ec.pick([],1,[],0,"search")
         with self.assertRaisesRegex(ValueError,"target domain"):
             ec.pick([4,6],0,[q],0,"search")
+
+    def test_rebind(self):
+        tx = self.payment()
+        tx["proof"]=ec.prove(tx)
+        rows=[]
+        for q in tx["requests"]:
+            raw={k:q[k] for k in ("meta","amt","opt","uids","source","seat","pc","t")}
+            rows.append(dict(seq=q["seq"],episode="test",parent=tx["id"],source="effect_teacher",
+                             receipt=True,seat=1,t=q["t"],answer=copy.deepcopy(q["answer"]),moves=[],
+                             effect_input=dict(raw,parent=tx["id"],source_uid=tx["source"])))
+        rows[-1]["moves"]=copy.deepcopy(tx["moves"])
+        r=dict(training_eligible=False,reasons=[],rows=rows,programs=[tx],job=dict(episode="test"),rules={})
+        ec.review_teachers(r)
+        for reason,mutate in [
+                ("teacher link",lambda b:b["rows"][0].update(parent=5)),
+                ("orphan teacher",lambda b:b.update(programs=[])),
+                ("parent identity",lambda b:b["programs"].append(b["programs"][0])),
+                ("teacher ownership",lambda b:b["programs"][0]["requests"][1].update(seq=0)),
+                ("orphan teacher",lambda b:b["programs"][0].pop("proof")),
+                ("teacher evidence",lambda b:b["rows"][1].update(answer=[0])),
+                ("teacher evidence",lambda b:b["rows"][1]["effect_input"].update(pc=9)),
+                ("teacher evidence",lambda b:b["rows"][1]["effect_input"].update(uids=[7,6])),
+                ("teacher evidence",lambda b:b["rows"][1]["effect_input"].update(source_uid=6)),
+                ("teacher moves",lambda b:b["rows"][1]["moves"].clear()),
+                ("incomplete parent",lambda b:b["programs"][0].update(returned=False)),
+                ("deleted program rejection",lambda b:b["programs"].append(
+                    dict(id=2,episode="test",obligation="unverified program: test")))]:
+            bad=copy.deepcopy(r)
+            mutate(bad)
+            bad["seal"]=g.digest(bad)
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError,reason):
+                g.review(bad,bad["job"],None,None,None)

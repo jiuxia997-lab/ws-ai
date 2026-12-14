@@ -1,5 +1,6 @@
 """Offline R28 comparison and single-defect mutations. Run after before/after."""
 from collections import Counter
+import sys
 import copy
 import json
 
@@ -19,7 +20,11 @@ def negative(reason, fn, *args):
 
 
 def read(batch,worker,i):
-    return json.loads((out/batch/f"w{worker}-{i}.json").read_bytes())
+    root = out/batch
+    if batch=="before" and len(sys.argv)>4:
+        from pathlib import Path
+        root = Path(sys.argv[4])
+    return json.loads((root/f"w{worker}-{i}.json").read_bytes())
 
 
 def compare():
@@ -85,7 +90,7 @@ def compare():
         bad["rules"].clear()
         del bad["seal"]
         bad["seal"]=g.digest(bad)
-        negative("quarantine",g.review,bad,bad["job"],model,db,decks)
+        negative("deleted program rejection",g.review,bad,bad["job"],model,db,decks)
     g.require(stats["same_template"]>0 and stats["returns"]==186,"instance coverage")
     g.require(len(evidence)==14 and stats["resolved choose"]==14 and stats["resolved yesno"]==7,"proof coverage")
     print(stats)

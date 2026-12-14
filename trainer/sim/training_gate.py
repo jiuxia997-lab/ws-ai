@@ -159,7 +159,13 @@ class StrictEngine(arena.Engine):
 
     def ask(self, req):
         tx = self.stack[-1] if self.stack else None
+        if tx and req["t"] in ("choose","yesno"):
+            raw = dict(parent=tx["id"],source_uid=tx["source"],pc=tx["path"][-1] if tx["path"] else -1,
+                       seat=req["p"],t=req["t"],uids=list(req.get("uids",[])),amt=req.get("amt"),
+                       opt=req.get("opt"),meta=req.get("meta"),source=req.get("effect_source"))
         answer = yield from super().ask(req)
+        if tx and req["t"] in ("choose","yesno"):
+            self.rows[-1]["effect_input"] = raw
         if tx:
             row = self.rows[-1]
             row["parent"] = tx["id"]
@@ -296,6 +302,7 @@ def check_plan(job, db, decks, model, checkpoint):
 def review(record, job, model, db, decks, *, checkpoint=None):
     """Recheck the untouched report before any prospective tensor preview."""
     check_results([record], [job])
+    ec.review_teachers(record)
     require(job["weights"] == weights(model) and job["vocab"] == digest(model.card_vocab), "wrong model")
     require(job["encoding"] == model.action_encoding == arena.ACTION_ENCODING_VERSION, "wrong encoding")
     require((job["frozen"] or job.get("kind")=="synthetic") and record["status"] in ("candidate_only","synthetic_only") and not record["reasons"] and not record["rules"]
@@ -493,6 +500,7 @@ def collect(job, db, decks, model):
             else:
                 validate_row(r,job["episode"],r["seq"])
         ec.settle(eng,rows,reasons)
+        ec.review_teachers(record)
         record["final"] = before
         record["terminated"] = bool(req is None and gs.game_over and gs.winner in (0,1))
         record["truncated"] = not record["terminated"] or any("safety limit" in key for key in rules)

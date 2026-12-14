@@ -44,7 +44,8 @@ def main():
     for i in range(4):
         before = json.loads((root/f"r28/after/w1-{i}.json").read_bytes())
         after = json.loads((out/f"after/w1-{i}.json").read_bytes())
-        require(after["rows"]==before["rows"],"trajectory drift")
+        require([{k:v for k,v in row.items() if k!="effect_input"} for row in after["rows"]]
+                ==before["rows"],"trajectory drift")
         require(after==json.loads((out/f"after/w2-{i}.json").read_bytes()),"worker mismatch")
         by_key = Counter(x["obligation"] for x in after["continuous"])
         for key,count in before["rules"].items():
