@@ -221,26 +221,40 @@ namespace WsTrain
         [HarmonyPostfix, HarmonyPatch(typeof(CardZone), nameof(CardZone.SwapContents))]
         private static void Swap(CardZone __0, CardZone __1, ref IEnumerator __result)
         {
-            if (__0?.owner == null || __0.owner != __1?.owner) return;
-            var p = __0.owner;
-            if (!Plugin.MixedProbe.Value || !Plugin.IsolatedEpisode.Value ||
-                !Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) return;
-            var origin = current != null ? "transaction" : swapDecision > 0 ? "model" :
-                swapDecision < 0 ? "fixture" : InMain ? "teacher_window" : "unknown";
-            var caller = new System.Diagnostics.StackTrace(false).GetFrames()?
-                .Select(f => f.GetMethod()?.DeclaringType).FirstOrDefault(t =>
-                    t?.DeclaringType == typeof(AIVersion6) || t?.DeclaringType == typeof(DeckCard));
-            bool? left = __0.topCard?.CanMove(), right = __1.topCard?.CanMove();
-            bool legal = __0 != __1 && left == true && right != false && p.game.turnPlayer == p
-                && p.game.phase.ToString() == "Main" && (origin=="fixture" || origin=="model");
-            Log(Relation(p,"swap"), Pair(p,__0,__1) + ",\"origin\":" + Q(origin) +
-                ",\"decision\":" + swapDecision + ",\"window\":" + MainWindow +
-                ",\"caller\":" + Q(caller?.Name ?? "unknown") + ",\"can\":[" +
-                Flag(left) + "," + Flag(right) + "],\"legal\":" + Flag(legal));
-            __result = SwapReturn(__result,p,__0,__1,relations);
+            // The game has already built the iterator. Do not evaluate card rules
+            // again here. Null means no independent mobility evidence.
+            try
+            {
+                if (__0?.owner == null || __0.owner != __1?.owner) return;
+                var p = __0.owner;
+                if (!Plugin.MixedProbe.Value || !Plugin.IsolatedEpisode.Value ||
+                    !Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) return;
+                if (Place(p,__0) == Q("?") || Place(p,__1) == Q("?"))
+                {
+                    SwapGap("nonstage");
+                    return;
+                }
+                var origin = current != null ? "transaction" : swapDecision > 0 ? "model" :
+                    swapDecision < 0 ? "fixture" : InMain ? "teacher_window" : "unknown";
+                var caller = new System.Diagnostics.StackTrace(false).GetFrames()?
+                    .Select(f => f.GetMethod()?.DeclaringType).FirstOrDefault(t =>
+                        t?.DeclaringType == typeof(AIVersion6) || t?.DeclaringType == typeof(DeckCard));
+                Log(Relation(p,"swap"), Pair(p,__0,__1) + ",\"origin\":" + Q(origin) +
+                    ",\"decision\":" + swapDecision + ",\"window\":" + MainWindow +
+                    ",\"caller\":" + Q(caller?.Name ?? "unknown") + ",\"can\":[" +
+                    "null,null],\"legal\":null");
+                __result = SwapReturn(__result,p,__0,__1,relations);
+            }
+            catch (Exception) { SwapGap("request"); }
         }
 
-        private static string Flag(bool? value) => value == null ? "null" : value.Value ? "true" : "false";
+        private static bool swapGap;
+        private static void SwapGap(string phase)
+        {
+            swapGap = true;
+            try { Plugin.Log("MIXED_REJECT swap_observer_" + phase); }
+            catch (Exception) { /* Seal repeats the veto if logging failed. */ }
+        }
 
 #if R25_SWAP_PROBE
         private static bool swapped;
@@ -279,7 +293,9 @@ namespace WsTrain
         private static IEnumerator SwapReturn(IEnumerator inner, Player p, CardZone a, CardZone b, int id)
         {
             yield return inner;
-            Log(Relation(p,"swap_return"), Pair(p,a,b) + ",\"request\":" + id);
+            // Keep the native coroutine outside observer exception handling.
+            try { Log(Relation(p,"swap_return"), Pair(p,a,b) + ",\"request\":" + id); }
+            catch (Exception) { SwapGap("return"); }
         }
 
         private static Call current;
@@ -318,6 +334,7 @@ namespace WsTrain
         internal static void Reset()
         {
             if (pending != 0 || current != null) Plugin.Log("MIXED_REJECT residual_tx");
+            swapGap = false;
             MainWindow = swapDecision = 0;
             InMain = false;
             refs.Clear();
@@ -329,6 +346,7 @@ namespace WsTrain
 
         internal static void Seal()
         {
+            if (swapGap) Plugin.Log("MIXED_REJECT swap_observer_gap");
             Plugin.Log("TX_END events=" + sequence + " pending=" + pending);
             Plugin.Log("REL_END events=" + relations);
             Plugin.Log("TX_ARRIVAL_END events=" + arrivals);
