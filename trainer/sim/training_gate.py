@@ -507,6 +507,9 @@ def collect(job, db, decks, model, *, capture=False):
                 validate_row(r,job["episode"],r["seq"])
         ec.settle(eng,rows,reasons)
         ec.review_teachers(record)
+        if capture:
+            import return_contract
+            record["return_diagnostics"] = return_contract.receipts(record, db.get)
         record["final"] = before
         record["terminated"] = bool(req is None and gs.game_over and gs.winner in (0,1))
         record["truncated"] = not record["terminated"] or any("safety limit" in key for key in rules)
