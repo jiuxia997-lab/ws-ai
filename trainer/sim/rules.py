@@ -77,6 +77,8 @@ class Engine:
         for p in self.gs.players:
             for c in (*p.all_stage_cards(), *p.climax.cards):
                 c.static_bonus.clear()
+                if getattr(self, "sweep", None):
+                    self.sweep.cleared(c)
                 c.extra_triggers.clear()
                 c.static_grants.clear()
         for p in self.gs.players:
@@ -151,6 +153,8 @@ class Engine:
         hand = p.hand.cards
         for c in hand:
             c.static_bonus.clear()
+            if getattr(self, "sweep", None):
+                self.sweep.cleared(c)
             c.static_grants.clear()
             self.apply_continuous(p, c, "InHand", [c])
         for c in p.all_stage_cards():

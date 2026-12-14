@@ -10,6 +10,7 @@ import torch
 import arena
 import effects
 import effect_contracts as ec
+import continuous_gate as cg
 
 
 def require(condition, reason):
@@ -72,16 +73,39 @@ class StrictEffects(ec.Observer, effects.EffectRuntime):
         self.eng.rule_audit[obligation] += 1
         e = self.eng
         tx = self.begin(body,source,owner,kwargs,obligation)
+        sweep = e.sweep if kwargs.get("mode")=="static" else None
+        if sweep:
+            sweep.start(body,source,owner,kwargs.get("targets") or [],obligation)
         e.stack.append(tx)
         start = len(getattr(self.gs,"moves",()))
         try:
             ctx = yield from super().run(body, source, owner, *args, **kwargs)
+            if sweep:
+                sweep.finish(ctx)
             if tx:
                 tx.update(after=ec.area(owner),end_stats=ec.attributes(owner),returned=not self.gs.game_over,
                           unsupported=ctx.unsupported,moves=self.gs.moves[start:],targets=[c.uid for c in ctx.targets])
             return ctx
         finally:
             e.stack.pop()
+
+    def command(self,i):
+        super().command(i)
+        sweep=self.eng.sweep
+        if sweep and sweep.group:
+            sweep.group["actual_path"].append(i)
+
+    def cond(self,clause,ctx,target=None):
+        sweep=self.eng.sweep
+        if not sweep or not sweep.group or getattr(self,"nested",False):
+            return super().cond(clause,ctx,target)
+        self.nested=True
+        try:
+            result=super().cond(clause,ctx,target)
+            sweep.group["actual_conditions"].append([clause,result])
+            return result
+        finally:
+            self.nested=False
 
     def _choose(self, ctx, options, minimum, maximum, label, **kwargs):
         picked = yield from super()._choose(ctx, options, minimum, maximum, label, **kwargs)
@@ -104,8 +128,34 @@ class StrictEngine(arena.Engine):
         self.rule_audit = Counter()
         self.fx = StrictEffects(self)
         self.attacks = []
+        self.sweep_count = 0
+        self.continuous = []
+        self.sweep = None
+        self.cache_proof = None
         self.pending_act = None
         self.programs, self.stack = [], []
+
+    def recompute_static(self):
+        stamp=(self.gs.turn,self.gs.turn_no,self.gs.stage_revision)
+        if self._static_stamp==stamp:
+            cg.check(self.cache_proof==(cg.dependencies(self.gs),cg.cached_result(self.gs)),"cache")
+            return
+        self.sweep=cg.Sweep(self)
+        try:
+            super().recompute_static()
+            self.sweep.close()
+            self.cache_proof = ((cg.dependencies(self.gs),cg.cached_result(self.gs))
+                                if self._static_stamp is not None else None)
+        finally:
+            self.sweep=None
+
+    def hand_continuous(self,p):
+        self.sweep=cg.Sweep(self,p)
+        try:
+            super().hand_continuous(p)
+            self.sweep.close()
+        finally:
+            self.sweep=None
 
     def ask(self, req):
         tx = self.stack[-1] if self.stack else None
@@ -223,7 +273,7 @@ def synthetic_job(model, checkpoint):
                policy=FIXTURE,weights=weights(model),vocab=digest(model.card_vocab),
                encoding=arena.ACTION_ENCODING_VERSION,engine=arena.engine_fingerprint(),
                effects=arena.effect_fingerprint(db,decks),decks_sha=digest(decks),
-               gate=fingerprint(__file__),contracts=fingerprint(ec.__file__),
+               gate=fingerprint(__file__),contracts=fingerprint(ec.__file__),continuous=fingerprint(cg.__file__),
                runner=fingerprint(root/"tools/synthetic_round28.py"),
                version=git("rev-parse","HEAD"),python=platform.python_version(),torch=str(torch.__version__),
                criteria="no gaps, complete replay, synthetic preview only")
@@ -396,6 +446,7 @@ def collect(job, db, decks, model):
         eng.rule_audit = rules
         eng.episode,eng.rows = job["episode"], rows
         record["programs"] = eng.programs
+        record["continuous"] = eng.continuous
         modes = []
         eng.attack_observer = lambda *row: modes.append(list(row))
         rng = torch.Generator().manual_seed(seed)
