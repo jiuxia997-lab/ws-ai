@@ -216,7 +216,7 @@ namespace WsTrain
         }
 
         private static Call current;
-        private static int serial, sequence, pending;
+        private static int serial, sequence, pending, arrivals;
         private static readonly List<object> refs = new List<object>();
         private static int Token(object value)
         {
@@ -256,13 +256,14 @@ namespace WsTrain
             current = null;
             resolving = null;
             relations = targetWindow = 0;
-            pending = serial = sequence = 0;
+            pending = serial = sequence = arrivals = 0;
         }
 
         internal static void Seal()
         {
             Plugin.Log("TX_END events=" + sequence + " pending=" + pending);
             Plugin.Log("REL_END events=" + relations);
+            Plugin.Log("TX_ARRIVAL_END events=" + arrivals);
         }
 
         private static string Source(DeckCard c) =>
@@ -346,6 +347,26 @@ namespace WsTrain
                 + ",\"done\":" + (done != null && (bool)done.GetValue(raw) ? "true" : "false"));
         }
 
+#if R24_REFRESH_PROBE
+        private static bool refreshProbed;
+        internal static IEnumerator ProbeRefresh(Player p)
+        {
+            if (refreshProbed || !Plugin.MixedProbe.Value || !Plugin.IsolatedEpisode.Value ||
+                !Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) yield break;
+            refreshProbed = true;
+            Plugin.Log("MIXED_REJECT directed_refresh_probe");
+            yield return Track(RefreshSteps(p), p, p.deck.topCard, "fixture", "", () => -1, () => "");
+        }
+
+        private static IEnumerator RefreshSteps(Player p)
+        {
+            yield return p.StartCoroutine(CardZone.MoveCard(p.deck.topCard, p.waitingRoom));
+            var card = p.deck.topCard;
+            yield return p.StartCoroutine(CardZone.MoveCard(card, p.scryArea));
+            yield return p.StartCoroutine(CardZone.MoveAllCards(p.deck, p.waitingRoom));
+            yield return p.StartCoroutine(CardZone.MoveCard(card, p.waitingRoom));
+        }
+#endif
         // Observe the intermediate arrival before MoveCard yields CheckForEmptyDeck.
         // Do not replace the iterator or alter the final located flag.
         [HarmonyPrefix, HarmonyPatch(typeof(Player), nameof(Player.CheckForEmptyDeck))]
@@ -355,6 +376,8 @@ namespace WsTrain
             if (call?.Moving == null || call.Moving.owner != __instance
                 || call.Destination != __instance.waitingRoom || __instance.deck.size != 0) return;
             Plugin.Log("TX_ARRIVAL " + call.Key + ",\"current_uid\":" + call.Moving.cardInstanceID
+                + ",\"seq\":" + (++arrivals) + ",\"tx_seq\":" + sequence + ",\"offset\":" + NativeSession.Offset
+                + ",\"reference\":" + Token(call.Moving) + ",\"live\":" + Header(__instance) + "}"
                 + ",\"in_waiting\":" + (call.Moving.location == call.Destination ? "true" : "false")
                 + ",\"state\":" + State(__instance) + "}");
         }
@@ -366,7 +389,8 @@ namespace WsTrain
             if (!Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) return;
             inner = Track(inner, p, card, "move", ",\"from\":" + Q(Zone(p, card.location))
                 + ",\"to\":" + Q(Zone(p, destination)), () => -1,
-                () => ",\"located\":" + (card.location == destination ? "true" : "false"), destination);
+                () => ",\"located\":" + (card.location == destination ? "true" : "false")
+                    + ",\"final_zone\":" + Q(Zone(p,card.location)) + ",\"final_uid\":" + card.cardInstanceID, destination);
         }
 
         internal static void Choice(Player p, string kind, DeckCard source, List<DeckCard> options,

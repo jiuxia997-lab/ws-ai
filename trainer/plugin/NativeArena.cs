@@ -442,6 +442,9 @@ namespace WsTrain
 
         private IEnumerator SemanticMain()
         {
+#if R24_REFRESH_PROBE
+            yield return MixedTransactions.ProbeRefresh(player);
+#endif
             if (!counterBoardPrepared && Plugin.CounterDepartureFixture.Value && Plugin.IsolatedEpisode.Value
                 && Plugin.ArenaSeat.Value == Seat && !ReplayTrace.Enabled)
             {
