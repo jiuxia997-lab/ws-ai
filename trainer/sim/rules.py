@@ -61,6 +61,7 @@ class Engine:
         self.main_act_cards_added = Counter()
         self._static_stamp = None
         self.rule_audit = None
+        self.attack_observer = None
 
     def move_to_open_stage(self, card, destination):
         self.gs.move(card, destination, face_up=True)
@@ -739,6 +740,8 @@ class Engine:
         defending_zone = facing.zone if mode == "frontal" and facing is not None else None
         soul_modifier = 1 if mode == "direct" else (-max(0, facing.level()) if mode == "side" else 0)
         card.pos = Pos.REST
+        if self.attack_observer is not None:
+            self.attack_observer(card.uid, slot, mode, card.pos)
         if soul_modifier:
             card.timed_bonuses.append(("soul", soul_modifier, gs.turn_no))
         self.attacking = card

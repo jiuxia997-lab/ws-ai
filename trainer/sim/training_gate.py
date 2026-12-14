@@ -1,0 +1,393 @@
+"""Offline only. Strict Python observations are never optimizer credentials."""
+from collections import Counter
+from hashlib import sha256
+import json
+import math
+import zlib
+
+import torch
+
+import arena
+import effects
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def canonical(x):
+    return json.dumps(x, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def digest(x):
+    return sha256(canonical(x)).hexdigest()
+
+
+def weights(model):
+    h = sha256()
+    for name, tensor in sorted(model.state_dict().items()):
+        require(torch.isfinite(tensor).all().item(), "nonfinite parameters")
+        h.update(name.encode())
+        h.update(tensor.detach().cpu().contiguous().numpy().tobytes())
+    return h.hexdigest()
+
+
+def snapshot(gs):
+    zones = [gs.damage_zone, gs.trigger_zone, gs.effect_zone]
+    for p in gs.players:
+        zones.extend(z for n, z in p.zones.items() if n not in ("damage","trigger","resolve"))
+        zones.extend(p.stage.values())
+        zones.extend(c.markers for c in p.all_stage_cards() if c.markers is not None)
+    seen = set()
+    layout = []
+    for z in zones:
+        cards = []
+        for card in z.cards:
+            require(card.uid not in seen and gs.cards_by_uid.get(card.uid) is card
+                    and card.zone is z, "object identity")
+            seen.add(card.uid)
+            cards.append([card.uid, card.pos, card.face_up])
+        layout.append([z.name, cards])
+    require(seen == set(gs.cards_by_uid) and len(seen) == 100
+            and arena.selfplay.conservation(gs) == {0:50, 1:50}, "object conservation")
+    return digest([layout, gs.turn, gs.turn_no, gs.phase, gs.winner])
+
+
+class ObservedState(arena.GameState):
+    def move(self, card, dst, face_up=None):
+        start = card.zone.name if card.zone else None
+        result = super().move(card, dst, face_up)
+        self.moves.append([card.uid, start, card.zone.name])
+        return result
+
+
+class StrictEffects(effects.EffectRuntime):
+    # No generic effect return is a semantic proof. Keep the executed
+    # program identity distinct from actual unsupported-command findings.
+    def run(self, body, source, owner, *args, **kwargs):
+        key = source.id if source else "?"
+        self.eng.rule_audit[f"unverified program: {key} {kwargs.get('mode','active')} {digest(body)}"] += 1
+        return (yield from super().run(body, source, owner, *args, **kwargs))
+
+    def _choose(self, ctx, options, minimum, maximum, label, **kwargs):
+        picked = yield from super()._choose(ctx, options, minimum, maximum, label, **kwargs)
+        if not minimum <= len(picked) <= maximum:
+            self.eng.rule_audit[f"unverified target count: {label}"] += 1
+        return picked
+
+    def cost_plan(self, spec, ctx):
+        plan = super().cost_plan(spec, ctx)
+        if spec and not spec.isdecimal():
+            # None can also mean insufficient resources, never infer a parse failure.
+            key = ctx.source.id if ctx.source else "?"
+            self.eng.rule_audit[f"unverified cost: {key} {spec}"] += 1
+        return plan
+
+
+class StrictEngine(arena.Engine):
+    def __init__(self, gs, seed):
+        super().__init__(gs, None, seed=seed, stage_moves=True)
+        self.rule_audit = Counter()
+        self.fx = StrictEffects(self)
+        self.attacks = []
+
+    def legal_main_actions(self, p):
+        actions = super().legal_main_actions(p)
+        for c in p.hand.cards:
+            if any(b.label == "Act" for b in c.static_grants):
+                self.rule_audit[f"unrepresented hand grant: {c.id}"] += 1
+        for c in p.all_stage_cards():
+            bound = {id(b) for _, b in self.main_act_blocks(c.card)}
+            if any(b.label == "Act" and not b.granted and id(b) not in bound for b in c.card.blocks):
+                self.rule_audit[f"unverified menu: {c.id}"] += 1
+            if c.static_grants or c.timed_grants:
+                self.rule_audit[f"unverified grants: {c.id}"] += 1
+        return actions
+
+    def perform_attack(self, p, slot, card):
+        self.attacks.append([card.uid, slot])
+        return (yield from super().perform_attack(p, slot, card))
+
+
+def validate_teacher(req, answer):
+    require(req["t"] in ("mulligan", "end_discard"), "unauthorized teacher")
+    require(type(answer) is list and all(type(i) is int and 0 <= i < len(req["uids"]) for i in answer)
+            and len(set(answer)) == len(answer)
+            and (req["t"] == "mulligan" or len(answer) == req["amt"]), "illegal teacher")
+
+
+def validate_row(r, episode, n):
+    require(r["episode"] == episode and r["seq"] == n, "episode identity")
+    require(r.get("receipt") is True and r.get("after"), "missing successor")
+    if r["source"] == "teacher":
+        validate_teacher(r, r["answer"])
+        return
+    require(r["t"] in arena.LIVE_DECISIONS, "unsupported decision")
+    width = len(r["menu"])
+    require(width > 0, "empty menu")
+    require(r["source"] == ("forced" if width == 1 else "model"), "action source")
+    i = r["index"]
+    require(type(i) is int and 0 <= i < width, "illegal index")
+    require(r["selected"] == r["menu"][i], "action identity")
+    require(len(r["mask"]) == width and all(v is True for v in r["mask"]), "mask")
+    require(len(r["state"]) == arena.STATE_DIM and len(r["candidates"]) == len(r["ids"]) == width
+            and all(len(a) == arena.ACTION_DIM for a in r["candidates"]), "shape")
+    require(all(math.isfinite(x) for a in [r["state"], *r["candidates"]] for x in a), "nonfinite tensor")
+    if width > 1:
+        require(0 < r["prob"] <= 1 and math.isclose(math.log(r["prob"]), r["log_prob"])
+                and r["before_rng"] != r["after_rng"], "sampling")
+
+
+def check_results(records, expected):
+    require(len(records) == len(expected) and len({x["episode"] for x in expected}) == len(expected),
+            "worker count")
+    for record, job in zip(records, expected):
+        require(record["job"] == job, "worker identity")
+        require(record["training_eligible"] is False and "reasons" in record, "missing verdict")
+        require(record["seal"] == digest({k:v for k,v in record.items() if k != "seal"}), "worker seal")
+
+
+def review(record, job, model, db, decks):
+    """Recheck the untouched report before any prospective tensor preview."""
+    check_results([record], [job])
+    require(job["weights"] == weights(model) and job["vocab"] == digest(model.card_vocab), "wrong model")
+    require(job["encoding"] == model.action_encoding == arena.ACTION_ENCODING_VERSION, "wrong encoding")
+    require(job["frozen"] and record["status"] == "candidate_only" and not record["reasons"] and not record["rules"]
+            and not record.get("exception") and not record["truncated"], "quarantine")
+    require(record["winner"] in (1,2) and record["terminated"] and
+            record["reward"] == (1 if record["winner"] == job["seat"] else -1), "terminal")
+    selected = []
+    previous = record["initial"]
+    for i, r in enumerate(record["rows"]):
+        validate_row(r, job["episode"], i)
+        require(previous == r["before"], "broken chain")
+        previous = r["after"]
+        if r["source"] == "model" and r["seat"] == job["seat"]:
+            selected.append(i)
+    require(previous == record["final"] and selected and selected == record["actor_rows"], "actor ownership")
+    # Seals check transport only. Never trust a worker-supplied verdict.
+    require(record == collect(job, db, decks, model), "replay mismatch")
+    return selected
+
+
+def rng_hash(rng):
+    return sha256(rng.get_state().numpy().tobytes()).hexdigest()
+
+
+def choose(driver, req, r, reasons):
+    t = req["t"]
+    if t not in arena.LIVE_DECISIONS:
+        r["source"] = "fallback"
+        if t not in ("mulligan","end_discard"):
+            reasons["unauthorized teacher: " + t] += 1
+        answer = driver.answer(req)
+        if t in ("mulligan","end_discard"):
+            validate_teacher(req,answer)
+            require(req["uids"] == [c.uid for c in driver.eng.gs.players[req["p"]-1].hand.cards],
+                    "teacher hand")
+            r.update(source="teacher", uids=req["uids"], amt=req["amt"])
+        return answer
+    actions = arena.enumerate_actions(driver.eng,req)
+    if not actions:
+        reasons["empty menu: " + t] += 1
+        r["source"] = "fallback"
+        return driver.answer(req)
+    menu = [list(a.semantic_key) for a in actions]
+    require(len(set(map(tuple,menu))) == len(actions), "duplicate candidate")
+    state, candidates = arena.observe(driver.eng,req,actions)
+    ids = [driver.card_lookup.get((a.card or {}).get("id"),0) for a in actions]
+    r.update(state=state.tolist(), candidates=candidates.tolist(), ids=ids,
+             menu=menu, mask=[True]*len(menu), before_rng=rng_hash(driver.rng))
+    saved = driver.rng.get_state()
+    answer = driver.answer(req)
+    if len(actions) == 1:
+        i = 0
+        require(torch.equal(saved,driver.rng.get_state()), "forced RNG")
+        r["source"] = "forced"
+    else:
+        d = driver.trajectory[-1]
+        require(torch.equal(d.state,state) and torch.equal(d.candidates,candidates)
+                and d.card_ids.tolist() == ids, "encoder mismatch")
+        logits, _ = driver.model(state[None], candidates[None], d.card_ids[None])
+        probs = logits[0].softmax(0)
+        replay = torch.Generator().set_state(saved)
+        i = int(torch.multinomial(probs,1,generator=replay))
+        require(i == d.index and rng_hash(replay) == rng_hash(driver.rng), "sampling mismatch")
+        r.update(source="model", prob=float(probs[i]), log_prob=math.log(float(probs[i])),
+                 after_rng=rng_hash(replay))
+    require(answer == actions[i].answer, "answer mismatch")
+    r.update(index=i, selected=menu[i])
+    return answer
+
+def expected(eng, r):
+    """Exact leading moves only. Never infer a complex effect from its return."""
+    t, a = r["t"], r["answer"]
+    p = eng.gs.players[r["seat"]-1]
+    if r["source"] == "fallback":
+        return None
+    if t in ("mulligan","end_discard"):
+        moves = [[r["uids"][j],"hand","wr"] for j in a]
+        if t == "mulligan":
+            moves.extend([c.uid,"deck","hand"] for c in reversed(p.deck.cards[len(p.deck.cards)-len(a):]))
+        return moves
+    kind, uid, _, slot, dst, _, target, _ = r["selected"]
+    if kind in ("pass","skip","attack_choice","frontal","side"):
+        return []
+    if t == "level":
+        return [[target,"clock","level"]]
+    if t == "clock":
+        return [[target,"hand","clock"]]
+    if kind == "move":
+        other = p.stage[dst].top
+        return [[uid,slot,dst]] + ([[other.uid,dst,slot]] if other else [])
+    if kind in ("play_char","play_event","climax_play"):
+        card = eng.gs.cards_by_uid[uid or target]
+        cost = card.cost()
+        require(card.zone is p.hand and p.stock.size >= cost, "unpayable")
+        moves = [[c.uid,"stock","wr"] for c in list(reversed(p.stock.cards))[:cost]]
+        if kind == "play_char" and p.stage[slot].top:
+            incumbent = p.stage[slot].top
+            if incumbent.markers:
+                moves.extend([m.uid,"marker","wr"] for m in reversed(incumbent.markers.cards))
+            moves.append([incumbent.uid,slot,"wr"])
+        moves.append([card.uid,"hand",{"play_char":slot,"play_event":"effect","climax_play":"climax"}[kind]])
+        return moves
+    return None
+
+
+def receipt(r, eng, next_req, planned):
+    if planned is None:
+        return False
+    if r["moves"][:len(planned)] != planned:
+        return False
+    if r["source"] == "teacher":
+        return True
+    kind, uid, _, slot, dst, _, target, _ = r["selected"]
+    if kind == "move":
+        p = eng.gs.players[r["seat"]-1]
+        return (p.stage[dst].top.uid == uid and
+                (p.stage[slot].top.uid if p.stage[slot].top else None) ==
+                (planned[1][0] if len(planned)>1 else None))
+    if kind == "attack_choice":
+        return r["attacks"] == [[uid,slot]]
+    if r["t"] == "attack_mode":
+        return r["modes"] == [[uid,slot,kind,"Rest"]]
+    if kind in ("pass","skip"):
+        return next_req is None or next_req["t"] != r["t"] or next_req["p"] != r["seat"]
+    return True
+
+
+@torch.inference_mode()
+def collect(job, db, decks, model):
+    """One fresh generator, rule ledger and RNG per job. Both seats use the same policy."""
+    seed = job["seed"]
+    rows, reasons, rules = [], Counter(), Counter()
+    record = dict(job=job, rows=rows, rules=rules, reasons=reasons, training_eligible=False,
+                  terminated=False, truncated=False, winner=None, reward=None, actor_rows=[])
+    try:
+        require(weights(model) == job["weights"] and not model.training
+                and digest(model.card_vocab) == job["vocab"], "model identity")
+        require(job["seat"] in (1,2) and job["first"] in (1,2) and digest(decks) == job["decks_sha"]
+                and job["decisions"] == sorted(arena.LIVE_DECISIONS)
+                and job["teacher"] == ["mulligan","end_discard"], "job identity")
+        require(job["encoding"] == model.action_encoding == arena.ACTION_ENCODING_VERSION, "encoding")
+        require(job["engine"] == arena.engine_fingerprint() and job["effects"] ==
+                arena.effect_fingerprint(db,decks), "engine identity")
+        gs = ObservedState(db,[decks[k] for k in job["decks"]],seed=seed)
+        gs.moves = []
+        eng = StrictEngine(gs,seed)
+        eng.rule_audit = rules
+        modes = []
+        eng.attack_observer = lambda *row: modes.append(list(row))
+        rng = torch.Generator().manual_seed(seed)
+        driver = arena.ArenaDriver(eng,model,rng,record=True,model_decisions=arena.LIVE_DECISIONS)
+        game = eng.play_game(first_player=job["first"]-1)
+        req = next(game)
+        record["initial"] = before = snapshot(gs)
+        record["setup"] = gs.moves[:]
+        while req is not None:
+            if len(rows) >= 2048:
+                reasons["decision limit"] += 1
+                break
+            r = dict(seq=len(rows), episode=job["episode"], seat=req["p"], t=req["t"], before=before,
+                     turn=gs.turn_no, phase=gs.phase)
+            rows.append(r)
+            r["answer"] = choose(driver,req,r,reasons)
+            planned = expected(eng,r)
+            start, attacks, mode = len(gs.moves), len(eng.attacks), len(modes)
+            try:
+                req = game.send(r["answer"])
+            except StopIteration as stop:
+                require(stop.value == gs.winner, "winner mismatch")
+                req = None
+            before = snapshot(gs)
+            r.update(after=before,moves=gs.moves[start:],attacks=eng.attacks[attacks:],modes=modes[mode:])
+            r["receipt"] = receipt(r,eng,req,planned)
+            if not r["receipt"]:
+                reasons["unverified successor: "+r["t"]] += 1
+            else:
+                validate_row(r,job["episode"],r["seq"])
+        record["final"] = before
+        record["terminated"] = bool(req is None and gs.game_over and gs.winner in (0,1))
+        record["truncated"] = not record["terminated"] or any("safety limit" in key for key in rules)
+        if record["terminated"]:
+            record.update(winner=gs.winner+1, reward=1 if gs.winner+1 == job["seat"] else -1)
+        if record["truncated"]:
+            reasons["truncated"] += 1
+        require(weights(model) == job["weights"], "parameter change")
+    except Exception as exc:
+        record["exception"] = [type(exc).__name__,str(exc)]
+        reasons["exception"] += 1
+    if rules:
+        reasons["unverified rules"] += 1
+    actor = [i for i,r in enumerate(rows) if r.get("source") == "model" and r["seat"] == job["seat"]]
+    if not actor:
+        reasons["empty actor"] += 1
+    if record["terminated"] and gs.players[gs.winner].level >= 4:
+        reasons["invalid winner"] += 1
+    if not job["frozen"]:
+        reasons["diagnostic only"] += 1
+    record.update(status="rejected" if reasons else "candidate_only",
+                  actor_rows=[] if reasons else actor)
+    record["seal"] = digest(record)
+    return record
+
+
+def pack(record):
+    data = canonical(record)
+    return sha256(data).hexdigest(), zlib.compress(data,1)
+
+
+def unpack(packet):
+    expected, payload = packet
+    data = zlib.decompress(payload)
+    require(sha256(data).hexdigest() == expected, "transport")
+    return json.loads(data)
+
+
+@torch.inference_mode()
+def preview(record, job, model, db, decks, entropy_coef):
+    """Only reviewed learner decisions. No optimizer argument or gradient path."""
+    indices = review(record, job, model, db, decks)
+    decisions = []
+    for i in indices:
+        row = record["rows"][i]
+        decisions.append(arena.Decision(torch.tensor(row["state"]),torch.tensor(row["candidates"]),
+                                        row["index"],torch.tensor(row["ids"],dtype=torch.long)))
+    episodes = [(record["reward"],decisions)]
+    states, candidates, ids, mask, actions, returns = arena.prepare_update_batch(model,episodes)
+    logits, values = model(states,candidates,ids)
+    require(torch.isfinite(logits).all() and torch.isfinite(values).all(), "nonfinite output")
+    categorical = torch.distributions.Categorical(logits=logits.masked_fill(~mask,-torch.inf))
+    lp = categorical.log_prob(actions)
+    require(torch.allclose(lp, torch.tensor([record["rows"][i]["log_prob"] for i in indices]),
+                           atol=1e-5,rtol=1e-5), "batch probability")
+    actor = -((returns-values).clamp(-2,2)*lp).mean()
+    critic = torch.nn.functional.smooth_l1_loss(values,returns)
+    entropy = categorical.entropy().mean()
+    total = float(actor + 0.5*critic - entropy_coef*entropy)
+    require(math.isfinite(total) and math.isclose(total,arena.diagnostic_loss(model,episodes,False,entropy_coef),
+                                                 abs_tol=1e-5), "loss disagreement")
+    return dict(actor=float(actor),critic=float(critic),entropy=float(entropy),total=total,
+                training_eligible=False)
