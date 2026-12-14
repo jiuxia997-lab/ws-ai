@@ -35,7 +35,7 @@ def weights(model):
     return h.hexdigest()
 
 
-def snapshot(gs):
+def snapshot(gs, capture=None):
     zones = [gs.damage_zone, gs.trigger_zone, gs.effect_zone]
     for p in gs.players:
         zones.extend(z for n, z in p.zones.items() if n not in ("damage","trigger","resolve"))
@@ -53,7 +53,11 @@ def snapshot(gs):
         layout.append([z.name, cards])
     require(seen == set(gs.cards_by_uid) and len(seen) == 100
             and arena.selfplay.conservation(gs) == {0:50, 1:50}, "object conservation")
-    return digest([layout, gs.turn, gs.turn_no, gs.phase, gs.winner])
+    fields = [layout, gs.turn, gs.turn_no, gs.phase, gs.winner]
+    if capture is not None:
+        capture["layout"] = fields
+        capture["cards"] = [[uid, c.card.id, c.owner] for uid,c in gs.cards_by_uid.items()]
+    return digest(fields)
 
 
 class ObservedState(arena.GameState):
@@ -432,7 +436,7 @@ def receipt(r, eng, next_req, planned):
 
 
 @torch.inference_mode()
-def collect(job, db, decks, model):
+def collect(job, db, decks, model, *, capture=False):
     """One fresh generator, rule ledger and RNG per job. Both seats use the same policy."""
     seed = job["seed"]
     rows, reasons, rules = [], Counter(), Counter()
@@ -460,7 +464,7 @@ def collect(job, db, decks, model):
         driver = arena.ArenaDriver(eng,model,rng,record=True,model_decisions=arena.LIVE_DECISIONS)
         game = eng.play_game(first_player=job["first"]-1)
         req = next(game)
-        record["initial"] = before = snapshot(gs)
+        record["initial"] = before = snapshot(gs, record if capture else None)
         record["setup"] = gs.moves[:]
         while req is not None:
             if len(rows) >= 2048:
@@ -473,6 +477,8 @@ def collect(job, db, decks, model):
                 p = gs.players[req["p"]-1]
                 r.update(zones=ec.area(p),stats=ec.attributes(p),
                          attackers=[c.uid for _,c in eng.attackers(p)])
+            if capture:
+                r["request"] = json.loads(json.dumps(req, default=str))
             r["answer"] = choose(driver,req,r,reasons)
             if req["t"]=="main_action":
                 eng.pending_act = None

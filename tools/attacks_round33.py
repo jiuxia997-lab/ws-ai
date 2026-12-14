@@ -63,7 +63,7 @@ def projection(row,ids,mode):
     return keys,tensors
 
 
-def sample(rows,idx,frames,ids,model,context):
+def sample(rows,idx,frames,ids,model,context,*,continuation=False):
     event=rows[idx]
     mode=event if event["decision"]==MODE else None
     start=idx-int(bool(mode))
@@ -105,7 +105,11 @@ def sample(rows,idx,frames,ids,model,context):
         need(set(mode["options"])=={"frontal","side"} and keys[index][-1]==mode["answer"],"modes")
         ties=None
     else:
-        need(len(row["options"])>1,"single attacker")
+        if continuation:
+            need(len(row["options"])==1 and len(keys)==2 and index==0 and
+                 tuple(keys[-1])==(None,None) and actor==row["options"][0],"continue versus stop")
+        else:
+            need(len(row["options"])>1,"single attacker")
         ties=[i for i,v in enumerate(ranks) if v==max(ranks)]
         need(index in ties,"priority")
     card_ids=[model.card_lookup.get(ids[k[0]],0) if k[0] is not None else 0 for k in keys]
