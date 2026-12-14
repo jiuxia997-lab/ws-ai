@@ -151,6 +151,7 @@ namespace WsTrain
             if (RecordReplay.Value)
             {
                 h.PatchAll(typeof(ReplayTrace));
+                ReplayTrace.InstallTeacher(h);
                 foreach (var patch in typeof(ReplayTrace).GetNestedTypes(System.Reflection.BindingFlags.NonPublic)
                              .Where(type => type.IsDefined(typeof(HarmonyPatch), false)))
                     h.PatchAll(patch);

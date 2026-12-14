@@ -11,6 +11,81 @@ namespace WsTrain
     // The offline tape contains hidden cards. It is written directly to disk, outside the policy bridge.
     internal static class ReplayTrace
     {
+        // Explicit one-game replay only. Seed installation is separate from observation.
+        private static int teacherSeed;
+        private static bool observeTeacher;
+        private static Player planning;
+        private static int window, ticket;
+
+        internal static void InstallTeacher(Harmony h)
+        {
+            if (Plugin.ArenaSeat.Value != 0 || !Plugin.OfflineDeckV6.Value || Plugin.StopAfterGames.Value != 1 ||
+                !int.TryParse(Environment.GetEnvironmentVariable("WS_V6_GAME_SEED"), out teacherSeed) ||
+                teacherSeed <= 0) return;
+            h.Patch(AccessTools.Method(typeof(GameManager), "BeginGame"),
+                prefix: new HarmonyMethod(typeof(ReplayTrace), nameof(SeedGame)));
+            observeTeacher = Environment.GetEnvironmentVariable("WS_V6_PATH") == "1";
+            if (!observeTeacher) return;
+            foreach (var name in new[] { "GetPossibleAttackers", "ListEasilyAccessableCards", "PositionCardAsAttacker" })
+                h.Patch(AccessTools.Method(typeof(AIVersion6), name),
+                    prefix: new HarmonyMethod(typeof(ReplayTrace), nameof(PlanCall)));
+            h.Patch(AccessTools.Method(typeof(CardZone), "GetContents"),
+                prefix: new HarmonyMethod(typeof(ReplayTrace), nameof(ZoneRead)));
+        }
+
+        private static void SeedGame()
+        {
+            UnityEngine.Random.InitState(teacherSeed);
+            Plugin.Log("TEACHER_SEED " + teacherSeed);
+        }
+
+        private static void PathEvent(string kind, string detail = "")
+        {
+            if (!observeTeacher || ReferenceEquals(planning, null)) return;
+            try
+            {
+                Plugin.Log("V6PATH " + teacherSeed + " " + startedGame + " " + window + " " +
+                    (++ticket) + " " + Seat(planning) + " " + sequence + " " + kind + " " + detail);
+            }
+            catch (Exception) { Plugin.Log("REPLAY_INVALID teacher_path"); }
+        }
+
+        private static void PlanCall(System.Reflection.MethodBase __originalMethod)
+        {
+            PathEvent(__originalMethod.Name);
+        }
+
+        // No card data or calls back into the game. Snapshot reads by the recorder are not teacher reads.
+        private static void ZoneRead(CardZone __instance)
+        {
+            var p = planning;
+            if (ReferenceEquals(p, null)) return;
+            try
+            {
+                string area = ReferenceEquals(__instance, p.hand) ? "hand" :
+                    ReferenceEquals(__instance, p.deck) ? "deck" :
+                    ReferenceEquals(__instance, p.stock) ? "stock" :
+                    ReferenceEquals(__instance, p.waitingRoom) ? "wr" :
+                    ReferenceEquals(__instance, p.opponent.hand) ? "otherHand" :
+                    ReferenceEquals(__instance, p.opponent.deck) ? "otherDeck" :
+                    ReferenceEquals(__instance, p.opponent.stock) ? "otherStock" : null;
+                if (area == null) return;
+                foreach (var frame in new System.Diagnostics.StackTrace(false).GetFrames())
+                {
+                    var t = frame.GetMethod()?.DeclaringType;
+                    if (t == typeof(ReplayTrace)) continue;
+                    if (t == typeof(AIVersion6) || t?.DeclaringType == typeof(AIVersion6) || t == typeof(AI))
+                    {
+                        PathEvent("read", area + " " + t.Name + "." + frame.GetMethod().Name);
+                        return;
+                    }
+                    if (t != null && t.Assembly == typeof(ReplayTrace).Assembly) return;
+                    if (t == typeof(DeckCard) || t == typeof(GameManager)) return;
+                }
+            }
+            catch (Exception) { PathEvent("unknown"); }
+        }
+
         private static bool Directed => Active && Plugin.ArenaSeat.Value == 0 && Plugin.ReplayPhaseProbe.Value;
         private static bool usedCounter, usedClimax, usedReorder;
         private static int startedGame;
@@ -562,18 +637,27 @@ namespace WsTrain
                 }
             }
             finally { (inner as IDisposable)?.Dispose(); }
+            if (observeTeacher) PathEvent("return", Key(play.Card));
             if (!play.Recorded && Active) Plugin.Log("REPLAY_INVALID play_not_observed");
         }
 
         [HarmonyPatch(typeof(Player), nameof(Player.PayStock))]
         [HarmonyPrefix]
-        private static void BeforePlayPayment(Player __instance) => RecordPlay(__instance);
+        private static void BeforePlayPayment(Player __instance, int __0)
+        {
+            if (currentPlay != null) PathEvent("pay", __0.ToString());
+            RecordPlay(__instance);
+        }
 
         [HarmonyPatch(typeof(Player), nameof(Player.PlaceCardOnStage))]
         [HarmonyPrefix]
         private static void BeforePlacement(Player __instance, DeckCard __0, CardZone __1)
         {
-            if (currentPlay?.Card == __0 && currentPlay?.Destination == __1) RecordPlay(__instance);
+            if (currentPlay?.Card == __0 && currentPlay?.Destination == __1)
+            {
+                RecordPlay(__instance);
+                if (observeTeacher) PathEvent("place", Key(__0) + " " + Slot(__instance, __1));
+            }
         }
 
         private static void RecordPlay(Player p)
@@ -898,8 +982,17 @@ namespace WsTrain
                     }
                 }
             }
+            if (observeTeacher && Active)
+            {
+                if (!ReferenceEquals(planning, null)) PathEvent("unknown");
+                planning = p;
+                window++;
+                PathEvent("begin", p.ai.GetType().Name);
+            }
             while (inner.MoveNext()) yield return inner.Current;
             Main(p, Action("pass"));
+            PathEvent("end");
+            planning = null;
         }
 
         [HarmonyPatch(typeof(CardZone), nameof(CardZone.SwapContents))]
