@@ -106,6 +106,8 @@ class HeuristicDriver:
             return list(range(min(n, len(raw.get("ids") or []))))
         if t == "multi":
             return [0]
+        if t == "deck_reorder":
+            return []
         if t == "main_action":
             return self._main_action(raw)
         return None

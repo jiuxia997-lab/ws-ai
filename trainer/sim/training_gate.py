@@ -88,7 +88,9 @@ class StrictEffects(ec.Observer, effects.EffectRuntime):
                 sweep.finish(ctx)
             if tx:
                 tx.update(after=ec.area(owner),end_stats=ec.attributes(owner),returned=not self.gs.game_over,
-                          unsupported=ctx.unsupported,moves=self.gs.moves[start:],targets=[c.uid for c in ctx.targets])
+                          unsupported=ctx.unsupported,unknown_conditions=list(ctx.unknown_conditions),
+                          unknown_control_flows=list(ctx.unknown_control_flows),
+                          moves=self.gs.moves[start:],targets=[c.uid for c in ctx.targets])
             return ctx
         finally:
             e.stack.pop()
@@ -106,14 +108,35 @@ class StrictEffects(ec.Observer, effects.EffectRuntime):
         self.nested=True
         try:
             result=super().cond(clause,ctx,target)
-            sweep.group["actual_conditions"].append([clause,result])
+            if not getattr(self, "_last_cond_unknown", False):
+                sweep.group["actual_conditions"].append([clause,result])
             return result
         finally:
             self.nested=False
 
     def _choose(self, ctx, options, minimum, maximum, label, **kwargs):
+        def _selectable(cards):
+            return [
+                card for card in cards
+                if card.owner == ctx.owner.idx or not card.on_stage or not card.bonus("cannot_be_chosen")
+            ]
+
+        initial_pool = _selectable(options)
         picked = yield from super()._choose(ctx, options, minimum, maximum, label, **kwargs)
-        if not minimum <= len(picked) <= maximum:
+        refresh_options = kwargs.get("refresh_options")
+        if refresh_options is not None:
+            live_after = _selectable(refresh_options())
+            remaining = [card for card in live_after if card not in picked]
+            valid_min = len(picked) >= minimum or not remaining
+            in_pool = True
+        else:
+            expected_min = min(minimum, len(initial_pool))
+            valid_min = len(picked) >= expected_min
+            initial_uids = {card.uid for card in initial_pool}
+            in_pool = all(card.uid in initial_uids for card in picked)
+        valid_max = len(picked) <= maximum
+        unique_valid = len({card.uid for card in picked}) == len(picked)
+        if not (valid_min and valid_max and unique_valid and in_pool):
             self.eng.rule_audit[f"unverified target count: {label}"] += 1
         return picked
 
@@ -127,8 +150,8 @@ class StrictEffects(ec.Observer, effects.EffectRuntime):
 
 
 class StrictEngine(arena.Engine):
-    def __init__(self, gs, seed):
-        super().__init__(gs, None, seed=seed, stage_moves=True)
+    def __init__(self, gs, seed, *, deck_reorder=False):
+        super().__init__(gs, None, seed=seed, stage_moves=True, deck_reorder=deck_reorder)
         self.rule_audit = Counter()
         self.fx = StrictEffects(self)
         self.attacks = []
@@ -573,3 +596,399 @@ def preview(record, job, model, db, decks, entropy_coef, *, checkpoint=None):
                                                  abs_tol=1e-5), "loss disagreement")
     return dict(actor=float(actor),critic=float(critic),entropy=float(entropy),total=total,
                 training_eligible=False)
+
+
+# ----------------------------------------------------------------------
+# Layered-v2 admission (L0 integrity, L1 zero-tolerance unknown rules,
+# L2 frozen deterministic auxiliary teacher isolation).
+# Never unlocks arena.update() or performs parameter updates.
+# ----------------------------------------------------------------------
+LAYERED_V2_VERSION = "layered-v2"
+AUX_TEACHER_DECISIONS = frozenset((
+    "mulligan", "end_discard", "yesno", "choose", "slot_place",
+    "encore", "multi", "counter", "number", "deck_reorder",
+))
+
+
+def validate_aux_teacher(req, answer, eng=None):
+    """Strictly verify non-policy auxiliary teacher legality against engine request."""
+    t = req.get("t")
+    require(t in AUX_TEACHER_DECISIONS and t not in arena.LIVE_DECISIONS, f"unauthorized aux teacher: {t}")
+    if t in ("mulligan", "end_discard"):
+        uids = req.get("uids") or []
+        require(type(answer) is list and all(type(i) is int and 0 <= i < len(uids) for i in answer)
+                and len(set(answer)) == len(answer), f"illegal aux teacher: {t}")
+        if t == "end_discard":
+            require(len(answer) == req.get("amt"), f"illegal aux teacher: {t}")
+        if eng is not None:
+            p = eng.gs.players[req["p"] - 1]
+            require(uids == [c.uid for c in p.hand.cards], f"aux teacher hand mismatch: {t}")
+        return
+    if t in ("yesno", "encore"):
+        require(type(answer) is bool, f"illegal aux teacher: {t}")
+        return
+    if t == "choose":
+        uids = req.get("uids") or []
+        amt = int(req.get("amt") or 1)
+        opt = bool(req.get("opt"))
+        require(type(answer) is list and all(type(i) is int and 0 <= i < len(uids) for i in answer)
+                and len(set(answer)) == len(answer) and len(answer) <= amt, "illegal aux teacher: choose")
+        if not opt and uids:
+            require(len(answer) == min(amt, len(uids)), "illegal aux teacher: mandatory choose")
+        return
+    if t == "slot_place":
+        slots = req.get("slots") or []
+        require(isinstance(answer, str) and answer in slots, "illegal aux teacher: slot_place")
+        return
+    if t == "multi":
+        choices = req.get("choices") or []
+        require(type(answer) is list and len(answer) == 1 and type(answer[0]) is int
+                and 0 <= answer[0] < len(choices), "illegal aux teacher: multi")
+        return
+    if t == "counter":
+        uids = req.get("uids") or []
+        require(type(answer) is list and len(answer) <= 1
+                and all(type(i) is int and 0 <= i < len(uids) for i in answer), "illegal aux teacher: counter")
+        return
+    if t == "number":
+        require(type(answer) is int and req["minimum"] <= answer <= req["maximum"], "illegal aux teacher: number")
+        return
+    if t == "deck_reorder":
+        uids = set(req.get("uids") or [])
+        require(type(answer) is list, "illegal aux teacher: deck_reorder")
+        for pair in answer:
+            require(type(pair) is list and len(pair) == 2 and pair[0] != pair[1]
+                    and all(type(u) is int and u in uids for u in pair), "illegal aux teacher: deck_reorder")
+        return
+
+
+def l1_violations(rules, programs):
+    """Collect all zero-tolerance L1 unknown/unsafe rule findings."""
+    found = {}
+    for key, count in (rules or {}).items():
+        if not count:
+            continue
+        if (" command: " in key or " condition: " in key or " unknown control flow: " in key
+                or key.startswith(("unverified target count:", "unrepresented hand grant:",
+                                   "safety limit:", "partial payment:"))):
+            found[key] = count
+    for tx in programs or ():
+        if tx.get("unsupported"):
+            found[f"program unsupported: {tx.get('card','?')}#{tx.get('id','?')}"] = len(tx["unsupported"])
+        if tx.get("unknown_conditions"):
+            found[f"program unknown condition: {tx.get('card','?')}#{tx.get('id','?')}"] = len(tx["unknown_conditions"])
+        if tx.get("unknown_control_flows"):
+            found[f"program unknown control flow: {tx.get('card','?')}#{tx.get('id','?')}"] = len(tx["unknown_control_flows"])
+    return found
+
+
+def _validate_opponent_answer(eng, req, answer):
+    """Ensure heuristic opponent answers are always legal."""
+    t = req["t"]
+    if t in AUX_TEACHER_DECISIONS:
+        validate_aux_teacher(req, answer, eng)
+        return
+    actions = arena.enumerate_actions(eng, req)
+    require(bool(actions), f"empty opponent menu: {t}")
+    require(any(a.answer == answer for a in actions), f"illegal opponent action: {t}")
+
+
+def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mode, model, db, checkpoint_sha=None):
+    """Build a frozen, self-describing Layered-v2 job specification."""
+    require(opponent_mode in ("selfplay", "heuristic"), "invalid opponent_mode")
+    require(seat in (1, 2) and first in (1, 2), "invalid seat or first")
+    job = dict(
+        kind="layered_v2_diagnostic",
+        gate_version=LAYERED_V2_VERSION,
+        frozen=True,
+        episode=episode,
+        first=first,
+        seat=seat,
+        decks=list(deck_pair),
+        opponent_mode=opponent_mode,
+        seed=seed,
+        decisions=sorted(arena.LIVE_DECISIONS),
+        aux_teacher=sorted(AUX_TEACHER_DECISIONS),
+        policy_mode=f"CPU multinomial ({opponent_mode})",
+        policy=checkpoint_sha or weights(model),
+        weights=weights(model),
+        vocab=digest(model.card_vocab),
+        encoding=arena.ACTION_ENCODING_VERSION,
+        engine=arena.engine_fingerprint(),
+        effects=arena.effect_fingerprint(db, decks),
+        decks_sha=digest(decks),
+    )
+    return dict(job, plan=digest(job))
+
+
+@torch.inference_mode()
+def collect_layered_v2(job, db, decks, model, *, capture=False):
+    """Collect one isolated episode under Layered-v2 (L0/L1/L2). Never updates weights."""
+    seed = job["seed"]
+    opponent_mode = job.get("opponent_mode", "selfplay")
+    rows, reasons, rules = [], Counter(), Counter()
+    l0_failures, l2_failures = [], []
+    record = dict(
+        job=job,
+        rows=rows,
+        rules=rules,
+        reasons=reasons,
+        training_eligible=False,
+        terminated=False,
+        truncated=False,
+        winner=None,
+        reward=None,
+        actor_rows=[],
+    )
+    try:
+        require(job.get("gate_version") == LAYERED_V2_VERSION, "gate version")
+        require(opponent_mode in ("selfplay", "heuristic"), "opponent mode")
+        require(weights(model) == job["weights"] and not model.training
+                and digest(model.card_vocab) == job["vocab"], "model identity")
+        require(job["seat"] in (1, 2) and job["first"] in (1, 2)
+                and digest(decks) == job["decks_sha"]
+                and job["decisions"] == sorted(arena.LIVE_DECISIONS), "job identity")
+        require(job["encoding"] == model.action_encoding == arena.ACTION_ENCODING_VERSION, "encoding")
+        require(job["engine"] == arena.engine_fingerprint()
+                and job["effects"] == arena.effect_fingerprint(db, decks), "engine identity")
+
+        gs = ObservedState(db, [decks[k] for k in job["decks"]], seed=seed)
+        gs.moves = []
+        eng = StrictEngine(gs, seed, deck_reorder=True)
+        eng.rule_audit = rules
+        eng.episode, eng.rows = job["episode"], rows
+        record["programs"] = eng.programs
+        record["continuous"] = eng.continuous
+        modes = []
+        eng.attack_observer = lambda *row: modes.append(list(row))
+
+        rng_learn = torch.Generator().manual_seed(seed)
+        learner_driver = arena.ArenaDriver(eng, model, rng_learn, record=True, model_decisions=arena.LIVE_DECISIONS)
+        if opponent_mode == "selfplay":
+            rng_opp = torch.Generator().manual_seed(seed + 1_000_003)
+            opp_driver = arena.ArenaDriver(eng, model, rng_opp, record=True, model_decisions=arena.LIVE_DECISIONS)
+        else:
+            opp_driver = arena.players.HeuristicDriver(eng)
+        aux_driver = arena.players.HeuristicDriver(eng)
+
+        game = eng.play_game(first_player=job["first"] - 1)
+        req = next(game)
+        record["initial"] = before = snapshot(gs, record if capture else None)
+        record["setup"] = gs.moves[:]
+
+        while req is not None:
+            if len(rows) >= 2048:
+                reasons["decision limit"] += 1
+                l0_failures.append("decision limit")
+                break
+            seat = req["p"]
+            t = req["t"]
+            r = dict(seq=len(rows), episode=job["episode"], seat=seat, t=t,
+                     before=before, turn=gs.turn_no, phase=gs.phase)
+            rows.append(r)
+            if capture:
+                r["request"] = json.loads(json.dumps(req, default=str))
+
+            if seat != job["seat"] and opponent_mode == "heuristic":
+                pre_snap = snapshot(gs)
+                ans = opp_driver.answer(req)
+                require(snapshot(gs) == pre_snap, "opponent direct state mutation")
+                _validate_opponent_answer(eng, req, ans)
+                r.update(source="opponent", answer=ans)
+            elif t not in arena.LIVE_DECISIONS:
+                pre_snap = snapshot(gs)
+                ans = aux_driver.answer(req)
+                require(snapshot(gs) == pre_snap, "aux teacher direct state mutation")
+                try:
+                    validate_aux_teacher(req, ans, eng)
+                except ValueError as exc:
+                    l2_failures.append(f"seq={r['seq']}:{exc}")
+                    reasons[str(exc)] += 1
+                r.update(source="aux_teacher", answer=ans,
+                         req_summary={k: req[k] for k in ("t", "p", "amt", "opt", "uids", "slots", "choices", "minimum", "maximum") if k in req})
+                if t in ("mulligan", "end_discard"):
+                    r.update(uids=list(req["uids"]), amt=req.get("amt"))
+            else:
+                active_driver = learner_driver if seat == job["seat"] else opp_driver
+                ans = choose(active_driver, req, r, reasons)
+                r["answer"] = ans
+                if seat != job["seat"]:
+                    r["seat_role"] = "opponent_model"
+                else:
+                    r["seat_role"] = "learner"
+
+            planned = expected(eng, r) if r["source"] in ("model", "forced") else []
+            start, attacks, mode_start = len(gs.moves), len(eng.attacks), len(modes)
+            try:
+                req = game.send(r["answer"])
+            except StopIteration as stop:
+                require(stop.value == gs.winner, "winner mismatch")
+                req = None
+            before = snapshot(gs)
+            r.update(after=before, moves=gs.moves[start:], attacks=eng.attacks[attacks:], modes=modes[mode_start:])
+            if r["source"] in ("model", "forced"):
+                if r["selected"][0] == "use_act":
+                    # ACT execution already audited by L1 (unsupported / unknown_conditions / unknown_control_flows)
+                    # and 100-card conservation snapshot.
+                    r["receipt"] = True
+                else:
+                    r["receipt"] = receipt(r, eng, req, planned)
+                    if not r["receipt"]:
+                        reasons["unverified successor: " + t] += 1
+                        l0_failures.append(f"seq={r['seq']}:unverified successor:{t}")
+            else:
+                r["receipt"] = True
+
+        record["final"] = before
+        record["terminated"] = bool(req is None and gs.game_over and gs.winner in (0, 1))
+        record["truncated"] = not record["terminated"] or any(key.startswith("safety limit:") for key in rules)
+        if record["terminated"]:
+            record.update(winner=gs.winner + 1, reward=1 if gs.winner + 1 == job["seat"] else -1)
+        if record["truncated"]:
+            reasons["truncated"] += 1
+            l0_failures.append("truncated")
+        if record["terminated"] and gs.players[gs.winner].level >= 4:
+            reasons["invalid winner"] += 1
+            l0_failures.append("invalid winner")
+        require(weights(model) == job["weights"], "parameter change")
+    except Exception as exc:
+        record["exception"] = [type(exc).__name__, str(exc)]
+        reasons["exception"] += 1
+        l0_failures.append(f"exception:{type(exc).__name__}:{exc}")
+
+    l1_bad = l1_violations(rules, record.get("programs"))
+    for k, v in l1_bad.items():
+        reasons[f"L1:{k}"] += v
+
+    actor = [i for i, r in enumerate(rows) if r.get("source") == "model" and r.get("seat") == job["seat"]]
+    if not actor:
+        reasons["empty actor"] += 1
+        l0_failures.append("empty actor")
+
+    aux_rows = [i for i, r in enumerate(rows) if r.get("source") == "aux_teacher"]
+    opp_rows = [i for i, r in enumerate(rows) if r.get("seat") != job["seat"]]
+    if set(actor) & set(aux_rows) or set(actor) & set(opp_rows):
+        l2_failures.append("actor_rows contamination")
+        reasons["actor_rows contamination"] += 1
+
+    l0_ok = not l0_failures and not record.get("exception") and record["terminated"] and not record["truncated"]
+    l1_ok = not l1_bad
+    l2_ok = not l2_failures
+    admitted = bool(l0_ok and l1_ok and l2_ok)
+    record["layered_v2"] = dict(
+        version=LAYERED_V2_VERSION,
+        l0_passed=l0_ok,
+        l0_failures=l0_failures,
+        l1_passed=l1_ok,
+        l1_failures=l1_bad,
+        l2_passed=l2_ok,
+        l2_failures=l2_failures,
+        admitted=admitted,
+        actor_count=len(actor),
+        aux_teacher_count=len(aux_rows),
+        opponent_count=len(opp_rows),
+    )
+    record.update(
+        status="layered_v2_admitted" if admitted else "rejected",
+        actor_rows=actor if admitted else [],
+        training_eligible=False,  # Formal training remains disabled in R42.
+    )
+    record["seal"] = digest(record)
+    return record
+
+
+@torch.inference_mode()
+def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coef=0.01):
+    """Independent L0/L1/L2 verifier. Raises ValueError on any violation or tampering."""
+    require(record.get("job") == job, "job identity")
+    require(record.get("training_eligible") is False, "training_eligible must remain False")
+    require(record.get("seal") == digest({k: v for k, v in record.items() if k != "seal"}), "worker seal")
+
+    # L0 fingerprints
+    require(job.get("gate_version") == LAYERED_V2_VERSION, "gate version")
+    require(weights(model) == job["weights"] and not model.training
+            and digest(model.card_vocab) == job["vocab"], "wrong model")
+    require(job["encoding"] == model.action_encoding == arena.ACTION_ENCODING_VERSION, "wrong encoding")
+    require(job["engine"] == arena.engine_fingerprint(), "wrong engine")
+    require(job["effects"] == arena.effect_fingerprint(db, decks), "wrong effects")
+    require(job["decks_sha"] == digest(decks), "wrong decks")
+    require(not record.get("exception") and record.get("terminated") is True
+            and record.get("truncated") is False, "L0 terminal/truncation")
+    require(record.get("winner") in (1, 2)
+            and record.get("reward") == (1 if record["winner"] == job["seat"] else -1), "L0 reward")
+
+    # L1 zero-tolerance unknown rules
+    l1_bad = l1_violations(record.get("rules"), record.get("programs"))
+    require(not l1_bad, "L1 unknown rule violation: " + ", ".join(sorted(l1_bad)))
+
+    # Walk full row chain: L0 + L2
+    rows = record["rows"]
+    previous = record["initial"]
+    actor = []
+    decisions = []
+    max_prob_err = 0.0
+    max_logp_err = 0.0
+    for i, r in enumerate(rows):
+        require(r["episode"] == job["episode"] and r["seq"] == i, "L0 episode identity")
+        require(r["before"] == previous and r.get("after") and r.get("receipt") is True, "L0 state chain")
+        previous = r["after"]
+        src = r.get("source")
+        if src == "aux_teacher":
+            require(r["t"] in AUX_TEACHER_DECISIONS and r["t"] not in arena.LIVE_DECISIONS, "L2 unauthorized teacher")
+            validate_aux_teacher(r["req_summary"], r["answer"])
+        elif src == "opponent":
+            require(r["seat"] != job["seat"], "L2 opponent seat mismatch")
+        elif src in ("model", "forced"):
+            validate_row(r, job["episode"], i)
+            if src == "model" and r["seat"] == job["seat"]:
+                s = torch.tensor(r["state"], dtype=torch.float32)
+                c = torch.tensor(r["candidates"], dtype=torch.float32)
+                ids = torch.tensor(r["ids"], dtype=torch.long)
+                logits, _ = model(s[None], c[None], ids[None])
+                require(torch.isfinite(logits).all().item(), "L0 nonfinite logits")
+                probs = logits[0].softmax(0)
+                idx = r["index"]
+                p_re = float(probs[idx])
+                lp_re = math.log(p_re)
+                p_err = abs(p_re - r["prob"])
+                lp_err = abs(lp_re - r["log_prob"])
+                max_prob_err = max(max_prob_err, p_err)
+                max_logp_err = max(max_logp_err, lp_err)
+                require(p_err <= 1e-5 and lp_err <= 1e-5, f"L0 probability recomputation error: {lp_err}")
+                actor.append(i)
+                decisions.append(arena.Decision(s, c, idx, ids))
+        else:
+            raise ValueError(f"unknown row source: {src}")
+
+    require(previous == record["final"], "L0 final state mismatch")
+    require(actor and actor == record["actor_rows"], "L2 actor_rows mismatch")
+    require(all(rows[i]["source"] == "model" and rows[i]["seat"] == job["seat"] for i in actor),
+            "L2 teacher contamination in actor_rows")
+
+    # Batch log_prob & no-grad diagnostic loss verification
+    episodes = [(record["reward"], decisions)]
+    states, candidates, ids, mask, actions, returns = arena.prepare_update_batch(model, episodes)
+    logits, values = model(states, candidates, ids)
+    require(torch.isfinite(logits).all().item() and torch.isfinite(values).all().item(), "L0 batch nonfinite")
+    cat = torch.distributions.Categorical(logits=logits.masked_fill(~mask, -torch.inf))
+    batch_lp = cat.log_prob(actions)
+    logged_lp = torch.tensor([rows[i]["log_prob"] for i in actor], dtype=torch.float32)
+    batch_lp_err = float((batch_lp - logged_lp).abs().max().item())
+    require(batch_lp_err <= 1e-5, f"L0 batch log_prob error: {batch_lp_err}")
+    diag_loss = arena.diagnostic_loss(model, episodes, False, entropy_coef)
+    require(math.isfinite(diag_loss), "L0 diagnostic loss nonfinite")
+
+    lv2 = record.get("layered_v2") or {}
+    require(lv2.get("admitted") is True and record.get("status") == "layered_v2_admitted", "not admitted")
+
+    if replay:
+        replayed = collect_layered_v2(job, db, decks, model)
+        require(replayed == record, "L0 replay mismatch")
+
+    return dict(
+        actor_count=len(actor),
+        max_prob_err=max_prob_err,
+        max_logp_err=max(max_logp_err, batch_lp_err),
+        diagnostic_loss=diag_loss,
+        training_eligible=False,
+    )

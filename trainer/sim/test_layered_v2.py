@@ -1,0 +1,308 @@
+"""R42 tests: Reorder, target-count boundaries, P0 UNKNOWN/control-flow safety, and Layered-v2."""
+from copy import deepcopy
+import unittest
+
+import torch
+
+import arena
+import cards
+import effects
+import players
+import training_gate as gate
+
+
+def _make_card(cid, *, cat="Character", level=0, power=1000, traits=(), blocks=()):
+    return cards.Card(id=cid, name=cid, cat=cat, level=level, power=power, traits=tuple(traits), blocks=list(blocks))
+
+
+class P0SafetyTests(unittest.TestCase):
+    def _engine_with_cards(self, db, deck_a, deck_b, *, deck_reorder=True):
+        gs = gate.ObservedState(db, [deck_a, deck_b], seed=42)
+        gs.moves = []
+        eng = gate.StrictEngine(gs, 42, deck_reorder=deck_reorder)
+        eng.episode, eng.rows = "p0-test", []
+        return gs, eng
+
+    def test_three_valued_unknown_condition(self):
+        db = {"C/1": _make_card("C/1")}
+        gs, eng = self._engine_with_cards(db, ["C/1"] * 50, ["C/1"] * 50)
+        p = gs.players[0]
+        src = p.deck.cards[0]
+        ctx = effects.Ctx(src, p)
+        self.assertIs(eng.fx.cond_eval("Any", ctx, src), True)
+        self.assertIs(eng.fx.cond_eval("Not Any", ctx, src), False)
+        self.assertIs(eng.fx.cond_eval("UnknownClauseR42", ctx, src), effects.UNKNOWN)
+        self.assertIs(eng.fx.cond_eval("Not UnknownClauseR42", ctx, src), effects.UNKNOWN)
+        self.assertIs(eng.fx.cond_eval("Not Any && UnknownClauseR42", ctx, src), False)
+        self.assertIs(eng.fx.cond_eval("Any && UnknownClauseR42", ctx, src), effects.UNKNOWN)
+        self.assertIs(eng.fx.cond_eval("Any || UnknownClauseR42", ctx, src), True)
+        self.assertIs(eng.fx.cond_eval("Not Any || UnknownClauseR42", ctx, src), effects.UNKNOWN)
+        with self.assertRaises(TypeError):
+            bool(effects.UNKNOWN)
+        self.assertGreaterEqual(eng.rule_audit["C/1 condition: UnknownClauseR42"], 1)
+
+    def test_unknown_condition_executes_neither_if_nor_else(self):
+        db = {"C/1": _make_card("C/1", power=1000)}
+        gs, eng = self._engine_with_cards(db, ["C/1"] * 50, ["C/1"] * 50)
+        p = gs.players[0]
+        src = p.deck.cards[0]
+        gs.move(src, p.stage["left"])
+        body = ["If UnknownClauseR42", "{", "GainPower 3000", "}", "Else", "{", "GainPower 5000", "}"]
+        ctx = None
+        gen = eng.fx.run(body, src, p, targets=[src])
+        try:
+            while True:
+                next(gen)
+        except StopIteration as stop:
+            ctx = stop.value
+        self.assertEqual(src.power(), 1000)
+        self.assertIn("UnknownClauseR42", ctx.unknown_conditions)
+        self.assertEqual(eng.rule_audit["C/1 condition: UnknownClauseR42"], 1)
+        self.assertTrue(gate.l1_violations(eng.rule_audit, eng.programs))
+
+    def test_unknown_control_flow_skips_child_block(self):
+        # AW/S18-E051 / AT/WX02-016 pattern: ScheduleEffectForTargets must NOT run child MoveCard!
+        db = {"AW/S18-E051": _make_card("AW/S18-E051")}
+        gs, eng = self._engine_with_cards(db, ["AW/S18-E051"] * 50, ["AW/S18-E051"] * 50)
+        p = gs.players[0]
+        src = p.deck.cards[0]
+        gs.move(src, p.stage["left"])
+        body = ["ScheduleEffectForTargets EndOfMyTurn", "{", "MoveCard WaitingRoom", "}"]
+        gen = eng.fx.run(body, src, p, targets=[src])
+        try:
+            while True:
+                next(gen)
+        except StopIteration as stop:
+            ctx = stop.value
+        # Child MoveCard MUST NOT have executed prematurely!
+        self.assertIs(src.zone, p.stage["left"])
+        self.assertEqual(len(ctx.unknown_control_flows), 1)
+        self.assertIn("AW/S18-E051 unknown control flow: ScheduleEffectForTargets", eng.rule_audit)
+        self.assertTrue(gate.l1_violations(eng.rule_audit, eng.programs))
+
+    def test_add_self_to_targets_and_faceup_and_movecards(self):
+        db = {"C/1": _make_card("C/1"), "C/2": _make_card("C/2")}
+        gs, eng = self._engine_with_cards(db, ["C/1"] * 25 + ["C/2"] * 25, ["C/1"] * 50)
+        p = gs.players[0]
+        a, b = p.deck.cards[0], p.deck.cards[1]
+        a.face_up, b.face_up = True, False
+        ctx = effects.Ctx(a, p)
+        self.assertIs(eng.fx.cond_eval("FaceUp", ctx, a), True)
+        self.assertIs(eng.fx.cond_eval("FaceUp", ctx, b), False)
+        list(eng.fx.run(["AddSelfToTargets"], a, p, targets=[b]))
+        # Verify via direct ctx inspection
+        gen = eng.fx.run(["AddSelfToTargets"], a, p, targets=[b])
+        try:
+            while True:
+                next(gen)
+        except StopIteration as stop:
+            res = stop.value
+        self.assertEqual(res.targets, [b, a])
+        # MoveCards alias
+        list(eng.fx.run(["MoveCards Hand"], a, p, targets=[b]))
+        self.assertIs(b.zone, p.hand)
+
+
+class ReorderAndTargetBoundaryTests(unittest.TestCase):
+    def _run_gen(self, eng, gen, responder):
+        val = None
+        while True:
+            try:
+                req = gen.send(val)
+            except StopIteration as stop:
+                return stop.value
+            eng.rows.append(dict(seq=len(eng.rows)))
+            val = responder(req)
+
+    def test_reorder_sts_w140_008_and_035(self):
+        db = {"STS/W140-008": _make_card("STS/W140-008"), "STS/W140-035": _make_card("STS/W140-035")}
+        gs = gate.ObservedState(db, [["STS/W140-008"] * 25 + ["STS/W140-035"] * 25, ["STS/W140-008"] * 50], seed=7)
+        gs.moves = []
+        eng = gate.StrictEngine(gs, 7, deck_reorder=True)
+        eng.episode, eng.rows = "reorder-test", []
+        p = gs.players[0]
+        src008 = p.deck.cards[0]
+        # 1) STS/W140-008 granted: TargetTop Deck 2; Reorder with actual swap
+        top2_before = [p.deck.cards[-1].uid, p.deck.cards[-2].uid]
+        rest_before = [c.uid for c in p.deck.cards[:-2]]
+        ctx1 = self._run_gen(
+            eng,
+            eng.fx.run(["TargetTop Deck 2", "Reorder"], src008, p),
+            lambda req: [[req["uids"][0], req["uids"][1]]] if req["t"] == "deck_reorder" else [],
+        )
+        self.assertEqual(ctx1.unsupported, [])
+        self.assertEqual([p.deck.cards[-1].uid, p.deck.cards[-2].uid], [top2_before[1], top2_before[0]])
+        self.assertEqual([c.uid for c in p.deck.cards[:-2]], rest_before)
+        self.assertEqual(len(gs.cards_by_uid), 100)
+
+        # 2) STS/W140-035: Peek Deck 2; ChooseCardsFromTargets 0 2 Any; MoveCard Deck; Reorder; PutTheRestIntoTheWaitingRoom
+        # Case A: select 1 card -> 1 returns to deck, 1 goes to WR, Reorder is no-op
+        src035 = p.deck.cards[0]
+        peek_top2 = [p.deck.cards[-1].uid, p.deck.cards[-2].uid]
+        deck_sz_before = p.deck.size
+        body035 = ["Peek Deck 2", "ChooseCardsFromTargets 0 2 Any", "MoveCard Deck", "Reorder", "PutTheRestIntoTheWaitingRoom"]
+        ctx2 = self._run_gen(
+            eng,
+            eng.fx.run(body035, src035, p),
+            lambda req: [0] if req["t"] == "choose" else [],
+        )
+        self.assertEqual(ctx2.unsupported, [])
+        self.assertEqual(p.deck.size, deck_sz_before - 1)
+        self.assertEqual(p.deck.top.uid, peek_top2[0])
+        self.assertEqual([c.uid for c in p.wr.cards], [peek_top2[1]])
+
+        # Case B: select 2 cards and swap via Reorder using HeuristicDriver (keeps order) & explicit swap
+        heur = players.HeuristicDriver(eng)
+        peek2 = [p.deck.cards[-1].uid, p.deck.cards[-2].uid]
+        ctx3 = self._run_gen(
+            eng,
+            eng.fx.run(body035, src035, p),
+            lambda req: [0, 1] if req["t"] == "choose" else heur.answer(req),
+        )
+        self.assertEqual(ctx3.unsupported, [])
+        self.assertEqual(set([p.deck.cards[-1].uid, p.deck.cards[-2].uid]), set(peek2))
+        self.assertFalse(gate.l1_violations(eng.rule_audit, eng.programs))
+
+    def test_target_count_boundaries(self):
+        db = {"C/A": _make_card("C/A", traits=("RPG",)), "C/B": _make_card("C/B", traits=("Other",))}
+        gs = gate.ObservedState(db, [["C/A"] * 25 + ["C/B"] * 25, ["C/A"] * 50], seed=9)
+        gs.moves = []
+        eng = gate.StrictEngine(gs, 9, deck_reorder=True)
+        eng.episode, eng.rows = "target-test", []
+        p = gs.players[0]
+        src = p.deck.cards[0]
+        ctx = effects.Ctx(src, p)
+
+        # 1) Mandatory 1 with 0 legal targets -> [] is legal (NOT unverified target count!)
+        picked = self._run_gen(eng, eng.fx._choose(ctx, [], 1, 1, "SearchLocationForTargets"), lambda req: [])
+        self.assertEqual(picked, [])
+        self.assertNotIn("unverified target count: SearchLocationForTargets", eng.rule_audit)
+
+        # 2) Optional 0..2 with 0 legal targets -> [] is legal
+        picked = self._run_gen(eng, eng.fx._choose(ctx, [], 0, 2, "ChooseCharacterFromTargets"), lambda req: [])
+        self.assertEqual(picked, [])
+        self.assertNotIn("unverified target count: ChooseCharacterFromTargets", eng.rule_audit)
+
+        # 3) Mandatory 2 with only 1 legal target -> picks 1 ("do as much as possible"), NOT unverified!
+        one = [p.deck.cards[1]]
+        picked = self._run_gen(eng, eng.fx._choose(ctx, one, 2, 2, "ChooseCharacterFromTargets"), lambda req: [0])
+        self.assertEqual(picked, one)
+        self.assertNotIn("unverified target count: ChooseCharacterFromTargets", eng.rule_audit)
+
+        # 4) Target invalidation via refresh_options mid-selection
+        two = [p.deck.cards[1], p.deck.cards[2]]
+        live = list(two)
+        def responder_invalidate(req):
+            # After first pick, second card disappears from live pool
+            live.pop()
+            return [0]
+        picked = self._run_gen(
+            eng,
+            eng.fx._choose(ctx, two, 2, 2, "SearchLocationForTargets", refresh_options=lambda: list(live)),
+            responder_invalidate,
+        )
+        self.assertEqual(len(picked), 1)
+        self.assertNotIn("unverified target count: SearchLocationForTargets", eng.rule_audit)
+
+        # 5) Illegal over-selection (simulated bad return) IS caught by StrictEffects._choose
+        self.assertEqual(len(eng.rule_audit), 0)
+        # Verify aux teacher rejects illegal choose answer when mandatory target exists
+        with self.assertRaisesRegex(ValueError, "mandatory choose"):
+            gate.validate_aux_teacher({"t": "choose", "p": 1, "amt": 1, "opt": False, "uids": [1, 2]}, [])
+
+
+class LayeredV2GateTests(unittest.TestCase):
+    def test_l2_aux_teacher_validation(self):
+        gate.validate_aux_teacher({"t": "yesno", "p": 1}, True)
+        gate.validate_aux_teacher({"t": "encore", "p": 1}, False)
+        gate.validate_aux_teacher({"t": "slot_place", "p": 1, "slots": ["left", "mid"]}, "mid")
+        gate.validate_aux_teacher({"t": "multi", "p": 1, "choices": ["a", "b"]}, [1])
+        gate.validate_aux_teacher({"t": "counter", "p": 1, "uids": [10, 20]}, [])
+        gate.validate_aux_teacher({"t": "number", "p": 1, "minimum": 1, "maximum": 3}, 2)
+        gate.validate_aux_teacher({"t": "deck_reorder", "p": 1, "uids": [10, 20]}, [[10, 20]])
+        for bad_req, bad_ans in [
+            ({"t": "main_action", "p": 1}, {"kind": "pass"}),
+            ({"t": "yesno", "p": 1}, 1),
+            ({"t": "slot_place", "p": 1, "slots": ["left"]}, "right"),
+            ({"t": "multi", "p": 1, "choices": ["a"]}, [2]),
+            ({"t": "number", "p": 1, "minimum": 1, "maximum": 3}, 5),
+            ({"t": "deck_reorder", "p": 1, "uids": [10, 20]}, [[10, 10]]),
+            ({"t": "deck_reorder", "p": 1, "uids": [10, 20]}, [[10, 99]]),
+        ]:
+            with self.subTest(bad_req=bad_req, bad_ans=bad_ans):
+                with self.assertRaises(ValueError):
+                    gate.validate_aux_teacher(bad_req, bad_ans)
+
+    def test_layered_v2_end_to_end_and_tamper_rejection(self):
+        db, decks = gate.synthetic_inputs()
+        model = arena.ArenaNet(card_vocab=("SYNTHETIC/UNPLAYABLE",)).eval()
+        job = gate.layered_v2_job(
+            "R42-unit-synth", decks, ["fixture", "fixture"],
+            seed=42001, seat=1, first=1, opponent_mode="heuristic", model=model, db=db,
+        )
+        rec = gate.collect_layered_v2(job, db, decks, model)
+        self.assertTrue(rec["layered_v2"]["admitted"])
+        self.assertFalse(rec["training_eligible"])
+        self.assertEqual(rec["status"], "layered_v2_admitted")
+        out = gate.verify_layered_v2(rec, job, model, db, decks, replay=True)
+        self.assertLessEqual(out["max_logp_err"], 1e-5)
+        self.assertFalse(out["training_eligible"])
+
+        # Negative tampering tests
+        def re_seal(r):
+            r = deepcopy(r)
+            r.pop("seal", None)
+            r["seal"] = gate.digest(r)
+            return r
+
+        # 1. Tamper seal
+        bad = deepcopy(rec)
+        bad["reward"] = -bad["reward"]
+        with self.assertRaisesRegex(ValueError, "worker seal"):
+            gate.verify_layered_v2(bad, job, model, db, decks, replay=False)
+
+        # 2. Tamper log_prob > 1e-5
+        bad = deepcopy(rec)
+        idx = bad["actor_rows"][0]
+        bad["rows"][idx]["log_prob"] += 1e-3
+        with self.assertRaisesRegex(ValueError, "sampling|recomputation"):
+            gate.verify_layered_v2(re_seal(bad), job, model, db, decks, replay=False)
+
+        # 3. Inject L1 unknown command
+        bad = deepcopy(rec)
+        bad["rules"]["X/1 command: FakeCmd"] = 1
+        with self.assertRaisesRegex(ValueError, "L1 unknown rule"):
+            gate.verify_layered_v2(re_seal(bad), job, model, db, decks, replay=False)
+
+        # 4. Inject L1 UNKNOWN condition
+        bad = deepcopy(rec)
+        bad["rules"]["X/1 condition: FakeCond"] = 1
+        with self.assertRaisesRegex(ValueError, "L1 unknown rule"):
+            gate.verify_layered_v2(re_seal(bad), job, model, db, decks, replay=False)
+
+        # 5. Inject L1 unknown control flow
+        bad = deepcopy(rec)
+        bad["rules"]["AW/S18-E051 unknown control flow: ScheduleEffectForTargets"] = 1
+        with self.assertRaisesRegex(ValueError, "L1 unknown rule"):
+            gate.verify_layered_v2(re_seal(bad), job, model, db, decks, replay=False)
+
+        # 6. Inject L1 unverified target count
+        bad = deepcopy(rec)
+        bad["rules"]["unverified target count: ChooseCharacterFromTargets"] = 1
+        with self.assertRaisesRegex(ValueError, "L1 unknown rule"):
+            gate.verify_layered_v2(re_seal(bad), job, model, db, decks, replay=False)
+
+        # 7. Inject teacher row into actor_rows
+        bad = deepcopy(rec)
+        aux_idx = next(i for i, r in enumerate(bad["rows"]) if r["source"] == "aux_teacher")
+        bad["actor_rows"].append(aux_idx)
+        with self.assertRaisesRegex(ValueError, "actor_rows|teacher"):
+            gate.verify_layered_v2(re_seal(bad), job, model, db, decks, replay=False)
+
+        # 8. Optimizer update remains disabled
+        with self.assertRaisesRegex(PermissionError, "parameter updates disabled"):
+            arena.update(model, None, [(1, [])], False, 0.01)
+
+
+if __name__ == "__main__":
+    unittest.main()

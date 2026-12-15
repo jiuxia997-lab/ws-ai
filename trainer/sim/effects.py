@@ -31,6 +31,18 @@ STATIC_FLAGS = {"CannotStand": "cannot_stand", "CannotAttack": "cannot_attack",
                 "CannotMove": "cannot_move"}
 
 
+class _UnknownCondition:
+    """Sentinel for an unimplemented condition clause; never coerced to bool."""
+    def __bool__(self):
+        raise TypeError("UNKNOWN condition cannot be coerced to bool")
+
+    def __repr__(self):
+        return "UNKNOWN"
+
+
+UNKNOWN = _UnknownCondition()
+
+
 @lru_cache(maxsize=4096)
 def condition_parts(clause: str):
     parts = []
@@ -121,6 +133,8 @@ class Ctx:
         self.yes_no = None  # CyberWS keeps yesNoAnswer separate from multipleChoiceAnswer.
         self.message = ""
         self.unsupported: list[str] = []
+        self.unknown_conditions: list[str] = []
+        self.unknown_control_flows: list[str] = []
         self.from_auto = False
         self.usage_key = None
 
@@ -163,7 +177,28 @@ class EffectRuntime:
         return z.cards
 
     # ------------------------------------------------------------------
-    def cond(self, clause: str, ctx: Ctx, target: CardInst | None = None) -> bool:
+    def _eval_and(self, parts, ctx: Ctx, target: CardInst | None):
+        saw_unknown = False
+        for part in parts:
+            res = self.cond_eval(part, ctx, target)
+            if res is False:
+                return False
+            if res is UNKNOWN:
+                saw_unknown = True
+        return UNKNOWN if saw_unknown else True
+
+    def _eval_or(self, parts, ctx: Ctx, target: CardInst | None):
+        saw_unknown = False
+        for part in parts:
+            res = self.cond_eval(part, ctx, target)
+            if res is True:
+                return True
+            if res is UNKNOWN:
+                saw_unknown = True
+        return UNKNOWN if saw_unknown else False
+
+    def cond_eval(self, clause: str, ctx: Ctx, target: CardInst | None = None):
+        """Three-valued condition evaluator: returns True, False, or UNKNOWN."""
         clause = clause.strip()
         if not clause:
             return True
@@ -172,14 +207,15 @@ class EffectRuntime:
         if clause in ("No",):
             return not ctx.yes_no
         if clause.startswith("IfOwner "):
-            return self.cond(clause[8:], ctx, ctx.source)
+            return self.cond_eval(clause[8:], ctx, ctx.source)
         clause = clause.removeprefix("If ")
         if " &&& " in clause:
-            return all(self.cond(part, ctx, target) for part in clause.split(" &&& "))
+            return self._eval_and(clause.split(" &&& "), ctx, target)
         if " ||| " in clause:
-            return any(self.cond(part, ctx, target) for part in clause.split(" ||| "))
+            return self._eval_or(clause.split(" ||| "), ctx, target)
         if " || " in clause:
-            return any(self.cond(part, ctx, target) for part in clause.split(" || "))
+            return self._eval_or(clause.split(" || "), ctx, target)
+        saw_unknown = False
         for neg, part, words in condition_parts(clause):
             if not words:
                 continue
@@ -203,7 +239,21 @@ class EffectRuntime:
                 ok = bool(tag) and tag in text.casefold()
             elif head == "AllYourCharacters":
                 stage = list(ctx.owner.all_stage_cards())
-                ok = bool(stage) and all(self.cond(part.partition(" ")[2], ctx, card) for card in stage)
+                if not stage:
+                    ok = False
+                else:
+                    sub = part.partition(" ")[2]
+                    sub_unk = False
+                    ok = True
+                    for card in stage:
+                        r = self.cond_eval(sub, ctx, card)
+                        if r is False:
+                            ok = False
+                            break
+                        if r is UNKNOWN:
+                            sub_unk = True
+                    if ok is True and sub_unk:
+                        ok = UNKNOWN
             elif head == "MyCard":
                 ok = target is not None and target.owner == ctx.owner.idx
             elif head == "CardNamePlayedThisTurn":
@@ -212,8 +262,18 @@ class EffectRuntime:
             elif head in ("LocationContains", "LocationContainsOrLess") and len(words) >= 3 and words[2].isdigit():
                 loc, _, requirement = part.split(maxsplit=1)[1].partition(" ")
                 _, _, selector = requirement.partition(" ")
-                count = sum(self.cond(selector, ctx, c) for c in self.owned_cards(ctx.owner, loc))
-                ok = count >= int(words[2]) if head == "LocationContains" else count <= int(words[2])
+                matched_cards = 0
+                sub_unk = False
+                for c in self.owned_cards(ctx.owner, loc):
+                    r = self.cond_eval(selector, ctx, c)
+                    if r is True:
+                        matched_cards += 1
+                    elif r is UNKNOWN:
+                        sub_unk = True
+                if sub_unk:
+                    ok = UNKNOWN
+                else:
+                    ok = matched_cards >= int(words[2]) if head == "LocationContains" else matched_cards <= int(words[2])
             elif head == "MyTurn":
                 ok = self.gs.turn == ctx.owner.idx
             elif head == "OpponentsTurn":
@@ -242,23 +302,32 @@ class EffectRuntime:
                 at_least = head == "StageContains"
                 threshold = n if at_least else n + 1
                 matched = 0
+                sub_unk = False
                 if threshold:
                     for c in ctx.owner.all_stage_cards():
-                        if (not other or c is not ctx.source) and self.cond(selector, ctx, c):
-                            matched += 1
-                            if matched == threshold:
-                                break
-                reached = matched >= threshold
-                ok = reached if at_least else not reached
+                        if not other or c is not ctx.source:
+                            r = self.cond_eval(selector, ctx, c)
+                            if r is True:
+                                matched += 1
+                                if matched == threshold:
+                                    break
+                            elif r is UNKNOWN:
+                                sub_unk = True
+                if sub_unk and matched < threshold:
+                    ok = UNKNOWN
+                else:
+                    reached = matched >= threshold
+                    ok = reached if at_least else not reached
             elif head == "Climax":
                 cx = ctx.owner.climax.top
                 ok = cx is not None and cx.card.name == part.partition(" ")[2]
-            elif head in ("IsCharacter", "IsClimax", "IsEvent", "OnStage"):
+            elif head in ("IsCharacter", "IsClimax", "IsEvent", "OnStage", "FaceUp"):
                 ok = target is not None and {
                     "IsCharacter": target.is_character,
                     "IsClimax": target.is_climax,
                     "IsEvent": target.is_event,
                     "OnStage": target.on_stage,
+                    "FaceUp": target.face_up,
                 }[head]
             elif head == "InLocation":
                 zone = self.zone_of(ctx.owner, words[1]) if len(words) > 1 else None
@@ -281,20 +350,36 @@ class EffectRuntime:
                 ok = target is not None and target.card.color[:1].upper() == words[1][:1].upper()
             elif head == "Compare" and len(words) == 4 and words[3] in COMPARISONS:
                 lhs, rhs = (self._value(word, ctx, target) for word in words[1:3])
-                ok = lhs is not None and rhs is not None and COMPARISONS[words[3]](lhs, rhs)
                 missing_relative_target = target is None and any(word.startswith("ThatCards") for word in words[1:3])
-                if ((lhs is None or rhs is None) and not missing_relative_target
-                        and self.eng.rule_audit is not None):
-                    self.eng.rule_audit[f"{ctx.source.id if ctx.source else '?'} condition: {part}"] += 1
+                if lhs is None or rhs is None:
+                    if missing_relative_target:
+                        ok = False
+                    else:
+                        ok = UNKNOWN
+                        ctx.unknown_conditions.append(part)
+                        if self.eng.rule_audit is not None:
+                            self.eng.rule_audit[f"{ctx.source.id if ctx.source else '?'} condition: {part}"] += 1
+                else:
+                    ok = COMPARISONS[words[3]](lhs, rhs)
             else:
-                ok = True  # unknown clause: be permissive
+                ok = UNKNOWN
+                ctx.unknown_conditions.append(part)
                 if self.eng.rule_audit is not None:
                     self.eng.rule_audit[f"{ctx.source.id if ctx.source else '?'} condition: {head}"] += 1
+            if ok is UNKNOWN:
+                saw_unknown = True
+                continue
             if neg:
                 ok = not ok
             if not ok:
                 return False
-        return True
+        return UNKNOWN if saw_unknown else True
+
+    def cond(self, clause: str, ctx: Ctx, target: CardInst | None = None) -> bool:
+        """Boolean compatibility wrapper: UNKNOWN is never treated as True."""
+        res = self.cond_eval(clause, ctx, target)
+        self._last_cond_unknown = res is UNKNOWN
+        return res is True
 
     def _value(self, word: str, ctx: Ctx, target: CardInst | None = None):
         if word.lstrip("-").isdigit():
@@ -376,9 +461,17 @@ class EffectRuntime:
                           else (ctx.targets or [None])[0])
                 if cmd == "IfOther":
                     target = ctx.other
+                self._last_cond_unknown = False
                 cond_ok = self.cond(rest, ctx, target)
-                ok = cond_ok if cmd != "IfNot" else not cond_ok
                 j = self._find_block_end(lines, i, end)
+                if self._last_cond_unknown:
+                    # Never execute either branch on an UNKNOWN condition.
+                    i = j + 1
+                    if i < end and lines[i].strip() == "Else":
+                        j = self._find_block_end(lines, i + 1, end)
+                        i = j + 1
+                    continue
+                ok = cond_ok if cmd != "IfNot" else not cond_ok
                 if ok:
                     yield from self._exec(lines, i + 1, j, ctx, mode)
                 i = j + 1
@@ -418,9 +511,12 @@ class EffectRuntime:
                 ctx.targets = [card for card in ctx.brainstormed if card.zone is ctx.owner.wr]
             elif cmd == "FirstTarget":
                 ctx.targets = ctx.targets[:1]
-            elif cmd in ("TargetSelf", "AddSelfToTargets"):
+            elif cmd == "TargetSelf":
                 if ctx.source is not None:
                     ctx.targets = [ctx.source]
+            elif cmd == "AddSelfToTargets":
+                if ctx.source is not None and ctx.source not in ctx.targets:
+                    ctx.targets.append(ctx.source)
             elif cmd == "TargetOther":
                 ctx.targets = [ctx.other] if ctx.other is not None else []
             elif cmd == "TargetBattleOpponent":
@@ -630,7 +726,7 @@ class EffectRuntime:
                         if self.gs.game_over:
                             return
                     yield from self.eng.marker_departure_triggers()
-            elif cmd in ("MoveCard", "MoveCardToBottom"):
+            elif cmd in ("MoveCard", "MoveCards", "MoveCardToBottom"):
                 if mode != "static":
                     loc = rest.split()[0] if rest else "waitingroom"
                     zone = self.zone_of(ctx.owner, loc)
@@ -826,6 +922,8 @@ class EffectRuntime:
             elif cmd in ("Repeat", "PerClimax"):
                 n = ctx.brainstormed_climaxes if cmd == "PerClimax" else (self._value(rest or "X", ctx) or 0)
                 j = self._find_block_end(lines, i, end)
+                if n > 20 and self.eng.rule_audit is not None:
+                    self.eng.rule_audit[f"safety limit: {cmd}"] += 1
                 for _ in range(max(0, min(n, 20))):
                     yield from self._exec(lines, i + 1, j, ctx, mode)
                 i = j + 1
@@ -844,7 +942,18 @@ class EffectRuntime:
                 else:
                     ctx.unsupported.append(line)
             else:
-                ctx.unsupported.append(line)
+                if i < end and lines[i].strip() == "{":
+                    ctx.unsupported.append(line)
+                    ctx.unknown_control_flows.append(line)
+                    if self.eng.rule_audit is not None:
+                        self.eng.rule_audit[f"{ctx.source.id if ctx.source else '?'} unknown control flow: {cmd}"] += 1
+                    j = self._find_block_end(lines, i, end)
+                    i = j + 1
+                    if i < end and lines[i].strip() == "Else":
+                        j = self._find_block_end(lines, i + 1, end)
+                        i = j + 1
+                else:
+                    ctx.unsupported.append(line)
 
     def _int(self, rest, default=0):
         try:
