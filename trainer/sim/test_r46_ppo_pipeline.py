@@ -1,0 +1,392 @@
+"""R46 comprehensive synthetic verification suite for P1-A, P1-B, P1-C, and isolated PPO-Clip + GAE."""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+import torch
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+import arena
+import ppo_trainer as ppo
+import rl_contract as rlc
+import training_gate as gate
+
+
+def _make_synth_hier(seed: int = 46001, vocab=("SYNTHETIC/UNPLAYABLE",)):
+    torch.manual_seed(seed)
+    return arena.ArenaNet(
+        card_vocab=vocab,
+        action_encoding=arena.ACTION_ENCODING_VERSION,
+        feature_schema_version=arena.FEATURE_SCHEMA_V2,
+        policy_arch_version=arena.POLICY_ARCH_HIERARCHICAL_V1,
+    ).eval()
+
+
+def _make_synthetic_trajectories(
+    model: arena.ArenaNet,
+    n_episodes: int = 8,
+    steps_per_ep: int = 4,
+    *,
+    category_mix_eps: float = 0.10,
+    seed: int = 46100,
+) -> list[rlc.RLTrajectory]:
+    """Generate pure synthetic transitions with exact model behavior_log_prob and multi-seat rewards."""
+    torch.manual_seed(seed)
+    w_sha = gate.weights(model)
+    pver = rlc.policy_version_tag(model.policy_arch_version, w_sha, category_mix_eps)
+    trajs = []
+    for ep_i in range(n_episodes):
+        seat = 1 if ep_i % 2 == 0 else 2
+        outcome = 1 if (ep_i // 2) % 2 == 0 else -1
+        # Correlate first state feature with outcome so synthetic Critic Warm-up has a learnable signal
+        states = [torch.randn(arena.STATE_DIM_V2) for _ in range(steps_per_ep)]
+        for st in states:
+            st[0] = float(outcome) * 2.0
+        cands_list = [torch.randn(4, arena.ACTION_DIM_V2) for _ in range(steps_per_ep)]
+        ids_list = [torch.zeros(4, dtype=torch.long) for _ in range(steps_per_ep)]
+        cats_list = [
+            torch.tensor([
+                arena.CATEGORY_INDEX["main_play_char"],
+                arena.CATEGORY_INDEX["main_move"],
+                arena.CATEGORY_INDEX["main_move"],
+                arena.CATEGORY_INDEX["main_pass"],
+            ], dtype=torch.long)
+            for _ in range(steps_per_ep)
+        ]
+        mask_list = [torch.tensor([True, True, True, True], dtype=torch.bool) for _ in range(steps_per_ep)]
+
+        values, log_probs, chosen = [], [], []
+        with torch.inference_mode():
+            for t in range(steps_per_ep):
+                lp, _, _, v = model.policy_distribution(
+                    states[t][None], cands_list[t][None], ids_list[t][None],
+                    categories=cats_list[t][None], mask=mask_list[t][None],
+                    category_mix_eps=category_mix_eps,
+                )
+                act = t % 4
+                chosen.append(act)
+                log_probs.append(float(lp[0, act].item()))
+                values.append(float(v[0].item()))
+
+        rewards = [0.0] * (steps_per_ep - 1) + [float(outcome)]
+        term = [t == steps_per_ep - 1 for t in range(steps_per_ep)]
+        trunc = [False] * steps_per_ep
+        advs, rets = rlc.compute_gae(rewards, values, term, trunc, gamma=0.99, lam=0.95)
+
+        meta = rlc.RLEpisodeMeta(
+            episode_id=f"synth-ep-{ep_i}",
+            seat=seat,
+            model_sha256=w_sha,
+            policy_arch_version=model.policy_arch_version,
+            feature_schema_version=model.feature_schema_version,
+            seed=seed + ep_i,
+            opponent_id="synthetic",
+            game_result=outcome,
+            category_mix_eps=category_mix_eps,
+        )
+        trs = []
+        for t in range(steps_per_ep):
+            tr = rlc.RLTransition(
+                state=tuple(states[t].tolist()),
+                action=chosen[t],
+                action_mask=(True, True, True, True),
+                behavior_log_prob=log_probs[t],
+                value=values[t],
+                reward=rewards[t],
+                next_state=tuple(states[t + 1].tolist()) if t + 1 < steps_per_ep else None,
+                terminated=term[t],
+                truncated=False,
+                return_value=rets[t],
+                advantage=advs[t],
+                policy_version=pver,
+                decision_type="main_action",
+                step_index=t,
+                raw_seq=t * 2,
+                interval_steps=2,
+                candidates=tuple(tuple(row) for row in cands_list[t].tolist()),
+                card_ids=(0, 0, 0, 0),
+                categories=tuple(cats_list[t].tolist()),
+                menu=(("play_char",), ("move", 1), ("move", 2), ("pass",)),
+                episode_id=meta.episode_id,
+                seat=seat,
+                feature_schema_version=model.feature_schema_version,
+                policy_arch_version=model.policy_arch_version,
+                category_mix_eps=category_mix_eps,
+            )
+            rlc.validate_transition(tr, meta)
+            trs.append(tr)
+        trajs.append(rlc.RLTrajectory(meta=meta, transitions=tuple(trs), gamma=0.99, lam=0.95))
+    return trajs
+
+
+class R46PPOPipelineTests(unittest.TestCase):
+    def test_01_p1a_legal_category_mixture_math_floor_and_backward(self):
+        model = _make_synth_hier(46010).train()
+        # Extreme negative logit for main_move (-50.0) to simulate severe BC suppression
+        cat_logits = torch.tensor([[10.0, -50.0, -50.0, -50.0, 8.0] + [0.0] * (arena.NUM_ACTION_CATEGORIES - 5)], requires_grad=True)
+        cand_logits = torch.tensor([[0.2, 0.5, -0.3, 0.1, 0.0]], requires_grad=True)
+        cats = torch.tensor([[
+            arena.CATEGORY_INDEX["main_play_char"],
+            arena.CATEGORY_INDEX["main_move"],
+            arena.CATEGORY_INDEX["main_move"],
+            arena.CATEGORY_INDEX["main_pass"],
+            arena.CATEGORY_INDEX["main_use_act"],
+        ]], dtype=torch.long)
+        # Mask out main_use_act (index 4) -> 3 active categories: play_char, move, pass
+        mask = torch.tensor([[True, True, True, True, False]], dtype=torch.bool)
+        eps = 0.10
+        lp, clp, wlp = arena.hierarchical_log_probs(cat_logits, cand_logits, cats, mask, category_mix_eps=eps)
+        probs = lp[0].exp()
+        # 1. Sum of legal action probs == 1.0, illegal == 0.0, absent category == 0.0
+        self.assertAlmostEqual(float(probs[:4].sum().item()), 1.0, places=5)
+        self.assertEqual(float(probs[4].item()), 0.0)
+        self.assertEqual(float(clp[0, arena.CATEGORY_INDEX["main_use_act"]].exp().item()), 0.0)
+        # 2. Strict lower bound on suppressed main_move >= eps / 3 = 0.03333...
+        p_move_cat = float(clp[0, arena.CATEGORY_INDEX["main_move"]].exp().item())
+        self.assertGreaterEqual(p_move_cat, eps / 3.0 - 1e-6)
+        self.assertAlmostEqual(float((probs[1] + probs[2]).item()), p_move_cat, places=5)
+        # 3. Independent scalar recomputation: log P(a|s) = log P_mix(c|s) + log P(a|c,s)
+        for i in range(4):
+            cid = int(cats[0, i].item())
+            re_lp = float(clp[0, cid].item()) + float(wlp[0, i].item())
+            self.assertLessEqual(abs(float(lp[0, i].item()) - re_lp), 1e-5)
+        # 4. Backward gradients through pi_mix must be 100% finite (no NaN!)
+        loss = -lp[0, 1]
+        loss.backward()
+        self.assertTrue(torch.isfinite(cat_logits.grad).all().item())
+        self.assertTrue(torch.isfinite(cand_logits.grad).all().item())
+
+        # Flat model must reject category_mix_eps > 0
+        flat = arena.ArenaNet().eval()
+        with self.assertRaises(ValueError):
+            flat.policy_distribution(
+                torch.randn(1, arena.STATE_DIM), torch.randn(1, 2, arena.ACTION_DIM),
+                category_mix_eps=0.10,
+            )
+
+    def test_02_p1a_layered_v2_deterministic_replay_with_mix_eps(self):
+        db, decks = gate.synthetic_inputs()
+        model = _make_synth_hier(46020)
+        job = gate.layered_v2_job(
+            "R46-mix-replay", decks, ["fixture", "fixture"],
+            seed=46021, seat=1, first=1, opponent_mode="heuristic",
+            model=model, db=db, category_mix_eps=0.10,
+        )
+        rec = gate.collect_layered_v2(job, db, decks, model)
+        self.assertTrue(rec["layered_v2"]["admitted"], rec["layered_v2"])
+        ver = gate.verify_layered_v2(rec, job, model, db, decks, replay=True)
+        self.assertLessEqual(ver["max_logp_err"], 1e-5)
+        # Build standalone RLTrajectory and verify standalone log_prob recomputation <= 1e-5
+        traj = rlc.build_learner_trajectory(rec)
+        self.assertAlmostEqual(traj.meta.category_mix_eps, 0.10)
+        for tr in traj.transitions:
+            re_lp, re_v = rlc.recompute_transition_log_prob(model, tr)
+            self.assertLessEqual(abs(re_lp - tr.behavior_log_prob), 1e-5)
+            self.assertLessEqual(abs(re_v - tr.value), 1e-5)
+            # Serialization round-trip preserves all 20 required fields & exact recomputation
+            d = tr.to_dict(traj.meta)
+            for k in rlc.REQUIRED_ROW_FIELDS:
+                self.assertIn(k, d)
+            tr2 = rlc.RLTransition.from_dict(d)
+            re_lp2, _ = rlc.recompute_transition_log_prob(model, tr2)
+            self.assertLessEqual(abs(re_lp2 - tr2.behavior_log_prob), 1e-5)
+
+    def test_03_p1b_critic_warmup_preserves_actor_identically(self):
+        model = _make_synth_hier(46030)
+        train_trajs = _make_synthetic_trajectories(model, n_episodes=16, steps_per_ep=4, seed=46300)
+        val_trajs = _make_synthetic_trajectories(model, n_episodes=8, steps_per_ep=4, seed=46400)
+        res = ppo.run_critic_warmup(
+            model, train_trajs, val_trajectories=val_trajs,
+            epochs=8, batch_size=16, lr=5e-3, max_updates=100, seed=46031,
+        )
+        self.assertEqual(res["actor_max_logp_delta"], 0.0)
+        self.assertEqual(res["non_critic_max_weight_delta"], 0.0)
+        self.assertLess(res["train_after"]["mse"], res["train_before"]["mse"])
+        self.assertLess(res["val_after"]["mse"], res["val_before"]["mse"])
+        self.assertGreater(res["val_after"]["pearson_corr"], 0.5)
+
+    def test_04_ppo_updater_synthetic_update_whitelist_checkpoint_and_rollback(self):
+        model = _make_synth_hier(46040)
+        trajs = _make_synthetic_trajectories(model, n_episodes=8, steps_per_ep=4, category_mix_eps=0.10, seed=46500)
+
+        # 1. Verify safety gate rejects insufficient episodes (< 64 default)
+        cfg_strict = ppo.PPOConfig(category_mix_eps=0.10, min_episodes=64)
+        with self.assertRaises(ppo.PPOUpdateGateError):
+            ppo.PPOUpdater(model, cfg_strict).update(trajs)
+
+        # 2. Verify safety gate rejects mismatched category_mix_eps
+        cfg_bad_eps = ppo.PPOConfig(category_mix_eps=0.05, min_episodes=8)
+        with self.assertRaises(ppo.PPOUpdateGateError):
+            ppo.PPOUpdater(model, cfg_bad_eps).update(trajs)
+
+        # 3. Verify automatic rollback on injected NaN gradient!
+        w_before_nan = gate.weights(model)
+        cfg_nan = ppo.PPOConfig(category_mix_eps=0.10, min_episodes=8, ppo_epochs=2, batch_size=16, max_updates=20)
+        with self.assertRaisesRegex(ppo.PPOUpdateGateError, "non-finite gradient"):
+            ppo.PPOUpdater(model, cfg_nan).update(trajs, _inject_nan_after_step=0)
+        self.assertEqual(gate.weights(model), w_before_nan)
+
+        # 4. Verify max_updates budget enforcement rolls back cleanly
+        cfg_budget = ppo.PPOConfig(category_mix_eps=0.10, min_episodes=8, ppo_epochs=3, batch_size=8, max_updates=2)
+        with self.assertRaisesRegex(ppo.PPOUpdateGateError, "budget exceeded"):
+            ppo.PPOUpdater(model, cfg_budget).update(trajs)
+        self.assertEqual(gate.weights(model), w_before_nan)
+
+        # 5. Execute clean synthetic PPO update with parameter whitelist + checkpoint save/reload
+        wl = ("category_head.weight", "category_head.bias", "critic.2.weight", "critic.2.bias")
+        cfg_ok = ppo.PPOConfig(
+            category_mix_eps=0.10, min_episodes=8, ppo_epochs=2, batch_size=16,
+            lr=1e-3, max_updates=20, target_kl=0.5, param_whitelist=wl,
+        )
+        with tempfile.TemporaryDirectory() as td:
+            ckpt_p = Path(td) / "synth_ppo.pt"
+            res = ppo.PPOUpdater(model, cfg_ok).update(
+                trajs, save_checkpoint_path=ckpt_p, deck_signature="synth-r46-sig"
+            )
+            self.assertGreater(res["updates_executed"], 0)
+            self.assertLessEqual(res["batch_diagnostics"]["max_behavior_logp_err"], 1e-5)
+            # Non-whitelisted params strictly unchanged; whitelisted params updated
+            self.assertEqual(res["param_deltas"]["state_encoder.0.weight"], 0.0)
+            self.assertGreater(res["param_deltas"]["critic.2.weight"], 0.0)
+            # Verify separate action_entropy and category_entropy logged
+            self.assertIn("action_entropy", res["step_logs"][0])
+            self.assertIn("category_entropy", res["step_logs"][0])
+            # Reload checkpoint & verify exact weights match
+            loaded = arena.load_checkpoint(ckpt_p, deck_signature="synth-r46-sig")
+            rebuilt = arena.build_model_from_checkpoint(loaded).eval()
+            self.assertEqual(gate.weights(rebuilt), res["weights_after"])
+
+        # 6. Formal arena.update() MUST remain permanently blocked!
+        with self.assertRaises(PermissionError):
+            arena.update(model, None, [], False, 0.01)
+
+    def test_05_p1a_from_dict_rejects_missing_fields_and_alias_edge_cases(self):
+        model = _make_synth_hier(46050)
+        traj = _make_synthetic_trajectories(model, n_episodes=1, steps_per_ep=2, category_mix_eps=0.10, seed=46550)[0]
+        full_d = traj.transitions[0].to_dict(traj.meta)
+
+        # 1) Reject missing critical fields (NO silent defaults!)
+        for req_field in (
+            "episode_id", "seat", "feature_schema_version", "policy_arch_version",
+            "category_mix_eps", "candidates", "card_ids", "categories", "policy_version",
+        ):
+            bad = dict(full_d)
+            bad.pop(req_field)
+            with self.assertRaises(ValueError, msg=f"should reject missing {req_field}"):
+                rlc.RLTransition.from_dict(bad)
+
+        # 2) behavior_log_prob-only (no old_log_prob) MUST succeed without KeyError!
+        only_blp = dict(full_d)
+        only_blp.pop("old_log_prob")
+        only_blp.pop("old_value")
+        tr_ok = rlc.RLTransition.from_dict(only_blp)
+        self.assertAlmostEqual(tr_ok.behavior_log_prob, full_d["behavior_log_prob"], places=7)
+        self.assertAlmostEqual(tr_ok.value, full_d["value"], places=7)
+
+        # 3) old_log_prob-only (no behavior_log_prob) MUST succeed
+        only_olp = dict(full_d)
+        only_olp.pop("behavior_log_prob")
+        only_olp.pop("value")
+        tr_ok2 = rlc.RLTransition.from_dict(only_olp)
+        self.assertAlmostEqual(tr_ok2.behavior_log_prob, full_d["old_log_prob"], places=7)
+
+        # 4) Missing both aliases MUST fail
+        no_lp = dict(full_d)
+        no_lp.pop("behavior_log_prob")
+        no_lp.pop("old_log_prob")
+        with self.assertRaisesRegex(ValueError, "behavior_log_prob"):
+            rlc.RLTransition.from_dict(no_lp)
+
+        # 5) Conflicting aliases MUST fail
+        conflict = dict(full_d, old_log_prob=full_d["behavior_log_prob"] - 0.1)
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            rlc.RLTransition.from_dict(conflict)
+
+    def test_06_p1b_full_rollback_restores_torch_rng_optimizer_and_update_count(self):
+        import copy
+        model = _make_synth_hier(46060)
+        trajs = _make_synthetic_trajectories(model, n_episodes=8, steps_per_ep=4, category_mix_eps=0.10, seed=46600)
+        ext_opt = torch.optim.Adam(model.parameters(), lr=1e-3)
+        updater = ppo.PPOUpdater(
+            model, ppo.PPOConfig(category_mix_eps=0.10, min_episodes=8, ppo_epochs=2, batch_size=16, max_updates=20)
+        )
+
+        # Capture exact pre-failure state (weights, optimizer, RNG, expected next random draw, update counter)
+        torch.manual_seed(77777)
+        rng_snap = torch.get_rng_state().clone()
+        expected_next_draw = torch.rand(4).clone()
+        torch.set_rng_state(rng_snap)
+
+        w_before = gate.weights(model)
+        opt_before = copy.deepcopy(ext_opt.state_dict())
+        cnt_before = updater.total_updates_executed
+
+        # Inject NaN AFTER step 0 has already stepped optimizer & mutated weights/optimizer state!
+        with self.assertRaisesRegex(ppo.PPOUpdateGateError, "non-finite gradient"):
+            updater.update(trajs, optimizer=ext_opt, _inject_nan_after_step=1)
+
+        # Verify ALL states rolled back cleanly
+        self.assertEqual(gate.weights(model), w_before)
+        self.assertEqual(updater.total_updates_executed, cnt_before)
+        self.assertEqual(ext_opt.state_dict()["state"], opt_before["state"])
+        self.assertTrue(torch.equal(torch.get_rng_state(), rng_snap))
+        # Subsequent random sequence matches pre-exception expected sequence bit-for-bit!
+        actual_next_draw = torch.rand(4)
+        self.assertTrue(torch.equal(actual_next_draw, expected_next_draw))
+
+    def test_07_p1c_old_value_and_critic_warmup_version_consistency(self):
+        model = _make_synth_hier(46070)
+        trajs = _make_synthetic_trajectories(model, n_episodes=8, steps_per_ep=4, category_mix_eps=0.10, seed=46700)
+        cfg = ppo.PPOConfig(category_mix_eps=0.10, min_episodes=8, ppo_epochs=1, batch_size=16, target_kl=0.5)
+
+        # 1) Tampered old_value (with consistent GAE) MUST be rejected by validate_update_inputs!
+        t0 = trajs[0].transitions[0]
+        bad_vals = [t.value + (0.25 if i == 0 else 0.0) for i, t in enumerate(trajs[0].transitions)]
+        bad_advs, bad_rets = rlc.compute_gae(
+            [t.reward for t in trajs[0].transitions], bad_vals,
+            [t.terminated for t in trajs[0].transitions], [t.truncated for t in trajs[0].transitions],
+        )
+        bad_trs = tuple(
+            rlc.RLTransition(**{
+                **t.__dict__, "value": v, "advantage": a, "return_value": r
+            })
+            for t, v, a, r in zip(trajs[0].transitions, bad_vals, bad_advs, bad_rets, strict=True)
+        )
+        tampered = [rlc.RLTrajectory(trajs[0].meta, bad_trs, trajs[0].gamma, trajs[0].lam)] + trajs[1:]
+        with self.assertRaisesRegex(ppo.PPOUpdateGateError, "old_value"):
+            ppo.PPOUpdater(model, cfg).validate_update_inputs(tampered)
+
+        # 2) After Critic Warm-up, passing stale pre-warmup trajectories MUST be rejected!
+        ppo.run_critic_warmup(model, trajs, epochs=4, batch_size=16, lr=5e-3, max_updates=50)
+        with self.assertRaises(ppo.PPOUpdateGateError):
+            ppo.PPOUpdater(model, cfg).validate_update_inputs(trajs)
+
+        # 3) Explicit recomputation of Critic values & GAE binds trajectories cleanly to warmed-up model!
+        w_after_cw = gate.weights(model)
+        refreshed = [rlc.recompute_trajectory_values_and_gae(model, tr, weights_sha=w_after_cw) for tr in trajs]
+        diag = ppo.PPOUpdater(model, cfg).validate_update_inputs(refreshed)
+        self.assertLessEqual(diag["max_behavior_logp_err"], 1e-5)
+        self.assertLessEqual(diag["max_old_value_err"], 1e-5)
+
+    def test_08_kl_early_stop_triggers_and_preserves_valid_updates(self):
+        model = _make_synth_hier(46080)
+        trajs = _make_synthetic_trajectories(model, n_episodes=8, steps_per_ep=4, category_mix_eps=0.10, seed=46800)
+        # Tight target_kl with large lr triggers KL early-stop after step 1 (since step 1 has KL=0)
+        cfg = ppo.PPOConfig(
+            category_mix_eps=0.10, min_episodes=8, ppo_epochs=5, batch_size=16,
+            lr=5e-2, target_kl=1e-5, max_updates=50,
+        )
+        res = ppo.PPOUpdater(model, cfg).update(trajs)
+        self.assertTrue(res["early_stopped_kl"])
+        self.assertGreaterEqual(res["updates_executed"], 1)
+        self.assertLess(res["updates_executed"], 5 * 2)  # stopped before all 10 mini-batches!
+
+
+if __name__ == "__main__":
+    unittest.main()

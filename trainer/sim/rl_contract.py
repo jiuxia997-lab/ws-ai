@@ -1,4 +1,4 @@
-"""R44 Phase 6: PPO-Clip + GAE RL data contract, decision-interval builder, and batch admission gate.
+"""R44/R46: PPO-Clip + GAE RL data contract, standalone 20-field RLTransition, and batch admission gate.
 
 Strictly read-only / mathematical specification. Contains NO optimizer updates.
 """
@@ -12,11 +12,19 @@ from typing import Any
 import torch
 import torch.nn.functional as F
 
+import arena
+
 
 REQUIRED_ROW_FIELDS = (
+    "episode_id",
+    "step_index",
+    "seat",
     "state",
     "action",
+    "candidates",
+    "card_ids",
     "action_mask",
+    "decision_type",
     "behavior_log_prob",
     "value",
     "reward",
@@ -26,7 +34,8 @@ REQUIRED_ROW_FIELDS = (
     "return",
     "advantage",
     "policy_version",
-    "decision_type",
+    "feature_schema_version",
+    "policy_arch_version",
 )
 
 REQUIRED_META_FIELDS = (
@@ -54,6 +63,7 @@ class RLEpisodeMeta:
     seed: int
     opponent_id: str
     game_result: int  # +1 win, -1 loss for `seat`
+    category_mix_eps: float = 0.0
 
     def validate(self):
         if not isinstance(self.episode_id, str) or not self.episode_id:
@@ -72,11 +82,13 @@ class RLEpisodeMeta:
             raise ValueError("missing opponent_id")
         if self.game_result not in (-1, 1):
             raise ValueError("game_result must be -1 or +1 for complete RL episodes")
+        if not (0.0 <= float(self.category_mix_eps) <= 1.0):
+            raise ValueError("category_mix_eps must be in [0, 1]")
 
 
 @dataclass(frozen=True)
 class RLTransition:
-    # 13 mandatory row-level fields
+    # Full standalone 20-field RL transition schema (P1-C complete)
     state: tuple[float, ...]
     action: int
     action_mask: tuple[bool, ...]
@@ -90,19 +102,45 @@ class RLTransition:
     advantage: float
     policy_version: str
     decision_type: str
-    # Step & interval provenance
     step_index: int
     raw_seq: int
     interval_steps: int
+    # Candidate & provenance fields required for standalone PPO log_prob recomputation
+    candidates: tuple[tuple[float, ...], ...] = ()
+    card_ids: tuple[int, ...] = ()
     categories: tuple[int, ...] | None = None
+    menu: tuple[tuple[Any, ...], ...] = ()
+    episode_id: str = ""
+    seat: int = 1
+    feature_schema_version: int = arena.FEATURE_SCHEMA_V2
+    policy_arch_version: str = arena.POLICY_ARCH_HIERARCHICAL_V1
+    category_mix_eps: float = 0.0
+
+    @property
+    def old_log_prob(self) -> float:
+        return self.behavior_log_prob
+
+    @property
+    def old_value(self) -> float:
+        return self.value
 
     def to_dict(self, meta: RLEpisodeMeta) -> dict[str, Any]:
         return {
+            "episode_id": meta.episode_id,
+            "step_index": self.step_index,
+            "seat": meta.seat,
             "state": list(self.state),
             "action": self.action,
+            "candidates": [list(c) for c in self.candidates],
+            "card_ids": list(self.card_ids),
             "action_mask": list(self.action_mask),
+            "categories": list(self.categories) if self.categories is not None else None,
+            "menu": [list(m) for m in self.menu],
+            "decision_type": self.decision_type,
             "behavior_log_prob": self.behavior_log_prob,
+            "old_log_prob": self.behavior_log_prob,
             "value": self.value,
+            "old_value": self.value,
             "reward": self.reward,
             "next_state": list(self.next_state) if self.next_state is not None else None,
             "terminated": self.terminated,
@@ -110,20 +148,100 @@ class RLTransition:
             "return": self.return_value,
             "advantage": self.advantage,
             "policy_version": self.policy_version,
-            "decision_type": self.decision_type,
-            "episode_id": meta.episode_id,
-            "seat": meta.seat,
-            "step_index": self.step_index,
-            "model_sha256": meta.model_sha256,
-            "policy_arch_version": meta.policy_arch_version,
             "feature_schema_version": meta.feature_schema_version,
+            "policy_arch_version": meta.policy_arch_version,
+            "category_mix_eps": self.category_mix_eps,
+            "model_sha256": meta.model_sha256,
             "seed": meta.seed,
             "opponent_id": meta.opponent_id,
             "game_result": meta.game_result,
             "raw_seq": self.raw_seq,
             "interval_steps": self.interval_steps,
-            "categories": list(self.categories) if self.categories is not None else None,
         }
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "RLTransition":
+        if not isinstance(d, dict):
+            raise ValueError("RLTransition dict must be a mapping")
+
+        def _req(name: str):
+            if name not in d:
+                raise ValueError(f"missing required RLTransition field: {name}")
+            return d[name]
+
+        # Explicit alias handling without eager KeyError or silent defaults
+        has_blp, has_olp = "behavior_log_prob" in d, "old_log_prob" in d
+        if has_blp and has_olp:
+            if abs(float(d["behavior_log_prob"]) - float(d["old_log_prob"])) > 1e-9:
+                raise ValueError("conflicting behavior_log_prob and old_log_prob")
+            blp = float(d["behavior_log_prob"])
+        elif has_blp:
+            blp = float(d["behavior_log_prob"])
+        elif has_olp:
+            blp = float(d["old_log_prob"])
+        else:
+            raise ValueError("missing required RLTransition field: behavior_log_prob")
+
+        has_val, has_oval = "value" in d, "old_value" in d
+        if has_val and has_oval:
+            if abs(float(d["value"]) - float(d["old_value"])) > 1e-9:
+                raise ValueError("conflicting value and old_value")
+            val = float(d["value"])
+        elif has_val:
+            val = float(d["value"])
+        elif has_oval:
+            val = float(d["old_value"])
+        else:
+            raise ValueError("missing required RLTransition field: value")
+
+        episode_id = _req("episode_id")
+        if not isinstance(episode_id, str) or not episode_id:
+            raise ValueError("invalid episode_id in RLTransition")
+        seat = _req("seat")
+        if type(seat) is not int or seat not in (1, 2):
+            raise ValueError("invalid seat in RLTransition")
+        fsv = _req("feature_schema_version")
+        if type(fsv) is not int or fsv < 1:
+            raise ValueError("invalid feature_schema_version in RLTransition")
+        pav = _req("policy_arch_version")
+        if not isinstance(pav, str) or not pav:
+            raise ValueError("invalid policy_arch_version in RLTransition")
+        mix_eps = float(_req("category_mix_eps"))
+        if not math.isfinite(mix_eps) or not (0.0 <= mix_eps <= 1.0):
+            raise ValueError("invalid category_mix_eps in RLTransition")
+
+        raw_cats = d.get("categories")
+        if pav == arena.POLICY_ARCH_HIERARCHICAL_V1 and raw_cats is None:
+            raise ValueError("missing required RLTransition field: categories for hierarchical_v1")
+
+        next_s = _req("next_state")
+        return cls(
+            state=tuple(float(x) for x in _req("state")),
+            action=int(_req("action")),
+            action_mask=tuple(bool(x) for x in _req("action_mask")),
+            behavior_log_prob=blp,
+            value=val,
+            reward=float(_req("reward")),
+            next_state=tuple(float(x) for x in next_s) if next_s is not None else None,
+            terminated=bool(_req("terminated")),
+            truncated=bool(_req("truncated")),
+            return_value=float(_req("return")),
+            advantage=float(_req("advantage")),
+            policy_version=str(_req("policy_version")),
+            decision_type=str(_req("decision_type")),
+            step_index=int(_req("step_index")),
+            raw_seq=int(_req("raw_seq")),
+            interval_steps=int(_req("interval_steps")),
+            candidates=tuple(tuple(float(x) for x in c) for c in _req("candidates")),
+            card_ids=tuple(int(x) for x in _req("card_ids")),
+            categories=tuple(int(x) for x in raw_cats) if raw_cats is not None else None,
+            menu=tuple(tuple(m) for m in d.get("menu", ())),
+            episode_id=episode_id,
+            seat=seat,
+            feature_schema_version=fsv,
+            policy_arch_version=pav,
+            category_mix_eps=mix_eps,
+        )
 
 
 @dataclass(frozen=True)
@@ -133,6 +251,111 @@ class RLTrajectory:
     gamma: float
     lam: float
     use_env_step_discount: bool = False
+
+
+def policy_version_tag(policy_arch_version: str, weights_sha: str, category_mix_eps: float = 0.0) -> str:
+    return f"{policy_arch_version}:eps={float(category_mix_eps):.4f}:{weights_sha[:16]}"
+
+
+@torch.inference_mode()
+def recompute_transition_log_prob(model: arena.ArenaNet, tr: RLTransition) -> tuple[float, float]:
+    """Independently recompute (log_prob, value) directly from a standalone RLTransition."""
+    if not tr.candidates or len(tr.candidates) != len(tr.action_mask):
+        raise ValueError("RLTransition missing candidates matching action_mask")
+    if len(tr.card_ids) != len(tr.action_mask):
+        raise ValueError("RLTransition missing card_ids matching action_mask")
+    s = torch.tensor([tr.state], dtype=torch.float32)
+    c = torch.tensor([tr.candidates], dtype=torch.float32)
+    ids = torch.tensor([tr.card_ids], dtype=torch.long)
+    mask = torch.tensor([tr.action_mask], dtype=torch.bool)
+    cats = torch.tensor([tr.categories], dtype=torch.long) if tr.categories is not None else None
+    logp, _, _, val = model.policy_distribution(
+        s, c, ids, categories=cats, mask=mask, category_mix_eps=tr.category_mix_eps,
+    )
+    return float(logp[0, tr.action].item()), float(val[0].item())
+
+
+@torch.inference_mode()
+def recompute_trajectory_values_and_gae(
+    model: arena.ArenaNet,
+    traj: RLTrajectory,
+    *,
+    weights_sha: str,
+) -> RLTrajectory:
+    """Explicitly re-evaluate Critic values and GAE after a frozen-Actor Critic Warm-up.
+
+    Verifies that Actor behavior_log_prob remained invariant (<= 1e-5) and binds the trajectory
+    to the warmed-up model's policy_version so stale Critic values are never silently accepted.
+    """
+    model.eval()
+    new_vals = []
+    for tr in traj.transitions:
+        re_lp, re_v = recompute_transition_log_prob(model, tr)
+        if abs(re_lp - tr.behavior_log_prob) > 1e-5:
+            raise ValueError("cannot recompute Critic values when Actor behavior_log_prob changed")
+        new_vals.append(re_v)
+
+    rewards = [t.reward for t in traj.transitions]
+    terminated = [t.terminated for t in traj.transitions]
+    truncated = [t.truncated for t in traj.transitions]
+    discounts = (
+        [traj.gamma ** t.interval_steps for t in traj.transitions]
+        if traj.use_env_step_discount else None
+    )
+    advs, rets = compute_gae(
+        rewards, new_vals, terminated, truncated,
+        gamma=traj.gamma, lam=traj.lam, interval_discounts=discounts,
+    )
+    new_pver = policy_version_tag(model.policy_arch_version, weights_sha, traj.meta.category_mix_eps)
+    new_meta = RLEpisodeMeta(
+        episode_id=traj.meta.episode_id,
+        seat=traj.meta.seat,
+        model_sha256=weights_sha,
+        policy_arch_version=traj.meta.policy_arch_version,
+        feature_schema_version=traj.meta.feature_schema_version,
+        seed=traj.meta.seed,
+        opponent_id=traj.meta.opponent_id,
+        game_result=traj.meta.game_result,
+        category_mix_eps=traj.meta.category_mix_eps,
+    )
+    new_trs = []
+    for tr, v, a, r in zip(traj.transitions, new_vals, advs, rets, strict=True):
+        ntr = RLTransition(
+            state=tr.state,
+            action=tr.action,
+            action_mask=tr.action_mask,
+            behavior_log_prob=tr.behavior_log_prob,
+            value=v,
+            reward=tr.reward,
+            next_state=tr.next_state,
+            terminated=tr.terminated,
+            truncated=tr.truncated,
+            return_value=r,
+            advantage=a,
+            policy_version=new_pver,
+            decision_type=tr.decision_type,
+            step_index=tr.step_index,
+            raw_seq=tr.raw_seq,
+            interval_steps=tr.interval_steps,
+            candidates=tr.candidates,
+            card_ids=tr.card_ids,
+            categories=tr.categories,
+            menu=tr.menu,
+            episode_id=tr.episode_id,
+            seat=tr.seat,
+            feature_schema_version=tr.feature_schema_version,
+            policy_arch_version=tr.policy_arch_version,
+            category_mix_eps=tr.category_mix_eps,
+        )
+        validate_transition(ntr, new_meta)
+        new_trs.append(ntr)
+    return RLTrajectory(
+        meta=new_meta,
+        transitions=tuple(new_trs),
+        gamma=traj.gamma,
+        lam=traj.lam,
+        use_env_step_discount=traj.use_env_step_discount,
+    )
 
 
 def compute_gae(
@@ -182,11 +405,7 @@ def build_learner_trajectory(
     lam: float = 0.95,
     use_env_step_discount: bool = False,
 ) -> RLTrajectory:
-    """Convert an admitted Layered-v2 episode record into a validated learner-seat RLTrajectory.
-
-    Explicitly constructs learner decision intervals across opponent/aux-teacher/forced rows so
-    `next_state` is always the learner's next model decision state (never the next raw JSON row).
-    """
+    """Convert an admitted Layered-v2 episode record into a validated standalone RLTrajectory."""
     lv2 = record.get("layered_v2") or {}
     if not lv2.get("admitted"):
         raise ValueError("only Layered-v2 admitted episodes can enter RL trajectory construction")
@@ -209,7 +428,6 @@ def build_learner_trajectory(
     if not actor_indices:
         raise ValueError("empty actor_rows")
 
-    # Verify strict seat & teacher isolation before building intervals
     for idx in actor_indices:
         r = rows[idx]
         if r.get("source") != "model" or r.get("seat") != seat or r.get("seat_role") != "learner":
@@ -217,6 +435,7 @@ def build_learner_trajectory(
         if "value" not in r:
             raise ValueError(f"missing critic value at seq={idx} (required for PPO/GAE contract)")
 
+    mix_eps = float(job.get("category_mix_eps", 0.0))
     opponent_id = (
         f"selfplay:{job.get('weights', '')[:12]}"
         if job.get("opponent_mode") == "selfplay"
@@ -231,11 +450,12 @@ def build_learner_trajectory(
         seed=job["seed"],
         opponent_id=opponent_id,
         game_result=game_result,
+        category_mix_eps=mix_eps,
     )
     meta.validate()
 
     num_steps = len(actor_indices)
-    policy_version = f"{meta.policy_arch_version}:{job['weights'][:16]}"
+    pver = policy_version_tag(meta.policy_arch_version, job["weights"], mix_eps)
     interval_rewards = [0.0] * num_steps
     interval_rewards[-1] = float(game_result)
     values = [float(rows[idx]["value"]) for idx in actor_indices]
@@ -269,12 +489,20 @@ def build_learner_trajectory(
             truncated=False,
             return_value=returns[t],
             advantage=advantages[t],
-            policy_version=policy_version,
+            policy_version=pver,
             decision_type=str(r["t"]),
             step_index=t,
             raw_seq=seq_idx,
             interval_steps=interval_steps_list[t],
+            candidates=tuple(tuple(float(x) for x in c) for c in r["candidates"]),
+            card_ids=tuple(int(x) for x in r["ids"]),
             categories=tuple(r["categories"]) if "categories" in r else None,
+            menu=tuple(tuple(m) for m in r.get("menu", ())),
+            episode_id=meta.episode_id,
+            seat=meta.seat,
+            feature_schema_version=meta.feature_schema_version,
+            policy_arch_version=meta.policy_arch_version,
+            category_mix_eps=float(r.get("category_mix_eps", mix_eps)),
         )
         validate_transition(tr, meta)
         transitions.append(tr)
@@ -289,7 +517,7 @@ def build_learner_trajectory(
 
 
 def validate_transition(tr: RLTransition, meta: RLEpisodeMeta):
-    """Validate all 13 mandatory row fields and metadata consistency."""
+    """Validate all 20 standalone fields and metadata consistency."""
     meta.validate()
     if not tr.state or not all(math.isfinite(x) for x in tr.state):
         raise ValueError("invalid or non-finite state")
@@ -297,6 +525,15 @@ def validate_transition(tr: RLTransition, meta: RLEpisodeMeta):
         raise ValueError("action out of action_mask bounds")
     if not tr.action_mask[tr.action]:
         raise ValueError("selected action is masked out")
+    if len(tr.candidates) != len(tr.action_mask):
+        raise ValueError("candidates length must match action_mask")
+    if len(tr.card_ids) != len(tr.action_mask):
+        raise ValueError("card_ids length must match action_mask")
+    if any(not c or not all(math.isfinite(x) for x in c) for c in tr.candidates):
+        raise ValueError("non-finite or empty candidate vector")
+    if tr.policy_arch_version == arena.POLICY_ARCH_HIERARCHICAL_V1:
+        if tr.categories is None or len(tr.categories) != len(tr.action_mask):
+            raise ValueError("hierarchical transition requires categories matching action_mask")
     if not math.isfinite(tr.behavior_log_prob) or tr.behavior_log_prob > 1e-6:
         raise ValueError("invalid behavior_log_prob")
     if not all(math.isfinite(x) for x in (tr.value, tr.reward, tr.return_value, tr.advantage)):
@@ -311,6 +548,8 @@ def validate_transition(tr: RLTransition, meta: RLEpisodeMeta):
         raise ValueError("missing policy_version or decision_type")
     if tr.interval_steps < 1:
         raise ValueError("interval_steps must be >= 1")
+    if abs(tr.category_mix_eps - meta.category_mix_eps) > 1e-9:
+        raise ValueError("transition category_mix_eps mismatch with episode metadata")
 
 
 def ppo_clip_loss(
@@ -372,7 +611,6 @@ def validate_ppo_batch(
         if not traj.transitions:
             raise ValueError(f"empty trajectory: {traj.meta.episode_id}")
 
-        # Recompute GAE independently (matching trajectory's discount mode) and verify within 1e-5
         rewards = [t.reward for t in traj.transitions]
         values = [t.value for t in traj.transitions]
         terminated = [t.terminated for t in traj.transitions]
@@ -402,7 +640,6 @@ def validate_ppo_batch(
     if len(trajectories) < min_episodes:
         raise ValueError(f"insufficient complete episodes: {len(trajectories)} < {min_episodes}")
 
-    # Kish effective sample size clustered at episode granularity: (sum n_i)^2 / sum(n_i^2)
     total_rows = sum(ep_lengths)
     sum_sq = sum(n * n for n in ep_lengths)
     effective_episodes = (total_rows * total_rows) / sum_sq if sum_sq else 0.0

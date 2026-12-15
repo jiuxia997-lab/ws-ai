@@ -414,9 +414,10 @@ def choose(driver, req, r, reasons):
         if arch_v == arena.POLICY_ARCH_HIERARCHICAL_V1:
             cats_t = torch.tensor([r["categories"]], dtype=torch.long)
             mask_t = torch.ones((1, len(actions)), dtype=torch.bool)
+            mix_eps = float(getattr(driver, "category_mix_eps", 0.0))
             logp, cat_lp, within_lp, val = driver.model.policy_distribution(
                 state[None], candidates[None], d.card_ids[None],
-                categories=cats_t, mask=mask_t,
+                categories=cats_t, mask=mask_t, category_mix_eps=mix_eps,
             )
             probs = logp[0].exp()
             replay = torch.Generator().set_state(saved)
@@ -432,6 +433,7 @@ def choose(driver, req, r, reasons):
                 prob=p_val,
                 log_prob=math.log(p_val),
                 value=float(val[0]),
+                category_mix_eps=mix_eps,
                 after_rng=rng_hash(replay),
             )
         else:
@@ -745,10 +747,12 @@ def _validate_opponent_answer(eng, req, answer):
     require(any(a.answer == answer for a in actions), f"illegal opponent action: {t}")
 
 
-def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mode, model, db, checkpoint_sha=None):
+def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mode, model, db,
+                   checkpoint_sha=None, category_mix_eps: float = 0.0):
     """Build a frozen, self-describing Layered-v2 job specification."""
     require(opponent_mode in ("selfplay", "heuristic"), "invalid opponent_mode")
     require(seat in (1, 2) and first in (1, 2), "invalid seat or first")
+    require(0.0 <= float(category_mix_eps) <= 1.0, "invalid category_mix_eps")
     job = dict(
         kind="layered_v2_diagnostic",
         gate_version=LAYERED_V2_VERSION,
@@ -768,6 +772,7 @@ def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mod
         encoding=arena.ACTION_ENCODING_VERSION,
         feature_schema_version=getattr(model, "feature_schema_version", arena.FEATURE_SCHEMA_V1),
         policy_arch_version=getattr(model, "policy_arch_version", arena.POLICY_ARCH_FLAT_V1),
+        category_mix_eps=float(category_mix_eps),
         engine=arena.engine_fingerprint(),
         effects=arena.effect_fingerprint(db, decks),
         decks_sha=digest(decks),
@@ -820,11 +825,18 @@ def collect_layered_v2(job, db, decks, model, *, capture=False):
         modes = []
         eng.attack_observer = lambda *row: modes.append(list(row))
 
+        mix_eps = float(job.get("category_mix_eps", 0.0))
         rng_learn = torch.Generator().manual_seed(seed)
-        learner_driver = arena.ArenaDriver(eng, model, rng_learn, record=True, model_decisions=arena.LIVE_DECISIONS)
+        learner_driver = arena.ArenaDriver(
+            eng, model, rng_learn, record=True, model_decisions=arena.LIVE_DECISIONS,
+            category_mix_eps=mix_eps,
+        )
         if opponent_mode == "selfplay":
             rng_opp = torch.Generator().manual_seed(seed + 1_000_003)
-            opp_driver = arena.ArenaDriver(eng, model, rng_opp, record=True, model_decisions=arena.LIVE_DECISIONS)
+            opp_driver = arena.ArenaDriver(
+                eng, model, rng_opp, record=True, model_decisions=arena.LIVE_DECISIONS,
+                category_mix_eps=mix_eps,
+            )
         else:
             opp_driver = arena.players.HeuristicDriver(eng)
         aux_driver = arena.players.HeuristicDriver(eng)
@@ -1011,8 +1023,11 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
                 if getattr(model, "policy_arch_version", arena.POLICY_ARCH_FLAT_V1) == arena.POLICY_ARCH_HIERARCHICAL_V1:
                     cats_t = torch.tensor([r["categories"]], dtype=torch.long)
                     mask_t = torch.tensor([r["mask"]], dtype=torch.bool)
+                    mix_eps = float(job.get("category_mix_eps", 0.0))
+                    require(abs(float(r.get("category_mix_eps", 0.0)) - mix_eps) <= 1e-9, "L0 category_mix_eps mismatch")
                     logp, cat_lp, within_lp, val = model.policy_distribution(
                         s[None], c[None], ids[None], categories=cats_t, mask=mask_t,
+                        category_mix_eps=mix_eps,
                     )
                     require(torch.isfinite(logp[0, mask_t[0]]).all().item(), "L0 nonfinite log_probs")
                     probs = logp[0].exp()
@@ -1055,8 +1070,10 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
             [torch.tensor(rows[i]["categories"], dtype=torch.long) for i in actor],
             batch_first=True,
         )
+        mix_eps = float(job.get("category_mix_eps", 0.0))
         logp_batch, _, _, values = model.policy_distribution(
             states, candidates, ids, categories=cats_pad, mask=mask,
+            category_mix_eps=mix_eps,
         )
         require(torch.isfinite(logp_batch[mask]).all().item() and torch.isfinite(values).all().item(), "L0 batch nonfinite")
         batch_lp = logp_batch.gather(1, actions[:, None]).squeeze(1)

@@ -246,15 +246,16 @@ def is_reverse_of_last_move(action: Action, last_main_move, turn_no: int, seat: 
 
 
 def hierarchical_log_probs(cat_logits: torch.Tensor, cand_logits: torch.Tensor,
-                           categories: torch.Tensor, mask: torch.Tensor):
-    """Compute exact P(a|s) = P(c|s) * P(a|c,s) in log-space without candidate-count bias.
+                           categories: torch.Tensor, mask: torch.Tensor,
+                           *, category_mix_eps: float = 0.0):
+    """Compute exact P(a|s) = P_mix(c|s) * P(a|c,s) in log-space without candidate-count bias.
 
-    cat_logits: [B, C] produced solely from state s (independent of candidate counts).
-    cand_logits: [B, K] candidate scores.
-    categories: [B, K] integer category IDs in [0, C).
-    mask: [B, K] boolean legality mask.
-    Returns (action_log_probs [B, K], cat_log_probs [B, C], within_log_probs [B, K]).
+    When category_mix_eps > 0:
+      pi_mix(c|s) = (1 - eps) * pi_theta(c|s) + eps * U_legal(c|s)
+    applied strictly over active legal categories (cat_mask) as a differentiable target-policy layer.
     """
+    if not (0.0 <= category_mix_eps <= 1.0):
+        raise ValueError(f"category_mix_eps must be in [0, 1], got {category_mix_eps}")
     bsz, num_cats = cat_logits.shape
     num_cands = cand_logits.shape[1]
     safe_cats = categories.clamp(0, num_cats - 1)
@@ -262,8 +263,18 @@ def hierarchical_log_probs(cat_logits: torch.Tensor, cand_logits: torch.Tensor,
     cat_counts.scatter_add_(1, safe_cats, mask.long())
     cat_mask = cat_counts > 0
     masked_cat_logits = cat_logits.masked_fill(~cat_mask, float("-inf"))
-    cat_log_probs = F.log_softmax(masked_cat_logits, dim=-1)
-    cat_log_probs = torch.where(cat_mask, cat_log_probs, torch.full_like(cat_log_probs, float("-inf")))
+    raw_cat_log_probs = F.log_softmax(masked_cat_logits, dim=-1)
+    raw_cat_log_probs = torch.where(cat_mask, raw_cat_log_probs, torch.full_like(raw_cat_log_probs, float("-inf")))
+
+    if category_mix_eps > 0.0:
+        safe_raw_probs = torch.where(cat_mask, raw_cat_log_probs.exp(), torch.zeros_like(raw_cat_log_probs))
+        legal_cat_count = cat_mask.float().sum(dim=-1, keepdim=True).clamp_min(1.0)
+        u_legal = cat_mask.float() / legal_cat_count
+        mixed_probs = (1.0 - category_mix_eps) * safe_raw_probs + category_mix_eps * u_legal
+        safe_for_log = torch.where(cat_mask, mixed_probs.clamp_min(1e-12), torch.ones_like(mixed_probs))
+        cat_log_probs = torch.where(cat_mask, safe_for_log.log(), torch.full_like(raw_cat_log_probs, float("-inf")))
+    else:
+        cat_log_probs = raw_cat_log_probs
 
     # Within-category log_softmax: normalize ONLY over legal candidates in the same category.
     same_cat = (safe_cats.unsqueeze(2) == safe_cats.unsqueeze(1)) & mask.unsqueeze(1) & mask.unsqueeze(2)
@@ -386,10 +397,11 @@ class ArenaNet(nn.Module):
             a = a + self.card_embedding(card_ids)
         return (a * encoded_states.unsqueeze(1)).sum(-1) / 96 ** 0.5 + self.action_bias(a).squeeze(-1)
 
-    def policy_distribution(self, states, candidates, card_ids=None, *, categories=None, mask=None):
+    def policy_distribution(self, states, candidates, card_ids=None, *, categories=None, mask=None,
+                            category_mix_eps: float = 0.0):
         """Return (action_log_probs, cat_log_probs, within_log_probs, values).
 
-        For hierarchical_v1: P(a|s) = P(c|s) * P(a|c,s) with category head depending solely on s.
+        For hierarchical_v1: P(a|s) = P_mix(c|s) * P(a|c,s) with category head depending solely on s.
         For flat_v1: standard masked log_softmax over all legal candidates.
         """
         s = self.state_encoder(states)
@@ -402,9 +414,11 @@ class ArenaNet(nn.Module):
                 raise ValueError("hierarchical_v1 requires action category indices")
             cat_logits = self.category_head(s)
             action_log_probs, cat_log_probs, within_log_probs = hierarchical_log_probs(
-                cat_logits, cand_logits, categories, mask
+                cat_logits, cand_logits, categories, mask, category_mix_eps=category_mix_eps,
             )
             return action_log_probs, cat_log_probs, within_log_probs, values
+        if category_mix_eps != 0.0:
+            raise ValueError("category_mix_eps is only supported for hierarchical_v1")
         masked = cand_logits.masked_fill(~mask, float("-inf"))
         action_log_probs = F.log_softmax(masked, dim=-1)
         action_log_probs = torch.where(mask, action_log_probs, torch.full_like(action_log_probs, float("-inf")))
@@ -421,13 +435,15 @@ class Decision:
 
 class ArenaDriver:
     def __init__(self, eng, model, rng, *, record=False, greedy=False, model_decisions=None,
-                 record_lookup=None, action_encoding=ACTION_ENCODING_VERSION):
+                 record_lookup=None, action_encoding=ACTION_ENCODING_VERSION,
+                 category_mix_eps: float = 0.0):
         self.eng = eng
         self.model = model
         self.rng = rng
         self.record = record
         self.greedy = greedy
         self.model_decisions = model_decisions
+        self.category_mix_eps = float(category_mix_eps)
         self.heuristic = players.HeuristicDriver(eng)
         self.trajectory = []
         self.card_lookup = model.card_lookup if model is not None else record_lookup
@@ -475,6 +491,7 @@ class ArenaDriver:
                         state.unsqueeze(0), candidates.unsqueeze(0),
                         card_ids.unsqueeze(0) if card_ids is not None else None,
                         categories=cats, mask=mask,
+                        category_mix_eps=self.category_mix_eps,
                     )
                     if self.greedy:
                         index = int(logp[0].argmax())
