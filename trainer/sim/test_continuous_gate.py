@@ -190,3 +190,18 @@ class ContinuousTests(TestCase):
         list(e.fx.run(a.card.blocks[0].body,a,p,targets=[a]))
         e.recompute_static()
         self.assertEqual(sum(v for k,v in e.rule_audit.items() if " active " in k),1)
+
+    def test_end_phase_invalidates_expired_timed_cont_grant(self):
+        e,p,a,b,t,_=fixture(["GainPower 1000"],"GiveSelf")
+        e.gs.turn_no=6
+        e.gs.turn=p.idx
+        a.timed_grants.append((Block("Cont","GiveSelf",["GainSoul 1"]),6))
+        e._static_stamp=None
+        e.recompute_static()
+        self.assertEqual(a.static_bonus.get("soul"),1)
+        # End phase expires timed_grants with expiry <= turn_no without moving any card.
+        list(e.end_phase(p))
+        self.assertEqual(a.timed_grants,[])
+        self.assertNotIn("soul",a.static_bonus)
+        # Subsequent cache hit must remain valid.
+        e.recompute_static()

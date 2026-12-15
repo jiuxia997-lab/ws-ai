@@ -1055,5 +1055,7 @@ class Engine:
             for c in player.all_stage_cards():
                 c.counter_power = 0
                 c.timed_bonuses[:] = [bonus for bonus in c.timed_bonuses if bonus[2] > self.gs.turn_no]
+                if any(block.label == "Cont" and expiry <= self.gs.turn_no for block, expiry in c.timed_grants):
+                    self._static_stamp = None
                 c.timed_grants[:] = [grant for grant in c.timed_grants if grant[1] > self.gs.turn_no]
         self.recompute_static()
