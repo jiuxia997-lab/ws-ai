@@ -87,3 +87,36 @@
 5. **是否所有历史测试均通过？** **是**（95 + 266 + 12 全绿）。
 6. **四份真实 Checkpoint 是否完全未变？** **是**（4/4 修改前后 SHA256 逐字符一致）。
 7. **R46 是否具备重新提交独立复审的条件？** **是**（等待 GPT 独立复审，未自动进入 R47）。
+
+---
+
+## 六、R46-Fix 第三轮最终事务安全修补（R46-Fix3）
+
+依据第二轮独立审查意见，仅针对 `trainer/sim/ppo_trainer.py:run_critic_warmup()` 的三项残余状态恢复细节完成最终事务安全收尾：
+
+### 1. 三项修补内容
+- **`BaseException` 事务捕获**：将 `run_critic_warmup()` 事务块由 `except Exception:` 扩展至 `except BaseException:`，确保 `KeyboardInterrupt`、`SystemExit` 同样触发完整回滚并重新抛出原中断信号（绝不吞掉）。
+- **参数 `.grad` 精确快照与清理**：
+  - 更新前快照全部参数的原始 `.grad`（严格区分 `None` 与具体 `Tensor`，具体张量执行 `detach().clone()`）；
+  - 异常回滚时逐参数精确恢复原始 `.grad`；
+  - 成功路径退出前执行 `optimizer.zero_grad(set_to_none=True)`，清理本次 Warm-up 在 `critic.*` 上产生的残留梯度，避免污染后续训练。
+- **逐子模块 `training` 模式恢复**：不再仅保存根模块 `model.training`，改为快照 `[(mod, mod.training) for mod in model.modules()]`，并在 `finally:` 中逐模块恢复 `mod.training = mode`，避免根模块与子模块处于不同 `train`/`eval` 状态时被 `model.train()` 统一覆盖。
+
+### 2. 新增专项测试（`trainer/sim/test_r46_ppo_pipeline.py`，共 11/11 通过）
+- `test_11_r46_fix3_keyboard_interrupt_grads_and_submodule_modes`：
+  - **测试 A**：Critic 完成至少一次实际参数更新后注入 `KeyboardInterrupt`，验证中断原样重抛且全部权重、三套 RNG 与后续随机序列完整回滚；
+  - **测试 B**：预先为部分参数设置具体 `.grad` 张量、其余保持 `None`，注入中断后验证所有参数 `.grad` 与原始状态比特级一致；
+  - **测试 C**：构造根模块与子模块 `train`/`eval` 状态不一致的混合模式模型，验证失败回滚与成功执行后全部子模块 `training` 标志与原始状态完全一致；
+  - **测试 D**：成功执行 Warm-up 后验证 `critic.*` 无本轮残留梯度（`.grad is None`），且 `actor_max_logp_delta == 0.0`、`non_critic_max_weight_delta == 0.0`。
+
+### 3. 第三轮全量回归与四份真实 Checkpoint 核验
+- `trainer/sim/test_engine.py`：**95 / 95 PASS**（0 失败，0 跳过）
+- `trainer/sim/test_r46_ppo_pipeline.py`：**11 / 11 PASS**（含新增 `test_11`）
+- 全量非更新单元测试（排除 `test_split_resume_matches_uninterrupted_training`）：**267 / 267 PASS**（保留全部 266 项 + 新增 1 项综合测试，0 失败，0 跳过）
+- `tools/verify_round42.py`：**12 / 12 PASS**（`arena.update()` 继续抛出 `PermissionError`）
+- `python -m py_compile`：`ppo_trainer.py`、`test_r46_ppo_pipeline.py` 0 错误通过
+- 四份真实模型 SHA256 零变动（与第三节逐字符一致）：
+  - `r19-test-v2.pt`：`fc643dce9c4c76a1394b6e20c29359dc80d35f9a230aaa077789cef1a2eb6e8e`
+  - `r44_init_frozen.pt`：`2c35e3342de4d7cc4ff59abaa69dd040f539b0470cfbc57ffcb22ddd00d9c3a3`
+  - `r45_bc_best.pt`：`2911dc1f0e341c37f8b962f6c00c15d61c23d2db9f7bf28d2f0b518c78e16ffe`
+  - `r45_bc_final.pt`：`fbd92a0811fa873ff82a669ad8087c419b9844dccaf6d691f32d3b333b235b51`

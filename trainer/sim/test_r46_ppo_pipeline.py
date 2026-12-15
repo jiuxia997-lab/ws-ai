@@ -540,6 +540,93 @@ class R46PPOPipelineTests(unittest.TestCase):
         self.assertEqual(tr_ok.reward, 0.0)
         self.assertEqual(tr_ok.category_mix_eps, 0.0)
 
+    def test_11_r46_fix3_keyboard_interrupt_grads_and_submodule_modes(self):
+        from unittest.mock import patch
+        import random
+        import numpy as np
+
+        def _snap_full(m):
+            torch.manual_seed(82828)
+            random.seed(82828)
+            np.random.seed(82828)
+            t_rng = torch.get_rng_state().clone()
+            py_rng = random.getstate()
+            np_rng = np.random.get_state()
+            exp_t = torch.rand(3).clone()
+            exp_p = random.random()
+            exp_n = float(np.random.rand())
+            torch.set_rng_state(t_rng)
+            random.setstate(py_rng)
+            np.random.set_state(np_rng)
+            return {
+                "weights": gate.weights(m),
+                "req_grad": {n: p.requires_grad for n, p in m.named_parameters()},
+                "grads": {n: (None if p.grad is None else p.grad.detach().clone()) for n, p in m.named_parameters()},
+                "modes": [(mod, mod.training) for mod in m.modules()],
+                "t_rng": t_rng,
+                "exp_t": exp_t,
+                "exp_p": exp_p,
+                "exp_n": exp_n,
+            }
+
+        def _assert_full_rollback(m, snap):
+            self.assertEqual(gate.weights(m), snap["weights"])
+            self.assertEqual({n: p.requires_grad for n, p in m.named_parameters()}, snap["req_grad"])
+            for n, p in m.named_parameters():
+                exp_g = snap["grads"][n]
+                if exp_g is None:
+                    self.assertIsNone(p.grad, f"expected grad=None for {n}")
+                else:
+                    self.assertIsNotNone(p.grad, f"expected Tensor grad for {n}")
+                    self.assertTrue(torch.equal(p.grad, exp_g), f"grad mismatch for {n}")
+            self.assertEqual([(mod, mod.training) for mod in m.modules()], snap["modes"])
+            self.assertTrue(torch.equal(torch.get_rng_state(), snap["t_rng"]))
+            self.assertTrue(torch.equal(torch.rand(3), snap["exp_t"]))
+            self.assertEqual(random.random(), snap["exp_p"])
+            self.assertEqual(float(np.random.rand()), snap["exp_n"])
+
+        # A + B + C (failure path): pre-set concrete grads & mixed submodule train/eval modes,
+        # inject KeyboardInterrupt AFTER >= 1 Critic optimizer step -> verify complete rollback!
+        m_ki = _make_synth_hier(46111)
+        m_ki.train()
+        m_ki.state_encoder.eval()
+        m_ki.critic[0].eval()
+        m_ki.critic[2].weight.grad = torch.full_like(m_ki.critic[2].weight, 0.25)
+        m_ki.action_bias.weight.grad = torch.full_like(m_ki.action_bias.weight, -0.5)
+        m_ki.critic[0].weight.grad = None
+        trajs_ki = _make_synthetic_trajectories(m_ki, n_episodes=8, steps_per_ep=4, seed=46111)
+        snap_ki = _snap_full(m_ki)
+
+        orig_step = torch.optim.Adam.step
+        step_calls = {"n": 0}
+
+        def _ki_on_second_step(opt_self, *args, **kwargs):
+            step_calls["n"] += 1
+            if step_calls["n"] == 2:
+                raise KeyboardInterrupt("simulated user Ctrl-C after step 1")
+            return orig_step(opt_self, *args, **kwargs)
+
+        with patch.object(torch.optim.Adam, "step", _ki_on_second_step):
+            with self.assertRaises(KeyboardInterrupt):
+                ppo.run_critic_warmup(m_ki, trajs_ki, epochs=2, batch_size=16, lr=5e-3)
+        self.assertGreaterEqual(step_calls["n"], 2)
+        _assert_full_rollback(m_ki, snap_ki)
+
+        # C + D (success path): mixed submodule train/eval modes preserved AND zero residual Critic grads!
+        m_ok = _make_synth_hier(46112)
+        m_ok.train()
+        m_ok.state_encoder.eval()
+        m_ok.critic[0].eval()
+        expected_modes = [(mod, mod.training) for mod in m_ok.modules()]
+        trajs_ok = _make_synthetic_trajectories(m_ok, n_episodes=8, steps_per_ep=4, seed=46112)
+        res_ok = ppo.run_critic_warmup(m_ok, trajs_ok, epochs=2, batch_size=16, lr=5e-3)
+        self.assertGreater(res_ok["updates_executed"], 0)
+        self.assertEqual(res_ok["actor_max_logp_delta"], 0.0)
+        self.assertEqual([(mod, mod.training) for mod in m_ok.modules()], expected_modes)
+        for n, p in m_ok.named_parameters():
+            if n.startswith("critic."):
+                self.assertIsNone(p.grad, f"residual warm-up grad found on {n}")
+
 
 if __name__ == "__main__":
     unittest.main()

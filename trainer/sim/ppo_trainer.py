@@ -160,14 +160,18 @@ def run_critic_warmup(
     if not train_trajectories:
         raise PPOUpdateGateError("empty train_trajectories for Critic warm-up")
 
-    # Snapshot ALL 7 required states BEFORE any model or RNG mutation
+    # Snapshot ALL required states BEFORE any model or RNG mutation
     rollback_state = deepcopy(model.state_dict())
     saved_torch_rng = torch.get_rng_state().clone()
     saved_cuda_rng = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None
     saved_py_rng = random.getstate()
     saved_np_rng = np.random.get_state()
     orig_req_grad = {name: p.requires_grad for name, p in model.named_parameters()}
-    was_training = model.training
+    orig_grads = {
+        name: (None if p.grad is None else p.grad.detach().clone())
+        for name, p in model.named_parameters()
+    }
+    orig_module_modes = [(mod, mod.training) for mod in model.modules()]
 
     try:
         train_transitions = [t for traj in train_trajectories for t in traj.transitions]
@@ -226,6 +230,8 @@ def run_critic_warmup(
                 torch.nn.utils.clip_grad_norm_(critic_params, max_norm=max_grad_norm)
                 optimizer.step()
                 updates += 1
+        # Clear residual gradients produced by this Warm-up before post-checks & return
+        optimizer.zero_grad(set_to_none=True)
 
         # Post-update verification & evaluation INSIDE the same atomic transaction
         model.eval()
@@ -258,8 +264,11 @@ def run_critic_warmup(
             "val_before": val_before,
             "val_after": val_after,
         }
-    except Exception:
+    except BaseException:
         model.load_state_dict(rollback_state)
+        for name, p in model.named_parameters():
+            saved_g = orig_grads[name]
+            p.grad = None if saved_g is None else saved_g.clone()
         torch.set_rng_state(saved_torch_rng)
         if saved_cuda_rng is not None:
             torch.cuda.set_rng_state_all(saved_cuda_rng)
@@ -269,7 +278,8 @@ def run_critic_warmup(
     finally:
         for name, p in model.named_parameters():
             p.requires_grad = orig_req_grad[name]
-        model.train(was_training)
+        for mod, mode in orig_module_modes:
+            mod.training = mode
 
 
 class PPOUpdater:

@@ -55,11 +55,11 @@
 | 测试项目 | 结果 | 说明 |
 |---|---:|---|
 | 正式规则测试 `trainer/sim/test_engine.py` | **95 / 95** | 0 失败，0 跳过 |
-| 全量非更新单元测试（排除 `test_split_resume_matches_uninterrupted_training`） | **266 / 266** | 含 R46-Fix 两轮新增测试（`test_r46_ppo_pipeline.py` 共 10 项），0 失败，0 跳过 |
+| 全量非更新单元测试（排除 `test_split_resume_matches_uninterrupted_training`） | **267 / 267** | 含 R46-Fix 三轮新增测试（`test_r46_ppo_pipeline.py` 共 11 项），0 失败，0 跳过 |
 | Layered-v2 门禁验证 `tools/verify_round42.py` | **12 / 12** | `arena.update()` 继续抛出 `PermissionError` |
 | 真实项目 Checkpoint SHA256 校验 | **4 / 4 不变** | `r19`、`r44_init`、`r45_bc_best`、`r45_bc_final` 零变动 |
 
-> **R46-Fix 补充说明**：已完成两轮最小修复——第一轮修复 P1-A/B/C，第二轮修复 P1-D（`run_critic_warmup` 全流程 7 项状态原子回滚）与 P1-E（`RLTransition.from_dict` 严格类型校验），详见 `reports/native-parity-issue30/round46-fix.md`。
+> **R46-Fix 补充说明**：已完成三轮最小修复——第一轮修复 P1-A/B/C，第二轮修复 P1-D（`run_critic_warmup` 全流程原子回滚）与 P1-E（`RLTransition.from_dict` 严格类型校验），第三轮修复 `BaseException` 中断回滚、参数 `.grad` 快照/清理与逐子模块 `training` 模式恢复，详见 `reports/native-parity-issue30/round46-fix.md`。
 
 ---
 
