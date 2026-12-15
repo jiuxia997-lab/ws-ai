@@ -72,13 +72,15 @@ class EvidenceTests(unittest.TestCase):
     def test_cost(self):
         p = SimpleNamespace(stock=SimpleNamespace(size=0),clock=object())
         ctx = effects.Ctx(None,p)
-        self.assertIsNone(self.eng.fx.cost_plan("Unknown",ctx))
+        res = self.eng.fx.cost_plan("Unknown",ctx)
+        self.assertIs(res.status,effects.CostStatus.UNSUPPORTED)
         self.assertEqual(self.eng.rule_audit["unverified cost: ? Unknown"],1)
+        self.assertEqual(self.eng.rule_audit["? unsupported cost: Unknown"],1)
         self.eng.gs.marker_departures = []
         self.eng.gs.game_over = False
         self.eng.pay_cost = lambda *_: True
         self.eng.marker_departure_triggers = lambda: iter(())
-        with patch.object(self.eng.fx,"cost_plan",return_value=(0,[("move",[],1,object())])):
+        with patch.object(self.eng.fx,"cost_plan",return_value=effects.CostPlanResult(effects.CostStatus.VALID,0,(("move",[],1,object()),))):
             list(self.eng.fx._pay_effect_cost("dummy",ctx,False))
         self.assertEqual(self.eng.rule_audit["partial payment: move"],1)
 

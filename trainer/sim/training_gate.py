@@ -141,12 +141,11 @@ class StrictEffects(ec.Observer, effects.EffectRuntime):
         return picked
 
     def cost_plan(self, spec, ctx):
-        plan = super().cost_plan(spec, ctx)
+        result = super().cost_plan(spec, ctx)
         if spec and not spec.isdecimal():
-            # None can also mean insufficient resources, never infer a parse failure.
             key = ctx.source.id if ctx.source else "?"
             self.eng.rule_audit[f"unverified cost: {key} {spec}"] += 1
-        return plan
+        return result
 
 
 class StrictEngine(arena.Engine):
@@ -214,6 +213,19 @@ class StrictEngine(arena.Engine):
                 self.rule_audit[f"unverified menu: {c.id}"] += 1
             if c.static_grants or c.timed_grants:
                 self.rule_audit[f"unverified grants: {c.id}"] += 1
+                active_grants = (
+                    *c.static_grants,
+                    *(b for b, expiry in c.timed_grants if self.gs.turn_no <= expiry),
+                )
+                for granted_block in active_grants:
+                    if granted_block.label != "Act":
+                        continue
+                    is_bound = id(granted_block) in bound or any(
+                        instance is granted_block and id(template) in bound
+                        for _, _, template, instance in c.static_grant_instances
+                    )
+                    if not is_bound:
+                        self.rule_audit[f"unverified dynamic act grant: {c.id} {granted_block.arg}"] += 1
         return actions
 
     def resolve_trigger_icon(self, p, tc, icon):
@@ -240,7 +252,7 @@ def validate_teacher(req, answer):
             and (req["t"] == "mulligan" or len(answer) == req["amt"]), "illegal teacher")
 
 
-def validate_row(r, episode, n):
+def validate_row(r, episode, n, *, feature_schema_version=arena.FEATURE_SCHEMA_V1):
     require(r["episode"] == episode and r["seq"] == n, "episode identity")
     require(r.get("receipt") is True and r.get("after"), "missing successor")
     if r["source"] == "effect_teacher":
@@ -257,8 +269,10 @@ def validate_row(r, episode, n):
     require(type(i) is int and 0 <= i < width, "illegal index")
     require(r["selected"] == r["menu"][i], "action identity")
     require(len(r["mask"]) == width and all(v is True for v in r["mask"]), "mask")
-    require(len(r["state"]) == arena.STATE_DIM and len(r["candidates"]) == len(r["ids"]) == width
-            and all(len(a) == arena.ACTION_DIM for a in r["candidates"]), "shape")
+    exp_sdim = arena.STATE_DIM_V2 if feature_schema_version >= arena.FEATURE_SCHEMA_V2 else arena.STATE_DIM
+    exp_adim = arena.ACTION_DIM_V2 if feature_schema_version >= arena.FEATURE_SCHEMA_V2 else arena.ACTION_DIM
+    require(len(r["state"]) == exp_sdim and len(r["candidates"]) == len(r["ids"]) == width
+            and all(len(a) == exp_adim for a in r["candidates"]), "shape")
     require(all(math.isfinite(x) for a in [r["state"], *r["candidates"]] for x in a), "nonfinite tensor")
     if width > 1:
         require(0 < r["prob"] <= 1 and math.isclose(math.log(r["prob"]), r["log_prob"])
@@ -332,6 +346,10 @@ def review(record, job, model, db, decks, *, checkpoint=None):
     ec.review_teachers(record)
     require(job["weights"] == weights(model) and job["vocab"] == digest(model.card_vocab), "wrong model")
     require(job["encoding"] == model.action_encoding == arena.ACTION_ENCODING_VERSION, "wrong encoding")
+    require(job.get("feature_schema_version", arena.FEATURE_SCHEMA_V1)
+            == getattr(model, "feature_schema_version", arena.FEATURE_SCHEMA_V1), "wrong feature schema")
+    require(job.get("policy_arch_version", arena.POLICY_ARCH_FLAT_V1)
+            == getattr(model, "policy_arch_version", arena.POLICY_ARCH_FLAT_V1), "wrong policy arch")
     require((job["frozen"] or job.get("kind")=="synthetic") and record["status"] in ("candidate_only","synthetic_only") and not record["reasons"] and not record["rules"]
             and not record.get("exception") and not record["truncated"], "quarantine")
     require(record["winner"] in (1,2) and record["terminated"] and
@@ -375,10 +393,14 @@ def choose(driver, req, r, reasons):
         return driver.answer(req)
     menu = [list(a.semantic_key) for a in actions]
     require(len(set(map(tuple,menu))) == len(actions), "duplicate candidate")
-    state, candidates = arena.observe(driver.eng,req,actions)
+    schema_v = getattr(driver, "feature_schema_version", arena.FEATURE_SCHEMA_V1)
+    arch_v = getattr(driver.model, "policy_arch_version", arena.POLICY_ARCH_FLAT_V1) if driver.model is not None else arena.POLICY_ARCH_FLAT_V1
+    state, candidates = arena.observe(driver.eng, req, actions, feature_schema_version=schema_v)
     ids = [driver.card_lookup.get((a.card or {}).get("id"),0) for a in actions]
     r.update(state=state.tolist(), candidates=candidates.tolist(), ids=ids,
              menu=menu, mask=[True]*len(menu), before_rng=rng_hash(driver.rng))
+    if arch_v == arena.POLICY_ARCH_HIERARCHICAL_V1:
+        r["categories"] = arena.action_categories(t, actions)
     saved = driver.rng.get_state()
     answer = driver.answer(req)
     if len(actions) == 1:
@@ -389,13 +411,37 @@ def choose(driver, req, r, reasons):
         d = driver.trajectory[-1]
         require(torch.equal(d.state,state) and torch.equal(d.candidates,candidates)
                 and d.card_ids.tolist() == ids, "encoder mismatch")
-        logits, _ = driver.model(state[None], candidates[None], d.card_ids[None])
-        probs = logits[0].softmax(0)
-        replay = torch.Generator().set_state(saved)
-        i = int(torch.multinomial(probs,1,generator=replay))
-        require(i == d.index and rng_hash(replay) == rng_hash(driver.rng), "sampling mismatch")
-        r.update(source="model", prob=float(probs[i]), log_prob=math.log(float(probs[i])),
-                 after_rng=rng_hash(replay))
+        if arch_v == arena.POLICY_ARCH_HIERARCHICAL_V1:
+            cats_t = torch.tensor([r["categories"]], dtype=torch.long)
+            mask_t = torch.ones((1, len(actions)), dtype=torch.bool)
+            logp, cat_lp, within_lp, val = driver.model.policy_distribution(
+                state[None], candidates[None], d.card_ids[None],
+                categories=cats_t, mask=mask_t,
+            )
+            probs = logp[0].exp()
+            replay = torch.Generator().set_state(saved)
+            i = int(torch.multinomial(probs, 1, generator=replay))
+            require(i == d.index and rng_hash(replay) == rng_hash(driver.rng), "sampling mismatch")
+            cat_id = r["categories"][i]
+            p_val = float(probs[i])
+            r.update(
+                source="model",
+                category=cat_id,
+                cat_prob=float(cat_lp[0, cat_id].exp()),
+                within_prob=float(within_lp[0, i].exp()),
+                prob=p_val,
+                log_prob=math.log(p_val),
+                value=float(val[0]),
+                after_rng=rng_hash(replay),
+            )
+        else:
+            logits, _ = driver.model(state[None], candidates[None], d.card_ids[None])
+            probs = logits[0].softmax(0)
+            replay = torch.Generator().set_state(saved)
+            i = int(torch.multinomial(probs,1,generator=replay))
+            require(i == d.index and rng_hash(replay) == rng_hash(driver.rng), "sampling mismatch")
+            r.update(source="model", prob=float(probs[i]), log_prob=math.log(float(probs[i])),
+                     after_rng=rng_hash(replay))
     require(answer == actions[i].answer, "answer mismatch")
     r.update(index=i, selected=menu[i])
     return answer
@@ -472,6 +518,10 @@ def collect(job, db, decks, model, *, capture=False):
                 and job["decisions"] == sorted(arena.LIVE_DECISIONS)
                 and job["teacher"] == ["mulligan","end_discard"], "job identity")
         require(job["encoding"] == model.action_encoding == arena.ACTION_ENCODING_VERSION, "encoding")
+        require(job.get("feature_schema_version", arena.FEATURE_SCHEMA_V1)
+                == getattr(model, "feature_schema_version", arena.FEATURE_SCHEMA_V1), "feature schema")
+        require(job.get("policy_arch_version", arena.POLICY_ARCH_FLAT_V1)
+                == getattr(model, "policy_arch_version", arena.POLICY_ARCH_FLAT_V1), "policy arch")
         require(job["engine"] == arena.engine_fingerprint() and job["effects"] ==
                 arena.effect_fingerprint(db,decks), "engine identity")
         gs = ObservedState(db,[decks[k] for k in job["decks"]],seed=seed)
@@ -669,7 +719,9 @@ def l1_violations(rules, programs):
         if not count:
             continue
         if (" command: " in key or " condition: " in key or " unknown control flow: " in key
+                or " unsupported cost: " in key
                 or key.startswith(("unverified target count:", "unrepresented hand grant:",
+                                   "unverified dynamic act grant:",
                                    "safety limit:", "partial payment:"))):
             found[key] = count
     for tx in programs or ():
@@ -714,6 +766,8 @@ def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mod
         weights=weights(model),
         vocab=digest(model.card_vocab),
         encoding=arena.ACTION_ENCODING_VERSION,
+        feature_schema_version=getattr(model, "feature_schema_version", arena.FEATURE_SCHEMA_V1),
+        policy_arch_version=getattr(model, "policy_arch_version", arena.POLICY_ARCH_FLAT_V1),
         engine=arena.engine_fingerprint(),
         effects=arena.effect_fingerprint(db, decks),
         decks_sha=digest(decks),
@@ -749,6 +803,10 @@ def collect_layered_v2(job, db, decks, model, *, capture=False):
                 and digest(decks) == job["decks_sha"]
                 and job["decisions"] == sorted(arena.LIVE_DECISIONS), "job identity")
         require(job["encoding"] == model.action_encoding == arena.ACTION_ENCODING_VERSION, "encoding")
+        require(job.get("feature_schema_version", arena.FEATURE_SCHEMA_V1)
+                == getattr(model, "feature_schema_version", arena.FEATURE_SCHEMA_V1), "feature schema")
+        require(job.get("policy_arch_version", arena.POLICY_ARCH_FLAT_V1)
+                == getattr(model, "policy_arch_version", arena.POLICY_ARCH_FLAT_V1), "policy arch")
         require(job["engine"] == arena.engine_fingerprint()
                 and job["effects"] == arena.effect_fingerprint(db, decks), "engine identity")
 
@@ -909,6 +967,10 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
     require(weights(model) == job["weights"] and not model.training
             and digest(model.card_vocab) == job["vocab"], "wrong model")
     require(job["encoding"] == model.action_encoding == arena.ACTION_ENCODING_VERSION, "wrong encoding")
+    require(job.get("feature_schema_version", arena.FEATURE_SCHEMA_V1)
+            == getattr(model, "feature_schema_version", arena.FEATURE_SCHEMA_V1), "wrong feature schema")
+    require(job.get("policy_arch_version", arena.POLICY_ARCH_FLAT_V1)
+            == getattr(model, "policy_arch_version", arena.POLICY_ARCH_FLAT_V1), "wrong policy arch")
     require(job["engine"] == arena.engine_fingerprint(), "wrong engine")
     require(job["effects"] == arena.effect_fingerprint(db, decks), "wrong effects")
     require(job["decks_sha"] == digest(decks), "wrong decks")
@@ -939,17 +1001,36 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
         elif src == "opponent":
             require(r["seat"] != job["seat"], "L2 opponent seat mismatch")
         elif src in ("model", "forced"):
-            validate_row(r, job["episode"], i)
+            validate_row(r, job["episode"], i,
+                         feature_schema_version=job.get("feature_schema_version", arena.FEATURE_SCHEMA_V1))
             if src == "model" and r["seat"] == job["seat"]:
                 s = torch.tensor(r["state"], dtype=torch.float32)
                 c = torch.tensor(r["candidates"], dtype=torch.float32)
                 ids = torch.tensor(r["ids"], dtype=torch.long)
-                logits, _ = model(s[None], c[None], ids[None])
-                require(torch.isfinite(logits).all().item(), "L0 nonfinite logits")
-                probs = logits[0].softmax(0)
                 idx = r["index"]
-                p_re = float(probs[idx])
-                lp_re = math.log(p_re)
+                if getattr(model, "policy_arch_version", arena.POLICY_ARCH_FLAT_V1) == arena.POLICY_ARCH_HIERARCHICAL_V1:
+                    cats_t = torch.tensor([r["categories"]], dtype=torch.long)
+                    mask_t = torch.tensor([r["mask"]], dtype=torch.bool)
+                    logp, cat_lp, within_lp, val = model.policy_distribution(
+                        s[None], c[None], ids[None], categories=cats_t, mask=mask_t,
+                    )
+                    require(torch.isfinite(logp[0, mask_t[0]]).all().item(), "L0 nonfinite log_probs")
+                    probs = logp[0].exp()
+                    require(abs(float(probs[mask_t[0]].sum()) - 1.0) <= 1e-5, "L0 probability sum")
+                    cat_id = r["categories"][idx]
+                    p_re = float(probs[idx])
+                    lp_re = float(logp[0, idx])
+                    decomp_err = abs(lp_re - (float(cat_lp[0, cat_id]) + float(within_lp[0, idx])))
+                    require(decomp_err <= 1e-5, f"L0 hierarchical decomposition error: {decomp_err}")
+                    require(abs(float(cat_lp[0, cat_id].exp()) - r["cat_prob"]) <= 1e-5, "L0 cat_prob mismatch")
+                    require(abs(float(within_lp[0, idx].exp()) - r["within_prob"]) <= 1e-5, "L0 within_prob mismatch")
+                    require(abs(float(val[0]) - r["value"]) <= 1e-5, "L0 value mismatch")
+                else:
+                    logits, _ = model(s[None], c[None], ids[None])
+                    require(torch.isfinite(logits).all().item(), "L0 nonfinite logits")
+                    probs = logits[0].softmax(0)
+                    p_re = float(probs[idx])
+                    lp_re = math.log(p_re)
                 p_err = abs(p_re - r["prob"])
                 lp_err = abs(lp_re - r["log_prob"])
                 max_prob_err = max(max_prob_err, p_err)
@@ -968,14 +1049,33 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
     # Batch log_prob & no-grad diagnostic loss verification
     episodes = [(record["reward"], decisions)]
     states, candidates, ids, mask, actions, returns = arena.prepare_update_batch(model, episodes)
-    logits, values = model(states, candidates, ids)
-    require(torch.isfinite(logits).all().item() and torch.isfinite(values).all().item(), "L0 batch nonfinite")
-    cat = torch.distributions.Categorical(logits=logits.masked_fill(~mask, -torch.inf))
-    batch_lp = cat.log_prob(actions)
     logged_lp = torch.tensor([rows[i]["log_prob"] for i in actor], dtype=torch.float32)
-    batch_lp_err = float((batch_lp - logged_lp).abs().max().item())
-    require(batch_lp_err <= 1e-5, f"L0 batch log_prob error: {batch_lp_err}")
-    diag_loss = arena.diagnostic_loss(model, episodes, False, entropy_coef)
+    if getattr(model, "policy_arch_version", arena.POLICY_ARCH_FLAT_V1) == arena.POLICY_ARCH_HIERARCHICAL_V1:
+        cats_pad = torch.nn.utils.rnn.pad_sequence(
+            [torch.tensor(rows[i]["categories"], dtype=torch.long) for i in actor],
+            batch_first=True,
+        )
+        logp_batch, _, _, values = model.policy_distribution(
+            states, candidates, ids, categories=cats_pad, mask=mask,
+        )
+        require(torch.isfinite(logp_batch[mask]).all().item() and torch.isfinite(values).all().item(), "L0 batch nonfinite")
+        batch_lp = logp_batch.gather(1, actions[:, None]).squeeze(1)
+        batch_lp_err = float((batch_lp - logged_lp).abs().max().item())
+        require(batch_lp_err <= 1e-5, f"L0 batch log_prob error: {batch_lp_err}")
+        probs_batch = torch.where(mask, logp_batch.exp(), torch.zeros_like(logp_batch))
+        safe_lp = torch.where(mask, logp_batch, torch.zeros_like(logp_batch))
+        entropy = -(probs_batch * safe_lp).sum(1).mean()
+        advantage = (returns - values.detach()).clamp(-2, 2)
+        diag_loss = float((-(advantage * batch_lp).mean() - entropy_coef * entropy
+                           + 0.5 * torch.nn.functional.smooth_l1_loss(values, returns)).item())
+    else:
+        logits, values = model(states, candidates, ids)
+        require(torch.isfinite(logits).all().item() and torch.isfinite(values).all().item(), "L0 batch nonfinite")
+        cat = torch.distributions.Categorical(logits=logits.masked_fill(~mask, -torch.inf))
+        batch_lp = cat.log_prob(actions)
+        batch_lp_err = float((batch_lp - logged_lp).abs().max().item())
+        require(batch_lp_err <= 1e-5, f"L0 batch log_prob error: {batch_lp_err}")
+        diag_loss = arena.diagnostic_loss(model, episodes, False, entropy_coef)
     require(math.isfinite(diag_loss), "L0 diagnostic loss nonfinite")
 
     lv2 = record.get("layered_v2") or {}

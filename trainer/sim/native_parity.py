@@ -270,7 +270,7 @@ def hand_action_diagnostic(engine, player, native_keys, observed):
                                  " ".join(line.split()) for line in lines if line.strip())),
                              requirement=digest(block.activation_requirement + "||"))
             checks.append(dict(template=source.id,
-                               payable=engine.fx.cost_plan(block.arg, Ctx(source, player)) is not None,
+                               payable=engine.fx.cost_plan(block.arg, Ctx(source, player)).is_valid,
                                identity_match=None if observed is None else (
                                    signature["source"] is not None and signature == observed)))
     return checks

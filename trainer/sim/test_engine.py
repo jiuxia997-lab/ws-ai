@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import cards as cards_db
 from state import GameState, Pos
 from rules import Engine
-from effects import Ctx, EffectRuntime
+from effects import CostStatus, Ctx, EffectRuntime
 from selfplay import DEFAULT_GAME_ROOT, conservation, load_deck
 
 GAME_ROOT = None
@@ -325,7 +325,7 @@ def test_formal_discard_self_cost_constraints():
         discard = put(gs, p, p.hand, cards_db.Card(id="hand"))
         ctx = Ctx(src, p)
         spec = "1 Discard 1 Any " + suffix
-        assert eng.fx.cost_plan(spec, ctx) is None
+        assert eng.fx.cost_plan(spec, ctx).status is CostStatus.INSUFFICIENT
         put(gs, p, p.stock, cards_db.Card(id="cost"))
         assert list(eng.fx._pay_effect_cost(spec, ctx, optional=False)) == []
         assert p.stock.size == 0 and discard.zone is p.wr
@@ -716,7 +716,7 @@ def test_search_location_shuffles_only_after_selected_card_leaves_deck():
 def test_hand_clock_optional_cost_moves_chosen_instance_only():
     gs, eng, p, _ = empty_game()
     source = put(gs, p, p.stage["mid"], cards_db.Card(id="source"))
-    assert eng.fx.cost_plan("HandClock Any", Ctx(source, p)) is None
+    assert eng.fx.cost_plan("HandClock Any", Ctx(source, p)).status is CostStatus.INSUFFICIENT
     first = put(gs, p, p.hand, cards_db.Card(id="same"))
     second = put(gs, p, p.hand, first.card)
     effect = eng.fx.run(["Repeat 2", "{", "PayCost HandClock Any", "{",
@@ -743,7 +743,7 @@ def test_waiting_room_cost_rechecks_after_stock_payment():
     other = put(gs, p, p.wr, cards_db.Card(id="other"))
     spec = "1 SendFromWaitingRoomToBottom 1 Clock HasTrait Music"
     ctx = Ctx(source, p)
-    assert eng.fx.cost_plan(spec, ctx) is None
+    assert eng.fx.cost_plan(spec, ctx).status is CostStatus.INSUFFICIENT
     assert p.stock.top is paid
     old = put(gs, p, p.wr, cards_db.Card(id="old", traits=("Music",)))
     clock = put(gs, p, p.clock, cards_db.Card(id="clock"))

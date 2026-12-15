@@ -40,6 +40,9 @@ DECISIONS = ("clock", "level", "main_action", "climax_play", "attack_choice",
 LIVE_DECISIONS = frozenset(("clock", "level", "main_action", "climax_play",
                             "attack_choice", "attack_mode"))
 STATE_DIM = features.STATE_DIM + len(DECISIONS) + 12
+FEATURE_SCHEMA_V1 = 1
+FEATURE_SCHEMA_V2 = 2
+STATE_DIM_V2 = STATE_DIM + 2
 LEGACY_ACTION_DIM = features.CARD_DIM + 10
 CHECKPOINT_PROTOCOL_VERSION = 1
 DECISION_PROTOCOL_VERSION = CHECKPOINT_PROTOCOL_VERSION
@@ -52,11 +55,40 @@ ACTION_ENCODING_VERSION = 2
 HAND_REPLAY_ENCODING = 3
 MAIN_ACTION_KINDS = ("play_char", "play_event", "move", "use_act", "pass")
 ACTION_DIM = LEGACY_ACTION_DIM + len(STAGE_ORDER) + len(MAIN_ACTION_KINDS) + 3
+ACTION_DIM_V2 = ACTION_DIM + 1
+POLICY_ARCH_FLAT_V1 = "flat_v1"
+POLICY_ARCH_HIERARCHICAL_V1 = "hierarchical_v1"
+ACTION_CATEGORIES = (
+    "main_play_char",
+    "main_play_event",
+    "main_use_act",
+    "main_move",
+    "main_pass",
+    "main_hand_action",
+    "clock_card",
+    "clock_skip",
+    "climax_card",
+    "climax_skip",
+    "attack_select",
+    "attack_stop",
+    "attack_front",
+    "attack_side",
+    "attack_direct",
+    "level_select",
+    "end_discard_select",
+    "yesno_accept",
+    "yesno_decline",
+    "choose_select",
+    "choose_skip",
+)
+CATEGORY_INDEX = {name: i for i, name in enumerate(ACTION_CATEGORIES)}
+NUM_ACTION_CATEGORIES = len(ACTION_CATEGORIES)
 DECK_NAME = "AI_Emilia Book"
 CH07_DECKS = SIM.parents[1] / "decks" / "ch07"
 FORMAT_VERSION = 1
 CARD_ID_FORMAT_VERSION = 2
 SEMANTIC_FORMAT_VERSION = 3
+HIERARCHICAL_FORMAT_VERSION = 4
 ENGINE_FILES = ("act_map.py", "arena.py", "cards.py", "effects.py", "encode.py", "players.py", "python_acts.py", "rules.py",
                 "selfplay.py", "state.py", "../python/features.py")
 
@@ -152,7 +184,103 @@ def public_snapshot(p, own):
     }, sum(c.is_climax for c in visible)
 
 
-def observe(eng, req, actions, *, action_encoding=ACTION_ENCODING_VERSION):
+def action_category(decision_type: str, action: Action) -> int:
+    """Map a (decision_type, Action) pair to its stage-conditioned category index."""
+    if decision_type == "main_action":
+        mapping = {
+            "play_char": "main_play_char",
+            "play_event": "main_play_event",
+            "use_act": "main_use_act",
+            "move": "main_move",
+            "pass": "main_pass",
+            "hand_action": "main_hand_action",
+        }
+        if action.kind not in mapping:
+            raise ValueError(f"unsupported main_action kind: {action.kind!r}")
+        return CATEGORY_INDEX[mapping[action.kind]]
+    if decision_type == "clock":
+        return CATEGORY_INDEX["clock_skip" if action.skip else "clock_card"]
+    if decision_type == "climax_play":
+        return CATEGORY_INDEX["climax_skip" if action.skip else "climax_card"]
+    if decision_type == "attack_choice":
+        return CATEGORY_INDEX["attack_stop" if action.skip else "attack_select"]
+    if decision_type == "attack_mode":
+        mapping = {"frontal": "attack_front", "front": "attack_front", "side": "attack_side", "direct": "attack_direct"}
+        if action.kind not in mapping:
+            raise ValueError(f"unsupported attack_mode kind: {action.kind!r}")
+        return CATEGORY_INDEX[mapping[action.kind]]
+    if decision_type == "level":
+        return CATEGORY_INDEX["level_select"]
+    if decision_type == "end_discard":
+        return CATEGORY_INDEX["end_discard_select"]
+    if decision_type == "yesno":
+        return CATEGORY_INDEX["yesno_decline" if action.skip else "yesno_accept"]
+    if decision_type == "choose":
+        return CATEGORY_INDEX["choose_skip" if action.skip else "choose_select"]
+    raise ValueError(f"unsupported decision_type: {decision_type!r}")
+
+
+def action_categories(decision_type: str, actions: list[Action]) -> list[int]:
+    return [action_category(decision_type, action) for action in actions]
+
+
+def is_reverse_of_last_move(action: Action, last_main_move, turn_no: int, seat: int,
+                            stage_uids: dict[str, int | None]) -> bool:
+    """Return True iff executing `action` reverses the immediately preceding main-phase move."""
+    if action.kind != "move" or last_main_move is None:
+        return False
+    prev_turn, prev_seat, prev_src, prev_dst, prev_uids = last_main_move
+    if prev_turn != turn_no or prev_seat != seat or not prev_uids:
+        return False
+    cand_src, cand_dst = action.slot, action.destination
+    if cand_src is None or cand_dst is None:
+        return False
+    cand_uids = frozenset(uid for uid in (stage_uids.get(cand_src), stage_uids.get(cand_dst)) if uid is not None)
+    if cand_uids != prev_uids:
+        return False
+    if len(prev_uids) == 1:
+        return cand_src == prev_dst and cand_dst == prev_src
+    if len(prev_uids) == 2:
+        return {cand_src, cand_dst} == {prev_src, prev_dst}
+    return False
+
+
+def hierarchical_log_probs(cat_logits: torch.Tensor, cand_logits: torch.Tensor,
+                           categories: torch.Tensor, mask: torch.Tensor):
+    """Compute exact P(a|s) = P(c|s) * P(a|c,s) in log-space without candidate-count bias.
+
+    cat_logits: [B, C] produced solely from state s (independent of candidate counts).
+    cand_logits: [B, K] candidate scores.
+    categories: [B, K] integer category IDs in [0, C).
+    mask: [B, K] boolean legality mask.
+    Returns (action_log_probs [B, K], cat_log_probs [B, C], within_log_probs [B, K]).
+    """
+    bsz, num_cats = cat_logits.shape
+    num_cands = cand_logits.shape[1]
+    safe_cats = categories.clamp(0, num_cats - 1)
+    cat_counts = torch.zeros((bsz, num_cats), dtype=torch.long, device=cat_logits.device)
+    cat_counts.scatter_add_(1, safe_cats, mask.long())
+    cat_mask = cat_counts > 0
+    masked_cat_logits = cat_logits.masked_fill(~cat_mask, float("-inf"))
+    cat_log_probs = F.log_softmax(masked_cat_logits, dim=-1)
+    cat_log_probs = torch.where(cat_mask, cat_log_probs, torch.full_like(cat_log_probs, float("-inf")))
+
+    # Within-category log_softmax: normalize ONLY over legal candidates in the same category.
+    same_cat = (safe_cats.unsqueeze(2) == safe_cats.unsqueeze(1)) & mask.unsqueeze(1) & mask.unsqueeze(2)
+    pair_logits = cand_logits.unsqueeze(1).expand(bsz, num_cands, num_cands)
+    masked_pair = pair_logits.masked_fill(~same_cat, float("-inf"))
+    has_peer = same_cat.any(dim=-1)
+    safe_pair = torch.where(has_peer.unsqueeze(-1), masked_pair, torch.zeros_like(masked_pair))
+    denom = torch.logsumexp(safe_pair, dim=-1)
+    within_log_probs = torch.where(mask, cand_logits - denom, torch.full_like(cand_logits, float("-inf")))
+
+    gathered_cat = cat_log_probs.gather(1, safe_cats)
+    action_log_probs = torch.where(mask, gathered_cat + within_log_probs, torch.full_like(cand_logits, float("-inf")))
+    return action_log_probs, cat_log_probs, within_log_probs
+
+
+def observe(eng, req, actions, *, action_encoding=ACTION_ENCODING_VERSION,
+            feature_schema_version=FEATURE_SCHEMA_V1):
     seat = req["p"] - 1
     p, opp = eng.gs.players[seat], eng.gs.players[1 - seat]
     me, known_me = public_snapshot(p, own=True)
@@ -160,23 +288,39 @@ def observe(eng, req, actions, *, action_encoding=ACTION_ENCODING_VERSION):
     colors = [{c.card.color[:1] for c in player.clock.cards + player.level_zone.cards}
               for player in (p, opp)]
     facing = [opp.facing(slot) for slot in STAGE_ORDER]
+    stage_uids = {slot: (p.stage[slot].top.uid if p.stage[slot].size else None) for slot in STAGE_ORDER}
+    last_move = getattr(eng, "last_main_move", None)
+    reverse_flags = [
+        is_reverse_of_last_move(action, last_move, eng.gs.turn_no, seat, stage_uids)
+        for action in actions
+    ] if feature_schema_version >= FEATURE_SCHEMA_V2 else None
     return encode_decision(req, actions, me, op, own_turn=eng.gs.turn == seat,
                            first_turn=eng.gs.turn_no == 1, known=(known_me, known_op),
                            colors=colors, facing=[(c.level(), c.power()) if c else None for c in facing],
-                           action_encoding=action_encoding)
+                           action_encoding=action_encoding,
+                           feature_schema_version=feature_schema_version,
+                           main_actions_this_turn=getattr(eng, "main_actions_this_turn", 0),
+                           stage_moves_this_turn=getattr(eng, "stage_moves_this_turn", 0),
+                           reverse_flags=reverse_flags)
 
 
 def encode_decision(req, actions, me, op, *, own_turn, first_turn, known, colors, facing,
-                    action_encoding=ACTION_ENCODING_VERSION):
+                    action_encoding=ACTION_ENCODING_VERSION,
+                    feature_schema_version=FEATURE_SCHEMA_V1,
+                    main_actions_this_turn=0, stage_moves_this_turn=0, reverse_flags=None):
     """Encode a seat-relative public frame from either environment."""
     state = features.state_features(dict(req, p=1, me=me, op=op))
     state += [float(req["t"] == kind) for kind in DECISIONS]
     state += [float(own_turn), float(first_turn), *(min(count, 8) / 8 for count in known)]
     for active in colors:
         state += [float(color in active) for color in "YGRB"]
+    if feature_schema_version >= FEATURE_SCHEMA_V2:
+        state += [min(max(int(main_actions_this_turn), 0), 60) / 60.0,
+                  min(max(int(stage_moves_this_turn), 0), 10) / 10.0]
     slots = dict(zip(STAGE_ORDER, zip(me["stage"], facing, strict=True), strict=True))
     candidates = []
-    for action in actions:
+    flags = reverse_flags if reverse_flags is not None else [False] * len(actions)
+    for action, is_rev in zip(actions, flags, strict=True):
         vector = features.card_features(action.card) if action.card else [0.0] * features.CARD_DIM
         extras = [float(action.skip)] + [float(action.slot == slot) for slot in STAGE_ORDER]
         occupant, defender = slots.get(action.slot, ("", None))
@@ -192,21 +336,41 @@ def encode_decision(req, actions, me, op, *, own_turn, first_turn, known, colors
                        float(req.get("amt", 1)), float(bool(req.get("opt")))]
         if action_encoding == HAND_REPLAY_ENCODING:
             extras.append(float(action.kind == "hand_action"))
+        if feature_schema_version >= FEATURE_SCHEMA_V2:
+            extras.append(float(bool(is_rev)))
         candidates.append(vector + extras)
     return torch.tensor(state, dtype=torch.float32), torch.tensor(candidates, dtype=torch.float32)
 
 
 class ArenaNet(nn.Module):
-    def __init__(self, card_vocab=(), *, action_encoding=ACTION_ENCODING_VERSION):
+    def __init__(self, card_vocab=(), *, action_encoding=ACTION_ENCODING_VERSION,
+                 feature_schema_version=FEATURE_SCHEMA_V1,
+                 policy_arch_version=POLICY_ARCH_FLAT_V1):
         super().__init__()
+        if feature_schema_version not in (FEATURE_SCHEMA_V1, FEATURE_SCHEMA_V2):
+            raise ValueError(f"unsupported feature_schema_version: {feature_schema_version}")
+        if policy_arch_version not in (POLICY_ARCH_FLAT_V1, POLICY_ARCH_HIERARCHICAL_V1):
+            raise ValueError(f"unsupported policy_arch_version: {policy_arch_version}")
         self.action_encoding = action_encoding
+        self.feature_schema_version = feature_schema_version
+        self.policy_arch_version = policy_arch_version
         self.card_vocab = tuple(card_vocab)
         self.card_lookup = {cid: index for index, cid in enumerate(self.card_vocab, start=1)}
-        self.state_encoder = nn.Sequential(nn.Linear(STATE_DIM, 96), nn.Tanh())
-        action_dim = LEGACY_ACTION_DIM if action_encoding == LEGACY_ACTION_ENCODING else ACTION_DIM
+        state_dim = STATE_DIM_V2 if feature_schema_version >= FEATURE_SCHEMA_V2 else STATE_DIM
+        base_action_dim = LEGACY_ACTION_DIM if action_encoding == LEGACY_ACTION_ENCODING else ACTION_DIM
+        if action_encoding == HAND_REPLAY_ENCODING:
+            base_action_dim += 1
+        action_dim = base_action_dim + (1 if feature_schema_version >= FEATURE_SCHEMA_V2 else 0)
+        self.state_dim = state_dim
+        self.action_dim = action_dim
+        self.state_encoder = nn.Sequential(nn.Linear(state_dim, 96), nn.Tanh())
         self.action_encoder = nn.Sequential(nn.Linear(action_dim, 96), nn.Tanh())
         self.action_bias = nn.Linear(96, 1)
         self.critic = nn.Sequential(nn.Linear(96, 64), nn.Tanh(), nn.Linear(64, 1))
+        self.category_head = (
+            nn.Linear(96, NUM_ACTION_CATEGORIES)
+            if policy_arch_version == POLICY_ARCH_HIERARCHICAL_V1 else None
+        )
         self.card_embedding = None
         if self.card_vocab:
             self.card_embedding = nn.Embedding(len(self.card_vocab) + 1, 96, padding_idx=0)
@@ -221,6 +385,30 @@ class ArenaNet(nn.Module):
         if self.card_embedding is not None and card_ids is not None:
             a = a + self.card_embedding(card_ids)
         return (a * encoded_states.unsqueeze(1)).sum(-1) / 96 ** 0.5 + self.action_bias(a).squeeze(-1)
+
+    def policy_distribution(self, states, candidates, card_ids=None, *, categories=None, mask=None):
+        """Return (action_log_probs, cat_log_probs, within_log_probs, values).
+
+        For hierarchical_v1: P(a|s) = P(c|s) * P(a|c,s) with category head depending solely on s.
+        For flat_v1: standard masked log_softmax over all legal candidates.
+        """
+        s = self.state_encoder(states)
+        values = self.critic(s).squeeze(-1)
+        cand_logits = self.score_actions(s, candidates, card_ids)
+        if mask is None:
+            mask = torch.ones_like(cand_logits, dtype=torch.bool)
+        if self.policy_arch_version == POLICY_ARCH_HIERARCHICAL_V1:
+            if categories is None:
+                raise ValueError("hierarchical_v1 requires action category indices")
+            cat_logits = self.category_head(s)
+            action_log_probs, cat_log_probs, within_log_probs = hierarchical_log_probs(
+                cat_logits, cand_logits, categories, mask
+            )
+            return action_log_probs, cat_log_probs, within_log_probs, values
+        masked = cand_logits.masked_fill(~mask, float("-inf"))
+        action_log_probs = F.log_softmax(masked, dim=-1)
+        action_log_probs = torch.where(mask, action_log_probs, torch.full_like(action_log_probs, float("-inf")))
+        return action_log_probs, None, None, values
 
 
 @dataclass
@@ -244,6 +432,9 @@ class ArenaDriver:
         self.trajectory = []
         self.card_lookup = model.card_lookup if model is not None else record_lookup
         self.action_encoding = model.action_encoding if model is not None else action_encoding
+        self.feature_schema_version = (
+            getattr(model, "feature_schema_version", FEATURE_SCHEMA_V1) if model is not None else FEATURE_SCHEMA_V1
+        )
         self.decision_sources = Counter()
 
     def answer(self, req):
@@ -260,7 +451,11 @@ class ArenaDriver:
         if len(actions) == 1:
             self.decision_sources[req["t"], "forced"] += 1
             return actions[0].answer
-        state, candidates = observe(self.eng, req, actions, action_encoding=self.action_encoding)
+        state, candidates = observe(
+            self.eng, req, actions,
+            action_encoding=self.action_encoding,
+            feature_schema_version=self.feature_schema_version,
+        )
         card_ids = None
         if self.card_lookup:
             card_ids = torch.tensor([self.card_lookup.get((action.card or {}).get("id"), 0)
@@ -273,13 +468,26 @@ class ArenaDriver:
                 return answer
         else:
             with torch.inference_mode():
-                encoded_state = self.model.state_encoder(state.unsqueeze(0))
-                logits = self.model.score_actions(encoded_state, candidates.unsqueeze(0),
-                                                  card_ids.unsqueeze(0) if card_ids is not None else None)
-                if self.greedy:
-                    index = int(logits[0].argmax())
+                if getattr(self.model, "policy_arch_version", POLICY_ARCH_FLAT_V1) == POLICY_ARCH_HIERARCHICAL_V1:
+                    cats = torch.tensor([action_categories(req["t"], actions)], dtype=torch.long)
+                    mask = torch.ones((1, len(actions)), dtype=torch.bool)
+                    logp, _, _, _ = self.model.policy_distribution(
+                        state.unsqueeze(0), candidates.unsqueeze(0),
+                        card_ids.unsqueeze(0) if card_ids is not None else None,
+                        categories=cats, mask=mask,
+                    )
+                    if self.greedy:
+                        index = int(logp[0].argmax())
+                    else:
+                        index = int(torch.multinomial(logp[0].exp(), 1, generator=self.rng))
                 else:
-                    index = int(torch.multinomial(logits[0].softmax(0), 1, generator=self.rng))
+                    encoded_state = self.model.state_encoder(state.unsqueeze(0))
+                    logits = self.model.score_actions(encoded_state, candidates.unsqueeze(0),
+                                                      card_ids.unsqueeze(0) if card_ids is not None else None)
+                    if self.greedy:
+                        index = int(logits[0].argmax())
+                    else:
+                        index = int(torch.multinomial(logits[0].softmax(0), 1, generator=self.rng))
         self.decision_sources[req["t"], "teacher" if self.model is None else "model"] += 1
         if self.record:
             self.trajectory.append(Decision(state, candidates, index, card_ids))
@@ -468,7 +676,12 @@ def update(model, optimizer, episodes, imitation, entropy_coef):
 
 @torch.inference_mode()
 def diagnostic_loss(model, episodes, imitation, entropy_coef):
-    """Original loss formula without any optimization capability."""
+    """Original loss formula without any optimization capability (flat_v1 only)."""
+    if getattr(model, "policy_arch_version", POLICY_ARCH_FLAT_V1) != POLICY_ARCH_FLAT_V1:
+        raise ValueError(
+            f"diagnostic_loss only supports {POLICY_ARCH_FLAT_V1}; "
+            f"use hierarchical_bc_loss / policy_distribution for {model.policy_arch_version}"
+        )
     batch = prepare_update_batch(model, episodes)
     if batch is None:
         return None
@@ -538,7 +751,8 @@ def load_checkpoint(path, deck_signature=None):
     data = torch.load(path, map_location="cpu", weights_only=True)
     if not isinstance(data, dict):
         raise ValueError("checkpoint must be a dictionary")
-    if data.get("arena_version") not in (FORMAT_VERSION, CARD_ID_FORMAT_VERSION, SEMANTIC_FORMAT_VERSION):
+    if data.get("arena_version") not in (
+            FORMAT_VERSION, CARD_ID_FORMAT_VERSION, SEMANTIC_FORMAT_VERSION, HIERARCHICAL_FORMAT_VERSION):
         raise ValueError("checkpoint format is not compatible with this arena")
     if not isinstance(data.get("deck_signature"), str) or not data["deck_signature"]:
         raise ValueError("checkpoint requires a deck signature")
@@ -553,14 +767,33 @@ def load_checkpoint(path, deck_signature=None):
         raise ValueError("checkpoint requires a nonempty list of deck selectors")
     if len(set(pool)) != len(pool):
         raise ValueError("checkpoint has duplicate deck selectors")
-    if data["arena_version"] == SEMANTIC_FORMAT_VERSION:
+    if data["arena_version"] == HIERARCHICAL_FORMAT_VERSION:
+        if (data.get("decision_protocol_version") != DECISION_PROTOCOL_VERSION
+                or data.get("action_encoding_version") != ACTION_ENCODING_VERSION
+                or data.get("feature_schema_version") != FEATURE_SCHEMA_V2
+                or data.get("policy_arch_version") != POLICY_ARCH_HIERARCHICAL_V1):
+            raise ValueError("hierarchical checkpoint schema or architecture version is incompatible")
+        state_w = weights.get("state_encoder.0.weight")
+        if state_w is None or tuple(state_w.shape) != (96, STATE_DIM_V2):
+            raise ValueError("hierarchical checkpoint state encoder shape mismatch")
+        cat_w = weights.get("category_head.weight")
+        if cat_w is None or tuple(cat_w.shape) != (NUM_ACTION_CATEGORIES, 96):
+            raise ValueError("hierarchical checkpoint category head shape mismatch")
+    elif data["arena_version"] == SEMANTIC_FORMAT_VERSION:
         if (data.get("decision_protocol_version") != DECISION_PROTOCOL_VERSION
                 or data.get("action_encoding_version") != ACTION_ENCODING_VERSION):
             raise ValueError("checkpoint decision protocol or action encoding is incompatible")
+        if data.get("policy_arch_version") not in (None, POLICY_ARCH_FLAT_V1):
+            raise ValueError("legacy semantic checkpoint cannot declare hierarchical architecture")
+        if data.get("feature_schema_version") not in (None, FEATURE_SCHEMA_V1):
+            raise ValueError("legacy semantic checkpoint cannot declare v2 feature schema")
     else:
-        if ("decision_protocol_version" in data or "action_encoding_version" in data):
+        if ("decision_protocol_version" in data or "action_encoding_version" in data
+                or "feature_schema_version" in data or "policy_arch_version" in data):
             raise ValueError("legacy checkpoint must use the original action encoding")
-    width = ACTION_DIM if checkpoint_action_encoding(data) == ACTION_ENCODING_VERSION else LEGACY_ACTION_DIM
+    enc = checkpoint_action_encoding(data)
+    schema = checkpoint_feature_schema(data)
+    width = (ACTION_DIM_V2 if schema >= FEATURE_SCHEMA_V2 else ACTION_DIM) if enc == ACTION_ENCODING_VERSION else LEGACY_ACTION_DIM
     action_weights = weights.get("action_encoder.0.weight")
     if action_weights is None or tuple(action_weights.shape) != (96, width):
         raise ValueError("checkpoint action encoder shape does not match its declared format")
@@ -576,9 +809,33 @@ def load_checkpoint(path, deck_signature=None):
 
 
 def checkpoint_action_encoding(checkpoint):
-    if checkpoint is None or checkpoint["arena_version"] == SEMANTIC_FORMAT_VERSION:
+    if checkpoint is None or checkpoint["arena_version"] in (SEMANTIC_FORMAT_VERSION, HIERARCHICAL_FORMAT_VERSION):
         return ACTION_ENCODING_VERSION
     return LEGACY_ACTION_ENCODING
+
+
+def checkpoint_feature_schema(checkpoint):
+    if checkpoint is not None and checkpoint.get("arena_version") == HIERARCHICAL_FORMAT_VERSION:
+        return checkpoint.get("feature_schema_version", FEATURE_SCHEMA_V2)
+    return FEATURE_SCHEMA_V1
+
+
+def checkpoint_policy_arch(checkpoint):
+    if checkpoint is not None and checkpoint.get("arena_version") == HIERARCHICAL_FORMAT_VERSION:
+        return checkpoint.get("policy_arch_version", POLICY_ARCH_HIERARCHICAL_V1)
+    return POLICY_ARCH_FLAT_V1
+
+
+def build_model_from_checkpoint(checkpoint):
+    """Instantiate ArenaNet matching the checkpoint's declared architecture and schema."""
+    model = ArenaNet(
+        card_vocab=checkpoint.get("card_vocab", ()),
+        action_encoding=checkpoint_action_encoding(checkpoint),
+        feature_schema_version=checkpoint_feature_schema(checkpoint),
+        policy_arch_version=checkpoint_policy_arch(checkpoint),
+    )
+    model.load_state_dict(checkpoint["model"])
+    return model
 
 
 TRAINING_CONFIG_VERSION = 1

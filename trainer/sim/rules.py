@@ -62,6 +62,9 @@ class Engine:
         self._static_stamp = None
         self.rule_audit = None
         self.attack_observer = None
+        self.main_actions_this_turn = 0
+        self.stage_moves_this_turn = 0
+        self.last_main_move = None
 
     def move_to_open_stage(self, card, destination):
         self.gs.move(card, destination, face_up=True)
@@ -354,6 +357,9 @@ class Engine:
     def play_turn(self, p: PlayerState):
         for player in self.gs.players:
             player.played_names.clear()
+        self.main_actions_this_turn = 0
+        self.stage_moves_this_turn = 0
+        self.last_main_move = None
         self.gs.phase = "Stand"
         self.stand_phase(p)
         yield from self.play_turn_from(p, "Draw")
@@ -485,7 +491,7 @@ class Engine:
             if (effect.activation_requirement
                     and not self.fx.cond(effect.activation_requirement, context, source)):
                 continue
-            if self.fx.cost_plan(effect.arg, context) is None:
+            if not self.fx.cost_plan(effect.arg, context).is_valid:
                 continue
             if effect.uses_per_turn:
                 turn, used = source.auto_uses.get(source.effect_usage_key(effect), (self.gs.turn_no, 0))
@@ -508,7 +514,7 @@ class Engine:
 
     def play_event(self, p: PlayerState, card: CardInst):
         if not self.pay_cost(p, card.cost()):
-            return
+            return False
         self.gs.move(card, self.gs.effect_zone, face_up=True)
         p.played_names.add(card.card.name)
         for block in card.card.blocks:
@@ -523,6 +529,7 @@ class Engine:
             yield from self.fire("OnUseEvent", p, targets=[card])
         if not self.gs.game_over:
             yield from self.fire("OnOpponentUseEvent", self.gs.players[1 - p.idx], targets=[card])
+        return True
 
     def _act_card(self, c, i, slot=None, mode=None) -> dict:
         d = encode.card_json(c, i)
@@ -533,6 +540,9 @@ class Engine:
         return d
 
     def main_phase(self, p: PlayerState):
+        self.main_actions_this_turn = 0
+        self.stage_moves_this_turn = 0
+        self.last_main_move = None
         guard = 0
         while not self.gs.game_over:
             guard += 1
@@ -567,10 +577,14 @@ class Engine:
                 return
             if ans["kind"] == "hand_action":
                 yield from self.execute_hand_action(p, ans)
+                self.main_actions_this_turn += 1
+                self.last_main_move = None
             elif ans["kind"] == "play_char":
                 c = p.hand.cards[ans["hand"]]
                 if not self.pay_cost(p, c.cost()):
                     continue
+                self.main_actions_this_turn += 1
+                self.last_main_move = None
                 slot = p.stage[ans["slot"]]
                 incumbent = slot.top
                 if incumbent is not None:
@@ -590,16 +604,24 @@ class Engine:
                     yield from self.fire("OnPlay", p, targets=[c], source=c)
             elif ans["kind"] == "play_event":
                 c = p.hand.cards[ans["hand"]]
-                yield from self.play_event(p, c)
+                played = yield from self.play_event(p, c)
+                if played:
+                    self.main_actions_this_turn += 1
+                    self.last_main_move = None
                 if self.gs.game_over:
                     return
             elif ans["kind"] == "move":
                 source = p.stage[ans["slot"]]
                 destination = p.stage[ans["destination"]]
+                mover = source.top
                 occupant = destination.top
-                self.gs.move(source.top, destination)
+                moved_uids = frozenset(card.uid for card in (mover, occupant) if card is not None)
+                self.gs.move(mover, destination)
                 if occupant is not None:
                     self.gs.move(occupant, source)
+                self.main_actions_this_turn += 1
+                self.stage_moves_this_turn += 1
+                self.last_main_move = (self.gs.turn_no, p.idx, ans["slot"], ans["destination"], moved_uids)
                 self.recompute_static()
             elif ans["kind"] == "use_act":
                 source = p.stage[ans["slot"]].top
@@ -616,6 +638,8 @@ class Engine:
                     return
                 if not paid:
                     continue
+                self.main_actions_this_turn += 1
+                self.last_main_move = None
                 usage_key = None
                 if effect.uses_per_turn and source.on_stage:
                     usage_key = source.effect_usage_key(effect)

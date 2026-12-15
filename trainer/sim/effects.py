@@ -7,12 +7,32 @@ from __future__ import annotations
 
 import re
 from copy import copy
+from dataclasses import dataclass
+from enum import Enum
 from functools import lru_cache
 from operator import eq, ge, gt, le, lt
 
 from cards import SOUL_ICONS
 
 from state import CardInst, PlayerState, Pos, STAGE_ORDER, Zone
+
+
+class CostStatus(Enum):
+    VALID = "VALID"
+    INSUFFICIENT = "INSUFFICIENT"
+    UNSUPPORTED = "UNSUPPORTED"
+
+
+@dataclass(frozen=True)
+class CostPlanResult:
+    status: CostStatus
+    stock: int = 0
+    plan: tuple = ()
+    reason: str = ""
+
+    @property
+    def is_valid(self) -> bool:
+        return self.status is CostStatus.VALID
 
 LOCATIONS = {
     "deck": "deck", "hand": "hand", "clock": "clock", "level": "level",
@@ -1058,7 +1078,7 @@ class EffectRuntime:
             pool = [card for card in current if card is not selected]
         return picked
 
-    def cost_plan(self, spec, ctx):
+    def cost_plan(self, spec, ctx) -> CostPlanResult:
         p = ctx.owner
         normalized = spec.replace("Discard 1 Any Send 1", "Discard 1 Any &&& Send 1")
         first, _, rest = normalized.partition(" ")
@@ -1068,33 +1088,53 @@ class EffectRuntime:
             if extra == "Discard 1 Any " + suffix:
                 extra = "Discard 1 Any &&& " + suffix
                 break
-        if stock > p.stock.size:
-            return None
+
+        def _unsupported(reason: str) -> CostPlanResult:
+            if self.eng.rule_audit is not None:
+                key = ctx.source.id if ctx.source else "?"
+                self.eng.rule_audit[f"{key} unsupported cost: {spec}"] += 1
+            return CostPlanResult(CostStatus.UNSUPPORTED, stock=stock, reason=reason)
+
+        insufficient = stock > p.stock.size
         plan = []
         if (ctx.source and ctx.source.id == "OSK/S133-082"
                 and spec == "Discard 1 Any &&& Resonate 個人間才ーディション"):
             # PayCost reserves the first named instance before offering discards.
             named = next((c for c in p.hand.cards if c.card.name == spec.split()[-1]), None)
-            if named is None or p.hand.size < 2:
-                return None
-            return stock, [("move", [c for c in p.hand.cards if c is not named], 1, p.wr),
-                           ("resonate", [named], 1, p.hand)]
+            if insufficient or named is None or p.hand.size < 2:
+                return CostPlanResult(CostStatus.INSUFFICIENT, stock=stock, reason="resonate_or_hand")
+            return CostPlanResult(
+                CostStatus.VALID,
+                stock=stock,
+                plan=(("move", [c for c in p.hand.cards if c is not named], 1, p.wr),
+                      ("resonate", [named], 1, p.hand)),
+            )
         for part in extra.split(" &&& ") if extra else ():
-            if part == "Clock" and (p.deck.size or p.wr.size or stock):
-                plan.append(("clock", [], 0, p.clock))
+            if part == "Clock":
+                if not (p.deck.size or p.wr.size or stock):
+                    insufficient = True
+                else:
+                    plan.append(("clock", [], 0, p.clock))
             elif part == "HandClock Any":
                 if not p.hand.size:
-                    return None
-                plan.append(("hand_clock", list(p.hand.cards), 1, p.clock))
-            elif part == "RestSelf" and ctx.source is not None and ctx.source.on_stage and ctx.source.pos == Pos.STAND:
-                plan.append(("rest", [ctx.source], 1, None))
-            elif part in ("SendSelf Memory", "SendSelf WaitingRoom") and ctx.source is not None and ctx.source.on_stage:
-                plan.append(("move", [ctx.source], 1, p.memory if part.endswith("Memory") else p.wr))
+                    insufficient = True
+                else:
+                    plan.append(("hand_clock", list(p.hand.cards), 1, p.clock))
+            elif part == "RestSelf":
+                if ctx.source is None or not ctx.source.on_stage or ctx.source.pos != Pos.STAND:
+                    insufficient = True
+                else:
+                    plan.append(("rest", [ctx.source], 1, None))
+            elif part in ("SendSelf Memory", "SendSelf WaitingRoom"):
+                if ctx.source is None or not ctx.source.on_stage:
+                    insufficient = True
+                else:
+                    plan.append(("move", [ctx.source], 1, p.memory if part.endswith("Memory") else p.wr))
             else:
                 cost, _, rest = part.partition(" ")
                 count, _, selector = rest.partition(" ")
                 if not count.isdecimal():
-                    return None
+                    return _unsupported(part)
                 amount = int(count)
                 if cost == "Discard":
                     pool, destination = p.hand.cards, p.wr
@@ -1102,32 +1142,34 @@ class EffectRuntime:
                     loc, _, selector = selector.partition(" ")
                     destination = self.zone_of(p, loc)
                     if not isinstance(destination, Zone):
-                        return None
+                        return _unsupported(part)
                     pool = p.wr.cards if cost == "SendFromWaitingRoomToBottom" else list(p.all_stage_cards())
                 else:
-                    return None
+                    return _unsupported(part)
                 options = [card for card in pool if self.cond(selector, ctx, card)]
                 if len(options) < amount:
-                    return None
-                if cost == "SendFromWaitingRoomToBottom":
+                    insufficient = True
+                elif cost == "SendFromWaitingRoomToBottom":
                     # Preflight checks the original pool. PayCost filters the
                     # live waiting room again after earlier costs have moved.
                     plan.append(("bottom", selector, amount, destination))
                 else:
                     plan.append(("stage_send" if cost == "Send" else "move", options, amount, destination))
-        return stock, plan
+        if insufficient:
+            return CostPlanResult(CostStatus.INSUFFICIENT, stock=stock, reason="insufficient_resources")
+        return CostPlanResult(CostStatus.VALID, stock=stock, plan=tuple(plan))
 
     def _pay_effect_cost(self, spec, ctx, optional, *, defer=False):
         p = ctx.owner
         costs = self.cost_plan(spec, ctx)
-        if costs is None:
+        if not costs.is_valid:
             return False
         if optional and not (yield from self.eng.ask({
             "t": "yesno", "p": p.idx + 1, "opt": 1, "meta": f"Pay {spec}?",
             "effect_source": ctx.source.uid if ctx.source else None,
         })):
             return False
-        stock, plan = costs
+        stock, plan = costs.stock, costs.plan
         self.eng.pay_cost(p, stock)
         reserved = set()
         marker_start = len(self.gs.marker_departures)

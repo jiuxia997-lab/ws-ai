@@ -835,7 +835,7 @@ class NativeReplayEngine(Engine):
             return
         for index, card in enumerate(p.hand.cards):
             block = hand_block(card)
-            if block and self.fx.cost_plan(block.arg, Ctx(card, p)) is not None:
+            if block and self.fx.cost_plan(block.arg, Ctx(card, p)).is_valid:
                 yield dict(kind="hand_action", hand=index, uid=card.uid, ability=0)
 
     def execute_hand_action(self, p, ans):
