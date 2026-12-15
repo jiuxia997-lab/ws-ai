@@ -41,7 +41,7 @@
 
 ---
 
-## 四、九项必答问题明确结论
+## 四、九项必答问题明确结论（第一轮）
 
 1. **三个 P1 缺陷是否全部修复？** **是**（P1-A `from_dict`、P1-B 完整回滚含 RNG/Optimizer、P1-C `old_value` 校验与显式重算全部修复）。
 2. **RNG 是否实现完整异常回滚？** **是**（Torch CPU/CUDA、Python `random`、NumPy RNG 均在异常时恢复，且验证后续随机序列与异常前预期一致）。
@@ -50,5 +50,40 @@
 5. **KL 早停是否经过独立测试？** **是**（`test_08` 独立验证超 `target_kl` 提前终止并保留有效更新）。
 6. **原有 260 项非更新测试是否全部保留并通过？** **是**（264/264 全绿）。
 7. **四份真实模型是否保持 SHA256 不变？** **是**（4/4 逐字符一致）。
-8. **R46 是否具备封板条件？** **是**（已全部验收通过并独立提交推送至 `feat/ppo-pipeline-r46`）。
-9. **是否具备申请 R47 的条件？** **是**（等待独立复审批准后即可按 R46 独立审查建议的阶段 1 真实 Critic Warm-up → 阶段 2 首次 1 轮受控 PPO 更新方案启动 R47）。
+8. **R46 是否具备封板条件？** **是**。
+9. **是否具备申请 R47 的条件？** **是**。
+
+---
+
+## 五、R46-Fix 第二轮最小修复（P1-D 与 P1-E）
+
+依据 GPT 独立技术复审发现的两项残余工程问题，在不改变 PPO/GAE/探索公式与 Actor 架构的前提下完成第二轮最小修复：
+
+### 1. 两项问题根因与修复位置
+- **P1-D（`trainer/sim/ppo_trainer.py:run_critic_warmup`，lines 141–270）**：
+  - **根因**：此前 `try/except` 仅覆盖 Critic 训练循环，训练后的 Actor 一致性检查、非 Critic 权重检查、以及 `evaluate_critic()` 复算位于保护块外，且未保存/恢复模型原始 `training` 模式。
+  - **修复**：在任何模型或 RNG 状态变更前统一快照 7 项状态（`state_dict()`、Torch CPU RNG、Torch CUDA RNG、Python `random` RNG、NumPy RNG、全部参数 `requires_grad`、模型原始 `was_training` 模式），并将预评估、训练循环、后验 Actor/权重校验、后验训练/验证 `evaluate_critic()` 及结果构造全部纳入单一原子事务；任意阶段异常均完整回滚 7 项状态并重新抛出原异常；成功退出亦恢复原始 `requires_grad` 与 `train/eval` 模式。
+- **P1-E（`trainer/sim/rl_contract.py:RLTransition.from_dict`，lines 162–288）**：
+  - **根因**：反序列化仍使用 `bool(x)`、`int(x)`、`float(x)` 等隐式类型转换，导致 `"false"` 被转为 `True`、`1.9` 被截断为 `1`、`True` 被转为整数 `1`、字符串数值被隐式解析。
+  - **修复**：引入严格类型检查辅助函数 `_req_bool`、` _req_int`、`_req_finite_num`、`_req_nonempty_str`、`_req_seq`，禁止任何隐式类型转换及 `NaN`/`Inf`（允许合法 `int`/`float` 数值，保留 `behavior_log_prob`/`old_log_prob` 与 `value`/`old_value` 兼容别名及 20 字段契约）。
+
+### 2. 新增专项测试（`trainer/sim/test_r46_ppo_pipeline.py`，共 10/10 通过）
+- `test_09_p1d_critic_warmup_transactional_rollback_all_failure_paths`：覆盖测试 A（训练阶段注入 NaN 梯度完整回滚）、测试 B（训练后 Actor 一致性校验注入异常完整回滚）、测试 C（训练后 `evaluate_critic()` 注入异常完整回滚）、测试 D（成功路径 Critic 正常更新、`actor_max_logp_delta==0.0`、`non_critic_max_weight_delta==0.0`、原始 `training` 模式与 `requires_grad` 正确恢复），所有失败路径均验证权重、三套 RNG 及后续随机序列比特级一致。
+- `test_10_p1e_from_dict_strict_type_validation_no_implicit_coercion`：覆盖 `"false"` 作 `terminated`/`truncated`/`action_mask`、浮点 `action=1.9`、布尔 `action=True`、字符串数值、`NaN`/`Inf`、整数字段传布尔/非正 `interval_steps` 全部拒绝，以及合法 `int`/`float` 正常解析。
+
+### 3. 第二轮回归验收结果
+- `trainer/sim/test_engine.py`：**95 / 95 PASS**（0 失败，0 跳过）
+- `trainer/sim/test_r46_ppo_pipeline.py`：**10 / 10 PASS**
+- 全量非更新单元测试（排除 `test_split_resume_matches_uninterrupted_training`）：**266 / 266 PASS**（保留全部 264 项 + 新增 2 项综合测试，0 失败，0 跳过）
+- `tools/verify_round42.py`：**12 / 12 PASS**（`arena.update()` 继续抛出 `PermissionError`）
+- 静态检查：本环境未安装 `ruff`，已通过 `python -m py_compile` 语法编译校验（0 错误）
+- 四份真实模型修改前后 SHA256 100% 零变化（与第三节逐字符一致）。
+
+### 4. 第二轮七项必答结论
+1. **Critic Warm-up 是否具备完整异常回滚能力？** **是**（全流程 7 项状态统一事务保护，A/B/C/D 四类路径全部实测通过）。
+2. **RNG 是否能够在所有失败路径中恢复？** **是**（Torch CPU/CUDA、Python `random`、NumPy RNG 在训练期及后验期异常下均验证恢复且后续随机序列一致）。
+3. **`RLTransition` 是否已经实现关键字段严格类型校验？** **是**（全部 22 字段禁止隐式类型转换与 `NaN`/`Inf`）。
+4. **原有 20 字段契约是否保持兼容？** **是**（别名兼容与序列化往返测试全部通过）。
+5. **是否所有历史测试均通过？** **是**（95 + 266 + 12 全绿）。
+6. **四份真实 Checkpoint 是否完全未变？** **是**（4/4 修改前后 SHA256 逐字符一致）。
+7. **R46 是否具备重新提交独立复审的条件？** **是**（等待 GPT 独立复审，未自动进入 R47）。

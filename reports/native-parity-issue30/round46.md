@@ -55,11 +55,11 @@
 | 测试项目 | 结果 | 说明 |
 |---|---:|---|
 | 正式规则测试 `trainer/sim/test_engine.py` | **95 / 95** | 0 失败，0 跳过 |
-| 全量非更新单元测试（排除 `test_split_resume_matches_uninterrupted_training`） | **264 / 264** | 含 R46-Fix 新增 4 项失败路径/KL 早停测试（总计 8 项 R46 测试），0 失败，0 跳过 |
+| 全量非更新单元测试（排除 `test_split_resume_matches_uninterrupted_training`） | **266 / 266** | 含 R46-Fix 两轮新增测试（`test_r46_ppo_pipeline.py` 共 10 项），0 失败，0 跳过 |
 | Layered-v2 门禁验证 `tools/verify_round42.py` | **12 / 12** | `arena.update()` 继续抛出 `PermissionError` |
 | 真实项目 Checkpoint SHA256 校验 | **4 / 4 不变** | `r19`、`r44_init`、`r45_bc_best`、`r45_bc_final` 零变动 |
 
-> **R46-Fix 补充说明**：已依据 `round46-independent-review.md` 完成全部 3 项 P1 缺陷修复（`RLTransition.from_dict` 严格校验、`PPOUpdater`/`run_critic_warmup` 完整 RNG+Optimizer 异常回滚、`old_value` 版本一致性校验与 `recompute_trajectory_values_and_gae`）及 KL 早停等 4 项新增测试，详见 `reports/native-parity-issue30/round46-fix.md`。
+> **R46-Fix 补充说明**：已完成两轮最小修复——第一轮修复 P1-A/B/C，第二轮修复 P1-D（`run_critic_warmup` 全流程 7 项状态原子回滚）与 P1-E（`RLTransition.from_dict` 严格类型校验），详见 `reports/native-parity-issue30/round46-fix.md`。
 
 ---
 

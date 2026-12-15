@@ -149,42 +149,49 @@ def run_critic_warmup(
     max_updates: int = 200,
     max_grad_norm: float = 1.0,
     seed: int = 46001,
+    _inject_nan_after_step: int | None = None,
 ) -> dict[str, Any]:
     """Train ONLY model.critic.* while freezing state_encoder and all Actor modules.
 
-    Guarantees exact 0.0 change to Actor parameters and Actor outputs.
+    Wrapped in a single atomic transaction covering pre-eval, Critic updates, Actor/weight
+    consistency checks, post-eval, and result construction. Any exception rolls back
+    model state_dict, Torch CPU/CUDA RNG, Python RNG, NumPy RNG, requires_grad, and train/eval mode.
     """
     if not train_trajectories:
         raise PPOUpdateGateError("empty train_trajectories for Critic warm-up")
-    train_transitions = [t for traj in train_trajectories for t in traj.transitions]
-    probe_batch = _collate_transitions(train_transitions[: min(16, len(train_transitions))])
 
-    model.eval()
-    with torch.inference_mode():
-        actor_lp_before, _, _, _ = model.policy_distribution(
-            probe_batch["states"], probe_batch["candidates"], probe_batch["ids"],
-            categories=probe_batch["categories"], mask=probe_batch["mask"],
-            category_mix_eps=train_transitions[0].category_mix_eps,
-        )
-    non_critic_before = {
-        name: p.detach().clone()
-        for name, p in model.named_parameters()
-        if not name.startswith("critic.")
-    }
-    train_before = evaluate_critic(model, train_trajectories)
-    val_before = evaluate_critic(model, val_trajectories) if val_trajectories else None
-
-    orig_req_grad = {name: p.requires_grad for name, p in model.named_parameters()}
+    # Snapshot ALL 7 required states BEFORE any model or RNG mutation
     rollback_state = deepcopy(model.state_dict())
     saved_torch_rng = torch.get_rng_state().clone()
     saved_cuda_rng = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None
     saved_py_rng = random.getstate()
     saved_np_rng = np.random.get_state()
-    updates = 0
-    rng = random.Random(seed)
-    torch.manual_seed(seed)
+    orig_req_grad = {name: p.requires_grad for name, p in model.named_parameters()}
+    was_training = model.training
 
     try:
+        train_transitions = [t for traj in train_trajectories for t in traj.transitions]
+        probe_batch = _collate_transitions(train_transitions[: min(16, len(train_transitions))])
+
+        model.eval()
+        with torch.inference_mode():
+            actor_lp_before, _, _, _ = model.policy_distribution(
+                probe_batch["states"], probe_batch["candidates"], probe_batch["ids"],
+                categories=probe_batch["categories"], mask=probe_batch["mask"],
+                category_mix_eps=train_transitions[0].category_mix_eps,
+            )
+        non_critic_before = {
+            name: p.detach().clone()
+            for name, p in model.named_parameters()
+            if not name.startswith("critic.")
+        }
+        train_before = evaluate_critic(model, train_trajectories)
+        val_before = evaluate_critic(model, val_trajectories) if val_trajectories else None
+
+        updates = 0
+        rng = random.Random(seed)
+        torch.manual_seed(seed)
+
         for name, p in model.named_parameters():
             p.requires_grad = name.startswith("critic.")
         critic_params = [p for name, p in model.named_parameters() if name.startswith("critic.")]
@@ -197,6 +204,7 @@ def run_critic_warmup(
             encoded_states = model.state_encoder(all_states).detach()
 
         n = len(train_transitions)
+        model.train()
         for _ in range(epochs):
             order = list(range(n))
             rng.shuffle(order)
@@ -210,12 +218,46 @@ def run_critic_warmup(
                 if not torch.isfinite(loss).item():
                     raise PPOUpdateGateError("non-finite Critic warm-up loss")
                 loss.backward()
+                if _inject_nan_after_step is not None and updates == _inject_nan_after_step:
+                    critic_params[0].grad.fill_(float("nan"))
                 for p in critic_params:
                     if p.grad is None or not torch.isfinite(p.grad).all().item():
                         raise PPOUpdateGateError("non-finite Critic warm-up gradient")
                 torch.nn.utils.clip_grad_norm_(critic_params, max_norm=max_grad_norm)
                 optimizer.step()
                 updates += 1
+
+        # Post-update verification & evaluation INSIDE the same atomic transaction
+        model.eval()
+        with torch.inference_mode():
+            actor_lp_after, _, _, _ = model.policy_distribution(
+                probe_batch["states"], probe_batch["candidates"], probe_batch["ids"],
+                categories=probe_batch["categories"], mask=probe_batch["mask"],
+                category_mix_eps=train_transitions[0].category_mix_eps,
+            )
+        valid_m = probe_batch["mask"]
+        actor_max_delta = float((actor_lp_after[valid_m] - actor_lp_before[valid_m]).abs().max().item())
+        non_critic_max_delta = max(
+            float((p.detach() - non_critic_before[name]).abs().max().item())
+            for name, p in model.named_parameters()
+            if not name.startswith("critic.")
+        )
+        if actor_max_delta > 0.0 or non_critic_max_delta > 0.0:
+            raise PPOUpdateGateError(
+                f"Critic warm-up mutated Actor! delta={actor_max_delta}, weight_delta={non_critic_max_delta}"
+            )
+
+        train_after = evaluate_critic(model, train_trajectories)
+        val_after = evaluate_critic(model, val_trajectories) if val_trajectories else None
+        return {
+            "updates_executed": updates,
+            "actor_max_logp_delta": actor_max_delta,
+            "non_critic_max_weight_delta": non_critic_max_delta,
+            "train_before": train_before,
+            "train_after": train_after,
+            "val_before": val_before,
+            "val_after": val_after,
+        }
     except Exception:
         model.load_state_dict(rollback_state)
         torch.set_rng_state(saved_torch_rng)
@@ -227,36 +269,7 @@ def run_critic_warmup(
     finally:
         for name, p in model.named_parameters():
             p.requires_grad = orig_req_grad[name]
-
-    model.eval()
-    with torch.inference_mode():
-        actor_lp_after, _, _, _ = model.policy_distribution(
-            probe_batch["states"], probe_batch["candidates"], probe_batch["ids"],
-            categories=probe_batch["categories"], mask=probe_batch["mask"],
-            category_mix_eps=train_transitions[0].category_mix_eps,
-        )
-    valid_m = probe_batch["mask"]
-    actor_max_delta = float((actor_lp_after[valid_m] - actor_lp_before[valid_m]).abs().max().item())
-    non_critic_max_delta = max(
-        float((p.detach() - non_critic_before[name]).abs().max().item())
-        for name, p in model.named_parameters()
-        if not name.startswith("critic.")
-    )
-    if actor_max_delta > 0.0 or non_critic_max_delta > 0.0:
-        model.load_state_dict(rollback_state)
-        raise PPOUpdateGateError(f"Critic warm-up mutated Actor! delta={actor_max_delta}, weight_delta={non_critic_max_delta}")
-
-    train_after = evaluate_critic(model, train_trajectories)
-    val_after = evaluate_critic(model, val_trajectories) if val_trajectories else None
-    return {
-        "updates_executed": updates,
-        "actor_max_logp_delta": actor_max_delta,
-        "non_critic_max_weight_delta": non_critic_max_delta,
-        "train_before": train_before,
-        "train_after": train_after,
-        "val_before": val_before,
-        "val_after": val_after,
-    }
+        model.train(was_training)
 
 
 class PPOUpdater:

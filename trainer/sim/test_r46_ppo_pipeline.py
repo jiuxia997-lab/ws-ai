@@ -387,6 +387,159 @@ class R46PPOPipelineTests(unittest.TestCase):
         self.assertGreaterEqual(res["updates_executed"], 1)
         self.assertLess(res["updates_executed"], 5 * 2)  # stopped before all 10 mini-batches!
 
+    def test_09_p1d_critic_warmup_transactional_rollback_all_failure_paths(self):
+        from unittest.mock import patch
+        import random
+        import numpy as np
+
+        # Helper to snapshot & verify full rollback across all 7 states
+        def _snap_states(m):
+            torch.manual_seed(91919)
+            random.seed(91919)
+            np.random.seed(91919)
+            t_rng = torch.get_rng_state().clone()
+            py_rng = random.getstate()
+            np_rng = np.random.get_state()
+            exp_torch = torch.rand(3).clone()
+            exp_py = random.random()
+            exp_np = float(np.random.rand())
+            torch.set_rng_state(t_rng)
+            random.setstate(py_rng)
+            np.random.set_state(np_rng)
+            return {
+                "weights": gate.weights(m),
+                "req_grad": {n: p.requires_grad for n, p in m.named_parameters()},
+                "training": m.training,
+                "t_rng": t_rng,
+                "exp_torch": exp_torch,
+                "exp_py": exp_py,
+                "exp_np": exp_np,
+            }
+
+        def _assert_rolled_back(m, snap):
+            self.assertEqual(gate.weights(m), snap["weights"])
+            self.assertEqual({n: p.requires_grad for n, p in m.named_parameters()}, snap["req_grad"])
+            self.assertEqual(m.training, snap["training"])
+            self.assertTrue(torch.equal(torch.get_rng_state(), snap["t_rng"]))
+            self.assertTrue(torch.equal(torch.rand(3), snap["exp_torch"]))
+            self.assertEqual(random.random(), snap["exp_py"])
+            self.assertEqual(float(np.random.rand()), snap["exp_np"])
+
+        # Test A: Training-phase non-finite gradient after step 0 already updated Critic
+        m_a = _make_synth_hier(46091).train()
+        m_a.state_encoder[0].weight.requires_grad = False
+        trajs_a = _make_synthetic_trajectories(m_a, n_episodes=8, steps_per_ep=4, seed=46910)
+        snap_a = _snap_states(m_a)
+        with self.assertRaisesRegex(ppo.PPOUpdateGateError, "non-finite Critic warm-up gradient"):
+            ppo.run_critic_warmup(m_a, trajs_a, epochs=2, batch_size=16, lr=5e-3, _inject_nan_after_step=1)
+        _assert_rolled_back(m_a, snap_a)
+
+        # Test B: Post-training Actor consistency verification raises exception AFTER Critic updated
+        m_b = _make_synth_hier(46092).train()
+        trajs_b = _make_synthetic_trajectories(m_b, n_episodes=8, steps_per_ep=4, seed=46920)
+        snap_b = _snap_states(m_b)
+        orig_pd = m_b.policy_distribution
+        call_count = {"n": 0}
+
+        def _boom_on_second_pd(*args, **kwargs):
+            call_count["n"] += 1
+            if call_count["n"] == 2:
+                raise RuntimeError("injected post-train actor check failure")
+            return orig_pd(*args, **kwargs)
+
+        with patch.object(m_b, "policy_distribution", side_effect=_boom_on_second_pd):
+            with self.assertRaisesRegex(RuntimeError, "injected post-train actor check failure"):
+                ppo.run_critic_warmup(m_b, trajs_b, epochs=2, batch_size=16, lr=5e-3)
+        _assert_rolled_back(m_b, snap_b)
+
+        # Test C: Post-training evaluate_critic() raises exception AFTER Critic updated
+        m_c = _make_synth_hier(46093).eval()
+        trajs_c = _make_synthetic_trajectories(m_c, n_episodes=8, steps_per_ep=4, seed=46930)
+        snap_c = _snap_states(m_c)
+        orig_eval = ppo.evaluate_critic
+        eval_calls = {"n": 0}
+
+        def _boom_on_post_eval(*args, **kwargs):
+            eval_calls["n"] += 1
+            if eval_calls["n"] >= 2:
+                raise RuntimeError("injected post-train evaluate_critic failure")
+            return orig_eval(*args, **kwargs)
+
+        with patch.object(ppo, "evaluate_critic", side_effect=_boom_on_post_eval):
+            with self.assertRaisesRegex(RuntimeError, "injected post-train evaluate_critic failure"):
+                ppo.run_critic_warmup(m_c, trajs_c, epochs=2, batch_size=16, lr=5e-3)
+        _assert_rolled_back(m_c, snap_c)
+
+        # Test D: Success path preserves original training mode, requires_grad, and Actor == 0.0 delta
+        m_d = _make_synth_hier(46094).train()
+        m_d.action_bias.weight.requires_grad = False
+        orig_rg_d = {n: p.requires_grad for n, p in m_d.named_parameters()}
+        trajs_d = _make_synthetic_trajectories(m_d, n_episodes=8, steps_per_ep=4, seed=46940)
+        w_before_d = gate.weights(m_d)
+        res_d = ppo.run_critic_warmup(m_d, trajs_d, epochs=3, batch_size=16, lr=5e-3)
+        self.assertGreater(res_d["updates_executed"], 0)
+        self.assertEqual(res_d["actor_max_logp_delta"], 0.0)
+        self.assertEqual(res_d["non_critic_max_weight_delta"], 0.0)
+        self.assertNotEqual(gate.weights(m_d), w_before_d)
+        self.assertTrue(m_d.training)
+        self.assertEqual({n: p.requires_grad for n, p in m_d.named_parameters()}, orig_rg_d)
+
+    def test_10_p1e_from_dict_strict_type_validation_no_implicit_coercion(self):
+        model = _make_synth_hier(46095)
+        traj = _make_synthetic_trajectories(model, n_episodes=1, steps_per_ep=2, category_mix_eps=0.10, seed=46950)[0]
+        base = traj.transitions[0].to_dict(traj.meta)
+
+        # 1. "false" string must NOT be accepted as terminated/truncated
+        for bfield in ("terminated", "truncated"):
+            with self.assertRaises(ValueError, msg=f"string 'false' should fail for {bfield}"):
+                rlc.RLTransition.from_dict(dict(base, **{bfield: "false"}))
+
+        # 2. "false" string must NOT be accepted inside action_mask
+        bad_mask = list(base["action_mask"])
+        bad_mask[0] = "false"
+        with self.assertRaises(ValueError):
+            rlc.RLTransition.from_dict(dict(base, action_mask=bad_mask))
+
+        # 3. Float action (1.9) must be rejected
+        with self.assertRaises(ValueError):
+            rlc.RLTransition.from_dict(dict(base, action=1.9))
+
+        # 4. Bool action (True/False) must be rejected
+        with self.assertRaises(ValueError):
+            rlc.RLTransition.from_dict(dict(base, action=True))
+
+        # 5. String numeric fields must be rejected
+        for nfield in ("reward", "return", "advantage", "category_mix_eps"):
+            with self.assertRaises(ValueError, msg=f"string number should fail for {nfield}"):
+                rlc.RLTransition.from_dict(dict(base, **{nfield: "0.5"}))
+        bad_state = list(base["state"])
+        bad_state[0] = "1.0"
+        with self.assertRaises(ValueError):
+            rlc.RLTransition.from_dict(dict(base, state=bad_state))
+
+        # 6. NaN and Infinity must be rejected
+        for bad_num in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(ValueError):
+                rlc.RLTransition.from_dict(dict(base, reward=bad_num))
+            bad_s = list(base["state"])
+            bad_s[0] = bad_num
+            with self.assertRaises(ValueError):
+                rlc.RLTransition.from_dict(dict(base, state=bad_s))
+
+        # 7. Bool inside integer fields (step_index, raw_seq, interval_steps, card_ids, categories) rejected
+        with self.assertRaises(ValueError):
+            rlc.RLTransition.from_dict(dict(base, step_index=False))
+        with self.assertRaises(ValueError):
+            rlc.RLTransition.from_dict(dict(base, interval_steps=0))
+        with self.assertRaises(ValueError):
+            rlc.RLTransition.from_dict(dict(base, card_ids=[True, 0, 0, 0]))
+
+        # 8. Valid int & float numeric fields parse cleanly (including int reward=0, float reward=1.0)
+        valid_mix = dict(base, reward=0, category_mix_eps=0)
+        tr_ok = rlc.RLTransition.from_dict(valid_mix)
+        self.assertEqual(tr_ok.reward, 0.0)
+        self.assertEqual(tr_ok.category_mix_eps, 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

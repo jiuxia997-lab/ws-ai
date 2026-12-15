@@ -169,72 +169,129 @@ class RLTransition:
                 raise ValueError(f"missing required RLTransition field: {name}")
             return d[name]
 
-        # Explicit alias handling without eager KeyError or silent defaults
+        def _req_bool(val: Any, name: str) -> bool:
+            if type(val) is not bool:
+                raise ValueError(f"RLTransition field '{name}' must be bool, got {type(val).__name__}")
+            return val
+
+        def _req_int(val: Any, name: str) -> int:
+            if type(val) is not int:
+                raise ValueError(f"RLTransition field '{name}' must be int (not bool/float/str), got {type(val).__name__}")
+            return val
+
+        def _req_finite_num(val: Any, name: str) -> float:
+            if type(val) not in (int, float):
+                raise ValueError(f"RLTransition field '{name}' must be finite int/float, got {type(val).__name__}")
+            f = float(val)
+            if not math.isfinite(f):
+                raise ValueError(f"RLTransition field '{name}' must be finite, got {val!r}")
+            return f
+
+        def _req_nonempty_str(val: Any, name: str) -> str:
+            if type(val) is not str or not val:
+                raise ValueError(f"RLTransition field '{name}' must be non-empty str")
+            return val
+
+        def _req_seq(val: Any, name: str):
+            if not isinstance(val, (list, tuple)):
+                raise ValueError(f"RLTransition field '{name}' must be list/tuple, got {type(val).__name__}")
+            return val
+
+        # Explicit alias handling without eager KeyError, implicit coercion, or silent defaults
         has_blp, has_olp = "behavior_log_prob" in d, "old_log_prob" in d
         if has_blp and has_olp:
-            if abs(float(d["behavior_log_prob"]) - float(d["old_log_prob"])) > 1e-9:
+            blp_a = _req_finite_num(d["behavior_log_prob"], "behavior_log_prob")
+            blp_b = _req_finite_num(d["old_log_prob"], "old_log_prob")
+            if abs(blp_a - blp_b) > 1e-9:
                 raise ValueError("conflicting behavior_log_prob and old_log_prob")
-            blp = float(d["behavior_log_prob"])
+            blp = blp_a
         elif has_blp:
-            blp = float(d["behavior_log_prob"])
+            blp = _req_finite_num(d["behavior_log_prob"], "behavior_log_prob")
         elif has_olp:
-            blp = float(d["old_log_prob"])
+            blp = _req_finite_num(d["old_log_prob"], "old_log_prob")
         else:
             raise ValueError("missing required RLTransition field: behavior_log_prob")
 
         has_val, has_oval = "value" in d, "old_value" in d
         if has_val and has_oval:
-            if abs(float(d["value"]) - float(d["old_value"])) > 1e-9:
+            val_a = _req_finite_num(d["value"], "value")
+            val_b = _req_finite_num(d["old_value"], "old_value")
+            if abs(val_a - val_b) > 1e-9:
                 raise ValueError("conflicting value and old_value")
-            val = float(d["value"])
+            val = val_a
         elif has_val:
-            val = float(d["value"])
+            val = _req_finite_num(d["value"], "value")
         elif has_oval:
-            val = float(d["old_value"])
+            val = _req_finite_num(d["old_value"], "old_value")
         else:
             raise ValueError("missing required RLTransition field: value")
 
-        episode_id = _req("episode_id")
-        if not isinstance(episode_id, str) or not episode_id:
-            raise ValueError("invalid episode_id in RLTransition")
-        seat = _req("seat")
-        if type(seat) is not int or seat not in (1, 2):
+        episode_id = _req_nonempty_str(_req("episode_id"), "episode_id")
+        seat = _req_int(_req("seat"), "seat")
+        if seat not in (1, 2):
             raise ValueError("invalid seat in RLTransition")
-        fsv = _req("feature_schema_version")
-        if type(fsv) is not int or fsv < 1:
+        fsv = _req_int(_req("feature_schema_version"), "feature_schema_version")
+        if fsv < 1:
             raise ValueError("invalid feature_schema_version in RLTransition")
-        pav = _req("policy_arch_version")
-        if not isinstance(pav, str) or not pav:
-            raise ValueError("invalid policy_arch_version in RLTransition")
-        mix_eps = float(_req("category_mix_eps"))
-        if not math.isfinite(mix_eps) or not (0.0 <= mix_eps <= 1.0):
+        pav = _req_nonempty_str(_req("policy_arch_version"), "policy_arch_version")
+        mix_eps = _req_finite_num(_req("category_mix_eps"), "category_mix_eps")
+        if not (0.0 <= mix_eps <= 1.0):
             raise ValueError("invalid category_mix_eps in RLTransition")
+
+        state_seq = _req_seq(_req("state"), "state")
+        state = tuple(_req_finite_num(x, "state[]") for x in state_seq)
+
+        next_s_raw = _req("next_state")
+        if next_s_raw is None:
+            next_state = None
+        else:
+            next_s_seq = _req_seq(next_s_raw, "next_state")
+            next_state = tuple(_req_finite_num(x, "next_state[]") for x in next_s_seq)
+
+        mask_seq = _req_seq(_req("action_mask"), "action_mask")
+        action_mask = tuple(_req_bool(x, "action_mask[]") for x in mask_seq)
+
+        cands_seq = _req_seq(_req("candidates"), "candidates")
+        candidates = tuple(
+            tuple(_req_finite_num(x, "candidates[][]") for x in _req_seq(row, "candidates[]"))
+            for row in cands_seq
+        )
+
+        card_ids_seq = _req_seq(_req("card_ids"), "card_ids")
+        card_ids = tuple(_req_int(x, "card_ids[]") for x in card_ids_seq)
 
         raw_cats = d.get("categories")
         if pav == arena.POLICY_ARCH_HIERARCHICAL_V1 and raw_cats is None:
             raise ValueError("missing required RLTransition field: categories for hierarchical_v1")
+        categories = (
+            tuple(_req_int(x, "categories[]") for x in _req_seq(raw_cats, "categories"))
+            if raw_cats is not None else None
+        )
 
-        next_s = _req("next_state")
+        interval_steps = _req_int(_req("interval_steps"), "interval_steps")
+        if interval_steps < 1:
+            raise ValueError("RLTransition field 'interval_steps' must be positive int")
+
         return cls(
-            state=tuple(float(x) for x in _req("state")),
-            action=int(_req("action")),
-            action_mask=tuple(bool(x) for x in _req("action_mask")),
+            state=state,
+            action=_req_int(_req("action"), "action"),
+            action_mask=action_mask,
             behavior_log_prob=blp,
             value=val,
-            reward=float(_req("reward")),
-            next_state=tuple(float(x) for x in next_s) if next_s is not None else None,
-            terminated=bool(_req("terminated")),
-            truncated=bool(_req("truncated")),
-            return_value=float(_req("return")),
-            advantage=float(_req("advantage")),
-            policy_version=str(_req("policy_version")),
-            decision_type=str(_req("decision_type")),
-            step_index=int(_req("step_index")),
-            raw_seq=int(_req("raw_seq")),
-            interval_steps=int(_req("interval_steps")),
-            candidates=tuple(tuple(float(x) for x in c) for c in _req("candidates")),
-            card_ids=tuple(int(x) for x in _req("card_ids")),
-            categories=tuple(int(x) for x in raw_cats) if raw_cats is not None else None,
+            reward=_req_finite_num(_req("reward"), "reward"),
+            next_state=next_state,
+            terminated=_req_bool(_req("terminated"), "terminated"),
+            truncated=_req_bool(_req("truncated"), "truncated"),
+            return_value=_req_finite_num(_req("return"), "return"),
+            advantage=_req_finite_num(_req("advantage"), "advantage"),
+            policy_version=_req_nonempty_str(_req("policy_version"), "policy_version"),
+            decision_type=_req_nonempty_str(_req("decision_type"), "decision_type"),
+            step_index=_req_int(_req("step_index"), "step_index"),
+            raw_seq=_req_int(_req("raw_seq"), "raw_seq"),
+            interval_steps=interval_steps,
+            candidates=candidates,
+            card_ids=card_ids,
+            categories=categories,
             menu=tuple(tuple(m) for m in d.get("menu", ())),
             episode_id=episode_id,
             seat=seat,
