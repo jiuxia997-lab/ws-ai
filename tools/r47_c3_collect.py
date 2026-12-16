@@ -174,7 +174,7 @@ def _collect_one_episode(spec: dict[str, Any]) -> dict[str, Any]:
         opponent_mode=spec["opponent_mode"], model=_W_MODEL, db=_W_DB,
         checkpoint_sha=_W_CKPT_SHA, category_mix_eps=_W_MIX_EPS,
     )
-    rec = gate.collect_layered_v2(job, _W_DB, _W_DECKS, _W_MODEL, capture=True)
+    rec = gate.collect_layered_v2(job, _W_DB, _W_DECKS, _W_MODEL, capture=False)
     raw_path = _W_OUT_DIR / "raw" / f"{ep_id}.json"
     raw_path.write_text(json.dumps(rec, separators=(",", ":")), encoding="utf-8")
     raw_sha = sha256_file(raw_path)
