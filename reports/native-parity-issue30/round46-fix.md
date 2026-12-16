@@ -147,3 +147,28 @@
 - `tools/verify_round42.py`：**12 / 12 PASS**（`arena.update()` 继续抛出 `PermissionError`）
 - `python -m py_compile`：`ppo_trainer.py`、`test_r46_ppo_pipeline.py` 0 错误通过
 - 四份真实模型修改前后 SHA256 零变动（与第三节逐字符一致）。
+
+---
+
+## 八、R46-Fix 第五轮最终文件系统事务修补（R46-Fix5：Checkpoint 原子写入与 RNG 测试补强）
+
+依据 GPT 独立审查确认的最后一项 P1 风险（直接 `torch.save()` 覆盖目标文件）及 Python/NumPy RNG 测试覆盖缺口，完成第五轮最小修补：
+
+### 1. 修改内容
+- **Checkpoint 原子写入（`trainer/sim/ppo_trainer.py:atomic_save_checkpoint` & `PPOUpdater.update`）**：
+  - 新增 `atomic_save_checkpoint(payload, target_path)`：在目标文件同一目录通过 `tempfile.NamedTemporaryFile(..., delete=False)` 创建临时文件，写入完整 Checkpoint 后执行 `flush()` + `os.fsync(fileno)`，显式关闭文件句柄以兼容 Windows，尽量通过 `os.chmod()` 保留原文件权限，最后以 `os.replace()` 原子替换目标文件；任意 `BaseException` 均关闭句柄并 `os.unlink()` 清理临时文件，原样重抛异常。
+  - 调整 `PPOUpdater.update()` 事务提交顺序：先完成 `param_deltas`、`weights_after` 与 `result` 字典构造及 `payload` 准备，再将 `atomic_save_checkpoint()` 作为最后提交点；写入或替换失败均触发 `except BaseException:` 完整内存态回滚，替换成功后不再执行可能失败的操作。
+- **Python / NumPy RNG 测试补强（`trainer/sim/test_r46_ppo_pipeline.py:test_12`）**：
+  - 在第 1 次真实 Adam 更新包装函数中主动消耗 `random.random()`、`np.random.rand()`（及 CUDA 可用时的 `torch.rand(1, device="cuda")`），断言异常前两者状态确实被消耗改变，随后第 2 步注入 `KeyboardInterrupt`；回滚后断言 `random.getstate()`、NumPy 完整状态元组（含 `np.array_equal` 内部状态数组）、Torch CPU/CUDA RNG 及后续随机序列全部与预存状态完全一致。
+- **Checkpoint 故障注入与兼容测试（`trainer/sim/test_r46_ppo_pipeline.py:test_13_r46_fix5_checkpoint_atomic_write_failure_rollback`）**：
+  - **测试 A（`torch.save` 写入中途失败）**：至少完成 1 次真实 Adam 更新后注入写入中途 `OSError`，验证原异常原样抛出、模型/Adam/`total_updates_executed`/RNG 完整回滚、既有目标文件 SHA256 与字节内容零变化、临时文件已清理；并对目标文件原本不存在的场景验证失败后不残留目标文件或临时文件。
+  - **测试 B（`os.replace` 原子替换失败）**：注入 `os.replace` 抛出 `OSError`，验证既有目标文件 SHA256 与字节内容零变化、模型/Adam/`total_updates_executed`/RNG 完整回滚、临时文件已清理、原异常原样抛出。
+  - **测试 C（成功路径与 `arena.load_checkpoint()` 兼容）**：提供 `save_checkpoint_path` 正常更新并原子保存，验证无残留临时文件、由 `arena.load_checkpoint()` 正常加载且全部字段、版本号与权重完全一致。
+
+### 2. 第五轮全量回归与四份真实 Checkpoint 核验
+- `trainer/sim/test_engine.py`：**95 / 95 PASS**（0 失败，0 跳过）
+- `trainer/sim/test_r46_ppo_pipeline.py`：**13 / 13 PASS**（含补强 `test_12` 与新增 `test_13`）
+- 全量非更新单元测试（排除 `test_split_resume_matches_uninterrupted_training`）：**269 / 269 PASS**（保留全部 268 项 + 新增 1 项，0 失败，0 跳过）
+- `tools/verify_round42.py`：**12 / 12 PASS**（`arena.update()` 继续抛出 `PermissionError`）
+- `python -m py_compile`：`ppo_trainer.py`、`test_r46_ppo_pipeline.py` 0 错误通过
+- 四份真实模型修改前后 SHA256 零变动（与第三节逐字符一致）。

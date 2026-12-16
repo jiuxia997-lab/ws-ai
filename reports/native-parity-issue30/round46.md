@@ -55,11 +55,11 @@
 | 测试项目 | 结果 | 说明 |
 |---|---:|---|
 | 正式规则测试 `trainer/sim/test_engine.py` | **95 / 95** | 0 失败，0 跳过 |
-| 全量非更新单元测试（排除 `test_split_resume_matches_uninterrupted_training`） | **268 / 268** | 含 R46-Fix 四轮新增测试（`test_r46_ppo_pipeline.py` 共 12 项），0 失败，0 跳过 |
+| 全量非更新单元测试（排除 `test_split_resume_matches_uninterrupted_training`） | **269 / 269** | 含 R46-Fix 五轮新增测试（`test_r46_ppo_pipeline.py` 共 13 项），0 失败，0 跳过 |
 | Layered-v2 门禁验证 `tools/verify_round42.py` | **12 / 12** | `arena.update()` 继续抛出 `PermissionError` |
 | 真实项目 Checkpoint SHA256 校验 | **4 / 4 不变** | `r19`、`r44_init`、`r45_bc_best`、`r45_bc_final` 零变动 |
 
-> **R46-Fix 补充说明**：已完成四轮最小修复——第一轮修复 P1-A/B/C，第二轮修复 P1-D（`run_critic_warmup` 全流程原子回滚）与 P1-E（`RLTransition.from_dict` 严格类型校验），第三轮修复 `run_critic_warmup` 的 `BaseException` 回滚/参数 `.grad`/逐子模块模式，第四轮将同等 `BaseException` 与 10 项状态原子回滚补齐至 `PPOUpdater.update()`，详见 `reports/native-parity-issue30/round46-fix.md`。
+> **R46-Fix 补充说明**：已完成五轮最小修复——第一至第四轮完成 P1-A~E 与两条更新路径的 `BaseException` 全状态原子回滚，第五轮补齐 `atomic_save_checkpoint()` 同目录临时文件 + `fsync` + `os.replace()` 原子写入及 Python/NumPy RNG 真实消耗回滚证明，详见 `reports/native-parity-issue30/round46-fix.md`。
 
 ---
 

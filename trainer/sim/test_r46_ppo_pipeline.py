@@ -693,12 +693,28 @@ class R46PPOPipelineTests(unittest.TestCase):
         np.random.set_state(saved_np_rng)
 
         orig_opt_step = ext_opt.step
-        step_info = {"calls": 0, "step1_mutated_weights": False, "step1_opt_state_len": 0}
+        step_info = {
+            "calls": 0,
+            "step1_mutated_weights": False,
+            "step1_opt_state_len": 0,
+            "step1_py_rng_mutated": False,
+            "step1_np_rng_mutated": False,
+        }
 
         def _wrapped_step(*args, **kwargs):
             step_info["calls"] += 1
             if step_info["calls"] == 1:
                 out = orig_opt_step(*args, **kwargs)
+                # Actively consume global Python, NumPy, and (if available) CUDA RNGs
+                _ = random.random()
+                _ = float(np.random.rand())
+                if torch.cuda.is_available():
+                    _ = torch.rand(1, device="cuda")
+                step_info["step1_py_rng_mutated"] = random.getstate() != saved_py_rng
+                cur_np_mid = np.random.get_state()
+                step_info["step1_np_rng_mutated"] = (
+                    cur_np_mid[2] != saved_np_rng[2] or not np.array_equal(cur_np_mid[1], saved_np_rng[1])
+                )
                 # Prove real Adam step mutated weights & populated Adam state (momentum/variance)
                 step_info["step1_mutated_weights"] = any(
                     not torch.equal(model.state_dict()[k], saved_state[k]) for k in saved_state
@@ -714,10 +730,12 @@ class R46PPOPipelineTests(unittest.TestCase):
         finally:
             ext_opt.step = orig_opt_step
 
-        # Test A proof: >= 1 real Adam update executed before KeyboardInterrupt
+        # Test A proof: >= 1 real Adam update executed AND global Python/NumPy RNGs consumed before interrupt
         self.assertEqual(step_info["calls"], 2)
         self.assertTrue(step_info["step1_mutated_weights"], "expected step 1 to mutate model weights")
         self.assertGreater(step_info["step1_opt_state_len"], 0, "expected step 1 to populate Adam state")
+        self.assertTrue(step_info["step1_py_rng_mutated"], "expected step 1 to consume Python random RNG")
+        self.assertTrue(step_info["step1_np_rng_mutated"], "expected step 1 to consume NumPy RNG")
 
         # Test B proof: all 10 states restored bit-for-bit
         cur_state = model.state_dict()
@@ -739,6 +757,13 @@ class R46PPOPipelineTests(unittest.TestCase):
         if saved_cuda_rng is not None:
             for cur_s, exp_s in zip(torch.cuda.get_rng_state_all(), saved_cuda_rng):
                 self.assertTrue(torch.equal(cur_s, exp_s))
+        self.assertEqual(random.getstate(), saved_py_rng)
+        cur_np_rng = np.random.get_state()
+        self.assertEqual(cur_np_rng[0], saved_np_rng[0])
+        self.assertTrue(np.array_equal(cur_np_rng[1], saved_np_rng[1]))
+        self.assertEqual(cur_np_rng[2], saved_np_rng[2])
+        self.assertEqual(cur_np_rng[3], saved_np_rng[3])
+        self.assertEqual(cur_np_rng[4], saved_np_rng[4])
 
         # Test C proof: subsequent Torch, Python, NumPy random draws match pre-saved expectations
         self.assertTrue(torch.equal(torch.rand(4), exp_t))
@@ -787,6 +812,183 @@ class R46PPOPipelineTests(unittest.TestCase):
         self.assertTrue(res_kl["early_stopped_kl"])
         self.assertGreaterEqual(res_kl["updates_executed"], 1)
         self.assertLess(res_kl["updates_executed"], 6)
+
+    def test_13_r46_fix5_checkpoint_atomic_write_failure_rollback(self):
+        from copy import deepcopy
+        import hashlib
+        import os
+        import random
+        from unittest.mock import patch
+        import numpy as np
+
+        def _sha256_bytes(path: Path) -> tuple[str, bytes]:
+            data = path.read_bytes()
+            return hashlib.sha256(data).hexdigest(), data
+
+        def _assert_opt_equal(actual_sd, expected_sd):
+            self.assertEqual(actual_sd["param_groups"], expected_sd["param_groups"])
+            self.assertEqual(set(actual_sd["state"].keys()), set(expected_sd["state"].keys()))
+            for k in expected_sd["state"]:
+                for sk, sv in expected_sd["state"][k].items():
+                    av = actual_sd["state"][k][sk]
+                    if isinstance(sv, torch.Tensor):
+                        self.assertTrue(torch.equal(av, sv))
+                    else:
+                        self.assertEqual(av, sv)
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+
+            # --- Test A: mid-write torch.save failure (existing target preserved + non-existent target not created) ---
+            m_a = _make_synth_hier(46131)
+            trajs_a = _make_synthetic_trajectories(m_a, n_episodes=4, steps_per_ep=4, seed=46131)
+            opt_a = torch.optim.Adam(m_a.parameters(), lr=5e-3)
+            cfg_a = ppo.PPOConfig(
+                min_episodes=4, ppo_epochs=1, batch_size=8, lr=5e-3,
+                max_updates=10, target_kl=10.0, category_mix_eps=0.10, seed=46131,
+            )
+            upd_a = ppo.PPOUpdater(m_a, cfg_a)
+            upd_a.total_updates_executed = 3
+
+            existing_ckpt = td_path / "existing_target.pt"
+            existing_ckpt.write_bytes(b"ORIGINAL_VALID_CHECKPOINT_SENTINEL_CONTENT_V4")
+            orig_hash_a, orig_bytes_a = _sha256_bytes(existing_ckpt)
+
+            torch.manual_seed(77131)
+            random.seed(77131)
+            np.random.seed(77131)
+            saved_state_a = deepcopy(m_a.state_dict())
+            saved_opt_a = deepcopy(opt_a.state_dict())
+            saved_t_rng_a = torch.get_rng_state().clone()
+            saved_py_rng_a = random.getstate()
+            saved_np_rng_a = np.random.get_state()
+
+            step_counter_a = {"n": 0}
+            orig_step_a = opt_a.step
+
+            def _counting_step_a(*args, **kwargs):
+                step_counter_a["n"] += 1
+                _ = random.random()
+                _ = float(np.random.rand())
+                return orig_step_a(*args, **kwargs)
+
+            def _failing_torch_save(obj, f, *args, **kwargs):
+                # Write partial corrupt bytes into the temp file, then fail mid-write
+                if hasattr(f, "write"):
+                    f.write(b"PARTIAL_CORRUPT_DATA")
+                    f.flush()
+                raise OSError("simulated mid-write disk error")
+
+            opt_a.step = _counting_step_a
+            try:
+                with patch.object(ppo.torch, "save", side_effect=_failing_torch_save):
+                    with self.assertRaisesRegex(OSError, "simulated mid-write disk error"):
+                        upd_a.update(
+                            trajs_a, optimizer=opt_a,
+                            save_checkpoint_path=existing_ckpt, deck_signature="sig_r46_fix5",
+                        )
+            finally:
+                opt_a.step = orig_step_a
+
+            self.assertGreaterEqual(step_counter_a["n"], 1)
+            for k in saved_state_a:
+                self.assertTrue(torch.equal(m_a.state_dict()[k], saved_state_a[k]))
+            _assert_opt_equal(opt_a.state_dict(), saved_opt_a)
+            self.assertEqual(upd_a.total_updates_executed, 3)
+            self.assertTrue(torch.equal(torch.get_rng_state(), saved_t_rng_a))
+            self.assertEqual(random.getstate(), saved_py_rng_a)
+            self.assertTrue(np.array_equal(np.random.get_state()[1], saved_np_rng_a[1]))
+            after_hash_a, after_bytes_a = _sha256_bytes(existing_ckpt)
+            self.assertEqual(after_hash_a, orig_hash_a)
+            self.assertEqual(after_bytes_a, orig_bytes_a)
+            self.assertEqual([p.name for p in td_path.iterdir()], ["existing_target.pt"])
+
+            # Non-existent target: mid-write failure must leave neither target nor temp file
+            missing_ckpt = td_path / "never_created.pt"
+            with patch.object(ppo.torch, "save", side_effect=_failing_torch_save):
+                with self.assertRaisesRegex(OSError, "simulated mid-write disk error"):
+                    upd_a.update(
+                        trajs_a, optimizer=opt_a,
+                        save_checkpoint_path=missing_ckpt, deck_signature="sig_r46_fix5",
+                    )
+            self.assertFalse(missing_ckpt.exists())
+            self.assertEqual([p.name for p in td_path.iterdir()], ["existing_target.pt"])
+
+            # --- Test B: os.replace atomic replacement failure ---
+            m_b = _make_synth_hier(46132)
+            trajs_b = _make_synthetic_trajectories(m_b, n_episodes=4, steps_per_ep=4, seed=46132)
+            opt_b = torch.optim.Adam(m_b.parameters(), lr=5e-3)
+            cfg_b = ppo.PPOConfig(
+                min_episodes=4, ppo_epochs=1, batch_size=8, lr=5e-3,
+                max_updates=10, target_kl=10.0, category_mix_eps=0.10, seed=46132,
+            )
+            upd_b = ppo.PPOUpdater(m_b, cfg_b)
+            upd_b.total_updates_executed = 5
+
+            torch.manual_seed(77132)
+            random.seed(77132)
+            np.random.seed(77132)
+            saved_state_b = deepcopy(m_b.state_dict())
+            saved_opt_b = deepcopy(opt_b.state_dict())
+            saved_t_rng_b = torch.get_rng_state().clone()
+            saved_py_rng_b = random.getstate()
+            saved_np_rng_b = np.random.get_state()
+
+            step_counter_b = {"n": 0}
+            orig_step_b = opt_b.step
+
+            def _counting_step_b(*args, **kwargs):
+                step_counter_b["n"] += 1
+                _ = random.random()
+                _ = float(np.random.rand())
+                return orig_step_b(*args, **kwargs)
+
+            opt_b.step = _counting_step_b
+            try:
+                with patch.object(ppo.os, "replace", side_effect=OSError("simulated atomic replace failure")):
+                    with self.assertRaisesRegex(OSError, "simulated atomic replace failure"):
+                        upd_b.update(
+                            trajs_b, optimizer=opt_b,
+                            save_checkpoint_path=existing_ckpt, deck_signature="sig_r46_fix5",
+                        )
+            finally:
+                opt_b.step = orig_step_b
+
+            self.assertGreaterEqual(step_counter_b["n"], 1)
+            for k in saved_state_b:
+                self.assertTrue(torch.equal(m_b.state_dict()[k], saved_state_b[k]))
+            _assert_opt_equal(opt_b.state_dict(), saved_opt_b)
+            self.assertEqual(upd_b.total_updates_executed, 5)
+            self.assertTrue(torch.equal(torch.get_rng_state(), saved_t_rng_b))
+            self.assertEqual(random.getstate(), saved_py_rng_b)
+            self.assertTrue(np.array_equal(np.random.get_state()[1], saved_np_rng_b[1]))
+            after_hash_b, after_bytes_b = _sha256_bytes(existing_ckpt)
+            self.assertEqual(after_hash_b, orig_hash_a)
+            self.assertEqual(after_bytes_b, orig_bytes_a)
+            self.assertEqual([p.name for p in td_path.iterdir()], ["existing_target.pt"])
+
+            # --- Test C: success path atomic save + arena.load_checkpoint() compatibility ---
+            m_ok = _make_synth_hier(46133)
+            trajs_ok = _make_synthetic_trajectories(m_ok, n_episodes=4, steps_per_ep=4, seed=46133)
+            cfg_ok = ppo.PPOConfig(
+                min_episodes=4, ppo_epochs=1, batch_size=8, lr=2e-3,
+                max_updates=10, target_kl=10.0, category_mix_eps=0.10, seed=46133,
+            )
+            upd_ok = ppo.PPOUpdater(m_ok, cfg_ok)
+            res_ok = upd_ok.update(
+                trajs_ok, save_checkpoint_path=existing_ckpt, deck_signature="sig_r46_fix5",
+            )
+            self.assertEqual(res_ok["updates_executed"], 2)
+            self.assertEqual(res_ok["total_updates_executed"], 2)
+            self.assertEqual([p.name for p in td_path.iterdir()], ["existing_target.pt"])
+
+            loaded_ckpt = arena.load_checkpoint(existing_ckpt, deck_signature="sig_r46_fix5")
+            self.assertEqual(loaded_ckpt["arena_version"], arena.HIERARCHICAL_FORMAT_VERSION)
+            self.assertEqual(loaded_ckpt["policy_arch_version"], arena.POLICY_ARCH_HIERARCHICAL_V1)
+            self.assertEqual(loaded_ckpt["feature_schema_version"], arena.FEATURE_SCHEMA_V2)
+            self.assertEqual(loaded_ckpt["deck_signature"], "sig_r46_fix5")
+            for k, v in m_ok.state_dict().items():
+                self.assertTrue(torch.equal(loaded_ckpt["model"][k], v), f"loaded ckpt mismatch at {k}")
 
 
 if __name__ == "__main__":

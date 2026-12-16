@@ -10,8 +10,11 @@ from collections import defaultdict
 from copy import deepcopy
 from dataclasses import dataclass
 import math
+import os
 from pathlib import Path
 import random
+import stat
+import tempfile
 from typing import Any
 
 import numpy as np
@@ -26,6 +29,64 @@ import training_gate as gate
 
 class PPOUpdateGateError(ValueError):
     """Raised when any PPO safety gate fails (triggers automatic parameter rollback)."""
+
+
+def atomic_save_checkpoint(payload: dict[str, Any], target_path: Path | str) -> None:
+    """Atomically write a PyTorch checkpoint via same-directory temp file + fsync + os.replace.
+
+    Closes the file handle before os.replace() for Windows compatibility, preserves
+    existing target permissions where possible, and guarantees cleanup of the temp
+    file on any BaseException without mutating an existing target or leaving a
+    partial file when the target does not exist.
+    """
+    target = Path(target_path)
+    parent = target.parent
+    parent.mkdir(parents=True, exist_ok=True)
+
+    orig_mode: int | None = None
+    try:
+        orig_mode = stat.S_IMODE(os.stat(target).st_mode)
+    except FileNotFoundError:
+        orig_mode = None
+
+    tmp_path: str | None = None
+    tmp_file = None
+    try:
+        tmp_file = tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=str(parent),
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
+        )
+        tmp_path = tmp_file.name
+        torch.save(payload, tmp_file)
+        tmp_file.flush()
+        os.fsync(tmp_file.fileno())
+        tmp_file.close()
+        tmp_file = None
+
+        if orig_mode is not None:
+            try:
+                os.chmod(tmp_path, orig_mode)
+            except OSError:
+                pass
+
+        os.replace(tmp_path, str(target))
+        tmp_path = None
+    except BaseException:
+        if tmp_file is not None:
+            try:
+                tmp_file.close()
+            except BaseException:
+                pass
+        if tmp_path is not None:
+            try:
+                if os.path.exists(tmp_path):
+                    os.unlink(tmp_path)
+            except OSError:
+                pass
+        raise
 
 
 @dataclass(frozen=True)
@@ -462,15 +523,25 @@ class PPOUpdater:
                             raise PPOUpdateGateError(f"non-whitelisted parameter mutated: {name}")
 
             self.model.eval()
-            self.total_updates_executed = saved_total_updates + updates
+            new_total_updates = saved_total_updates + updates
             param_deltas = {
                 name: round(float((p.detach() - rollback_state[name]).norm().item()), 6)
                 for name, p in self.model.named_parameters()
             }
+            weights_after = gate.weights(self.model)
+            result = {
+                "updates_executed": updates,
+                "total_updates_executed": new_total_updates,
+                "early_stopped_kl": early_stopped_kl,
+                "batch_diagnostics": batch_diag,
+                "param_deltas": param_deltas,
+                "step_logs": step_logs,
+                "weights_after": weights_after,
+            }
             if save_checkpoint_path is not None:
                 if not deck_signature:
                     raise PPOUpdateGateError("deck_signature required when saving checkpoint")
-                torch.save({
+                payload = {
                     "arena_version": arena.HIERARCHICAL_FORMAT_VERSION,
                     "decision_protocol_version": arena.DECISION_PROTOCOL_VERSION,
                     "action_encoding_version": arena.ACTION_ENCODING_VERSION,
@@ -480,17 +551,11 @@ class PPOUpdater:
                     "deck_pool": ["synthetic"],
                     "card_vocab": list(self.model.card_vocab),
                     "model": self.model.state_dict(),
-                }, save_checkpoint_path)
+                }
+                atomic_save_checkpoint(payload, save_checkpoint_path)
 
-            return {
-                "updates_executed": updates,
-                "total_updates_executed": self.total_updates_executed,
-                "early_stopped_kl": early_stopped_kl,
-                "batch_diagnostics": batch_diag,
-                "param_deltas": param_deltas,
-                "step_logs": step_logs,
-                "weights_after": gate.weights(self.model),
-            }
+            self.total_updates_executed = new_total_updates
+            return result
         except BaseException:
             self.model.load_state_dict(rollback_state)
             for name, p in self.model.named_parameters():
