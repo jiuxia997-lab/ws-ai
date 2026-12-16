@@ -89,6 +89,253 @@ def atomic_save_checkpoint(payload: dict[str, Any], target_path: Path | str) -> 
         raise
 
 
+REQUIRED_FORMAL_CHECKPOINT_METADATA_FIELDS: tuple[str, ...] = (
+    # Model identity
+    "model_version",
+    "architecture_version",
+    "actor_checkpoint_sha256",
+    "critic_checkpoint_sha256",
+    "independent_critic_encoder",
+    "model_role",
+    # Policy identity
+    "policy_version",
+    "actor_parameter_fingerprint",
+    "behavior_policy_type",
+    "category_mix_eps",
+    "policy_config",
+    # Data identity
+    "rollout_manifest_sha256",
+    "episode_count",
+    "transition_count",
+    "deck_pool",
+    "opponent_pool",
+    "training_data_split",
+    "rollout_source",
+    # Training identity
+    "parent_checkpoint_sha256",
+    "parent_git_sha",
+    "training_git_sha",
+    "gamma",
+    "gae_lambda",
+    "optimizer_configuration",
+    "scheduler_configuration",
+    "update_index",
+)
+
+
+def validate_formal_checkpoint_metadata(meta: dict[str, Any] | None) -> dict[str, Any]:
+    """Strictly validate all required formal PPO checkpoint provenance metadata (P1-1)."""
+    if not isinstance(meta, dict):
+        raise PPOUpdateGateError("formal checkpoint save requires non-empty save_metadata dict")
+    missing = [k for k in REQUIRED_FORMAL_CHECKPOINT_METADATA_FIELDS if k not in meta or meta[k] is None]
+    if missing:
+        raise PPOUpdateGateError(f"formal checkpoint metadata missing required fields: {missing}")
+    deck_pool = meta["deck_pool"]
+    if not isinstance(deck_pool, (list, tuple)) or not deck_pool or any(
+        not isinstance(x, str) or not x for x in deck_pool
+    ):
+        raise PPOUpdateGateError("formal checkpoint metadata requires non-empty list[str] deck_pool")
+    if list(deck_pool) == ["synthetic"]:
+        raise PPOUpdateGateError("formal checkpoint metadata forbids hardcoded ['synthetic'] deck_pool")
+    opp_pool = meta["opponent_pool"]
+    if not isinstance(opp_pool, (list, tuple)) or not opp_pool:
+        raise PPOUpdateGateError("formal checkpoint metadata requires non-empty opponent_pool")
+    if type(meta["independent_critic_encoder"]) is not bool:
+        raise PPOUpdateGateError("independent_critic_encoder metadata must be bool")
+    return dict(meta)
+
+
+def build_ppo_checkpoint_payload(
+    model: arena.ArenaNet,
+    *,
+    deck_signature: str,
+    deck_pool: list[str] | None = None,
+    save_metadata: dict[str, Any] | None = None,
+    formal_save: bool = False,
+) -> dict[str, Any]:
+    """Construct PPO checkpoint payload with dynamic provenance (P1-1)."""
+    if not deck_signature:
+        raise PPOUpdateGateError("deck_signature required when saving checkpoint")
+    indep_flag = bool(getattr(model, "independent_critic_encoder", False))
+    validated_meta = None
+    if formal_save or save_metadata is not None:
+        validated_meta = validate_formal_checkpoint_metadata(save_metadata)
+        if validated_meta["independent_critic_encoder"] != indep_flag:
+            raise PPOUpdateGateError("save_metadata independent_critic_encoder does not match model")
+        resolved_deck_pool = list(validated_meta["deck_pool"])
+    else:
+        resolved_deck_pool = list(deck_pool) if deck_pool else ["synthetic"]
+    payload: dict[str, Any] = {
+        "arena_version": arena.HIERARCHICAL_FORMAT_VERSION,
+        "decision_protocol_version": arena.DECISION_PROTOCOL_VERSION,
+        "action_encoding_version": arena.ACTION_ENCODING_VERSION,
+        "feature_schema_version": model.feature_schema_version,
+        "policy_arch_version": model.policy_arch_version,
+        "independent_critic_encoder": indep_flag,
+        "deck_signature": deck_signature,
+        "deck_pool": resolved_deck_pool,
+        "card_vocab": list(model.card_vocab),
+        "model": model.state_dict(),
+    }
+    if validated_meta is not None:
+        payload["ppo_checkpoint_metadata"] = validated_meta
+    return payload
+
+
+def partition_actor_critic_params(
+    model: arena.ArenaNet,
+) -> tuple[list[tuple[str, nn.Parameter]], list[tuple[str, nn.Parameter]]]:
+    """Partition ArenaNet(independent_critic_encoder=True) parameters by computation graph (P1-2).
+
+    Actor path: state_encoder + actor_exclusive.
+    Critic path: critic_encoder + critic (head).
+    """
+    if not getattr(model, "independent_critic_encoder", False) or getattr(model, "critic_encoder", None) is None:
+        raise PPOUpdateGateError("dual Actor/Critic optimizers require ArenaNet(independent_critic_encoder=True)")
+    if model.critic_encoder is model.state_encoder:
+        raise PPOUpdateGateError("critic_encoder must be distinct from state_encoder")
+    actor_named: list[tuple[str, nn.Parameter]] = []
+    critic_named: list[tuple[str, nn.Parameter]] = []
+    seen_ids: set[int] = set()
+    for name, p in model.named_parameters():
+        pid = id(p)
+        if pid in seen_ids:
+            raise PPOUpdateGateError(f"duplicate parameter registration detected: {name}")
+        seen_ids.add(pid)
+        if name.startswith(("critic_encoder.", "critic.")):
+            critic_named.append((name, p))
+        else:
+            actor_named.append((name, p))
+    if not actor_named or not critic_named:
+        raise PPOUpdateGateError("actor or critic parameter partition is empty")
+    return actor_named, critic_named
+
+
+def build_dual_optimizers(
+    model: arena.ArenaNet,
+    *,
+    actor_lr: float = 5e-5,
+    critic_lr: float = 1e-4,
+    actor_weight_decay: float = 0.0,
+    critic_weight_decay: float = 0.0,
+) -> tuple[torch.optim.Optimizer, torch.optim.Optimizer]:
+    """Create strictly disjoint Actor and Critic Adam optimizers (P1-2)."""
+    actor_named, critic_named = partition_actor_critic_params(model)
+    actor_opt = torch.optim.Adam([p for _, p in actor_named], lr=actor_lr, weight_decay=actor_weight_decay)
+    critic_opt = torch.optim.Adam([p for _, p in critic_named], lr=critic_lr, weight_decay=critic_weight_decay)
+    validate_dual_optimizers(model, actor_opt, critic_opt)
+    return actor_opt, critic_opt
+
+
+def validate_dual_optimizers(
+    model: arena.ArenaNet,
+    actor_optimizer: torch.optim.Optimizer,
+    critic_optimizer: torch.optim.Optimizer,
+) -> dict[str, int]:
+    """Verify Actor and Critic optimizers have zero overlap, zero duplicates, and exact path ownership."""
+    actor_named, critic_named = partition_actor_critic_params(model)
+    expected_actor_ids = {id(p) for _, p in actor_named}
+    expected_critic_ids = {id(p) for _, p in critic_named}
+
+    def _collect_ids(opt: torch.optim.Optimizer, label: str) -> set[int]:
+        ids: list[int] = []
+        for g in opt.param_groups:
+            for p in g["params"]:
+                ids.append(id(p))
+        if len(ids) != len(set(ids)):
+            raise PPOUpdateGateError(f"duplicate parameter inside {label}")
+        return set(ids)
+
+    act_ids = _collect_ids(actor_optimizer, "actor_optimizer")
+    cri_ids = _collect_ids(critic_optimizer, "critic_optimizer")
+    if act_ids & cri_ids:
+        raise PPOUpdateGateError("actor_optimizer and critic_optimizer share parameters")
+    if act_ids - expected_actor_ids:
+        raise PPOUpdateGateError("actor_optimizer contains non-Actor parameters")
+    if cri_ids - expected_critic_ids:
+        raise PPOUpdateGateError("critic_optimizer contains non-Critic parameters")
+    if act_ids != expected_actor_ids:
+        raise PPOUpdateGateError("actor_optimizer omitted Actor-path parameters")
+    if cri_ids != expected_critic_ids:
+        raise PPOUpdateGateError("critic_optimizer omitted Critic-path parameters")
+    return {
+        "actor_param_count": sum(p.numel() for _, p in actor_named),
+        "critic_param_count": sum(p.numel() for _, p in critic_named),
+        "total_param_count": sum(p.numel() for p in model.parameters()),
+    }
+
+
+def save_pre_update_snapshot(
+    snapshot_path: Path | str,
+    *,
+    model: arena.ArenaNet,
+    actor_optimizer: torch.optim.Optimizer,
+    critic_optimizer: torch.optim.Optimizer,
+    actor_scheduler: Any | None,
+    critic_scheduler: Any | None,
+    training_config: dict[str, Any],
+    rollout_manifest: dict[str, Any],
+    git_sha: str,
+    formal_model_sha256: str,
+    actor_checkpoint_sha256: str,
+) -> str:
+    """Atomically save a complete 17-item pre-PPO update snapshot and return its SHA256."""
+    validate_dual_optimizers(model, actor_optimizer, critic_optimizer)
+    payload = {
+        "snapshot_version": "r47-c-prep-v1",
+        "model_state_dict": deepcopy(model.state_dict()),
+        "independent_critic_encoder": bool(getattr(model, "independent_critic_encoder", False)),
+        "actor_optimizer_state_dict": deepcopy(actor_optimizer.state_dict()),
+        "critic_optimizer_state_dict": deepcopy(critic_optimizer.state_dict()),
+        "actor_scheduler_state_dict": deepcopy(actor_scheduler.state_dict()) if actor_scheduler is not None else None,
+        "critic_scheduler_state_dict": deepcopy(critic_scheduler.state_dict()) if critic_scheduler is not None else None,
+        "python_rng_state": random.getstate(),
+        "numpy_rng_state": np.random.get_state(),
+        "torch_cpu_rng_state": torch.get_rng_state().clone(),
+        "torch_cuda_rng_state": (
+            [s.clone() for s in torch.cuda.get_rng_state_all()] if torch.cuda.is_available() else None
+        ),
+        "training_config": deepcopy(training_config),
+        "rollout_manifest": deepcopy(rollout_manifest),
+        "git_sha": git_sha,
+        "formal_model_sha256": formal_model_sha256,
+        "actor_checkpoint_sha256": actor_checkpoint_sha256,
+    }
+    atomic_save_checkpoint(payload, snapshot_path)
+    import hashlib
+    h = hashlib.sha256()
+    with Path(snapshot_path).open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def restore_pre_update_snapshot(
+    snapshot_path: Path | str,
+    *,
+    model: arena.ArenaNet,
+    actor_optimizer: torch.optim.Optimizer,
+    critic_optimizer: torch.optim.Optimizer,
+    actor_scheduler: Any | None = None,
+    critic_scheduler: Any | None = None,
+) -> dict[str, Any]:
+    """Load and restore complete pre-update snapshot (weights, buffers, optimizers, schedulers, RNGs)."""
+    snap = torch.load(snapshot_path, map_location="cpu", weights_only=False)
+    model.load_state_dict(snap["model_state_dict"], strict=True)
+    actor_optimizer.load_state_dict(snap["actor_optimizer_state_dict"])
+    critic_optimizer.load_state_dict(snap["critic_optimizer_state_dict"])
+    if actor_scheduler is not None and snap.get("actor_scheduler_state_dict") is not None:
+        actor_scheduler.load_state_dict(snap["actor_scheduler_state_dict"])
+    if critic_scheduler is not None and snap.get("critic_scheduler_state_dict") is not None:
+        critic_scheduler.load_state_dict(snap["critic_scheduler_state_dict"])
+    random.setstate(snap["python_rng_state"])
+    np.random.set_state(snap["numpy_rng_state"])
+    torch.set_rng_state(snap["torch_cpu_rng_state"])
+    if snap.get("torch_cuda_rng_state") is not None and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all(snap["torch_cuda_rng_state"])
+    return snap
+
+
 @dataclass(frozen=True)
 class PPOConfig:
     category_mix_eps: float = 0.10
@@ -100,7 +347,18 @@ class PPOConfig:
     ppo_epochs: int = 3
     batch_size: int = 64
     max_grad_norm: float = 0.5
+    actor_max_grad_norm: float | None = None
+    critic_max_grad_norm: float | None = None
     target_kl: float = 0.03
+    max_clip_fraction: float | None = None
+    ratio_min_bound: float | None = None
+    ratio_max_bound: float | None = None
+    max_value_loss: float | None = None
+    max_actor_grad_norm_gate: float | None = None
+    max_critic_grad_norm_gate: float | None = None
+    max_actor_param_delta: float | None = None
+    max_critic_param_delta: float | None = None
+    require_explicit_gates: bool = False
     max_updates: int = 300
     min_episodes: int = rlc.DEFAULT_MIN_PPO_EPISODES
     normalize_advantages: bool = True
@@ -534,21 +792,41 @@ class PPOUpdater:
         trajectories: list[rlc.RLTrajectory],
         *,
         optimizer: torch.optim.Optimizer | None = None,
+        actor_optimizer: torch.optim.Optimizer | None = None,
+        critic_optimizer: torch.optim.Optimizer | None = None,
+        actor_scheduler: Any | None = None,
+        critic_scheduler: Any | None = None,
         save_checkpoint_path: Path | None = None,
         deck_signature: str | None = None,
+        deck_pool: list[str] | None = None,
+        save_metadata: dict[str, Any] | None = None,
+        formal_save: bool = False,
+        expected_checkpoint_sha: str | None = None,
+        actual_checkpoint_sha: str | None = None,
         _inject_nan_after_step: int | None = None,
+        _inject_gate_override: dict[str, float] | None = None,
     ) -> dict[str, Any]:
-        """Run one gated PPO-Clip update batch.
+        """Run one gated PPO-Clip update batch (single or dual Actor/Critic optimizers).
 
         On ANY gate failure or BaseException (including KeyboardInterrupt and
         SystemExit), restores complete training state: model weights & buffers,
-        optimizer state (if provided), requires_grad flags, parameter .grad
+        optimizer state(s), scheduler state(s), requires_grad flags, parameter .grad
         tensors, per-submodule training modes, Torch CPU/CUDA RNG, Python
         random RNG, NumPy RNG, and update counter.
         """
         cfg = self.config
+        use_dual = (actor_optimizer is not None) or (critic_optimizer is not None)
+        if use_dual and optimizer is not None:
+            raise PPOUpdateGateError("cannot combine legacy single optimizer with dual actor/critic optimizers")
+        if use_dual and (actor_optimizer is None or critic_optimizer is None):
+            raise PPOUpdateGateError("both actor_optimizer and critic_optimizer must be provided in dual mode")
+
         rollback_state = deepcopy(self.model.state_dict())
         saved_opt_state = deepcopy(optimizer.state_dict()) if optimizer is not None else None
+        saved_act_opt_state = deepcopy(actor_optimizer.state_dict()) if actor_optimizer is not None else None
+        saved_cri_opt_state = deepcopy(critic_optimizer.state_dict()) if critic_optimizer is not None else None
+        saved_act_sched_state = deepcopy(actor_scheduler.state_dict()) if actor_scheduler is not None else None
+        saved_cri_sched_state = deepcopy(critic_scheduler.state_dict()) if critic_scheduler is not None else None
         orig_req_grad = {name: p.requires_grad for name, p in self.model.named_parameters()}
         orig_grads = {
             name: (None if p.grad is None else p.grad.detach().clone())
@@ -566,20 +844,59 @@ class PPOUpdater:
         saved_total_updates = self.total_updates_executed
 
         try:
+            # Gate 10: Checkpoint identity check when provided
+            if expected_checkpoint_sha is not None:
+                if actual_checkpoint_sha != expected_checkpoint_sha:
+                    raise PPOUpdateGateError(
+                        f"checkpoint identity mismatch: expected {expected_checkpoint_sha}, got {actual_checkpoint_sha}"
+                    )
+
+            # Enforce explicit stop-gate configuration when requested
+            if cfg.require_explicit_gates:
+                req_gates = (
+                    "max_clip_fraction", "ratio_min_bound", "ratio_max_bound",
+                    "max_value_loss", "max_actor_grad_norm_gate", "max_critic_grad_norm_gate",
+                    "max_actor_param_delta", "max_critic_param_delta",
+                )
+                unset = [g for g in req_gates if getattr(cfg, g) is None]
+                if unset:
+                    raise PPOUpdateGateError(f"explicit stop-gate thresholds missing: {unset}")
+
             batch_diag = self.validate_update_inputs(trajectories)
             transitions = [t for traj in trajectories for t in traj.transitions]
+            ep_count = len(trajectories)
+            tr_count = len(transitions)
 
             if cfg.param_whitelist is not None:
                 wl = set(cfg.param_whitelist)
                 for name, p in self.model.named_parameters():
                     p.requires_grad = name in wl
-            trainable_params = [p for p in self.model.parameters() if p.requires_grad]
+
+            actor_named: list[tuple[str, nn.Parameter]] = []
+            critic_named: list[tuple[str, nn.Parameter]] = []
+            if use_dual:
+                validate_dual_optimizers(self.model, actor_optimizer, critic_optimizer)
+                actor_named, critic_named = partition_actor_critic_params(self.model)
+                actor_params = [p for _, p in actor_named if p.requires_grad]
+                critic_params = [p for _, p in critic_named if p.requires_grad]
+                trainable_params = actor_params + critic_params
+                opt = None
+            else:
+                trainable_params = [p for p in self.model.parameters() if p.requires_grad]
+                if not trainable_params:
+                    raise PPOUpdateGateError("empty trainable parameter set")
+                opt = optimizer if optimizer is not None else torch.optim.Adam(
+                    trainable_params, lr=cfg.lr, weight_decay=cfg.weight_decay
+                )
+                actor_params = []
+                critic_params = []
+
             if not trainable_params:
                 raise PPOUpdateGateError("empty trainable parameter set")
 
-            opt = optimizer if optimizer is not None else torch.optim.Adam(
-                trainable_params, lr=cfg.lr, weight_decay=cfg.weight_decay
-            )
+            act_clip = cfg.actor_max_grad_norm if cfg.actor_max_grad_norm is not None else cfg.max_grad_norm
+            cri_clip = cfg.critic_max_grad_norm if cfg.critic_max_grad_norm is not None else cfg.max_grad_norm
+
             rng = random.Random(cfg.seed)
             torch.manual_seed(cfg.seed)
 
@@ -590,7 +907,7 @@ class PPOUpdater:
             for ep in range(1, cfg.ppo_epochs + 1):
                 order = list(range(len(transitions)))
                 rng.shuffle(order)
-                for start in range(0, len(order), cfg.batch_size):
+                for mb_idx, start in enumerate(range(0, len(order), cfg.batch_size), start=1):
                     if updates >= cfg.max_updates:
                         raise PPOUpdateGateError(f"update budget exceeded: max_updates={cfg.max_updates}")
                     idx = order[start : start + cfg.batch_size]
@@ -600,7 +917,12 @@ class PPOUpdater:
                         adv = (adv - adv.mean()) / (adv.std(unbiased=False) + 1e-8)
 
                     self.model.train()
-                    opt.zero_grad()
+                    if use_dual:
+                        actor_optimizer.zero_grad(set_to_none=True)
+                        critic_optimizer.zero_grad(set_to_none=True)
+                    else:
+                        opt.zero_grad()
+
                     new_lp_all, cat_lp, _, values = self.model.policy_distribution(
                         batch["states"], batch["candidates"], batch["ids"],
                         categories=batch["categories"], mask=batch["mask"],
@@ -614,43 +936,160 @@ class PPOUpdater:
                         clip_eps=cfg.clip_eps, vf_coef=cfg.vf_coef, ent_coef=cfg.ent_coef,
                         entropy=action_ent,
                     )
+                    actor_loss = ppo_out["policy_loss"] - cfg.ent_coef * ppo_out["entropy"]
+                    critic_loss = cfg.vf_coef * ppo_out["value_loss"]
                     loss = ppo_out["total_loss"]
                     if not torch.isfinite(loss).item():
                         raise PPOUpdateGateError("non-finite PPO total loss")
 
-                    loss.backward()
-                    if _inject_nan_after_step is not None and updates == _inject_nan_after_step:
-                        trainable_params[0].grad.fill_(float("nan"))
+                    # Compute explained variance & value stats
+                    with torch.no_grad():
+                        y_t = batch["returns"]
+                        v_t = values
+                        var_y = float(torch.var(y_t, unbiased=False).item())
+                        ev = float(1.0 - float(torch.var(y_t - v_t, unbiased=False).item()) / (var_y + 1e-8)) if var_y > 1e-12 else 0.0
+                        val_pred_mean = float(v_t.mean().item())
+                        val_tgt_mean = float(y_t.mean().item())
+                        ratio_mean = float(ppo_out["ratio_mean"].item())
+                        ratio_min = float(ppo_out["ratio_min"].item())
+                        ratio_max = float(ppo_out["ratio_max"].item())
+                        approx_kl = float(ppo_out["approx_kl"].item())
+                        clip_frac = float(ppo_out["clip_fraction"].item())
+                        val_loss_val = float(ppo_out["value_loss"].item())
 
-                    for p in trainable_params:
-                        if p.grad is not None and not torch.isfinite(p.grad).all().item():
-                            raise PPOUpdateGateError("non-finite gradient detected during PPO update")
+                    if _inject_gate_override:
+                        ratio_min = _inject_gate_override.get("ratio_min", ratio_min)
+                        ratio_max = _inject_gate_override.get("ratio_max", ratio_max)
+                        approx_kl = _inject_gate_override.get("approx_kl", approx_kl)
+                        clip_frac = _inject_gate_override.get("clip_fraction", clip_frac)
+                        val_loss_val = _inject_gate_override.get("value_loss", val_loss_val)
 
-                    grad_norm = float(torch.nn.utils.clip_grad_norm_(trainable_params, max_norm=cfg.max_grad_norm).item())
-                    if not math.isfinite(grad_norm):
+                    if use_dual:
+                        # Strictly isolated backward passes for Actor and Critic paths
+                        actor_loss.backward()
+                        for cname, cp in critic_named:
+                            if cp.grad is not None:
+                                raise PPOUpdateGateError(f"Actor loss leaked gradient into Critic parameter: {cname}")
+                        if _inject_nan_after_step is not None and updates == _inject_nan_after_step:
+                            actor_params[0].grad.fill_(float("nan"))
+                        for p in actor_params:
+                            if p.grad is not None and not torch.isfinite(p.grad).all().item():
+                                raise PPOUpdateGateError("non-finite Actor gradient detected during PPO update")
+                        actor_grad_norm = float(torch.nn.utils.clip_grad_norm_(actor_params, max_norm=act_clip).item())
+
+                        critic_loss.backward()
+                        for p in critic_params:
+                            if p.grad is not None and not torch.isfinite(p.grad).all().item():
+                                raise PPOUpdateGateError("non-finite Critic gradient detected during PPO update")
+                        critic_grad_norm = float(torch.nn.utils.clip_grad_norm_(critic_params, max_norm=cri_clip).item())
+                        grad_norm = float(math.sqrt(actor_grad_norm ** 2 + critic_grad_norm ** 2))
+                    else:
+                        loss.backward()
+                        if _inject_nan_after_step is not None and updates == _inject_nan_after_step:
+                            trainable_params[0].grad.fill_(float("nan"))
+                        for p in trainable_params:
+                            if p.grad is not None and not torch.isfinite(p.grad).all().item():
+                                raise PPOUpdateGateError("non-finite gradient detected during PPO update")
+                        grad_norm = float(torch.nn.utils.clip_grad_norm_(trainable_params, max_norm=cfg.max_grad_norm).item())
+                        actor_grad_norm = grad_norm
+                        critic_grad_norm = 0.0
+
+                    if _inject_gate_override:
+                        actor_grad_norm = _inject_gate_override.get("actor_grad_norm", actor_grad_norm)
+                        critic_grad_norm = _inject_gate_override.get("critic_grad_norm", critic_grad_norm)
+
+                    if not (math.isfinite(grad_norm) and math.isfinite(actor_grad_norm) and math.isfinite(critic_grad_norm)):
                         raise PPOUpdateGateError("non-finite clipped grad_norm")
 
-                    approx_kl = float(ppo_out["approx_kl"].item())
+                    # Auto-stop safety gates (P1-3)
+                    if cfg.ratio_min_bound is not None and ratio_min < cfg.ratio_min_bound:
+                        raise PPOUpdateGateError(f"ratio_min below bound: {ratio_min:.6f} < {cfg.ratio_min_bound}")
+                    if cfg.ratio_max_bound is not None and ratio_max > cfg.ratio_max_bound:
+                        raise PPOUpdateGateError(f"ratio_max above bound: {ratio_max:.6f} > {cfg.ratio_max_bound}")
+                    if cfg.max_clip_fraction is not None and clip_frac > cfg.max_clip_fraction:
+                        raise PPOUpdateGateError(f"clip_fraction above bound: {clip_frac:.6f} > {cfg.max_clip_fraction}")
+                    if cfg.max_value_loss is not None and val_loss_val > cfg.max_value_loss:
+                        raise PPOUpdateGateError(f"value_loss above bound: {val_loss_val:.6f} > {cfg.max_value_loss}")
+                    if cfg.max_actor_grad_norm_gate is not None and actor_grad_norm > cfg.max_actor_grad_norm_gate:
+                        raise PPOUpdateGateError(f"actor_grad_norm above gate: {actor_grad_norm:.6f} > {cfg.max_actor_grad_norm_gate}")
+                    if cfg.max_critic_grad_norm_gate is not None and critic_grad_norm > cfg.max_critic_grad_norm_gate:
+                        raise PPOUpdateGateError(f"critic_grad_norm above gate: {critic_grad_norm:.6f} > {cfg.max_critic_grad_norm_gate}")
+
                     if approx_kl > cfg.target_kl:
                         early_stopped_kl = True
                         break
 
-                    opt.step()
+                    if use_dual:
+                        actor_optimizer.step()
+                        critic_optimizer.step()
+                        act_lr = float(actor_optimizer.param_groups[0]["lr"])
+                        cri_lr = float(critic_optimizer.param_groups[0]["lr"])
+                    else:
+                        opt.step()
+                        act_lr = float(opt.param_groups[0]["lr"])
+                        cri_lr = act_lr
+
                     updates += 1
+
+                    # Parameter change budgets (P1-3)
+                    with torch.no_grad():
+                        act_delta = math.sqrt(sum(
+                            float((p.detach() - rollback_state[n]).pow(2).sum().item())
+                            for n, p in self.model.named_parameters()
+                            if not n.startswith(("critic_encoder.", "critic."))
+                        ))
+                        cri_delta = math.sqrt(sum(
+                            float((p.detach() - rollback_state[n]).pow(2).sum().item())
+                            for n, p in self.model.named_parameters()
+                            if n.startswith(("critic_encoder.", "critic."))
+                        ))
+                    if _inject_gate_override:
+                        act_delta = _inject_gate_override.get("actor_param_delta", act_delta)
+                        cri_delta = _inject_gate_override.get("critic_param_delta", cri_delta)
+                    if cfg.max_actor_param_delta is not None and act_delta > cfg.max_actor_param_delta:
+                        raise PPOUpdateGateError(f"actor_param_delta exceeded budget: {act_delta:.6f} > {cfg.max_actor_param_delta}")
+                    if cfg.max_critic_param_delta is not None and cri_delta > cfg.max_critic_param_delta:
+                        raise PPOUpdateGateError(f"critic_param_delta exceeded budget: {cri_delta:.6f} > {cfg.max_critic_param_delta}")
+
                     step_logs.append({
                         "step": updates,
+                        "update_index": saved_total_updates + updates,
                         "epoch": ep,
+                        "minibatch_index": mb_idx,
+                        "episode_count": ep_count,
+                        "transition_count": tr_count,
                         "total_loss": round(float(loss.item()), 6),
+                        "actor_loss": round(float(actor_loss.item()), 6),
+                        "critic_loss": round(float(critic_loss.item()), 6),
                         "policy_loss": round(float(ppo_out["policy_loss"].item()), 6),
-                        "value_loss": round(float(ppo_out["value_loss"].item()), 6),
+                        "value_loss": round(val_loss_val, 6),
+                        "policy_entropy": round(float(action_ent.mean().item()), 6),
                         "action_entropy": round(float(action_ent.mean().item()), 6),
                         "category_entropy": round(float(cat_ent.mean().item()), 6),
                         "approx_kl": round(approx_kl, 6),
-                        "clip_fraction": round(float(ppo_out["clip_fraction"].item()), 6),
+                        "clip_fraction": round(clip_frac, 6),
+                        "ratio_mean": round(ratio_mean, 6),
+                        "ratio_min": round(ratio_min, 6),
+                        "ratio_max": round(ratio_max, 6),
+                        "explained_variance": round(ev, 6),
+                        "value_prediction_mean": round(val_pred_mean, 6),
+                        "value_target_mean": round(val_tgt_mean, 6),
                         "grad_norm": round(grad_norm, 6),
+                        "actor_grad_norm": round(actor_grad_norm, 6),
+                        "critic_grad_norm": round(critic_grad_norm, 6),
+                        "actor_param_delta": round(act_delta, 6),
+                        "critic_param_delta": round(cri_delta, 6),
+                        "actor_lr": act_lr,
+                        "critic_lr": cri_lr,
+                        "all_finite": True,
                     })
                 if early_stopped_kl:
                     break
+                if use_dual:
+                    if actor_scheduler is not None:
+                        actor_scheduler.step()
+                    if critic_scheduler is not None:
+                        critic_scheduler.step()
 
             if cfg.param_whitelist is not None:
                 wl = set(cfg.param_whitelist)
@@ -677,19 +1116,13 @@ class PPOUpdater:
                 "weights_after": weights_after,
             }
             if save_checkpoint_path is not None:
-                if not deck_signature:
-                    raise PPOUpdateGateError("deck_signature required when saving checkpoint")
-                payload = {
-                    "arena_version": arena.HIERARCHICAL_FORMAT_VERSION,
-                    "decision_protocol_version": arena.DECISION_PROTOCOL_VERSION,
-                    "action_encoding_version": arena.ACTION_ENCODING_VERSION,
-                    "feature_schema_version": self.model.feature_schema_version,
-                    "policy_arch_version": self.model.policy_arch_version,
-                    "deck_signature": deck_signature,
-                    "deck_pool": ["synthetic"],
-                    "card_vocab": list(self.model.card_vocab),
-                    "model": self.model.state_dict(),
-                }
+                payload = build_ppo_checkpoint_payload(
+                    self.model,
+                    deck_signature=deck_signature or "",
+                    deck_pool=deck_pool,
+                    save_metadata=save_metadata,
+                    formal_save=formal_save,
+                )
                 atomic_save_checkpoint(payload, save_checkpoint_path)
 
             self.total_updates_executed = new_total_updates
@@ -700,6 +1133,14 @@ class PPOUpdater:
                 p.grad = None if orig_grads[name] is None else orig_grads[name].clone()
             if optimizer is not None and saved_opt_state is not None:
                 optimizer.load_state_dict(saved_opt_state)
+            if actor_optimizer is not None and saved_act_opt_state is not None:
+                actor_optimizer.load_state_dict(saved_act_opt_state)
+            if critic_optimizer is not None and saved_cri_opt_state is not None:
+                critic_optimizer.load_state_dict(saved_cri_opt_state)
+            if actor_scheduler is not None and saved_act_sched_state is not None:
+                actor_scheduler.load_state_dict(saved_act_sched_state)
+            if critic_scheduler is not None and saved_cri_sched_state is not None:
+                critic_scheduler.load_state_dict(saved_cri_sched_state)
             self.total_updates_executed = saved_total_updates
             torch.set_rng_state(saved_torch_rng)
             if saved_cuda_rng is not None:

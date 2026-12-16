@@ -633,6 +633,9 @@ def ppo_clip_loss(
     with torch.no_grad():
         approx_kl = ((ratio - 1.0) - log_ratio).mean()
         clip_fraction = ((ratio - 1.0).abs() > clip_eps).float().mean()
+        ratio_mean = ratio.mean()
+        ratio_min = ratio.min()
+        ratio_max = ratio.max()
     return {
         "total_loss": total_loss,
         "policy_loss": policy_loss,
@@ -640,6 +643,9 @@ def ppo_clip_loss(
         "entropy": ent_term,
         "approx_kl": approx_kl,
         "clip_fraction": clip_fraction,
+        "ratio_mean": ratio_mean,
+        "ratio_min": ratio_min,
+        "ratio_max": ratio_max,
     }
 
 
