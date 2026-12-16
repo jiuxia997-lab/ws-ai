@@ -221,9 +221,9 @@ def _collect_one_episode(spec: dict[str, Any]) -> dict[str, Any]:
     assert n_tr > 0
     assert abs(traj.meta.category_mix_eps - _W_MIX_EPS) <= 1e-12
     traj_pver = rlc.policy_version_tag(
-        traj.meta.policy_arch_version, traj.meta.model_sha256, traj.meta.category_mix_eps,
+        traj.meta.policy_arch_version, rec["job"]["weights"], traj.meta.category_mix_eps,
     )
-    assert traj_pver == _W_POLICY_VER
+    assert traj_pver == _W_POLICY_VER, f"pver mismatch: {traj_pver} vs {_W_POLICY_VER}"
 
     max_lp_err = 0.0
     max_val_err = 0.0
