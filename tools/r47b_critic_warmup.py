@@ -60,18 +60,30 @@ def hash_named_tensors(pairs: list[tuple[str, torch.Tensor]]) -> str:
 
 
 def module_fingerprints(model: arena.ArenaNet) -> dict[str, Any]:
-    actor_excl = [(n, p) for n, p in model.named_parameters() if not n.startswith("critic.") and not n.startswith("state_encoder.")]
+    actor_excl = [
+        (n, p) for n, p in model.named_parameters()
+        if not n.startswith("critic.") and not n.startswith("critic_encoder.") and not n.startswith("state_encoder.")
+    ]
     shared_enc = [(n, p) for n, p in model.named_parameters() if n.startswith("state_encoder.")]
-    non_critic_p = [(n, p) for n, p in model.named_parameters() if not n.startswith("critic.")]
+    non_critic_p = [
+        (n, p) for n, p in model.named_parameters()
+        if not n.startswith("critic.") and not n.startswith("critic_encoder.")
+    ]
     critic_p = [(n, p) for n, p in model.named_parameters() if n.startswith("critic.")]
-    non_critic_b = [(n, b) for n, b in model.named_buffers() if not n.startswith("critic.")]
+    critic_enc_p = [(n, p) for n, p in model.named_parameters() if n.startswith("critic_encoder.")]
+    non_critic_b = [
+        (n, b) for n, b in model.named_buffers()
+        if not n.startswith("critic.") and not n.startswith("critic_encoder.")
+    ]
     return {
         "actor_exclusive_sha256": hash_named_tensors(actor_excl),
         "shared_encoder_sha256": hash_named_tensors(shared_enc),
         "non_critic_params_sha256": hash_named_tensors(non_critic_p),
         "non_critic_buffers_sha256": hash_named_tensors(non_critic_b),
         "critic_params_sha256": hash_named_tensors(critic_p),
+        "critic_encoder_sha256": hash_named_tensors(critic_enc_p),
         "critic_param_count": sum(p.numel() for _, p in critic_p),
+        "critic_encoder_param_count": sum(p.numel() for _, p in critic_enc_p),
         "non_critic_param_count": sum(p.numel() for _, p in non_critic_p),
         "critic_tensor_names": [n for n, _ in critic_p],
     }

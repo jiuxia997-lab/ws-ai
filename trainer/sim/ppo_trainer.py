@@ -196,7 +196,7 @@ def evaluate_critic(
 
     for traj in trajectories:
         states = torch.tensor([t.state for t in traj.transitions], dtype=torch.float32)
-        vals = model.critic(model.state_encoder(states)).squeeze(-1).numpy()
+        vals = model.critic(model.encode_critic_state(states)).squeeze(-1).numpy()
         if target_mode == "mc":
             t_len = len(traj.transitions)
             r_t = float(traj.meta.game_result)
@@ -255,9 +255,11 @@ def run_critic_warmup(
     target_mode: str = "gae",
     gamma: float = 0.99,
     patience: int | None = None,
+    train_critic_encoder: bool = False,
     _inject_nan_after_step: int | None = None,
 ) -> dict[str, Any]:
-    """Train ONLY model.critic.* while freezing state_encoder and all Actor modules.
+    """Train ONLY model.critic.* (and optionally model.critic_encoder.* when decoupled)
+    while strictly freezing state_encoder and all Actor modules.
 
     Wrapped in a single atomic transaction covering pre-eval, Critic updates, Actor/weight
     consistency checks, post-eval, and result construction. Any BaseException rolls back
@@ -267,6 +269,11 @@ def run_critic_warmup(
         raise PPOUpdateGateError("empty train_trajectories for Critic warm-up")
     if target_mode not in ("gae", "mc"):
         raise PPOUpdateGateError(f"unsupported target_mode for Critic warm-up: {target_mode}")
+    if train_critic_encoder and getattr(model, "critic_encoder", None) is None:
+        raise PPOUpdateGateError("train_critic_encoder=True requires ArenaNet(independent_critic_encoder=True)")
+
+    def _is_trainable_critic_param(name: str) -> bool:
+        return name.startswith("critic.") or (train_critic_encoder and name.startswith("critic_encoder."))
 
     # Snapshot ALL required states BEFORE any model or RNG mutation
     rollback_state = deepcopy(model.state_dict())
@@ -299,7 +306,7 @@ def run_critic_warmup(
         non_critic_before = {
             name: p.detach().clone()
             for name, p in model.named_parameters()
-            if not name.startswith("critic.")
+            if not _is_trainable_critic_param(name)
         }
         train_before = evaluate_critic(model, train_trajectories, target_mode=target_mode, gamma=gamma)
         val_before = (
@@ -313,9 +320,9 @@ def run_critic_warmup(
         torch.manual_seed(seed)
 
         for name, p in model.named_parameters():
-            p.requires_grad = name.startswith("critic.")
-        critic_params = [p for name, p in model.named_parameters() if name.startswith("critic.")]
-        non_critic_named = [(name, p) for name, p in model.named_parameters() if not name.startswith("critic.")]
+            p.requires_grad = _is_trainable_critic_param(name)
+        critic_params = [p for name, p in model.named_parameters() if _is_trainable_critic_param(name)]
+        non_critic_named = [(name, p) for name, p in model.named_parameters() if not _is_trainable_critic_param(name)]
         optimizer = torch.optim.Adam(critic_params, lr=lr, weight_decay=weight_decay)
 
         all_states = torch.tensor([t.state for t in train_transitions], dtype=torch.float32)
@@ -323,9 +330,11 @@ def run_critic_warmup(
             all_targets = torch.tensor(compute_mc_returns(train_trajectories, gamma=gamma), dtype=torch.float32)
         else:
             all_targets = torch.tensor([t.return_value for t in train_transitions], dtype=torch.float32)
-        with torch.inference_mode():
-            # Shared state_encoder is strictly frozen; precompute encoded features.
-            encoded_states = model.state_encoder(all_states).detach()
+        encoded_states = None
+        if not train_critic_encoder:
+            with torch.inference_mode():
+                # Shared state_encoder is strictly frozen; precompute encoded features.
+                encoded_states = model.encode_critic_state(all_states).detach()
 
         n = len(train_transitions)
         epoch_logs: list[dict[str, Any]] = []
@@ -344,7 +353,10 @@ def run_critic_warmup(
                     break
                 idx = order[start : start + batch_size]
                 optimizer.zero_grad()
-                preds = model.critic(encoded_states[idx]).squeeze(-1)
+                if train_critic_encoder:
+                    preds = model.critic(model.critic_encoder(all_states[idx])).squeeze(-1)
+                else:
+                    preds = model.critic(encoded_states[idx]).squeeze(-1)
                 loss = F.mse_loss(preds, all_targets[idx])
                 if not torch.isfinite(loss).item():
                     raise PPOUpdateGateError("non-finite Critic warm-up loss")
@@ -392,7 +404,7 @@ def run_critic_warmup(
                     best_critic_state = {
                         k: v.detach().clone()
                         for k, v in model.state_dict().items()
-                        if k.startswith("critic.")
+                        if _is_trainable_critic_param(k)
                     }
                     no_improve = 0
                 else:
@@ -424,7 +436,7 @@ def run_critic_warmup(
         non_critic_max_delta = max(
             float((p.detach() - non_critic_before[name]).abs().max().item())
             for name, p in model.named_parameters()
-            if not name.startswith("critic.")
+            if not _is_trainable_critic_param(name)
         )
         if actor_max_delta > 0.0 or non_critic_max_delta > 0.0:
             raise PPOUpdateGateError(

@@ -356,7 +356,8 @@ def encode_decision(req, actions, me, op, *, own_turn, first_turn, known, colors
 class ArenaNet(nn.Module):
     def __init__(self, card_vocab=(), *, action_encoding=ACTION_ENCODING_VERSION,
                  feature_schema_version=FEATURE_SCHEMA_V1,
-                 policy_arch_version=POLICY_ARCH_FLAT_V1):
+                 policy_arch_version=POLICY_ARCH_FLAT_V1,
+                 independent_critic_encoder: bool = False):
         super().__init__()
         if feature_schema_version not in (FEATURE_SCHEMA_V1, FEATURE_SCHEMA_V2):
             raise ValueError(f"unsupported feature_schema_version: {feature_schema_version}")
@@ -365,6 +366,7 @@ class ArenaNet(nn.Module):
         self.action_encoding = action_encoding
         self.feature_schema_version = feature_schema_version
         self.policy_arch_version = policy_arch_version
+        self.independent_critic_encoder = bool(independent_critic_encoder)
         self.card_vocab = tuple(card_vocab)
         self.card_lookup = {cid: index for index, cid in enumerate(self.card_vocab, start=1)}
         state_dim = STATE_DIM_V2 if feature_schema_version >= FEATURE_SCHEMA_V2 else STATE_DIM
@@ -375,6 +377,10 @@ class ArenaNet(nn.Module):
         self.state_dim = state_dim
         self.action_dim = action_dim
         self.state_encoder = nn.Sequential(nn.Linear(state_dim, 96), nn.Tanh())
+        self.critic_encoder = (
+            nn.Sequential(nn.Linear(state_dim, 96), nn.Tanh())
+            if self.independent_critic_encoder else None
+        )
         self.action_encoder = nn.Sequential(nn.Linear(action_dim, 96), nn.Tanh())
         self.action_bias = nn.Linear(96, 1)
         self.critic = nn.Sequential(nn.Linear(96, 64), nn.Tanh(), nn.Linear(64, 1))
@@ -387,9 +393,20 @@ class ArenaNet(nn.Module):
             self.card_embedding = nn.Embedding(len(self.card_vocab) + 1, 96, padding_idx=0)
             nn.init.zeros_(self.card_embedding.weight)
 
+    def encode_critic_state(self, states):
+        return self.critic_encoder(states) if self.critic_encoder is not None else self.state_encoder(states)
+
+    def init_critic_encoder_from_shared(self):
+        if self.critic_encoder is None:
+            raise ValueError("independent_critic_encoder is False; critic_encoder does not exist")
+        with torch.no_grad():
+            for p_dst, p_src in zip(self.critic_encoder.parameters(), self.state_encoder.parameters(), strict=True):
+                p_dst.copy_(p_src.detach().clone())
+
     def forward(self, states, candidates, card_ids=None):
         s = self.state_encoder(states)
-        return self.score_actions(s, candidates, card_ids), self.critic(s).squeeze(-1)
+        sc = self.encode_critic_state(states)
+        return self.score_actions(s, candidates, card_ids), self.critic(sc).squeeze(-1)
 
     def score_actions(self, encoded_states, candidates, card_ids=None):
         a = self.action_encoder(candidates)
@@ -405,7 +422,7 @@ class ArenaNet(nn.Module):
         For flat_v1: standard masked log_softmax over all legal candidates.
         """
         s = self.state_encoder(states)
-        values = self.critic(s).squeeze(-1)
+        values = self.critic(self.encode_critic_state(states)).squeeze(-1)
         cand_logits = self.score_actions(s, candidates, card_ids)
         if mask is None:
             mask = torch.ones_like(cand_logits, dtype=torch.bool)
@@ -845,11 +862,16 @@ def checkpoint_policy_arch(checkpoint):
 
 def build_model_from_checkpoint(checkpoint):
     """Instantiate ArenaNet matching the checkpoint's declared architecture and schema."""
+    indep_critic = bool(
+        checkpoint.get("independent_critic_encoder", False)
+        or any(k.startswith("critic_encoder.") for k in checkpoint.get("model", ()))
+    )
     model = ArenaNet(
         card_vocab=checkpoint.get("card_vocab", ()),
         action_encoding=checkpoint_action_encoding(checkpoint),
         feature_schema_version=checkpoint_feature_schema(checkpoint),
         policy_arch_version=checkpoint_policy_arch(checkpoint),
+        independent_critic_encoder=indep_critic,
     )
     model.load_state_dict(checkpoint["model"])
     return model
