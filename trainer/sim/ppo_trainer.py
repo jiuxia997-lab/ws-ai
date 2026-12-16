@@ -341,16 +341,27 @@ class PPOUpdater:
     ) -> dict[str, Any]:
         """Run one gated PPO-Clip update batch.
 
-        On ANY gate failure or exception, restores complete training state:
-        model weights, optimizer state (if provided), requires_grad flags,
-        Torch CPU/CUDA RNG, Python random RNG, NumPy RNG, and update counter.
+        On ANY gate failure or BaseException (including KeyboardInterrupt and
+        SystemExit), restores complete training state: model weights & buffers,
+        optimizer state (if provided), requires_grad flags, parameter .grad
+        tensors, per-submodule training modes, Torch CPU/CUDA RNG, Python
+        random RNG, NumPy RNG, and update counter.
         """
         cfg = self.config
         rollback_state = deepcopy(self.model.state_dict())
         saved_opt_state = deepcopy(optimizer.state_dict()) if optimizer is not None else None
         orig_req_grad = {name: p.requires_grad for name, p in self.model.named_parameters()}
+        orig_grads = {
+            name: (None if p.grad is None else p.grad.detach().clone())
+            for name, p in self.model.named_parameters()
+        }
+        orig_module_modes = [(mod, mod.training) for mod in self.model.modules()]
         saved_torch_rng = torch.get_rng_state().clone()
-        saved_cuda_rng = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None
+        saved_cuda_rng = (
+            [s.clone() for s in torch.cuda.get_rng_state_all()]
+            if torch.cuda.is_available()
+            else None
+        )
         saved_py_rng = random.getstate()
         saved_np_rng = np.random.get_state()
         saved_total_updates = self.total_updates_executed
@@ -480,8 +491,10 @@ class PPOUpdater:
                 "step_logs": step_logs,
                 "weights_after": gate.weights(self.model),
             }
-        except Exception:
+        except BaseException:
             self.model.load_state_dict(rollback_state)
+            for name, p in self.model.named_parameters():
+                p.grad = None if orig_grads[name] is None else orig_grads[name].clone()
             if optimizer is not None and saved_opt_state is not None:
                 optimizer.load_state_dict(saved_opt_state)
             self.total_updates_executed = saved_total_updates
@@ -490,7 +503,8 @@ class PPOUpdater:
                 torch.cuda.set_rng_state_all(saved_cuda_rng)
             random.setstate(saved_py_rng)
             np.random.set_state(saved_np_rng)
-            self.model.eval()
+            for mod, mode in orig_module_modes:
+                mod.training = mode
             raise
         finally:
             for name, p in self.model.named_parameters():

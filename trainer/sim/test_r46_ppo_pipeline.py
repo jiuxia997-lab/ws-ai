@@ -627,6 +627,167 @@ class R46PPOPipelineTests(unittest.TestCase):
             if n.startswith("critic."):
                 self.assertIsNone(p.grad, f"residual warm-up grad found on {n}")
 
+    def test_12_r46_fix4_ppo_keyboard_interrupt_full_transaction_rollback(self):
+        from copy import deepcopy
+        import random
+        import numpy as np
+
+        def _assert_opt_state_equal(actual_sd, expected_sd):
+            self.assertEqual(actual_sd["param_groups"], expected_sd["param_groups"])
+            self.assertEqual(set(actual_sd["state"].keys()), set(expected_sd["state"].keys()))
+            for k in expected_sd["state"]:
+                act_s = actual_sd["state"][k]
+                exp_s = expected_sd["state"][k]
+                self.assertEqual(set(act_s.keys()), set(exp_s.keys()))
+                for sk in exp_s:
+                    if isinstance(exp_s[sk], torch.Tensor):
+                        self.assertTrue(torch.equal(act_s[sk], exp_s[sk]), f"opt state mismatch at {k}.{sk}")
+                    else:
+                        self.assertEqual(act_s[sk], exp_s[sk])
+
+        # --- Test A + B + C: real Adam update on step 1, KeyboardInterrupt on step 2 ---
+        model = _make_synth_hier(46121)
+        trajs = _make_synthetic_trajectories(model, n_episodes=4, steps_per_ep=4, seed=46121)
+        ext_opt = torch.optim.Adam(model.parameters(), lr=5e-3)
+
+        # Mixed root & submodule train/eval modes + pre-set concrete & None .grad
+        model.train()
+        model.state_encoder.eval()
+        model.critic[0].eval()
+        model.critic[2].weight.grad = torch.full_like(model.critic[2].weight, 0.375)
+        model.action_bias.weight.grad = torch.full_like(model.action_bias.weight, -0.625)
+        model.critic[0].weight.grad = None
+
+        cfg = ppo.PPOConfig(
+            min_episodes=4,
+            ppo_epochs=2,
+            batch_size=8,
+            lr=5e-3,
+            max_updates=20,
+            target_kl=10.0,
+            category_mix_eps=0.10,
+            seed=46121,
+        )
+        updater = ppo.PPOUpdater(model, cfg)
+        updater.total_updates_executed = 7
+
+        # Snapshot all 10 states + expected future RNG sequences
+        torch.manual_seed(91919)
+        random.seed(91919)
+        np.random.seed(91919)
+        saved_state = deepcopy(model.state_dict())
+        saved_opt_state = deepcopy(ext_opt.state_dict())
+        saved_req_grad = {n: p.requires_grad for n, p in model.named_parameters()}
+        saved_grads = {n: (None if p.grad is None else p.grad.detach().clone()) for n, p in model.named_parameters()}
+        saved_modes = [(mod, mod.training) for mod in model.modules()]
+        saved_torch_rng = torch.get_rng_state().clone()
+        saved_cuda_rng = [s.clone() for s in torch.cuda.get_rng_state_all()] if torch.cuda.is_available() else None
+        saved_py_rng = random.getstate()
+        saved_np_rng = np.random.get_state()
+
+        exp_t = torch.rand(4).clone()
+        exp_p = random.random()
+        exp_n = float(np.random.rand())
+        torch.set_rng_state(saved_torch_rng)
+        random.setstate(saved_py_rng)
+        np.random.set_state(saved_np_rng)
+
+        orig_opt_step = ext_opt.step
+        step_info = {"calls": 0, "step1_mutated_weights": False, "step1_opt_state_len": 0}
+
+        def _wrapped_step(*args, **kwargs):
+            step_info["calls"] += 1
+            if step_info["calls"] == 1:
+                out = orig_opt_step(*args, **kwargs)
+                # Prove real Adam step mutated weights & populated Adam state (momentum/variance)
+                step_info["step1_mutated_weights"] = any(
+                    not torch.equal(model.state_dict()[k], saved_state[k]) for k in saved_state
+                )
+                step_info["step1_opt_state_len"] = len(ext_opt.state_dict()["state"])
+                return out
+            raise KeyboardInterrupt("simulated user Ctrl-C on Adam step 2")
+
+        ext_opt.step = _wrapped_step
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                updater.update(trajs, optimizer=ext_opt)
+        finally:
+            ext_opt.step = orig_opt_step
+
+        # Test A proof: >= 1 real Adam update executed before KeyboardInterrupt
+        self.assertEqual(step_info["calls"], 2)
+        self.assertTrue(step_info["step1_mutated_weights"], "expected step 1 to mutate model weights")
+        self.assertGreater(step_info["step1_opt_state_len"], 0, "expected step 1 to populate Adam state")
+
+        # Test B proof: all 10 states restored bit-for-bit
+        cur_state = model.state_dict()
+        self.assertEqual(set(cur_state.keys()), set(saved_state.keys()))
+        for k in saved_state:
+            self.assertTrue(torch.equal(cur_state[k], saved_state[k]), f"state_dict mismatch at {k}")
+        _assert_opt_state_equal(ext_opt.state_dict(), saved_opt_state)
+        self.assertEqual(updater.total_updates_executed, 7)
+        self.assertEqual({n: p.requires_grad for n, p in model.named_parameters()}, saved_req_grad)
+        for n, p in model.named_parameters():
+            exp_g = saved_grads[n]
+            if exp_g is None:
+                self.assertIsNone(p.grad, f"expected grad=None for {n}")
+            else:
+                self.assertIsNotNone(p.grad, f"expected Tensor grad for {n}")
+                self.assertTrue(torch.equal(p.grad, exp_g), f"grad mismatch for {n}")
+        self.assertEqual([(mod, mod.training) for mod in model.modules()], saved_modes)
+        self.assertTrue(torch.equal(torch.get_rng_state(), saved_torch_rng))
+        if saved_cuda_rng is not None:
+            for cur_s, exp_s in zip(torch.cuda.get_rng_state_all(), saved_cuda_rng):
+                self.assertTrue(torch.equal(cur_s, exp_s))
+
+        # Test C proof: subsequent Torch, Python, NumPy random draws match pre-saved expectations
+        self.assertTrue(torch.equal(torch.rand(4), exp_t))
+        self.assertEqual(random.random(), exp_p)
+        self.assertEqual(float(np.random.rand()), exp_n)
+
+        # --- Test D: success path non-regression (whitelist + KL early stop) ---
+        m_ok = _make_synth_hier(46122)
+        trajs_ok = _make_synthetic_trajectories(m_ok, n_episodes=4, steps_per_ep=4, seed=46122)
+        wl = ["category_head.weight", "category_head.bias", "critic.2.weight", "critic.2.bias"]
+        cfg_ok = ppo.PPOConfig(
+            min_episodes=4,
+            ppo_epochs=2,
+            batch_size=8,
+            lr=1e-3,
+            max_updates=20,
+            target_kl=10.0,
+            category_mix_eps=0.10,
+            param_whitelist=wl,
+            seed=46122,
+        )
+        upd_ok = ppo.PPOUpdater(m_ok, cfg_ok)
+        res_ok = upd_ok.update(trajs_ok)
+        self.assertEqual(res_ok["updates_executed"], 4)
+        self.assertEqual(res_ok["total_updates_executed"], 4)
+        self.assertFalse(res_ok["early_stopped_kl"])
+        self.assertGreater(res_ok["param_deltas"]["category_head.weight"], 0.0)
+        for name, delta in res_ok["param_deltas"].items():
+            if name not in wl:
+                self.assertEqual(delta, 0.0, f"non-whitelisted param mutated: {name}")
+
+        # KL early-stop non-regression
+        m_kl = _make_synth_hier(46123)
+        trajs_kl = _make_synthetic_trajectories(m_kl, n_episodes=4, steps_per_ep=4, seed=46123)
+        cfg_kl = ppo.PPOConfig(
+            min_episodes=4,
+            ppo_epochs=3,
+            batch_size=8,
+            lr=5e-2,
+            max_updates=20,
+            target_kl=1e-5,
+            category_mix_eps=0.10,
+            seed=46123,
+        )
+        res_kl = ppo.PPOUpdater(m_kl, cfg_kl).update(trajs_kl)
+        self.assertTrue(res_kl["early_stopped_kl"])
+        self.assertGreaterEqual(res_kl["updates_executed"], 1)
+        self.assertLess(res_kl["updates_executed"], 6)
+
 
 if __name__ == "__main__":
     unittest.main()

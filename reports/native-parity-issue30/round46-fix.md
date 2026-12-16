@@ -120,3 +120,30 @@
   - `r44_init_frozen.pt`：`2c35e3342de4d7cc4ff59abaa69dd040f539b0470cfbc57ffcb22ddd00d9c3a3`
   - `r45_bc_best.pt`：`2911dc1f0e341c37f8b962f6c00c15d61c23d2db9f7bf28d2f0b518c78e16ffe`
   - `r45_bc_final.pt`：`fbd92a0811fa873ff82a669ad8087c419b9844dccaf6d691f32d3b333b235b51`
+
+---
+
+## 七、R46-Fix 第四轮最终事务安全修补（R46-Fix4：`PPOUpdater.update()`）
+
+依据独立审查发现的最后一项 P1 风险，仅针对 `trainer/sim/ppo_trainer.py:PPOUpdater.update()` 完成完整事务安全修补，与 `run_critic_warmup()` 对齐，不改变 PPO-Clip/GAE 数学公式、分层策略架构、类别混合探索公式或成功路径接口行为：
+
+### 1. 四项修补内容
+- **P1-A（`BaseException` 完整异常捕获）**：将 `PPOUpdater.update()` 异常块由 `except Exception:` 扩展至 `except BaseException:`，覆盖 `KeyboardInterrupt`、`SystemExit`、普通 `Exception`、NaN 梯度、KL 异常及 Checkpoint 保存异常，回滚后原样重新抛出原始异常。
+- **P1-B（参数 `.grad` 完整快照与恢复）**：更新前逐参数快照 `orig_grads`（`None` 保持 `None`，具体 `Tensor` 通过 `detach().clone()` 保存），异常回滚时逐参数恢复 `.grad`。
+- **P1-C（逐子模块 `training` 模式恢复）**：更新前快照 `[(mod, mod.training) for mod in self.model.modules()]`，异常回滚时逐模块恢复 `mod.training = mode`（替代原 `self.model.eval()`）；成功路径维持原有行为不变。
+- **P1-D（10 项训练状态原子回滚）**：异常时原子恢复模型 `state_dict`（全部参数与 buffers）、外部 Optimizer `state_dict`（含 Adam 动量/方差状态）、`requires_grad`、参数 `.grad`、Torch CPU RNG、Torch CUDA RNG（可用时，克隆快照）、Python `random` RNG、NumPy RNG、`total_updates_executed` 与各子模块 `training` 标志。
+
+### 2. 新增专项测试（`trainer/sim/test_r46_ppo_pipeline.py`，共 12/12 通过）
+- `test_12_r46_fix4_ppo_keyboard_interrupt_full_transaction_rollback`：
+  - **测试 A**：合成 `ArenaNet` + 外部 `Adam`，包装 `ext_opt.step` 使第 1 步执行真实 Adam 更新（验证权重确实变化且 `ext_opt.state_dict()["state"]` 非空）、第 2 步注入 `KeyboardInterrupt`；
+  - **测试 B**：验证 `KeyboardInterrupt` 原样抛出且 10 项状态（模型权重与 buffers、外部 Optimizer `state_dict`、`total_updates_executed`、参数 `.grad`、`requires_grad`、Torch CPU/CUDA RNG、Python/NumPy RNG、全部子模块 `training` 模式）比特级一致恢复；
+  - **测试 C**：验证回滚后重新生成的 Torch、Python、NumPy 随机序列与异常前预存序列完全一致；
+  - **测试 D**：验证成功路径（参数白名单精确隔离、更新计数、PPO-Clip 指标与紧阈值 `target_kl=1e-5` 早停）零回归。
+
+### 3. 第四轮全量回归与四份真实 Checkpoint 核验
+- `trainer/sim/test_engine.py`：**95 / 95 PASS**（0 失败，0 跳过）
+- `trainer/sim/test_r46_ppo_pipeline.py`：**12 / 12 PASS**（含新增 `test_12`）
+- 全量非更新单元测试（排除 `test_split_resume_matches_uninterrupted_training`，原有测试未删除/未修改）：**268 / 268 PASS**（保留全部 267 项 + 新增 1 项综合测试，0 失败，0 跳过）
+- `tools/verify_round42.py`：**12 / 12 PASS**（`arena.update()` 继续抛出 `PermissionError`）
+- `python -m py_compile`：`ppo_trainer.py`、`test_r46_ppo_pipeline.py` 0 错误通过
+- 四份真实模型修改前后 SHA256 零变动（与第三节逐字符一致）。
