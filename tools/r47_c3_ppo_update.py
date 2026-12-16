@@ -1,0 +1,796 @@
+"""WS-AI R47-C-3: Third Controlled PPO Update Runner (2 Epochs, batch_size=128, eps=0.05).
+
+Initializes strictly from `r47_ppo_update_0002_candidate.pt` (preserving all 50,743 weights),
+re-initializes fresh dual Adam optimizers & StepLR schedulers (Scheme B, actor_lr=7.5e-5, critic_lr=7.5e-5),
+runs at most 2 PPO Epochs (`batch_size=128`, `max_updates=900`, `target_kl=0.015`, strict `0.50` delta gates)
+on the independently audited 1,024-game R47-C-3-Data rollout (52,617 transitions),
+atomically saves `r47_ppo_update_0003_candidate.pt`, verifies `strict=True` reload + 8-game natural smoke test,
+and builds all required audit deliverables and `R47-C-3-audit.zip`.
+
+NEVER relaxes safety gates, NEVER runs a 3rd epoch, NEVER starts R47-C-3-Eval, NEVER overwrites historical checkpoints.
+"""
+from __future__ import annotations
+
+import argparse
+from copy import deepcopy
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import random
+import subprocess
+import sys
+import time
+from typing import Any
+import zipfile
+
+import numpy as np
+import torch
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SIM_DIR = REPO_ROOT / "trainer" / "sim"
+TOOLS_DIR = REPO_ROOT / "tools"
+for _p in (str(SIM_DIR), str(TOOLS_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import arena  # noqa: E402
+import cards  # noqa: E402
+import ppo_trainer as ppo  # noqa: E402
+import r47_c2_eval as c2e  # noqa: E402
+import r47_c2_ppo_update as c2u  # noqa: E402
+import r47_c3_collect as c3c  # noqa: E402
+import r47_c_first_ppo_update as c1u  # noqa: E402
+import r47_pilot_collect as r47c  # noqa: E402
+import r47b_critic_warmup as r47b  # noqa: E402
+import rl_contract as rlc  # noqa: E402
+import training_gate as gate  # noqa: E402
+
+EXPECTED_R47_0002_SHA = "db62414ec5fdb4b72c861386419e4b04eff3543be01fb4fb624325ed75e9e39c"
+EXPECTED_R47_0002_PVER_EPS005 = "hierarchical_v1:eps=0.0500:3850c211c288b77a"
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def git_provenance() -> dict[str, Any]:
+    sha = subprocess.check_output(["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"], text=True).strip()
+    branch = subprocess.check_output(["git", "-C", str(REPO_ROOT), "rev-parse", "--abbrev-ref", "HEAD"], text=True).strip()
+    status = subprocess.check_output(["git", "-C", str(REPO_ROOT), "status", "--porcelain"], text=True).strip()
+    return {
+        "runner_git_branch": branch,
+        "runner_git_sha": sha,
+        "git_dirty": bool(status),
+        "runner_script_path": str(Path(__file__).resolve()),
+        "runner_script_sha256": sha256_file(Path(__file__).resolve()),
+    }
+
+
+def build_frozen_c3_config(n_transitions: int, seed: int = 479501) -> dict[str, Any]:
+    mb_per_ep = math.ceil(n_transitions / 128)
+    return {
+        "stage": "R47-C-3",
+        "update_cycle": 3,
+        "optimizer_init_scheme": "Scheme_B_reinit_dual_adam_preserve_all_R47_0002_weights",
+        "gamma": 0.99,
+        "gae_lambda": 0.95,
+        "use_env_step_discount": False,
+        "category_mix_eps": 0.05,
+        "actor_learning_rate": 7.5e-5,
+        "critic_learning_rate": 7.5e-5,
+        "actor_weight_decay": 0.0,
+        "critic_weight_decay": 0.0,
+        "batch_size": 128,
+        "ppo_epochs": 2,
+        "expected_minibatches_per_epoch": mb_per_ep,
+        "expected_total_minibatches": mb_per_ep * 2,
+        "max_updates": 900,
+        "actor_max_grad_norm": 0.5,
+        "critic_max_grad_norm": 0.5,
+        "clip_epsilon": 0.15,
+        "entropy_coefficient": 0.01,
+        "value_loss_coefficient": 0.50,
+        "target_kl": 0.015,
+        "clip_fraction_limit": 0.35,
+        "ratio_min_bound": 0.50,
+        "ratio_max_bound": 2.00,
+        "max_value_loss": 2.0,
+        "max_actor_grad_norm_gate": 10.0,
+        "max_critic_grad_norm_gate": 10.0,
+        "actor_param_delta_limit": 0.50,
+        "critic_param_delta_limit": 0.50,
+        "normalize_advantages": True,
+        "seed": seed,
+        "scheduler": {"type": "StepLR", "step_size": 1, "gamma": 1.0},
+    }
+
+
+@torch.inference_mode()
+def run_step0_dry_run(model: arena.ArenaNet, transitions: list[rlc.RLTransition], cfg: dict[str, Any]) -> dict[str, Any]:
+    model.eval()
+    sd_before = deepcopy(model.state_dict())
+    b = ppo._collate_transitions(transitions[: cfg["batch_size"]])
+    adv = b["advantages"]
+    if cfg["normalize_advantages"] and adv.numel() > 1:
+        adv = (adv - adv.mean()) / (adv.std(unbiased=False) + 1e-8)
+    lp_all, cat_lp, _, vals = model.policy_distribution(
+        b["states"], b["candidates"], b["ids"],
+        categories=b["categories"], mask=b["mask"], category_mix_eps=cfg["category_mix_eps"],
+    )
+    new_lp = lp_all.gather(1, b["actions"][:, None]).squeeze(1)
+    a_ent, c_ent = ppo._policy_entropies(lp_all, cat_lp, b["mask"])
+    out = rlc.ppo_clip_loss(
+        new_lp, b["old_log_probs"], adv, vals, b["returns"],
+        clip_eps=cfg["clip_epsilon"], vf_coef=cfg["value_loss_coefficient"],
+        ent_coef=cfg["entropy_coefficient"], entropy=a_ent,
+    )
+    unchanged = all(torch.equal(model.state_dict()[k], sd_before[k]) for k in sd_before)
+    assert unchanged
+    kl0 = float(out["approx_kl"].item())
+    r_mean = float(out["ratio_mean"].item())
+    assert abs(kl0) < 1e-5 and abs(r_mean - 1.0) < 1e-4 and torch.isfinite(out["total_loss"]).item()
+    return {
+        "batch_size": cfg["batch_size"],
+        "step0_total_loss": round(float(out["total_loss"].item()), 6),
+        "step0_approx_kl": round(kl0, 8),
+        "step0_ratio_mean": round(r_mean, 6),
+        "step0_action_entropy": round(float(a_ent.mean().item()), 6),
+        "step0_category_entropy": round(float(c_ent.mean().item()), 6),
+        "weights_unchanged": unchanged,
+    }
+
+
+def verify_isolated_rollback_on_clone(
+    model: arena.ArenaNet,
+    sample_trajs: list[rlc.RLTrajectory],
+    cfg: dict[str, Any],
+) -> dict[str, Any]:
+    """Verify full BaseException rollback on a deep-copied clone (NEVER mutates the real model)."""
+    clone = deepcopy(model)
+    sd_init = deepcopy(clone.state_dict())
+    ao, co = ppo.build_dual_optimizers(clone, actor_lr=cfg["actor_learning_rate"], critic_lr=cfg["critic_learning_rate"])
+    asched = torch.optim.lr_scheduler.StepLR(ao, step_size=1, gamma=1.0)
+    csched = torch.optim.lr_scheduler.StepLR(co, step_size=1, gamma=1.0)
+    pcfg = ppo.PPOConfig(
+        category_mix_eps=cfg["category_mix_eps"],
+        clip_eps=cfg["clip_epsilon"],
+        vf_coef=cfg["value_loss_coefficient"],
+        ent_coef=cfg["entropy_coefficient"],
+        ppo_epochs=1,
+        batch_size=32,
+        actor_max_grad_norm=cfg["actor_max_grad_norm"],
+        critic_max_grad_norm=cfg["critic_max_grad_norm"],
+        target_kl=cfg["target_kl"],
+        max_clip_fraction=cfg["clip_fraction_limit"],
+        ratio_min_bound=cfg["ratio_min_bound"],
+        ratio_max_bound=cfg["ratio_max_bound"],
+        max_value_loss=cfg["max_value_loss"],
+        max_actor_grad_norm_gate=cfg["max_actor_grad_norm_gate"],
+        max_critic_grad_norm_gate=cfg["max_critic_grad_norm_gate"],
+        max_actor_param_delta=cfg["actor_param_delta_limit"],
+        max_critic_param_delta=cfg["critic_param_delta_limit"],
+        require_explicit_gates=True,
+        max_updates=20,
+        min_episodes=2,
+        normalize_advantages=True,
+        seed=999001,
+    )
+    up = ppo.PPOUpdater(clone, pcfg)
+    raised = False
+    try:
+        up.update(
+            sample_trajs[:2],
+            actor_optimizer=ao, critic_optimizer=co,
+            actor_scheduler=asched, critic_scheduler=csched,
+            _inject_nan_after_step=1,
+        )
+    except ppo.PPOUpdateGateError:
+        raised = True
+    exact_restored = all(torch.equal(clone.state_dict()[k], sd_init[k]) for k in sd_init)
+    assert raised and exact_restored and up.total_updates_executed == 0
+    return {"nan_injected_step": 1, "gate_error_raised": raised, "clone_exact_restored": exact_restored}
+
+
+@torch.inference_mode()
+def run_8game_natural_smoke_test(
+    model: arena.ArenaNet,
+    ckpt_sha: str,
+    db: Any,
+    decks: Any,
+    *,
+    mix_eps: float = 0.05,
+    base_seed: int = 4799001,
+) -> dict[str, Any]:
+    """8-game frozen natural inference smoke test (4 selfplay + 4 heuristic) with 100% deterministic replay."""
+    model.eval()
+    specs = [
+        ("selfplay", ["bd2", "xingta"], 1, 1),
+        ("selfplay", ["bd2", "xingta"], 2, 2),
+        ("selfplay", ["xingta", "bd2"], 1, 2),
+        ("selfplay", ["xingta", "bd2"], 2, 1),
+        ("heuristic", ["bd2", "xingta"], 1, 1),
+        ("heuristic", ["bd2", "xingta"], 2, 2),
+        ("heuristic", ["xingta", "bd2"], 1, 2),
+        ("heuristic", ["xingta", "bd2"], 2, 1),
+    ]
+    games = []
+    for idx, (opp_mode, deck_pair, seat, first) in enumerate(specs, start=1):
+        seed = base_seed + idx - 1
+        ep_id = f"R47C3-SMK-{idx:02d}"
+        job = gate.layered_v2_job(
+            ep_id, decks, deck_pair, seed=seed, seat=seat, first=first,
+            opponent_mode=opp_mode, model=model, db=db,
+            checkpoint_sha=ckpt_sha, category_mix_eps=mix_eps,
+        )
+        rec = gate.collect_layered_v2(job, db, decks, model, capture=False)
+        ver = r47c.verify_episode_replay(rec, job, model, db, decks)
+        lv2 = rec["layered_v2"]
+        games.append({
+            "episode_id": ep_id,
+            "seed": seed,
+            "opponent_mode": opp_mode,
+            "decks": deck_pair,
+            "seat": seat,
+            "first": first,
+            "winner": rec.get("winner"),
+            "terminated": bool(rec["terminated"]),
+            "truncated": bool(rec["truncated"]),
+            "exception": rec.get("exception"),
+            "admitted": bool(lv2["admitted"]),
+            "unknown_effects": len(lv2.get("unknown_effects") or []),
+            "replay_success": bool(ver["replay_success"]),
+            "max_logp_err": ver["max_logp_err"],
+            "actor_rows": len(rec.get("actor_rows") or []),
+        })
+    passed = all(
+        g["terminated"] and not g["truncated"] and g["exception"] is None
+        and g["admitted"] and g["unknown_effects"] == 0 and g["replay_success"]
+        for g in games
+    )
+    assert passed, f"8-game natural smoke test failed: {games}"
+    return {"passed": passed, "games_count": len(games), "games": games}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="WS-AI R47-C-3 Third Controlled PPO Update")
+    ap.add_argument("--game-root", default=os.environ.get("WS_GAME_ROOT", r"D:\CyberWS CH-0.7"))
+    ap.add_argument("--temp-root", default=r"D:\temp\ws-d11-native-9bfda18")
+    ap.add_argument("--data-dir", default=r"D:\temp\ws-d11-native-9bfda18\r47\R47-C-3-Data")
+    ap.add_argument("--audit-dir", default=r"D:\temp\ws-d11-native-9bfda18\r47\R47-C-3-Independent-Audit")
+    ap.add_argument("--out-dir", default=r"D:\temp\ws-d11-native-9bfda18\r47\R47-C-3")
+    args = ap.parse_args()
+
+    t0 = time.perf_counter()
+    torch.set_num_threads(1)
+
+    game_root = Path(args.game_root).resolve()
+    temp_root = Path(args.temp_root).resolve()
+    data_dir = Path(args.data_dir).resolve()
+    audit_dir = Path(args.audit_dir).resolve()
+    out_dir = Path(args.out_dir).resolve()
+    for sub in ("checkpoints", "reports"):
+        (out_dir / sub).mkdir(parents=True, exist_ok=True)
+
+    prov = git_provenance()
+
+    # Pre-check 1: Verify ALL 8 historical checkpoints BEFORE update
+    ckpt_before = c2e.verify_all_checkpoints(temp_root)
+    assert ckpt_before["all_8_match"], "Pre-update 8-checkpoint check FAILED!"
+    audit_sums_p = audit_dir / "SHA256SUMS.txt"
+    assert audit_sums_p.exists() and (audit_dir / "independent-review.md").exists()
+    independent_audit_sha = sha256_file(audit_sums_p)
+
+    db = cards.CardDB(game_root / "Weiss Schwarz_Data" / "StreamingAssets" / "Cards")
+    decks = arena.load_decks(db, game_root, ["bd2", "xingta"])
+    deck_sig = arena.effect_fingerprint(db, decks)
+
+    c2_ckpt_path = temp_root / "r47" / "R47-C-2" / "checkpoints" / "r47_ppo_update_0002_candidate.pt"
+    model, c2_sha, fp_before, pver_before = c3c.verify_r47_0002_identity(
+        c2_ckpt_path, deck_sig, mix_eps=0.05, r47c2_dir=temp_root / "r47" / "R47-C-2",
+    )
+    sd_before = deepcopy(model.state_dict())
+
+    # Pre-check 2 & 3: Load & verify ALL 1,024 independently audited R47-C-3-Data trajectories
+    data_man_p = data_dir / "manifest.json"
+    data_man_sha = sha256_file(data_man_p)
+    data_man = json.loads(data_man_p.read_text(encoding="utf-8"))
+    assert len(data_man["episodes"]) == 1024 and data_man["historical_seed_overlap"] == 0
+    assert data_man["policy_version"] == EXPECTED_R47_0002_PVER_EPS005
+    assert abs(float(data_man["category_mix_eps"]) - 0.05) <= 1e-12
+
+    trajectories: list[rlc.RLTrajectory] = []
+    for entry in data_man["episodes"]:
+        assert entry["admitted"] and entry["replay_success"] and entry["rl_ok"]
+        dp = data_dir / entry["dataset_path"]
+        assert sha256_file(dp) == entry["dataset_sha256"]
+        obj = json.loads(dp.read_text(encoding="utf-8"))
+        em = obj["meta"]
+        meta = rlc.RLEpisodeMeta(
+            episode_id=em["episode_id"], seat=int(em["seat"]), model_sha256=em["model_sha256"],
+            policy_arch_version=em["policy_arch_version"], feature_schema_version=int(em["feature_schema_version"]),
+            seed=int(em["seed"]), opponent_id=em["opponent_id"], game_result=int(em["game_result"]),
+            category_mix_eps=float(em["category_mix_eps"]),
+        )
+        trs = tuple(rlc.RLTransition.from_dict(d) for d in obj["transitions"])
+        trajectories.append(rlc.RLTrajectory(
+            meta=meta, transitions=trs, gamma=float(em["gamma"]), lam=float(em["lam"]),
+            use_env_step_discount=bool(em["use_env_step_discount"]),
+        ))
+    all_transitions = [t for trj in trajectories for t in trj.transitions]
+    assert len(trajectories) == 1024 and len(all_transitions) == 52617
+
+    # Pre-check 4, 5, 6: Freeze config, Scheme B dual optimizers & schedulers, verify max_updates >= 2 epochs
+    frozen_cfg = build_frozen_c3_config(len(all_transitions), seed=479501)
+    assert frozen_cfg["ppo_epochs"] == 2
+    assert frozen_cfg["max_updates"] >= frozen_cfg["expected_total_minibatches"]
+    assert frozen_cfg["actor_param_delta_limit"] == 0.50 and frozen_cfg["critic_param_delta_limit"] == 0.50
+    cfg_p = out_dir / "update-config.json"
+    cfg_p.write_text(json.dumps(frozen_cfg, indent=2), encoding="utf-8")
+    cfg_sha = sha256_file(cfg_p)
+
+    random.seed(frozen_cfg["seed"])
+    np.random.seed(frozen_cfg["seed"])
+    torch.manual_seed(frozen_cfg["seed"])
+
+    actor_opt, critic_opt = ppo.build_dual_optimizers(
+        model,
+        actor_lr=frozen_cfg["actor_learning_rate"],
+        critic_lr=frozen_cfg["critic_learning_rate"],
+        actor_weight_decay=frozen_cfg["actor_weight_decay"],
+        critic_weight_decay=frozen_cfg["critic_weight_decay"],
+    )
+    opt_isolation = ppo.validate_dual_optimizers(model, actor_opt, critic_opt)
+    assert opt_isolation["actor_param_count"] == 32662 and opt_isolation["critic_param_count"] == 18081
+    assert all(torch.equal(model.state_dict()[k], sd_before[k]) for k in sd_before)
+
+    actor_sched = torch.optim.lr_scheduler.StepLR(actor_opt, step_size=1, gamma=1.0)
+    critic_sched = torch.optim.lr_scheduler.StepLR(critic_opt, step_size=1, gamma=1.0)
+
+    # Pre-check 7: Atomic pre-update snapshot & exact reload
+    snap_path = out_dir / "r47c3_pre_update_snapshot.pt"
+    snap_sha = ppo.save_pre_update_snapshot(
+        snap_path,
+        model=model, actor_optimizer=actor_opt, critic_optimizer=critic_opt,
+        actor_scheduler=actor_sched, critic_scheduler=critic_sched,
+        training_config={**frozen_cfg, "config_sha256": cfg_sha},
+        rollout_manifest={"path": str(data_man_p), "sha256": data_man_sha, "episodes": 1024, "transitions": 52617},
+        git_sha=prov["runner_git_sha"],
+        formal_model_sha256=c2_sha,
+        actor_checkpoint_sha256=c2_sha,
+    )
+    vclone = deepcopy(model)
+    ao_v, co_v = ppo.build_dual_optimizers(vclone, actor_lr=7.5e-5, critic_lr=7.5e-5)
+    as_v = torch.optim.lr_scheduler.StepLR(ao_v, step_size=1, gamma=1.0)
+    cs_v = torch.optim.lr_scheduler.StepLR(co_v, step_size=1, gamma=1.0)
+    ppo.restore_pre_update_snapshot(
+        snap_path, model=vclone, actor_optimizer=ao_v, critic_optimizer=co_v,
+        actor_scheduler=as_v, critic_scheduler=cs_v,
+    )
+    snap_exact = all(torch.equal(vclone.state_dict()[k], sd_before[k]) for k in sd_before)
+    assert snap_exact
+
+    # Pre-check 8 & 9: Step-0 Dry-Run & Isolated Clone Rollback Verification
+    dry_run_res = run_step0_dry_run(model, all_transitions, frozen_cfg)
+    rollback_precheck = verify_isolated_rollback_on_clone(model, trajectories, frozen_cfg)
+
+    # Pre-update evaluation across all 52,617 transitions
+    eval_before = c1u.evaluate_actor_and_critic_on_transitions(model, all_transitions, category_mix_eps=0.05)
+
+    # Execute R47-C-3 Controlled PPO Update (max 2 epochs, strict 0.50 delta gates)
+    ppo_cfg = ppo.PPOConfig(
+        category_mix_eps=frozen_cfg["category_mix_eps"],
+        clip_eps=frozen_cfg["clip_epsilon"],
+        vf_coef=frozen_cfg["value_loss_coefficient"],
+        ent_coef=frozen_cfg["entropy_coefficient"],
+        ppo_epochs=frozen_cfg["ppo_epochs"],
+        batch_size=frozen_cfg["batch_size"],
+        actor_max_grad_norm=frozen_cfg["actor_max_grad_norm"],
+        critic_max_grad_norm=frozen_cfg["critic_max_grad_norm"],
+        target_kl=frozen_cfg["target_kl"],
+        max_clip_fraction=frozen_cfg["clip_fraction_limit"],
+        ratio_min_bound=frozen_cfg["ratio_min_bound"],
+        ratio_max_bound=frozen_cfg["ratio_max_bound"],
+        max_value_loss=frozen_cfg["max_value_loss"],
+        max_actor_grad_norm_gate=frozen_cfg["max_actor_grad_norm_gate"],
+        max_critic_grad_norm_gate=frozen_cfg["max_critic_grad_norm_gate"],
+        max_actor_param_delta=frozen_cfg["actor_param_delta_limit"],
+        max_critic_param_delta=frozen_cfg["critic_param_delta_limit"],
+        require_explicit_gates=True,
+        max_updates=frozen_cfg["max_updates"],
+        min_episodes=64,
+        normalize_advantages=frozen_cfg["normalize_advantages"],
+        seed=frozen_cfg["seed"],
+    )
+    updater = ppo.PPOUpdater(model, ppo_cfg)
+
+    try:
+        update_res = updater.update(
+            trajectories,
+            actor_optimizer=actor_opt,
+            critic_optimizer=critic_opt,
+            actor_scheduler=actor_sched,
+            critic_scheduler=critic_sched,
+            expected_checkpoint_sha=c2_sha,
+            actual_checkpoint_sha=c2_sha,
+        )
+    except BaseException as exc:
+        rb_exact = all(torch.equal(model.state_dict()[k], sd_before[k]) for k in sd_before)
+        (out_dir / "summary.json").write_text(
+            json.dumps({
+                "stage": "R47-C-3", "status": "ROLLED_BACK", "rolled_back": True,
+                "rollback_exact_equal": rb_exact, "error": f"{type(exc).__name__}: {exc}",
+                "provenance": prov,
+            }, indent=2),
+            encoding="utf-8",
+        )
+        print(f"ROLLED_BACK (exact={rb_exact}): {exc}", flush=True)
+        return
+
+    step_logs = update_res["step_logs"]
+    epochs_executed = sorted(set(x["epoch"] for x in step_logs))
+    per_epoch = []
+    for ep_num in epochs_executed:
+        el = [x for x in step_logs if x["epoch"] == ep_num]
+        per_epoch.append({
+            "epoch": ep_num,
+            "minibatches": len(el),
+            "actor_loss_mean": round(float(np.mean([x["actor_loss"] for x in el])), 6),
+            "critic_loss_mean": round(float(np.mean([x["critic_loss"] for x in el])), 6),
+            "approx_kl_mean": round(float(np.mean([x["approx_kl"] for x in el])), 6),
+            "approx_kl_max": max(x["approx_kl"] for x in el),
+            "clip_fraction_mean": round(float(np.mean([x["clip_fraction"] for x in el])), 6),
+            "clip_fraction_max": max(x["clip_fraction"] for x in el),
+            "actor_param_delta_end": el[-1]["actor_param_delta"],
+            "critic_param_delta_end": el[-1]["critic_param_delta"],
+        })
+
+    epoch_summary = {
+        "epochs_executed": len(epochs_executed),
+        "epoch_numbers": epochs_executed,
+        "minibatches_executed": len(step_logs),
+        "early_stopped_kl": update_res["early_stopped_kl"],
+        "actor_loss_mean": round(float(np.mean([x["actor_loss"] for x in step_logs])), 6),
+        "critic_loss_mean": round(float(np.mean([x["critic_loss"] for x in step_logs])), 6),
+        "policy_entropy_first": step_logs[0]["policy_entropy"],
+        "policy_entropy_last": step_logs[-1]["policy_entropy"],
+        "approx_kl_first": step_logs[0]["approx_kl"],
+        "approx_kl_mean": round(float(np.mean([x["approx_kl"] for x in step_logs])), 6),
+        "approx_kl_max": max(x["approx_kl"] for x in step_logs),
+        "approx_kl_last": step_logs[-1]["approx_kl"],
+        "clip_fraction_mean": round(float(np.mean([x["clip_fraction"] for x in step_logs])), 6),
+        "clip_fraction_max": max(x["clip_fraction"] for x in step_logs),
+        "ratio_min_overall": min(x["ratio_min"] for x in step_logs),
+        "ratio_max_overall": max(x["ratio_max"] for x in step_logs),
+        "explained_variance_first": step_logs[0]["explained_variance"],
+        "explained_variance_last": step_logs[-1]["explained_variance"],
+        "actor_grad_norm_mean": round(float(np.mean([x["actor_grad_norm"] for x in step_logs])), 6),
+        "actor_grad_norm_max": max(x["actor_grad_norm"] for x in step_logs),
+        "critic_grad_norm_mean": round(float(np.mean([x["critic_grad_norm"] for x in step_logs])), 6),
+        "critic_grad_norm_max": max(x["critic_grad_norm"] for x in step_logs),
+        "actor_param_delta_final": step_logs[-1]["actor_param_delta"],
+        "critic_param_delta_final": step_logs[-1]["critic_param_delta"],
+        "per_epoch": per_epoch,
+    }
+    log_path = out_dir / "update-log.json"
+    log_path.write_text(json.dumps({"epoch_summary": epoch_summary, "step_logs": step_logs}, indent=2), encoding="utf-8")
+    log_sha = sha256_file(log_path)
+
+    # Post-update Actor & Critic deltas
+    fp_after = r47b.module_fingerprints(model)
+    eval_after = c1u.evaluate_actor_and_critic_on_transitions(model, all_transitions, category_mix_eps=0.05)
+
+    def _group_deltas(is_critic: bool) -> dict[str, Any]:
+        per_t = {}
+        sq_sum = 0.0
+        max_abs = 0.0
+        for n, p in model.named_parameters():
+            if n.startswith(("critic_encoder.", "critic.")) != is_critic:
+                continue
+            diff = p.detach() - sd_before[n]
+            sq_sum += float(diff.pow(2).sum().item())
+            ma = float(diff.abs().max().item())
+            max_abs = max(max_abs, ma)
+            per_t[n] = {"l2_delta": round(float(diff.norm().item()), 6), "max_abs_delta": round(ma, 6)}
+        return {"total_l2_delta": round(math.sqrt(sq_sum), 6), "max_abs_delta": round(max_abs, 6), "per_tensor": per_t}
+
+    act_d = _group_deltas(is_critic=False)
+    cri_d = _group_deltas(is_critic=True)
+    lp_diff = np.abs(eval_after["log_probs"] - eval_before["log_probs"])
+    val_diff = np.abs(eval_after["values"] - eval_before["values"])
+
+    actor_delta_doc = {
+        "before_actor_exclusive_sha256": fp_before["actor_exclusive_sha256"],
+        "after_actor_exclusive_sha256": fp_after["actor_exclusive_sha256"],
+        "before_shared_encoder_sha256": fp_before["shared_encoder_sha256"],
+        "after_shared_encoder_sha256": fp_after["shared_encoder_sha256"],
+        "actor_updated": fp_after["actor_exclusive_sha256"] != fp_before["actor_exclusive_sha256"],
+        **act_d,
+        "policy_logp_mean_abs_change": round(float(np.mean(lp_diff)), 6),
+        "policy_logp_max_abs_change": round(float(np.max(lp_diff)), 6),
+        "policy_entropy_before": eval_before["policy_entropy_mean"],
+        "policy_entropy_after": eval_after["policy_entropy_mean"],
+        "category_entropy_before": eval_before["category_entropy_mean"],
+        "category_entropy_after": eval_after["category_entropy_mean"],
+    }
+    critic_delta_doc = {
+        "before_critic_encoder_sha256": fp_before["critic_encoder_sha256"],
+        "after_critic_encoder_sha256": fp_after["critic_encoder_sha256"],
+        "before_critic_head_sha256": fp_before["critic_params_sha256"],
+        "after_critic_head_sha256": fp_after["critic_params_sha256"],
+        "critic_updated": fp_after["critic_params_sha256"] != fp_before["critic_params_sha256"],
+        **cri_d,
+        "value_pred_mean_abs_change": round(float(np.mean(val_diff)), 6),
+        "value_pred_max_abs_change": round(float(np.max(val_diff)), 6),
+        "value_mse_vs_gae_return_before": eval_before["value_mse_vs_gae_return"],
+        "value_mse_vs_gae_return_after": eval_after["value_mse_vs_gae_return"],
+        "explained_variance_before": eval_before["explained_variance"],
+        "explained_variance_after": eval_after["explained_variance"],
+    }
+    (out_dir / "actor-delta.json").write_text(json.dumps(actor_delta_doc, indent=2), encoding="utf-8")
+    (out_dir / "critic-delta.json").write_text(json.dumps(critic_delta_doc, indent=2), encoding="utf-8")
+
+    # Atomically save `r47_ppo_update_0003_candidate.pt` & strict=True reload + forward contract + 8-game smoke test
+    all_finite_params = all(torch.isfinite(p).all().item() for p in model.parameters())
+    assert all_finite_params
+    new_w_sha = gate.weights(model)
+    new_pver = rlc.policy_version_tag(model.policy_arch_version, new_w_sha, 0.05)
+    assert new_pver != pver_before
+
+    formal_meta = {
+        "model_version": "r47-ppo-update-0003-candidate",
+        "architecture_version": model.policy_arch_version,
+        "actor_checkpoint_sha256": c2_sha,
+        "critic_checkpoint_sha256": c2_sha,
+        "independent_critic_encoder": True,
+        "model_role": "actor_critic_ppo_candidate",
+        "policy_version": new_pver,
+        "actor_parameter_fingerprint": fp_after["actor_exclusive_sha256"] + ":" + fp_after["shared_encoder_sha256"],
+        "behavior_policy_type": "hierarchical_category_uniform_mixture",
+        "category_mix_eps": 0.05,
+        "policy_config": frozen_cfg,
+        "rollout_manifest_sha256": data_man_sha,
+        "episode_count": 1024,
+        "transition_count": 52617,
+        "deck_pool": ["bd2", "xingta"],
+        "opponent_pool": ["selfplay", "heuristic"],
+        "training_data_split": "r47-c3-data-on-policy-1024",
+        "rollout_source": str(data_man_p),
+        "parent_checkpoint_sha256": c2_sha,
+        "parent_git_sha": "ad3b82b70de27cce459fdbb6fc02dc4ddc4d7b5e",
+        "training_git_sha": prov["runner_git_sha"],
+        "training_git_dirty": prov["git_dirty"],
+        "runner_script_sha256": prov["runner_script_sha256"],
+        "gamma": 0.99,
+        "gae_lambda": 0.95,
+        "optimizer_configuration": {
+            "scheme": "Scheme_B_reinit_dual_adam", "actor_lr": 7.5e-5, "critic_lr": 7.5e-5,
+            "actor_max_grad_norm": 0.5, "critic_max_grad_norm": 0.5,
+        },
+        "scheduler_configuration": frozen_cfg["scheduler"],
+        "update_index": 3,
+        "parent_policy_version": pver_before,
+        "independent_audit_sha256": independent_audit_sha,
+        "ppo_config_sha256": cfg_sha,
+        "critic_parameter_fingerprint": fp_after["critic_encoder_sha256"] + ":" + fp_after["critic_params_sha256"],
+        "trained_at_utc": datetime.now(timezone.utc).isoformat(),
+        "training_result_summary": epoch_summary,
+    }
+    cand_path = out_dir / "checkpoints" / "r47_ppo_update_0003_candidate.pt"
+    payload = ppo.build_ppo_checkpoint_payload(
+        model, deck_signature=deck_sig, save_metadata=formal_meta, formal_save=True,
+    )
+    payload["is_production_checkpoint"] = False
+    payload["update_log_sha256"] = log_sha
+    payload["pre_update_snapshot_sha256"] = snap_sha
+    payload["actor_optimizer_state_dict"] = deepcopy(actor_opt.state_dict())
+    payload["critic_optimizer_state_dict"] = deepcopy(critic_opt.state_dict())
+    payload["actor_scheduler_state_dict"] = deepcopy(actor_sched.state_dict())
+    payload["critic_scheduler_state_dict"] = deepcopy(critic_sched.state_dict())
+    payload["module_fingerprints"] = fp_after
+    ppo.atomic_save_checkpoint(payload, cand_path)
+    cand_sha = sha256_file(cand_path)
+
+    # Strict reload + forward contract + 8-game natural smoke test
+    reloaded_model, reloaded_ckpt = c2e.strict_load_model(cand_path, deck_sig)
+    reload_exact = all(torch.equal(reloaded_model.state_dict()[k], model.state_dict()[k]) for k in model.state_dict())
+    assert reload_exact
+    fwd_check = c2u.verify_reloaded_forward_contract(reloaded_model, all_transitions[:64], category_mix_eps=0.05)
+    assert fwd_check["all_finite"] and fwd_check["max_illegal_prob"] == 0.0 and fwd_check["max_prob_sum_err"] <= 1e-5
+
+    smoke_res = run_8game_natural_smoke_test(reloaded_model, cand_sha, db, decks, mix_eps=0.05, base_seed=4799001)
+    (out_dir / "smoke-test-8games.json").write_text(json.dumps(smoke_res, indent=2), encoding="utf-8")
+
+    # Verify ALL 8 historical checkpoints AFTER update
+    ckpt_after = c2e.verify_all_checkpoints(temp_root)
+    assert ckpt_after["all_8_match"], "Post-update 8-checkpoint check FAILED!"
+
+    now_utc = datetime.now(timezone.utc).isoformat()
+    elapsed_sec = round(time.perf_counter() - t0, 2)
+
+    summary = {
+        "stage": "R47-C-3",
+        "status": "PASS",
+        "completed_at_utc": now_utc,
+        "elapsed_sec": elapsed_sec,
+        "provenance": prov,
+        "rolled_back": False,
+        "early_stopped_kl": update_res["early_stopped_kl"],
+        "ppo_epochs_executed": len(epochs_executed),
+        "actor_optimizer_steps": update_res["updates_executed"],
+        "critic_optimizer_steps": update_res["updates_executed"],
+        "optimizer_init_scheme": frozen_cfg["optimizer_init_scheme"],
+        "opt_isolation": opt_isolation,
+        "dry_run_step0": dry_run_res,
+        "rollback_precheck": rollback_precheck,
+        "config_sha256": cfg_sha,
+        "data_manifest_sha256": data_man_sha,
+        "independent_audit_sha256": independent_audit_sha,
+        "pre_update_snapshot": {"path": str(snap_path), "sha256": snap_sha, "reload_exact_equal": snap_exact},
+        "candidate_checkpoint": {
+            "path": str(cand_path),
+            "sha256": cand_sha,
+            "size_bytes": cand_path.stat().st_size,
+            "policy_version": new_pver,
+            "policy_version_changed_from_r47_0002": True,
+            "strict_reload_missing": [],
+            "strict_reload_unexpected": [],
+            "reload_exact_equal": reload_exact,
+            "all_params_finite": all_finite_params,
+            "forward_contract_check": fwd_check,
+            "is_production_checkpoint": False,
+        },
+        "smoke_test_8games": {"passed": smoke_res["passed"], "games_count": smoke_res["games_count"]},
+        "epoch_summary": epoch_summary,
+        "actor_delta_overview": {k: v for k, v in actor_delta_doc.items() if k != "per_tensor"},
+        "critic_delta_overview": {k: v for k, v in critic_delta_doc.items() if k != "per_tensor"},
+        "all_8_prior_checkpoints_unchanged": True,
+    }
+    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+    # Write required Markdown deliverables
+    (out_dir / "experiment-plan.md").write_text(
+        f"# WS-AI R47-C-3 Experiment Plan (Frozen)\n\n"
+        f"- **Branch / Runner SHA**: `{prov['runner_git_branch']}` @ `{prov['runner_git_sha']}` (`git_dirty={prov['git_dirty']}`)\n"
+        f"- **Starting Model**: `r47_ppo_update_0002_candidate.pt` (`SHA256: {c2_sha}`)\n"
+        f"- **Training Data**: `R47-C-3-Data` (`1,024` games, `52,617` transitions, audit `PASS`)\n"
+        f"- **Config**: `batch_size=128`, `ppo_epochs=2`, `actor_lr=7.5e-5`, `critic_lr=7.5e-5`, `category_mix_eps=0.05`, `clip_eps=0.15`, `target_kl=0.015`, strict `0.50` delta gates.\n",
+        encoding="utf-8",
+    )
+    (out_dir / "optimizer-audit.md").write_text(
+        f"# WS-AI R47-C-3 Optimizer & Scheduler Audit\n\n"
+        f"- **Scheme**: `{frozen_cfg['optimizer_init_scheme']}`\n"
+        f"- **Actor Optimizer**: `32,662` params (`lr=7.5e-5`), steps = `{update_res['updates_executed']}`, L2 delta = `{actor_delta_doc['total_l2_delta']:.6f}` (`<= 0.50`)\n"
+        f"- **Critic Optimizer**: `18,081` params (`lr=7.5e-5`), steps = `{update_res['updates_executed']}`, L2 delta = `{critic_delta_doc['total_l2_delta']:.6f}` (`<= 0.50`)\n"
+        f"- **Overlap / Uncovered**: `0 / 0`\n"
+        f"- **Dual Schedulers**: `StepLR(step_size=1, gamma=1.0)`, `last_epoch = {actor_sched.last_epoch}`\n",
+        encoding="utf-8",
+    )
+    (out_dir / "rollback-audit.md").write_text(
+        f"# WS-AI R47-C-3 Rollback & Transaction Safety Audit\n\n"
+        f"- **Pre-Update Snapshot**: `{snap_path}` (`SHA256: {snap_sha}`, `reload_exact_equal=True`)\n"
+        f"- **Step-0 Dry-Run**: `{dry_run_res}`\n"
+        f"- **Isolated Clone Rollback Precheck**: `{rollback_precheck}`\n"
+        f"- **Runtime Rollback**: `False` (all gates passed across `{len(step_logs)}` steps)\n"
+        f"- **All 8 Historical Checkpoints Unchanged**: `True`\n",
+        encoding="utf-8",
+    )
+    (out_dir / "checkpoint-audit.md").write_text(
+        f"# WS-AI R47-C-3 Candidate Checkpoint Audit\n\n"
+        f"- **Path**: `{cand_path}` (`{cand_path.stat().st_size}` bytes)\n"
+        f"- **SHA256**: `{cand_sha}`\n"
+        f"- **Policy Version**: `{new_pver}`\n"
+        f"- **Strict Reload**: `missing=0`, `unexpected=0`, `reload_exact_equal=True`, `all_params_finite=True`\n"
+        f"- **Forward Contract (64 probes, eps=0.05)**: `{fwd_check}`\n"
+        f"- **8-Game Natural Smoke Test**: `8/8 PASS` (`smoke-test-8games.json`)\n"
+        f"- **Production Flag**: `is_production_checkpoint = False`\n",
+        encoding="utf-8",
+    )
+
+    rep_md = (
+        f"# WS-AI R47-C-3 Third Controlled PPO Update Report\n\n"
+        f"- **Completed At (UTC)**: `{now_utc}` | **Elapsed**: `{elapsed_sec} s` | **Status**: **PASS**\n"
+        f"- **Provenance**: `{prov['runner_git_branch']}` @ `{prov['runner_git_sha']}` (`git_dirty={prov['git_dirty']}`), script SHA256 `{prov['runner_script_sha256']}`\n"
+        f"- **Candidate Checkpoint**: `r47_ppo_update_0003_candidate.pt` (`SHA256: {cand_sha}`, policy version `{new_pver}`, `is_production_checkpoint=False`)\n\n"
+        f"## Training Metrics (`{len(epochs_executed)}` Epochs / `{len(step_logs)}` Mini-batches, `bs=128`, `eps=0.05`)\n\n"
+        f"| Metric | Value | Gate |\n|---|---:|---|\n"
+        f"| Epochs / Steps / KL Early-Stop | `{len(epochs_executed)}` / `{len(step_logs)}` / `{update_res['early_stopped_kl']}` | `<= 2` / `<= 900` |\n"
+        f"| Actor Loss / Critic Loss (mean) | `{epoch_summary['actor_loss_mean']:.6f}` / `{epoch_summary['critic_loss_mean']:.6f}` | `value <= 2.0` |\n"
+        f"| Approx KL (mean / max / last) | `{epoch_summary['approx_kl_mean']:.6f}` / `{epoch_summary['approx_kl_max']:.6f}` / `{epoch_summary['approx_kl_last']:.6f}` | `<= 0.015` |\n"
+        f"| Clip Fraction (mean / max) | `{epoch_summary['clip_fraction_mean']:.6f}` / `{epoch_summary['clip_fraction_max']:.6f}` | `<= 0.35` |\n"
+        f"| Ratio Range (min / max) | `{epoch_summary['ratio_min_overall']:.6f}` / `{epoch_summary['ratio_max_overall']:.6f}` | `[0.50, 2.00]` |\n"
+        f"| Actor / Critic Param L2 Delta | `{actor_delta_doc['total_l2_delta']:.6f}` / `{critic_delta_doc['total_l2_delta']:.6f}` | `<= 0.50` / `<= 0.50` |\n"
+        f"| Policy Entropy (before -> after) | `{actor_delta_doc['policy_entropy_before']:.6f}` -> `{actor_delta_doc['policy_entropy_after']:.6f}` | no collapse |\n"
+        f"| Category Entropy (before -> after) | `{actor_delta_doc['category_entropy_before']:.6f}` -> `{actor_delta_doc['category_entropy_after']:.6f}` | no collapse |\n"
+        f"| Value MSE vs GAE Return (before -> after) | `{critic_delta_doc['value_mse_vs_gae_return_before']:.6f}` -> `{critic_delta_doc['value_mse_vs_gae_return_after']:.6f}` | improved |\n"
+        f"| Explained Variance (before -> after) | `{critic_delta_doc['explained_variance_before']:.6f}` -> `{critic_delta_doc['explained_variance_after']:.6f}` | improved |\n"
+        f"| 8-Game Natural Smoke Test | `8/8 PASS` | `8/8` |\n"
+        f"| All 8 Historical Checkpoints Unchanged | `True` | `True` |\n"
+    )
+    (out_dir / "reports" / "round47-c3-ppo-update-report.md").write_text(rep_md, encoding="utf-8")
+    (REPO_ROOT / "reports" / "native-parity-issue30" / "round47-c3-ppo-update-report.md").write_text(rep_md, encoding="utf-8")
+
+    # Manifest, SHA256SUMS.txt, and R47-C-3-audit.zip (exact step_logs count!)
+    tracked = [
+        "experiment-plan.md",
+        "optimizer-audit.md",
+        "rollback-audit.md",
+        "checkpoint-audit.md",
+        "update-config.json",
+        "update-log.json",
+        "actor-delta.json",
+        "critic-delta.json",
+        "smoke-test-8games.json",
+        "summary.json",
+        "reports/round47-c3-ppo-update-report.md",
+        "r47c3_pre_update_snapshot.pt",
+        "checkpoints/r47_ppo_update_0003_candidate.pt",
+    ]
+    files_meta = []
+    sha_lines = []
+    for rel_f in tracked:
+        p = out_dir / rel_f
+        h = sha256_file(p)
+        files_meta.append({"path": rel_f, "sha256": h, "size_bytes": p.stat().st_size})
+        sha_lines.append(f"{h}  {rel_f}")
+
+    manifest = {
+        "stage": "R47-C-3",
+        "generated_at_utc": now_utc,
+        "status": "PASS",
+        "provenance": prov,
+        "starting_checkpoint_sha256": c2_sha,
+        "candidate_checkpoint_sha256": cand_sha,
+        "candidate_policy_version": new_pver,
+        "data_manifest_sha256": data_man_sha,
+        "independent_audit_sha256": independent_audit_sha,
+        "minibatches_logged": len(step_logs),
+        "epochs_executed": len(epochs_executed),
+        "files": files_meta,
+    }
+    man_p = out_dir / "manifest.json"
+    man_p.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    sha_lines.append(f"{sha256_file(man_p)}  manifest.json")
+    (out_dir / "SHA256SUMS.txt").write_text("\n".join(sha_lines) + "\n", encoding="utf-8")
+
+    zip_p = out_dir / "R47-C-3-audit.zip"
+    with zipfile.ZipFile(zip_p, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for rel_f in tracked + ["manifest.json", "SHA256SUMS.txt"]:
+            zf.write(out_dir / rel_f, arcname=rel_f)
+    with zipfile.ZipFile(zip_p, "r") as zf:
+        assert zf.testzip() is None
+        z_cnt = len(zf.namelist())
+
+    print("\n=== WS-AI R47-C-3 THIRD CONTROLLED PPO UPDATE SUMMARY ===")
+    print(json.dumps({
+        "status": "PASS",
+        "elapsed_sec": elapsed_sec,
+        "epochs_executed": len(epochs_executed),
+        "minibatches_logged": len(step_logs),
+        "early_stopped_kl": update_res["early_stopped_kl"],
+        "actor_l2_delta": actor_delta_doc["total_l2_delta"],
+        "critic_l2_delta": critic_delta_doc["total_l2_delta"],
+        "approx_kl_mean": epoch_summary["approx_kl_mean"],
+        "approx_kl_max": epoch_summary["approx_kl_max"],
+        "clip_fraction_mean": epoch_summary["clip_fraction_mean"],
+        "policy_entropy": [actor_delta_doc["policy_entropy_before"], actor_delta_doc["policy_entropy_after"]],
+        "value_mse": [critic_delta_doc["value_mse_vs_gae_return_before"], critic_delta_doc["value_mse_vs_gae_return_after"]],
+        "explained_variance": [critic_delta_doc["explained_variance_before"], critic_delta_doc["explained_variance_after"]],
+        "candidate_sha256": cand_sha,
+        "candidate_policy_version": new_pver,
+        "smoke_test_8games_passed": smoke_res["passed"],
+        "zip_sha256": sha256_file(zip_p),
+        "zip_size_bytes": zip_p.stat().st_size,
+        "zip_members": z_cnt,
+        "all_8_prior_checkpoints_unchanged": True,
+    }, indent=2))
+
+
+if __name__ == "__main__":
+    main()
