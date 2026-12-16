@@ -214,23 +214,33 @@ def _collect_one_episode(spec: dict[str, Any]) -> dict[str, Any]:
                     act_receipt_ok[kind] += 1
 
     # 3. Extract RLTrajectory + Independent Old LogP / Old Value / Pure-Python GAE / MC Return audit
-    traj = rlc.extract_rl_trajectory(
-        rec, _W_MODEL, gamma=0.99, lam=0.95, use_env_step_discount=False,
+    traj = rlc.build_learner_trajectory(
+        rec, gamma=0.99, lam=0.95, use_env_step_discount=False,
     )
     n_tr = len(traj.transitions)
     assert n_tr > 0
     assert abs(traj.meta.category_mix_eps - _W_MIX_EPS) <= 1e-12
-    assert traj.meta.policy_version == _W_POLICY_VER
+    traj_pver = rlc.policy_version_tag(
+        traj.meta.policy_arch_version, traj.meta.model_sha256, traj.meta.category_mix_eps,
+    )
+    assert traj_pver == _W_POLICY_VER
 
     max_lp_err = 0.0
     max_val_err = 0.0
     eps_mismatch = 0
+    rt_errs = 0
     rewards: list[float] = []
     values: list[float] = []
     dones: list[bool] = []
     mc_returns: list[float] = []
+    tr_dicts: list[dict[str, Any]] = []
     r_T = float(traj.meta.game_result)
     for idx_t, tr in enumerate(traj.transitions):
+        rlc.validate_transition(tr, traj.meta)
+        d_row = tr.to_dict(traj.meta)
+        if rlc.RLTransition.from_dict(d_row) != tr:
+            rt_errs += 1
+        tr_dicts.append(d_row)
         if abs(tr.category_mix_eps - _W_MIX_EPS) > 1e-12:
             eps_mismatch += 1
         re_lp, re_v = rlc.recompute_transition_log_prob(_W_MODEL, tr)
@@ -245,10 +255,7 @@ def _collect_one_episode(spec: dict[str, Any]) -> dict[str, Any]:
     max_gae_adv_err = max(abs(traj.transitions[i].advantage - ref_adv[i]) for i in range(n_tr))
     max_gae_ret_err = max(abs(traj.transitions[i].return_value - ref_ret[i]) for i in range(n_tr))
 
-    # Validate RLTransition round-trip & contract
-    tr_dicts = [t.to_dict() for t in traj.transitions]
-    rt_trs = tuple(rlc.RLTransition.from_dict(d) for d in tr_dicts)
-    rl_ok = (len(rt_trs) == n_tr) and (eps_mismatch == 0)
+    rl_ok = (rt_errs == 0) and (eps_mismatch == 0)
 
     # Save dataset file (meta + transitions + mc_returns)
     ds_path = _W_OUT_DIR / "dataset" / f"{ep_id}.json"
@@ -263,7 +270,7 @@ def _collect_one_episode(spec: dict[str, Any]) -> dict[str, Any]:
             "opponent_id": traj.meta.opponent_id,
             "game_result": traj.meta.game_result,
             "category_mix_eps": traj.meta.category_mix_eps,
-            "policy_version": traj.meta.policy_version,
+            "policy_version": traj_pver,
             "gamma": traj.gamma,
             "lam": traj.lam,
             "use_env_step_discount": traj.use_env_step_discount,
@@ -299,7 +306,7 @@ def _collect_one_episode(spec: dict[str, Any]) -> dict[str, Any]:
         "chain_ok": chain_ok,
         "rl_ok": rl_ok,
         "transitions": n_tr,
-        "policy_version": traj.meta.policy_version,
+        "policy_version": traj_pver,
         "category_mix_eps": traj.meta.category_mix_eps,
         "max_lp_err": max_lp_err,
         "max_val_err": max_val_err,
