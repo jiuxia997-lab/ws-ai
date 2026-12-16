@@ -108,6 +108,67 @@ class R47CollectorTests(unittest.TestCase):
                 self.assertEqual(s["seat"] + s["opponent_seat"], 3)
                 self.assertIn(s["first"], (1, 2))
 
+    def test_p2_a_act_four_class_semantics(self):
+        # 1. Direct state change
+        rows_direct = [
+            {"index": 0, "mask": [True], "answer": {"kind": "use_act"}, "receipt": True, "before": "h1", "after": "h2"},
+        ]
+        self.assertEqual(r47c.classify_focus_execution(rows_direct, 0), "direct_state_change")
+
+        # 2. Nested yesno/choose followup -> pending_followup (NOT execution_error!)
+        for follow_t in ("yesno", "choose"):
+            rows_follow = [
+                {"index": 0, "mask": [True], "answer": {"kind": "use_act"}, "receipt": True, "before": "h1", "after": "h1"},
+                {"t": follow_t, "source": "aux_teacher", "before": "h1", "after": "h2"},
+            ]
+            self.assertEqual(r47c.classify_focus_execution(rows_follow, 0), "pending_followup")
+
+        # 3. Legal no-op (no valid targets, valid receipt, returns to main_action) -> legal_noop
+        rows_noop = [
+            {"index": 0, "mask": [True], "answer": {"kind": "use_act"}, "receipt": True, "before": "h1", "after": "h1"},
+            {"t": "main_action", "source": "model", "before": "h1", "after": "h2"},
+        ]
+        self.assertEqual(r47c.classify_focus_execution(rows_noop, 0), "legal_noop")
+
+        # 4. True execution error (receipt=False, missing answer, or masked-out action) -> execution_error
+        rows_err1 = [{"index": 0, "mask": [True], "answer": {"kind": "use_act"}, "receipt": False, "before": "h1", "after": "h1"}]
+        rows_err2 = [{"index": 0, "mask": [True], "answer": None, "receipt": True, "before": "h1", "after": "h1"}]
+        rows_err3 = [{"index": 0, "mask": [False], "answer": {"kind": "use_act"}, "receipt": True, "before": "h1", "after": "h2"}]
+        self.assertEqual(r47c.classify_focus_execution(rows_err1, 0), "execution_error")
+        self.assertEqual(r47c.classify_focus_execution(rows_err2, 0), "execution_error")
+        self.assertEqual(r47c.classify_focus_execution(rows_err3, 0), "execution_error")
+
+    def test_r47b_independent_mc_return_ignores_old_gae_and_critic_values(self):
+        import ppo_trainer as ppo
+        import rl_contract as rlc
+
+        meta = rlc.RLEpisodeMeta(
+            episode_id="EP_MC_TEST", seat=1, model_sha256="a" * 16,
+            policy_arch_version="hierarchical_v1", feature_schema_version=2,
+            seed=1, opponent_id="selfplay:test", game_result=1, category_mix_eps=0.1,
+        )
+        # Deliberately plant garbage old value/return_value/advantage to prove MC return ignores them
+        trs = []
+        for step in range(3):
+            trs.append(rlc.RLTransition(
+                state=(0.0,) * 10, action=0, action_mask=(True,),
+                behavior_log_prob=-0.1, value=-999.0, reward=0.0 if step < 2 else 1.0,
+                next_state=(0.0,) * 10 if step < 2 else None,
+                terminated=(step == 2), truncated=False,
+                return_value=-888.0, advantage=-777.0,
+                policy_version="hierarchical_v1:eps=0.1000:aaaaaaaaaaaaaaaa",
+                decision_type="main_action", step_index=step, raw_seq=step * 2, interval_steps=2,
+                candidates=((0.0,) * 4,), card_ids=(0,), categories=(0,),
+                episode_id="EP_MC_TEST", seat=1, feature_schema_version=2,
+                policy_arch_version="hierarchical_v1", category_mix_eps=0.1,
+            ))
+        traj = rlc.RLTrajectory(meta=meta, transitions=tuple(trs), gamma=0.99, lam=0.95, use_env_step_discount=False)
+        mc = ppo.compute_mc_returns([traj], gamma=0.99)
+        self.assertEqual(len(mc), 3)
+        self.assertAlmostEqual(mc[0], 0.99 ** 2, places=9)
+        self.assertAlmostEqual(mc[1], 0.99 ** 1, places=9)
+        self.assertAlmostEqual(mc[2], 1.0, places=9)
+
 
 if __name__ == "__main__":
     unittest.main()

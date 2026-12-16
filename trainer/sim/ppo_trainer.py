@@ -156,9 +156,39 @@ def _policy_entropies(action_log_probs: torch.Tensor, cat_log_probs: torch.Tenso
     return action_entropy, category_entropy
 
 
+def compute_mc_returns(
+    trajectories: list[rlc.RLTrajectory],
+    *,
+    gamma: float = 0.99,
+) -> list[float]:
+    """Compute independent Monte Carlo returns G_t = gamma^(T-1-t) * r_T strictly from terminal game_result.
+
+    NEVER reads old Critic values, GAE returns, or GAE advantages.
+    """
+    mc_targets: list[float] = []
+    for traj in trajectories:
+        r_t = float(traj.meta.game_result)
+        if r_t not in (-1.0, 1.0):
+            raise PPOUpdateGateError(f"invalid terminal game_result for MC return: {r_t}")
+        t_len = len(traj.transitions)
+        if t_len == 0:
+            raise PPOUpdateGateError(f"empty trajectory in MC return computation: {traj.meta.episode_id}")
+        for t_idx in range(t_len):
+            mc_targets.append((gamma ** (t_len - 1 - t_idx)) * r_t)
+    return mc_targets
+
+
 @torch.inference_mode()
-def evaluate_critic(model: arena.ArenaNet, trajectories: list[rlc.RLTrajectory]) -> dict[str, Any]:
-    """Compute Value MSE, MAE, Pearson correlation, per-seat error, and outcome calibration."""
+def evaluate_critic(
+    model: arena.ArenaNet,
+    trajectories: list[rlc.RLTrajectory],
+    *,
+    target_mode: str = "gae",
+    gamma: float = 0.99,
+) -> dict[str, Any]:
+    """Compute Value MSE, MAE, RMSE, Pearson correlation, per-seat error, and outcome calibration."""
+    if target_mode not in ("gae", "mc"):
+        raise ValueError(f"unsupported target_mode: {target_mode}")
     model.eval()
     preds_all, targets_all = [], []
     by_seat = defaultdict(lambda: ([], []))
@@ -167,7 +197,12 @@ def evaluate_critic(model: arena.ArenaNet, trajectories: list[rlc.RLTrajectory])
     for traj in trajectories:
         states = torch.tensor([t.state for t in traj.transitions], dtype=torch.float32)
         vals = model.critic(model.state_encoder(states)).squeeze(-1).numpy()
-        rets = np.array([t.return_value for t in traj.transitions], dtype=np.float32)
+        if target_mode == "mc":
+            t_len = len(traj.transitions)
+            r_t = float(traj.meta.game_result)
+            rets = np.array([(gamma ** (t_len - 1 - i)) * r_t for i in range(t_len)], dtype=np.float32)
+        else:
+            rets = np.array([t.return_value for t in traj.transitions], dtype=np.float32)
         preds_all.append(vals)
         targets_all.append(rets)
         by_seat[traj.meta.seat][0].append(vals)
@@ -178,6 +213,7 @@ def evaluate_critic(model: arena.ArenaNet, trajectories: list[rlc.RLTrajectory])
     y = np.concatenate(targets_all)
     mse = float(np.mean((p - y) ** 2))
     mae = float(np.mean(np.abs(p - y)))
+    rmse = float(math.sqrt(mse))
     corr = float(np.corrcoef(p, y)[0, 1]) if (np.std(p) > 1e-8 and np.std(y) > 1e-8) else 0.0
     per_seat_mse = {
         seat: round(float(np.mean((np.concatenate(ps) - np.concatenate(ys)) ** 2)), 6)
@@ -189,11 +225,16 @@ def evaluate_critic(model: arena.ArenaNet, trajectories: list[rlc.RLTrajectory])
     }
     return {
         "count": int(len(p)),
+        "target_mode": target_mode,
         "mse": round(mse, 6),
         "mae": round(mae, 6),
+        "rmse": round(rmse, 6),
         "pearson_corr": round(corr, 6),
         "pred_mean": round(float(np.mean(p)), 6),
         "pred_std": round(float(np.std(p)), 6),
+        "target_mean": round(float(np.mean(y)), 6),
+        "target_std": round(float(np.std(y)), 6),
+        "zero_baseline_mse": round(float(np.mean(y ** 2)), 6),
         "per_seat_mse": per_seat_mse,
         "outcome_pred_mean": outcome_pred_mean,
     }
@@ -207,24 +248,34 @@ def run_critic_warmup(
     epochs: int = 5,
     batch_size: int = 64,
     lr: float = 1e-3,
+    weight_decay: float = 0.0,
     max_updates: int = 200,
     max_grad_norm: float = 1.0,
     seed: int = 46001,
+    target_mode: str = "gae",
+    gamma: float = 0.99,
+    patience: int | None = None,
     _inject_nan_after_step: int | None = None,
 ) -> dict[str, Any]:
     """Train ONLY model.critic.* while freezing state_encoder and all Actor modules.
 
     Wrapped in a single atomic transaction covering pre-eval, Critic updates, Actor/weight
-    consistency checks, post-eval, and result construction. Any exception rolls back
-    model state_dict, Torch CPU/CUDA RNG, Python RNG, NumPy RNG, requires_grad, and train/eval mode.
+    consistency checks, post-eval, and result construction. Any BaseException rolls back
+    model state_dict, .grad, Torch CPU/CUDA RNG, Python RNG, NumPy RNG, requires_grad, and submodule modes.
     """
     if not train_trajectories:
         raise PPOUpdateGateError("empty train_trajectories for Critic warm-up")
+    if target_mode not in ("gae", "mc"):
+        raise PPOUpdateGateError(f"unsupported target_mode for Critic warm-up: {target_mode}")
 
     # Snapshot ALL required states BEFORE any model or RNG mutation
     rollback_state = deepcopy(model.state_dict())
     saved_torch_rng = torch.get_rng_state().clone()
-    saved_cuda_rng = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None
+    saved_cuda_rng = (
+        [s.clone() for s in torch.cuda.get_rng_state_all()]
+        if torch.cuda.is_available()
+        else None
+    )
     saved_py_rng = random.getstate()
     saved_np_rng = np.random.get_state()
     orig_req_grad = {name: p.requires_grad for name, p in model.named_parameters()}
@@ -250,8 +301,12 @@ def run_critic_warmup(
             for name, p in model.named_parameters()
             if not name.startswith("critic.")
         }
-        train_before = evaluate_critic(model, train_trajectories)
-        val_before = evaluate_critic(model, val_trajectories) if val_trajectories else None
+        train_before = evaluate_critic(model, train_trajectories, target_mode=target_mode, gamma=gamma)
+        val_before = (
+            evaluate_critic(model, val_trajectories, target_mode=target_mode, gamma=gamma)
+            if val_trajectories
+            else None
+        )
 
         updates = 0
         rng = random.Random(seed)
@@ -260,19 +315,30 @@ def run_critic_warmup(
         for name, p in model.named_parameters():
             p.requires_grad = name.startswith("critic.")
         critic_params = [p for name, p in model.named_parameters() if name.startswith("critic.")]
-        optimizer = torch.optim.Adam(critic_params, lr=lr)
+        non_critic_named = [(name, p) for name, p in model.named_parameters() if not name.startswith("critic.")]
+        optimizer = torch.optim.Adam(critic_params, lr=lr, weight_decay=weight_decay)
 
         all_states = torch.tensor([t.state for t in train_transitions], dtype=torch.float32)
-        all_targets = torch.tensor([t.return_value for t in train_transitions], dtype=torch.float32)
+        if target_mode == "mc":
+            all_targets = torch.tensor(compute_mc_returns(train_trajectories, gamma=gamma), dtype=torch.float32)
+        else:
+            all_targets = torch.tensor([t.return_value for t in train_transitions], dtype=torch.float32)
         with torch.inference_mode():
             # Shared state_encoder is strictly frozen; precompute encoded features.
             encoded_states = model.state_encoder(all_states).detach()
 
         n = len(train_transitions)
-        model.train()
-        for _ in range(epochs):
+        epoch_logs: list[dict[str, Any]] = []
+        best_val_mse: float | None = None
+        best_epoch: int | None = None
+        best_critic_state: dict[str, torch.Tensor] | None = None
+        no_improve = 0
+
+        for ep in range(1, epochs + 1):
+            model.train()
             order = list(range(n))
             rng.shuffle(order)
+            ep_losses = []
             for start in range(0, n, batch_size):
                 if updates >= max_updates:
                     break
@@ -288,9 +354,60 @@ def run_critic_warmup(
                 for p in critic_params:
                     if p.grad is None or not torch.isfinite(p.grad).all().item():
                         raise PPOUpdateGateError("non-finite Critic warm-up gradient")
+                for n_nc, p_nc in non_critic_named:
+                    orig_g = orig_grads[n_nc]
+                    if orig_g is None:
+                        if p_nc.grad is not None:
+                            raise PPOUpdateGateError(f"unexpected gradient on frozen non-critic parameter: {n_nc}")
+                    elif p_nc.grad is None or not torch.equal(p_nc.grad, orig_g):
+                        raise PPOUpdateGateError(f"frozen non-critic gradient mutated: {n_nc}")
                 torch.nn.utils.clip_grad_norm_(critic_params, max_norm=max_grad_norm)
                 optimizer.step()
                 updates += 1
+                ep_losses.append(float(loss.item()))
+
+            ep_train_eval = evaluate_critic(model, train_trajectories, target_mode=target_mode, gamma=gamma)
+            ep_val_eval = (
+                evaluate_critic(model, val_trajectories, target_mode=target_mode, gamma=gamma)
+                if val_trajectories
+                else None
+            )
+            epoch_logs.append({
+                "epoch": ep,
+                "updates_total": updates,
+                "train_batch_mse": round(float(np.mean(ep_losses)), 6) if ep_losses else None,
+                "train_mse": ep_train_eval["mse"],
+                "train_mae": ep_train_eval["mae"],
+                "train_pearson": ep_train_eval["pearson_corr"],
+                "val_mse": ep_val_eval["mse"] if ep_val_eval else None,
+                "val_mae": ep_val_eval["mae"] if ep_val_eval else None,
+                "val_rmse": ep_val_eval["rmse"] if ep_val_eval else None,
+                "val_pearson": ep_val_eval["pearson_corr"] if ep_val_eval else None,
+            })
+            if ep_val_eval is not None and patience is not None:
+                cur_mse = float(ep_val_eval["mse"])
+                if best_val_mse is None or cur_mse < best_val_mse - 1e-7:
+                    best_val_mse = cur_mse
+                    best_epoch = ep
+                    best_critic_state = {
+                        k: v.detach().clone()
+                        for k, v in model.state_dict().items()
+                        if k.startswith("critic.")
+                    }
+                    no_improve = 0
+                else:
+                    no_improve += 1
+                    if no_improve >= patience:
+                        break
+            if updates >= max_updates:
+                break
+
+        # If early-stopping / best-val selection was enabled, restore best validation critic.* weights
+        if best_critic_state is not None:
+            cur_sd = model.state_dict()
+            cur_sd.update(best_critic_state)
+            model.load_state_dict(cur_sd)
+
         # Clear residual gradients produced by this Warm-up before post-checks & return
         optimizer.zero_grad(set_to_none=True)
 
@@ -314,16 +431,25 @@ def run_critic_warmup(
                 f"Critic warm-up mutated Actor! delta={actor_max_delta}, weight_delta={non_critic_max_delta}"
             )
 
-        train_after = evaluate_critic(model, train_trajectories)
-        val_after = evaluate_critic(model, val_trajectories) if val_trajectories else None
+        train_after = evaluate_critic(model, train_trajectories, target_mode=target_mode, gamma=gamma)
+        val_after = (
+            evaluate_critic(model, val_trajectories, target_mode=target_mode, gamma=gamma)
+            if val_trajectories
+            else None
+        )
         return {
+            "target_mode": target_mode,
             "updates_executed": updates,
+            "epochs_completed": len(epoch_logs),
+            "best_epoch": best_epoch,
+            "best_val_mse": best_val_mse,
             "actor_max_logp_delta": actor_max_delta,
             "non_critic_max_weight_delta": non_critic_max_delta,
             "train_before": train_before,
             "train_after": train_after,
             "val_before": val_before,
             "val_after": val_after,
+            "epoch_logs": epoch_logs,
         }
     except BaseException:
         model.load_state_dict(rollback_state)

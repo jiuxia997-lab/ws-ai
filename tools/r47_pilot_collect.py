@@ -160,13 +160,36 @@ def _empty_focus_bucket() -> dict[str, int]:
         "legal_candidates": 0,
         "category_sampled": 0,
         "executed": 0,
-        "settled_success": 0,
-        "execution_failed": 0,
+        "direct_state_change": 0,
+        "pending_followup": 0,
+        "legal_noop": 0,
+        "execution_error": 0,
         "receipt_true_count": 0,
         "receipt_false_count": 0,
         "state_changed_count": 0,
         "state_unchanged_count": 0,
     }
+
+
+def classify_focus_execution(rows: list[dict[str, Any]], idx: int) -> str:
+    """Classify a sampled focus action into 4 semantics without misclassifying followups or legal noops."""
+    r = rows[idx]
+    act_idx = int(r["index"])
+    executed_ok = bool(r["mask"][act_idx]) and (r.get("answer") is not None)
+    receipt_ok = r.get("receipt") is True
+    if not executed_ok or not receipt_ok:
+        return "execution_error"
+    if r.get("before") != r.get("after"):
+        return "direct_state_change"
+    nxt = rows[idx + 1] if idx + 1 < len(rows) else None
+    if (
+        nxt is not None
+        and nxt.get("t") in ("yesno", "choose", "deck_reorder")
+        and nxt.get("source") == "aux_teacher"
+        and nxt.get("before") != nxt.get("after")
+    ):
+        return "pending_followup"
+    return "legal_noop"
 
 
 @torch.inference_mode()
@@ -225,6 +248,7 @@ def analyze_policy_and_execution(rec: dict[str, Any], model: arena.ArenaNet) -> 
                         executed_ok = bool(r["mask"][act_idx_m]) and (r.get("answer") is not None)
                         receipt_ok = r.get("receipt") is True
                         changed_ok = r.get("before") != r.get("after")
+                        sem_cls = classify_focus_execution(rows, idx)
                         if executed_ok:
                             b["executed"] += 1
                         if receipt_ok:
@@ -235,16 +259,14 @@ def analyze_policy_and_execution(rec: dict[str, Any], model: arena.ArenaNet) -> 
                             b["state_changed_count"] += 1
                         else:
                             b["state_unchanged_count"] += 1
-                        if executed_ok and receipt_ok and changed_ok:
-                            b["settled_success"] += 1
-                        else:
-                            b["execution_failed"] += 1
+                        b[sem_cls] += 1
                         menu_item = r["menu"][act_idx_m] if act_idx_m < len(r.get("menu", ())) else None
                         focus_executions_opponent.append({
                             "seq": idx,
                             "seat": seat,
                             "seat_role": role,
                             "category": c_name_m,
+                            "semantic_class": sem_cls,
                             "action_index": act_idx_m,
                             "menu_item": menu_item,
                             "answer": r.get("answer"),
@@ -306,6 +328,7 @@ def analyze_policy_and_execution(rec: dict[str, Any], model: arena.ArenaNet) -> 
             executed_ok = bool(r["mask"][act_idx]) and (r.get("answer") is not None)
             receipt_ok = r.get("receipt") is True
             changed_ok = r.get("before") != r.get("after")
+            sem_cls = classify_focus_execution(rows, idx)
             if executed_ok:
                 b["executed"] += 1
             if receipt_ok:
@@ -316,10 +339,7 @@ def analyze_policy_and_execution(rec: dict[str, Any], model: arena.ArenaNet) -> 
                 b["state_changed_count"] += 1
             else:
                 b["state_unchanged_count"] += 1
-            if executed_ok and receipt_ok and changed_ok:
-                b["settled_success"] += 1
-            else:
-                b["execution_failed"] += 1
+            b[sem_cls] += 1
 
             menu_item = r["menu"][act_idx] if act_idx < len(r.get("menu", ())) else None
             focus_executions_learner.append({
@@ -327,6 +347,7 @@ def analyze_policy_and_execution(rec: dict[str, Any], model: arena.ArenaNet) -> 
                 "seat": seat,
                 "seat_role": role,
                 "category": chosen_cat_name,
+                "semantic_class": sem_cls,
                 "action_index": act_idx,
                 "menu_item": menu_item,
                 "answer": r.get("answer"),
