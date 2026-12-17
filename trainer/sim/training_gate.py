@@ -996,6 +996,48 @@ def _verified_post_reveal_draws(tx, windows, w_idx, next_reveal_start, after_seq
     return allowed_draws
 
 
+def _encore_draw_suffix(tx, rows, seq):
+    """Verify a full root transaction followed by end cleanup and next-turn draw.
+
+    A decision row spans game.send() until the next question. This narrow case
+    requires the entire returned transaction, a witnessed Climax play, and an
+    empty hand becoming the singleton Clock choice of the new turn player.
+    """
+    row, nxt = rows[seq], rows[seq + 1]
+    seat, turn = row["seat"], row["turn"]
+    require(row["phase"] == "Encore" and row["receipt"] is True
+            and tx["returned"] is True and tx["parent"] is None and not tx["children"]
+            and len(tx["requests"]) == 1 and tx["kind"] == "Auto"
+            and not any(m[1:] == ["deck", "hand"] for m in tx["moves"])
+            and type(turn) is int and type(seat) is int and seat in (1, 2),
+            "decision draw context")
+    require(nxt["seq"] == seq + 1 and nxt["episode"] == row["episode"]
+            and row["after"] and nxt["before"] == row["after"]
+            and nxt["turn"] == turn + 1 and nxt["seat"] == seat
+            and nxt["phase"] == "Clock" and nxt["t"] == "clock"
+            and nxt["receipt"] is True, "decision draw successor")
+    deck = tx["after"]["deck"]
+    require(len(deck) > 1 and tx["after"]["hand"] == [] and type(deck[-1]) is int,
+            "decision draw deck")
+    draw = [deck[-1], "deck", "hand"]
+    menu = [["clock", None, None, None, None, None, deck[-1], 1],
+            ["skip", None, None, None, None, None, None, 0]]
+    require(canonical(nxt["menu"]) == canonical(menu) and canonical(nxt["mask"]) == canonical([True, True]),
+            "decision draw menu")
+    climax = [(prior, move) for prior in rows[:seq] if prior["turn"] == turn
+              for move in prior["moves"] if "climax" in move[1:]]
+    require(len(climax) == 1, "decision cleanup count")
+    play, move = climax[0]
+    uid = move[0]
+    require(type(uid) is int and uid not in deck and play["seat"] == 3 - seat
+            and play["episode"] == row["episode"] and play["phase"] == "Climax"
+            and play["t"] == "climax_play" and play["receipt"] is True
+            and play["selected"][0] == "climax_play" and play["selected"][6] == uid
+            and move == [uid, "hand", "climax"], "decision cleanup origin")
+    require(canonical(row["moves"]) == canonical(tx["moves"] + [[uid, "climax", "wr"], draw]),
+            "decision draw move")
+
+
 def _reveal_boundary(tx, rows):
     """Verify all executed RevealUpTo command windows against deck snapshots and decision receipts."""
     body = tx.get("body", [])
@@ -1107,7 +1149,10 @@ def _reveal_boundary(tx, rows):
                     require(not post_draws, "decision move")
                 else:
                     allowed_draws = _verified_post_reveal_draws(tx, windows, w_idx, next_reveal_start, seq)
-                    require(canonical(post_draws) == canonical(allowed_draws), "decision draw move")
+                    if post_draws and not allowed_draws and row.get("phase") == "Encore":
+                        _encore_draw_suffix(tx, rows, seq)
+                    else:
+                        require(canonical(post_draws) == canonical(allowed_draws), "decision draw move")
         require(len(win_questions) == limit or not win_questions[-1]["answer"], "missing prompt")
         win_moves = tx_moves[w["start"]:w["end"]]
         require(canonical(win_moves) == canonical(expected), "deck prefix")

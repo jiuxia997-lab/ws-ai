@@ -127,6 +127,25 @@ class P0SafetyTests(unittest.TestCase):
             row["moves"] = gs.moves[start:]
         return eng.programs, eng.rows
 
+    def test_encore_draw_suffix(self):
+        tx = dict(returned=True, parent=None, children=[], kind="Auto", requests=[{}],
+                  after=dict(deck=[3, 4], hand=[]), moves=[[2, "deck", "effect"], [2, "effect", "wr"]])
+        play = dict(episode="e", turn=7, seat=1, phase="Climax", t="climax_play", receipt=True,
+                    selected=["climax_play", None, None, None, None, None, 1, 1], moves=[[1, "hand", "climax"]])
+        row = dict(episode="e", turn=7, seat=2, phase="Encore", receipt=True, after="hash",
+                   moves=tx["moves"] + [[1, "climax", "wr"], [4, "deck", "hand"]])
+        nxt = dict(episode="e", seq=2, turn=8, seat=2, phase="Clock", t="clock", receipt=True,
+                   before="hash", mask=[True, True], menu=[["clock", None, None, None, None, None, 4, 1],
+                                                         ["skip", None, None, None, None, None, None, 0]])
+        gate._encore_draw_suffix(tx, [play, row, nxt], 1)
+        for item, key, bad in ((play, "moves", []), (row, "moves", row["moves"] + [[3, "deck", "hand"]]),
+                               (nxt, "turn", 7), (nxt, "seat", 1), (nxt, "before", "different"),
+                               (nxt, "menu", []), (tx, "after", dict(deck=[4, 3], hand=[]))):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                altered = dict(item, **{key: bad})
+                rows = [altered if r is item else r for r in (play, row, nxt)]
+                gate._encore_draw_suffix(altered if item is tx else tx, rows, 1)
+
     def test_reveal_gate_accepts_pre_draw_and_multiple_reveal_stages(self):
         db = {"C/1": _make_card("C/1")}
         gs, eng = self._engine_with_cards(db, ["C/1"] * 12, ["C/1"] * 5)
