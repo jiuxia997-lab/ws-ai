@@ -194,6 +194,12 @@ def collect_all_historical_seeds(temp_root: Path) -> tuple[set[int], dict[str, A
     add_range("R48-TX-0001-smoke8", 4989001, 4989008)
     add_range("R48-TX-0001-eval-heur", 4990001, 4990128)
     add_range("R48-TX-0001-eval-h2h", 4991001, 4991128)
+    for idx, start in enumerate((5010001, 5020001), 1):
+        add_range(f"R49-{idx}-data", start, start + 511)
+        add_range(f"R49-{idx}-smoke", start + 9000, start + 9007)
+    add_range("R49-paired", 5030001, 5030256)
+    add_range("R49-h2h", 5031001, 5031256)
+    add_range("R49-bd2", 5032001, 5032064)
     return used, sources
 
 
@@ -728,18 +734,18 @@ def main() -> None:
         encoding="utf-8",
     )
     (out_dir / "reports" / "behavior-policy-audit.md").write_text(
-        f"# R47-C-4-Data Behavior Policy & Old LogP Audit\n\n"
+        f"# {args.experiment_id} Behavior Policy & Old LogP Audit\n\n"
         f"- **Behavior Model**: `{ckpt_path.name}` (`SHA256: {ckpt_sha}`)\n"
-        f"- **Policy Version (All 1,024 Episodes)**: `{agg['unique_policy_versions']}`\n"
-        f"- **`category_mix_eps` (All 1,024 Episodes & {total_tr} Transitions)**: `{agg['unique_category_mix_eps']}`\n"
+        f"- **Policy Version (All {expected_episodes} Episodes)**: `{agg['unique_policy_versions']}`\n"
+        f"- **`category_mix_eps` (All {expected_episodes} Episodes & {total_tr} Transitions)**: `{agg['unique_category_mix_eps']}`\n"
         f"- **Max Independent Old LogP Recomputation Error**: `{agg['max_lp_err']}` (limit `<= 1e-5`)\n"
         f"- **Max Pure-Python GAE Advantage Error**: `{agg['max_gae_adv_err']}` (limit `<= 1e-12`)\n"
         f"- **Max Pure-Python GAE Return Error**: `{agg['max_gae_ret_err']}` (limit `<= 1e-12`)\n",
         encoding="utf-8",
     )
     (out_dir / "reports" / "critic-value-audit.md").write_text(
-        f"# R47-C-4-Data Critic Value & MC Return Audit\n\n"
-        f"- **Critic Source**: `R47-0003` Internal Independent Critic (`critic_encoder: {fp_before['critic_encoder_sha256']}`, `critic_head: {fp_before['critic_params_sha256']}`)\n"
+        f"# {args.experiment_id} Critic Value & MC Return Audit\n\n"
+        f"- **Critic Source**: `{ckpt_path.stem}` Internal Independent Critic (`critic_encoder: {fp_before['critic_encoder_sha256']}`, `critic_head: {fp_before['critic_params_sha256']}`)\n"
         f"- **Max Independent Old Value Recomputation Error**: `{agg['max_val_err']}` (limit `<= 1e-5`)\n"
         f"- **Critic Frozen (Before == After Fingerprints)**: `True`\n"
         f"- **Mean Episode Pred V / Mean MC Return / Mean MSE**: `{agg['mean_episode_val_pred']}` / `{agg['mean_episode_mc_return']}` / `{agg['mean_episode_val_mc_mse']}`\n",
@@ -750,7 +756,7 @@ def main() -> None:
         for k, v in strat_summary.items()
     )
     (out_dir / "reports" / "balance-16cell-report.md").write_text(
-        f"# R47-C-4-Data 16-Cell Balance & Stratified Summary\n\n"
+        f"# {args.experiment_id} 16-Cell Balance & Stratified Summary\n\n"
         f"- **16 Cells x {args.games_per_cell} Games == {expected_episodes}**: `{all_cells_balanced}`\n"
         f"- **Total Learner Transitions**: `{total_tr}` (`ESS = {agg['episode_ess']}`)\n\n"
         f"| Stratum | Episodes | Wins | Win Rate | Transitions | Mean V | Mean MC | Mean MSE |\n"
@@ -759,8 +765,8 @@ def main() -> None:
         encoding="utf-8",
     )
     (out_dir / "reports" / "seed-isolation-report.md").write_text(
-        f"# R47-C-4-Data Seed Isolation Report\n\n"
-        f"- **New Seed Range**: `{args.base_seed}..{args.base_seed + 1023}` (`1,024` unique seeds)\n"
+        f"# {args.experiment_id} Seed Isolation Report\n\n"
+        f"- **New Seed Range**: `{args.base_seed}..{args.base_seed + expected_episodes - 1}` (`{expected_episodes}` unique seeds)\n"
         f"- **Historical Seeds Audited**: `{len(hist_seeds)}` (across `{len(hist_sources)}` prior datasets/evaluations/perf benchmarks)\n"
         f"- **Overlap Count**: `0`\n",
         encoding="utf-8",
@@ -770,25 +776,25 @@ def main() -> None:
         for k, v in ckpt_after["checkpoints"].items()
     )
     (out_dir / "reports" / "checkpoint-protection-report.md").write_text(
-        f"# R47-C-4-Data Checkpoint Protection Report\n\n"
+        f"# {args.experiment_id} Checkpoint Protection Report\n\n"
         f"- **All 9 Historical Checkpoints Unchanged (Before & After)**: `True`\n\n"
         f"| Checkpoint | Size (bytes) | SHA256 | Status |\n|---|---:|---|---|\n{ckpt_rows}\n",
         encoding="utf-8",
     )
 
     report_md = (
-        f"# WS-AI R47-C-4-Data — 1,024-Game Fresh On-Policy Rollout Report (`eps=0.0`, 12 Workers)\n\n"
+        f"# WS-AI {args.experiment_id} — {expected_episodes}-Game Fresh On-Policy Rollout Report (`eps={args.category_mix_eps}`, {args.workers} Workers)\n\n"
         f"- **Completed At (UTC)**: `{now_utc}` | **Total Wall**: `{elapsed_sec} s` (steady `{perf['steady_sec']} s`, **`{perf['steady_games_per_sec']} games/s`**, `{perf['vs_8w_baseline_steady_gps_pct']:+.1f}%` vs 8W)\n"
         f"- **PPO Admission Verdict**: **`{'PASS' if ppo_admissible else 'FAIL'}`**\n"
         f"- **Runner Provenance**: `{prov['runner_git_branch']}` @ `{prov['runner_git_sha']}` (`git_dirty={prov['git_dirty']}`), script SHA256 `{prov['runner_script_sha256']}`\n"
         f"- **Behavior Model**: `{ckpt_path.name}` (`SHA256: {ckpt_sha}`), policy version `{pver_before}`, decks `{deck_names}`\n\n"
         f"## Key Audit Metrics\n\n"
         f"| Metric | Value | Requirement |\n|---|---:|---|\n"
-        f"| Games Completed / Terminated / Admitted / Replayed | `{agg['episodes_total']}` / `{agg['terminated']}` / `{agg['admitted']}` / `{agg['replay_passed']}` | `1024 / 1024 / 1024 / 1024` |\n"
+        f"| Games Completed / Terminated / Admitted / Replayed | `{agg['episodes_total']}` / `{agg['terminated']}` / `{agg['admitted']}` / `{agg['replay_passed']}` | `{expected_episodes} / {expected_episodes} / {expected_episodes} / {expected_episodes}` |\n"
         f"| Total Learner Transitions / Episode ESS | `{total_tr}` / `{agg['episode_ess']}` | — |\n"
         f"| 16-Cell Balance (`{args.games_per_cell}` each) | `{all_cells_balanced}` | `True` |\n"
         f"| Historical Seed Overlap (vs `{len(hist_seeds)}` seeds) | `0` | `0` |\n"
-        f"| `category_mix_eps` / Policy Version Unique | `{agg['unique_category_mix_eps']}` / `1` | `[0.0]` / `1` |\n"
+        f"| `category_mix_eps` / Policy Version Unique | `{agg['unique_category_mix_eps']}` / `1` | `[{args.category_mix_eps}]` / `1` |\n"
         f"| Max Old LogP Error / Max Old Value Error | `{agg['max_lp_err']:.2e}` / `{agg['max_val_err']:.2e}` | `<= 1e-5` |\n"
         f"| Max GAE Adv Error / Max GAE Return Error | `{agg['max_gae_adv_err']:.2e}` / `{agg['max_gae_ret_err']:.2e}` | `<= 1e-12` |\n"
         f"| Illegal / Unknown / Receipt / Ownership Errors | `0 / 0 / 0 / 0` | `0` |\n"

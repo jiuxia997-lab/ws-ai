@@ -234,7 +234,10 @@ def build_frozen_c4_config(
     stage: str = "R47-C-4",
     update_cycle: int = 4,
     source_label: str = "R47_0003",
+    category_mix_eps: float = 0.0,
 ) -> dict[str, Any]:
+    if category_mix_eps not in (0.0, 0.05):
+        raise ValueError("Unapproved exploration setting")
     mb_per_ep = math.ceil(n_transitions / 128)
     total_mb = mb_per_ep * 2
     return {
@@ -244,7 +247,7 @@ def build_frozen_c4_config(
         "gamma": 0.99,
         "gae_lambda": 0.95,
         "use_env_step_discount": False,
-        "category_mix_eps": 0.0,
+        "category_mix_eps": category_mix_eps,
         "temperature_enabled": False,
         "actor_learning_rate": 7.5e-5,
         "critic_learning_rate": 7.5e-5,
@@ -555,7 +558,11 @@ def main() -> None:
     ap.add_argument("--min-episodes", type=int, default=64)
     ap.add_argument("--no-repo-report", action="store_true", help="Do not write into repo reports/ directory")
     ap.add_argument("--preflight-only", action="store_true", help="Run all admission & rollback pre-checks with ZERO real parameter updates")
+    ap.add_argument("--category-mix-eps", type=float, choices=(0.0, 0.05), default=0.0)
     args = ap.parse_args()
+    eps = args.category_mix_eps
+    if eps and not (args.checkpoint and args.expected_checkpoint_sha):
+        ap.error("Exploration requires a pinned checkpoint")
 
     t0 = time.perf_counter()
     torch.set_num_threads(1)
@@ -602,11 +609,11 @@ def main() -> None:
     )
     if using_default_c3:
         model, c3_sha, fp_before, pver_before = c4c.verify_r47_0003_identity(
-            c3_ckpt_path, deck_sig, mix_eps=0.0,
+            c3_ckpt_path, deck_sig, mix_eps=eps,
         )
     else:
         model, c3_sha, fp_before, pver_before = c4c.verify_checkpoint_identity(
-            c3_ckpt_path, deck_sig, expected_sha=args.expected_checkpoint_sha, mix_eps=0.0,
+            c3_ckpt_path, deck_sig, expected_sha=args.expected_checkpoint_sha, mix_eps=eps,
         )
     parent_prov = extract_parent_checkpoint_provenance(c3_ckpt_path, deck_sig)
     sd_before = deepcopy(model.state_dict())
@@ -635,7 +642,9 @@ def main() -> None:
         assert list(audit_man["deck_pool"]) == deck_names
     if "deck_signature" in audit_man:
         assert audit_man["deck_signature"] == deck_sig
-    assert abs(float(data_man["category_mix_eps"]) - 0.0) <= 1e-12
+    for source in (data_man, audit_man):
+        if source.get("category_mix_eps") != eps:
+            raise ValueError("Rollout/audit exploration mismatch")
     assert len(data_man["episodes"]) == int(data_man["total_episodes"]) == int(audit_man["episodes"])
     assert len(data_man["episodes"]) >= args.min_episodes, (
         f"Episode count {len(data_man['episodes'])} < min_episodes {args.min_episodes}"
@@ -685,6 +694,7 @@ def main() -> None:
         stage=args.experiment_id,
         update_cycle=args.update_index,
         source_label=c3_ckpt_path.stem,
+        category_mix_eps=eps,
     )
     assert frozen_cfg["ppo_epochs"] == 2
     assert frozen_cfg["expected_total_minibatches"] == frozen_cfg["expected_minibatches_per_epoch"] * 2
@@ -739,8 +749,8 @@ def main() -> None:
     assert snap_exact
 
     # Pre-update evaluation across all 52,896 transitions (including category/rare-action probabilities)
-    eval_before = c1u.evaluate_actor_and_critic_on_transitions(model, all_transitions, category_mix_eps=0.0)
-    cats_before = evaluate_category_probs(model, all_transitions, mix_eps=0.0)
+    eval_before = c1u.evaluate_actor_and_critic_on_transitions(model, all_transitions, category_mix_eps=eps)
+    cats_before = evaluate_category_probs(model, all_transitions, mix_eps=eps)
 
     # Execute R47-C-4 Controlled PPO Update (max 2 epochs, strict 0.50 delta gates, eps=0.0)
     ppo_cfg = ppo.PPOConfig(
@@ -895,8 +905,8 @@ def main() -> None:
 
     # Post-update Actor & Critic deltas + rare-action probability monitoring
     fp_after = r47b.module_fingerprints(model)
-    eval_after = c1u.evaluate_actor_and_critic_on_transitions(model, all_transitions, category_mix_eps=0.0)
-    cats_after = evaluate_category_probs(model, all_transitions, mix_eps=0.0)
+    eval_after = c1u.evaluate_actor_and_critic_on_transitions(model, all_transitions, category_mix_eps=eps)
+    cats_after = evaluate_category_probs(model, all_transitions, mix_eps=eps)
 
     cat_delta_mon = {}
     for k in sorted(cats_before.keys()):
@@ -966,7 +976,7 @@ def main() -> None:
     all_finite_params = all(torch.isfinite(p).all().item() for p in model.parameters())
     assert all_finite_params
     new_w_sha = gate.weights(model)
-    new_pver = rlc.policy_version_tag(model.policy_arch_version, new_w_sha, 0.0)
+    new_pver = rlc.policy_version_tag(model.policy_arch_version, new_w_sha, eps)
     assert new_pver != pver_before
 
     d0, d1 = deck_names
@@ -988,8 +998,8 @@ def main() -> None:
         "model_role": "actor_critic_ppo_candidate",
         "policy_version": new_pver,
         "actor_parameter_fingerprint": fp_after["actor_exclusive_sha256"] + ":" + fp_after["shared_encoder_sha256"],
-        "behavior_policy_type": "hierarchical_pure_policy_eps0",
-        "category_mix_eps": 0.0,
+        "behavior_policy_type": "hierarchical_category_mix" if eps else "hierarchical_pure_policy_eps0",
+        "category_mix_eps": eps,
         "policy_config": frozen_cfg,
         "rollout_manifest_sha256": data_man_sha,
         "episode_count": len(trajectories),
@@ -997,7 +1007,7 @@ def main() -> None:
         "deck_pool": list(deck_names),
         "deck_signature": deck_sig,
         "opponent_pool": ["selfplay", "heuristic"],
-        "training_data_split": f"{data_man.get('stage', args.experiment_id)}-{d0}-{d1}-on-policy-{len(trajectories)}-eps0",
+        "training_data_split": f"{data_man.get('stage', args.experiment_id)}-{d0}-{d1}-on-policy-{len(trajectories)}-eps{eps:g}",
         "rollout_source": str(data_man_p),
         "parent_checkpoint_sha256": c3_sha,
         "parent_git_sha": parent_git_sha,
@@ -1044,11 +1054,11 @@ def main() -> None:
     reloaded_model, _ = c2e.strict_load_model(cand_path, deck_sig)
     reload_exact = all(torch.equal(reloaded_model.state_dict()[k], model.state_dict()[k]) for k in model.state_dict())
     assert reload_exact
-    fwd_check = c2u.verify_reloaded_forward_contract(reloaded_model, all_transitions[:64], category_mix_eps=0.0)
+    fwd_check = c2u.verify_reloaded_forward_contract(reloaded_model, all_transitions[:64], category_mix_eps=eps)
     assert fwd_check["all_finite"] and fwd_check["max_illegal_prob"] == 0.0 and fwd_check["max_prob_sum_err"] <= 1e-5
 
     smoke_res = run_8game_natural_smoke_test(
-        reloaded_model, cand_sha, db, decks, deck_names=deck_names, mix_eps=0.0, base_seed=args.smoke_base_seed,
+        reloaded_model, cand_sha, db, decks, deck_names=deck_names, mix_eps=eps, base_seed=args.smoke_base_seed,
     )
     (out_dir / "smoke-test-8games.json").write_text(json.dumps(smoke_res, indent=2), encoding="utf-8")
 
@@ -1167,8 +1177,8 @@ def main() -> None:
         f"- **SHA256**: `{cand_sha}`\n"
         f"- **Policy Version**: `{new_pver}`\n"
         f"- **Strict Reload**: `missing=0`, `unexpected=0`, `reload_exact_equal=True`, `all_params_finite=True`\n"
-        f"- **Forward Contract (64 probes, eps=0.0)**: `{fwd_check}`\n"
-        f"- **8-Game Natural Smoke Test (seeds 4819001..4819008, eps=0.0)**: `8/8 PASS`\n"
+        f"- **Forward Contract (64 probes, eps={eps})**: `{fwd_check}`\n"
+        f"- **8-Game Natural Smoke Test (seeds {args.smoke_base_seed}..{args.smoke_base_seed + 7}, eps={eps})**: `8/8 PASS`\n"
         f"- **Production Flag**: `is_production_checkpoint = False`\n",
         encoding="utf-8",
     )
@@ -1178,11 +1188,11 @@ def main() -> None:
         for e in per_epoch
     )
     rep_md = (
-        f"# WS-AI R47-C-4 Fourth Controlled PPO Update Report (`eps=0.0`)\n\n"
+        f"# WS-AI {args.experiment_id} Controlled PPO Update Report (`eps={eps}`)\n\n"
         f"- **Completed At (UTC)**: `{now_utc}` | **Elapsed**: `{elapsed_sec} s` | **Status**: **PASS**\n"
         f"- **Provenance**: `{prov['runner_git_branch']}` @ `{prov['runner_git_sha']}` (`git_dirty={prov['git_dirty']}`), script SHA256 `{prov['runner_script_sha256']}`\n"
-        f"- **Candidate Checkpoint**: `r47_ppo_update_0004_candidate.pt` (`SHA256: {cand_sha}`, policy version `{new_pver}`, `is_production_checkpoint=False`)\n\n"
-        f"## Training Metrics (`{len(epochs_executed)}` Epochs / `{len(step_logs)}` Mini-batches, `bs=128`, `eps=0.0`, `ent_coef=0.01`)\n\n"
+        f"- **Candidate Checkpoint**: `{args.candidate_name}` (`SHA256: {cand_sha}`, policy version `{new_pver}`, `is_production_checkpoint=False`)\n\n"
+        f"## Training Metrics (`{len(epochs_executed)}` Epochs / `{len(step_logs)}` Mini-batches, `bs=128`, `eps={eps}`, `ent_coef=0.01`)\n\n"
         f"| Metric | Value | Gate |\n|---|---:|---|\n"
         f"| Epochs / Steps / KL Early-Stop | `{len(epochs_executed)}` / `{len(step_logs)}` / `{update_res['early_stopped_kl']}` | `<= 2` / `<= 900` |\n"
         f"| Actor Loss / Critic Loss (mean) | `{epoch_summary['actor_loss_mean']:.6f}` / `{epoch_summary['critic_loss_mean']:.6f}` | `value <= 2.0` |\n"
@@ -1194,7 +1204,7 @@ def main() -> None:
         f"| Category Entropy (before -> after) | `{actor_delta_doc['category_entropy_before']:.6f}` -> `{actor_delta_doc['category_entropy_after']:.6f}` | no collapse |\n"
         f"| Value MSE vs GAE Return (before -> after) | `{critic_delta_doc['value_mse_vs_gae_return_before']:.6f}` -> `{critic_delta_doc['value_mse_vs_gae_return_after']:.6f}` | improved |\n"
         f"| Explained Variance (before -> after) | `{critic_delta_doc['explained_variance_before']:.6f}` -> `{critic_delta_doc['explained_variance_after']:.6f}` | improved |\n"
-        f"| 8-Game Natural Smoke Test (`eps=0.0`) | `8/8 PASS` | `8/8` |\n"
+        f"| 8-Game Natural Smoke Test (`eps={eps}`) | `8/8 PASS` | `8/8` |\n"
         f"| All 9 Historical Checkpoints Unchanged | `True` | `True` |\n\n"
         f"## Per-Epoch Breakdown\n\n"
         f"| Epoch | Steps | Actor Loss | Critic Loss | Approx KL (mean/max) | Clip Frac | Actor L2 Delta | Critic L2 Delta |\n"

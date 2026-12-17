@@ -1287,6 +1287,11 @@ class ProductionAdmissionBindingTests(unittest.TestCase):
                 ev.assert_clean_eval_dir(td_p / "e_dirty")
 
         # Dynamic config scales cleanly with actual transition count (not hardcoded 1024/52896/828)
+        self.assertEqual(c4u.build_frozen_c4_config(100)["category_mix_eps"], 0.0)
+        self.assertEqual(c4u.build_frozen_c4_config(100, category_mix_eps=0.05)["category_mix_eps"], 0.05)
+        for bad in (-0.05, 0.5, float("nan")):
+            with self.assertRaises(ValueError):
+                c4u.build_frozen_c4_config(100, category_mix_eps=bad)
         cfg256 = c4u.build_frozen_c4_config(14000, seed=498501, stage="R48-TX-0001", update_cycle=1, source_label="tx_init")
         self.assertEqual(cfg256["stage"], "R48-TX-0001")
         self.assertEqual(cfg256["update_cycle"], 1)
