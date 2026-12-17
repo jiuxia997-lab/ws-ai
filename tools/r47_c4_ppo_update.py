@@ -199,6 +199,34 @@ def compute_per_deck_embedding_delta(
     return out
 
 
+def extract_parent_checkpoint_provenance(parent_ckpt_path: Path, deck_sig: str) -> dict[str, Any]:
+    """Extract verified parent model provenance directly from the parent checkpoint (never from rollout manifest)."""
+    raw = arena.load_checkpoint(parent_ckpt_path, deck_signature=deck_sig)
+    ppo_meta = raw.get("ppo_checkpoint_metadata") or {}
+    mig = raw.get("cross_deck_migration") or {}
+    if ppo_meta.get("training_git_sha"):
+        parent_git_sha = str(ppo_meta["training_git_sha"])
+        source_kind = "ppo_checkpoint_metadata.training_git_sha"
+    elif (mig.get("provenance") or {}).get("git_sha"):
+        parent_git_sha = str(mig["provenance"]["git_sha"])
+        source_kind = "cross_deck_migration.provenance.git_sha"
+    else:
+        raise ValueError(
+            f"Parent checkpoint {parent_ckpt_path} lacks trusted parent_git_sha in "
+            "ppo_checkpoint_metadata or cross_deck_migration"
+        )
+    return {
+        "parent_git_sha": parent_git_sha,
+        "parent_git_sha_source": source_kind,
+        "parent_model_version": ppo_meta.get("model_version") or mig.get("experiment_mode") or parent_ckpt_path.stem,
+        "parent_update_index": ppo_meta.get("update_index", 0),
+        "parent_origin_checkpoint_sha256": (
+            ppo_meta.get("parent_checkpoint_sha256")
+            or mig.get("source_checkpoint_sha256")
+        ),
+    }
+
+
 def build_frozen_c4_config(
     n_transitions: int,
     seed: int = 481501,
@@ -580,6 +608,7 @@ def main() -> None:
         model, c3_sha, fp_before, pver_before = c4c.verify_checkpoint_identity(
             c3_ckpt_path, deck_sig, expected_sha=args.expected_checkpoint_sha, mix_eps=0.0,
         )
+    parent_prov = extract_parent_checkpoint_provenance(c3_ckpt_path, deck_sig)
     sd_before = deepcopy(model.state_dict())
 
     # Pre-check 2 & 3: Bind rollout manifest strictly to independent audit manifest & verify all episodes on disk
@@ -941,10 +970,8 @@ def main() -> None:
     assert new_pver != pver_before
 
     d0, d1 = deck_names
-    parent_git_sha = str(
-        (data_man.get("provenance") or {}).get("runner_git_sha")
-        or prov["runner_git_sha"]
-    )
+    parent_git_sha = parent_prov["parent_git_sha"]
+    data_collection_git_sha = str((data_man.get("provenance") or {}).get("runner_git_sha") or "")
     cand_path = (out_dir / "checkpoints" / args.candidate_name).resolve()
     if cand_path == c3_ckpt_path.resolve() or cand_path.exists():
         raise FileExistsError(f"Refusing to overwrite starting or existing checkpoint: {cand_path}")
@@ -974,6 +1001,11 @@ def main() -> None:
         "rollout_source": str(data_man_p),
         "parent_checkpoint_sha256": c3_sha,
         "parent_git_sha": parent_git_sha,
+        "parent_git_sha_source": parent_prov["parent_git_sha_source"],
+        "parent_model_version": parent_prov["parent_model_version"],
+        "parent_update_index": parent_prov["parent_update_index"],
+        "parent_origin_checkpoint_sha256": parent_prov["parent_origin_checkpoint_sha256"],
+        "data_collection_git_sha": data_collection_git_sha,
         "training_git_sha": prov["runner_git_sha"],
         "training_git_dirty": prov["git_dirty"],
         "runner_script_sha256": prov["runner_script_sha256"],
@@ -1037,6 +1069,8 @@ def main() -> None:
         "deck_signature": deck_sig,
         "starting_checkpoint_path": str(c3_ckpt_path),
         "starting_checkpoint_sha256": c3_sha,
+        "parent_provenance": parent_prov,
+        "data_collection_git_sha": data_collection_git_sha,
         "episodes": len(trajectories),
         "transitions": len(all_transitions),
         "provenance": prov,

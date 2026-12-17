@@ -190,6 +190,10 @@ def collect_all_historical_seeds(temp_root: Path) -> tuple[set[int], dict[str, A
     add_range("R47-Admission-Closure-16", 4950001, 4950016)
     add_range("R47-Tuizi-Xingta-Diag-16", 4960001, 4960016)
     add_range("R47-Tuizi-Xingta-Preflight-16", 4970001, 4970016)
+    add_range("R48-TX-0001-Data-256", 4980001, 4980256)
+    add_range("R48-TX-0001-smoke8", 4989001, 4989008)
+    add_range("R48-TX-0001-eval-heur", 4990001, 4990128)
+    add_range("R48-TX-0001-eval-h2h", 4991001, 4991128)
     return used, sources
 
 

@@ -148,9 +148,12 @@ def run_one_eval_game(
     seen_snaps: set[str] = set()
     repeated_states = 0
     illegal_actions = 0
-    fallback_count = 0
+    unexpected_fallback_count = 0
+    model_decisions = 0
+    forced_decisions = 0
+    aux_teacher_decisions = 0
+    aux_teacher_by_type: Counter[str] = Counter()
     main_action_counts: Counter[str] = Counter()
-    learner_decisions = 0
 
     try:
         game = eng.play_game(first_player=first - 1)
@@ -172,22 +175,30 @@ def run_one_eval_game(
             elif t not in arena.LIVE_DECISIONS:
                 ans = aux_drv.answer(req)
                 r.update(source="aux_teacher", answer=ans)
+                if p_seat == seat:
+                    aux_teacher_decisions += 1
+                    aux_teacher_by_type[str(t)] += 1
             else:
                 active = learner_drv if p_seat == seat else opp_drv
                 ans = gate.choose(active, req, r, reasons)
                 r["answer"] = ans
-                if r.get("source") == "fallback":
-                    fallback_count += 1
-                if p_seat == seat and r.get("source") in ("model", "forced"):
-                    learner_decisions += 1
-                    idx = r.get("index")
-                    mask = r.get("mask") or []
-                    if not (isinstance(idx, int) and 0 <= idx < len(mask) and bool(mask[idx])):
-                        illegal_actions += 1
-                    if t == "main_action":
-                        menu = r.get("menu") or []
-                        if isinstance(idx, int) and 0 <= idx < len(menu):
-                            main_action_counts[str(menu[idx][0])] += 1
+                src_tag = r.get("source")
+                if p_seat == seat:
+                    if src_tag == "fallback":
+                        unexpected_fallback_count += 1
+                    elif src_tag == "model":
+                        model_decisions += 1
+                    elif src_tag == "forced":
+                        forced_decisions += 1
+                    if src_tag in ("model", "forced"):
+                        idx = r.get("index")
+                        mask = r.get("mask") or []
+                        if not (isinstance(idx, int) and 0 <= idx < len(mask) and bool(mask[idx])):
+                            illegal_actions += 1
+                        if t == "main_action":
+                            menu = r.get("menu") or []
+                            if isinstance(idx, int) and 0 <= idx < len(menu):
+                                main_action_counts[str(menu[idx][0])] += 1
 
             start_m = len(gs.moves)
             try:
@@ -209,6 +220,7 @@ def run_one_eval_game(
     l1_bad = gate.l1_violations(rules_audit, eng.programs, rows)
     win = 1 if (terminated and (gs.winner + 1) == seat) else 0
     total_main = sum(main_action_counts.values())
+    learner_total_decisions = model_decisions + forced_decisions + aux_teacher_decisions + unexpected_fallback_count
     return {
         "cond_id": cond["cond_id"],
         "seed": seed,
@@ -222,11 +234,17 @@ def run_one_eval_game(
         "exception": exc_str,
         "l1_violations": len(l1_bad),
         "illegal_actions": illegal_actions,
-        "fallback_count": fallback_count,
+        "unexpected_fallback_count": unexpected_fallback_count,
+        "fallback_count": unexpected_fallback_count,
         "win": win,
         "total_rows": len(rows),
         "turns": int(gs.turn_no),
-        "learner_decisions": learner_decisions,
+        "learner_total_decisions": learner_total_decisions,
+        "model_decisions": model_decisions,
+        "forced_decisions": forced_decisions,
+        "aux_teacher_decisions": aux_teacher_decisions,
+        "aux_teacher_by_type": dict(aux_teacher_by_type),
+        "learner_decisions": model_decisions + forced_decisions,
         "repeated_states": repeated_states,
         "main_total": total_main,
         "main_move": int(main_action_counts.get("move", 0)),
@@ -274,6 +292,14 @@ def summarize_track(games: list[dict[str, Any]], deck_names: list[str]) -> dict[
     wr = round(float(np.mean(wins)), 4) if wins else 0.0
     ci = bootstrap_ci(wins)
     main_tot = sum(g["main_total"] for g in valid)
+    tot_learner = sum(g.get("learner_total_decisions", 0) for g in valid)
+    tot_model = sum(g.get("model_decisions", 0) for g in valid)
+    tot_forced = sum(g.get("forced_decisions", 0) for g in valid)
+    tot_aux = sum(g.get("aux_teacher_decisions", 0) for g in valid)
+    tot_unexp = sum(g.get("unexpected_fallback_count", g.get("fallback_count", 0)) for g in games)
+    aux_types: Counter[str] = Counter()
+    for g in valid:
+        aux_types.update(g.get("aux_teacher_by_type") or {})
     out: dict[str, Any] = {
         "n_total": len(games),
         "n_valid": len(valid),
@@ -282,6 +308,18 @@ def summarize_track(games: list[dict[str, Any]], deck_names: list[str]) -> dict[
         "ci95": list(ci),
         "mean_rows": round(float(np.mean([g["total_rows"] for g in valid])), 2) if valid else 0.0,
         "mean_turns": round(float(np.mean([g["turns"] for g in valid])), 2) if valid else 0.0,
+        "decision_breakdown": {
+            "learner_total_decisions": tot_learner,
+            "model_decisions": tot_model,
+            "model_ratio": round(tot_model / tot_learner, 4) if tot_learner else 0.0,
+            "forced_decisions": tot_forced,
+            "forced_ratio": round(tot_forced / tot_learner, 4) if tot_learner else 0.0,
+            "aux_teacher_decisions": tot_aux,
+            "aux_teacher_ratio": round(tot_aux / tot_learner, 4) if tot_learner else 0.0,
+            "aux_teacher_by_type": dict(sorted(aux_types.items())),
+            "unexpected_fallback_count": tot_unexp,
+            "unexpected_fallback_ratio": round(tot_unexp / tot_learner, 4) if tot_learner else 0.0,
+        },
         "move_ratio": round(sum(g["main_move"] for g in valid) / main_tot, 4) if main_tot else 0.0,
         "event_ratio": round(sum(g["main_play_event"] for g in valid) / main_tot, 4) if main_tot else 0.0,
         "act_ratio": round(sum(g["main_use_act"] for g in valid) / main_tot, 4) if main_tot else 0.0,
@@ -290,7 +328,8 @@ def summarize_track(games: list[dict[str, Any]], deck_names: list[str]) -> dict[
         "illegal_actions": sum(g["illegal_actions"] for g in games),
         "exceptions": sum(1 for g in games if g["exception"] is not None),
         "truncated": sum(1 for g in games if g["truncated"]),
-        "fallback_count": sum(g["fallback_count"] for g in games),
+        "unexpected_fallback_count": tot_unexp,
+        "fallback_count": tot_unexp,
         "l1_violations": sum(g["l1_violations"] for g in games),
         "strata": {},
     }

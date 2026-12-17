@@ -1294,6 +1294,42 @@ class ProductionAdmissionBindingTests(unittest.TestCase):
         self.assertEqual(cfg256["expected_total_minibatches"], 220)
         self.assertGreaterEqual(cfg256["max_updates"], 220)
 
+        # Parent checkpoint provenance extraction must read from parent checkpoint, not rollout manifest
+        m = _make_synth_hier(46299)
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            p_mig = td_p / "mig.pt"
+            pl = ppo.build_ppo_checkpoint_payload(m, deck_signature="sig_tx", formal_save=False)
+            pl["cross_deck_migration"] = {
+                "experiment_mode": "cross_deck_migration_init",
+                "source_checkpoint_sha256": "a" * 64,
+                "provenance": {"git_sha": "d3548d2047e6fb947e9f397ce5a12ce2154aaeb6"},
+            }
+            ppo.atomic_save_checkpoint(pl, p_mig)
+            prov_mig = c4u.extract_parent_checkpoint_provenance(p_mig, "sig_tx")
+            self.assertEqual(prov_mig["parent_git_sha"], "d3548d2047e6fb947e9f397ce5a12ce2154aaeb6")
+            self.assertEqual(prov_mig["parent_git_sha_source"], "cross_deck_migration.provenance.git_sha")
+            self.assertEqual(prov_mig["parent_update_index"], 0)
+
+        # Eval summary separates model / forced / aux_teacher / unexpected_fallback cleanly
+        sample_games = [{
+            "terminated": True, "truncated": False, "exception": None, "l1_violations": 0,
+            "win": 1, "total_rows": 100, "turns": 10, "learner_total_decisions": 50,
+            "model_decisions": 20, "forced_decisions": 10, "aux_teacher_decisions": 20,
+            "aux_teacher_by_type": {"mulligan": 1, "choose": 19}, "unexpected_fallback_count": 0,
+            "repeated_states": 5, "main_total": 10, "main_move": 1, "main_play_event": 0,
+            "main_use_act": 1, "main_pass": 3, "illegal_actions": 0, "learner_deck": "tuizi",
+            "seat": 1, "turn_order": "first",
+        }]
+        st = ev.summarize_track(sample_games, ["tuizi", "xingta"])
+        bd = st["decision_breakdown"]
+        self.assertEqual(bd["learner_total_decisions"], 50)
+        self.assertEqual(bd["model_decisions"], 20)
+        self.assertEqual(bd["forced_decisions"], 10)
+        self.assertEqual(bd["aux_teacher_decisions"], 20)
+        self.assertEqual(bd["unexpected_fallback_count"], 0)
+        self.assertEqual(bd["aux_teacher_by_type"], {"choose": 19, "mulligan": 1})
+
 
 if __name__ == "__main__":
     unittest.main()
