@@ -214,7 +214,14 @@ def verify_isolated_rollback_on_clone(
         seed=999004,
     )
     up = ppo.PPOUpdater(clone, pcfg)
-    raised = False
+    import tempfile
+    ao_init = deepcopy(ao.state_dict())
+    co_init = deepcopy(co.state_dict())
+    asched_init = deepcopy(asched.state_dict())
+    csched_init = deepcopy(csched.state_dict())
+
+    # 1. Separate check: missing rollout manifest must fail BEFORE any optimizer step
+    missing_err = ""
     try:
         up.update(
             sample_trajs[:2],
@@ -222,11 +229,81 @@ def verify_isolated_rollback_on_clone(
             actor_scheduler=asched, critic_scheduler=csched,
             _inject_nan_after_step=1,
         )
-    except ppo.PPOUpdateGateError:
+    except ppo.PPOUpdateGateError as exc:
+        missing_err = str(exc)
+    assert "invalid rollout manifest" in missing_err, f"Unexpected error on missing manifest: {missing_err}"
+    assert up.total_updates_executed == 0
+
+    # 2. Isolated NaN rollback check using a valid temporary test manifest + independent audit manifest
+    orig_ao_step = ao.step
+    ao_steps_executed = 0
+
+    def _counted_ao_step(*args, **kwargs):
+        nonlocal ao_steps_executed
+        ao_steps_executed += 1
+        return orig_ao_step(*args, **kwargs)
+
+    ao.step = _counted_ao_step
+    nan_err = ""
+    raised = False
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            afp = gate.admission_fingerprint()
+            man_p = td_p / "manifest.json"
+            man_raw = json.dumps({
+                "ppo_admissible": True,
+                "gate_version": gate.LAYERED_V2_VERSION,
+                "audit_fingerprint": afp,
+                "total_episodes": 2,
+                "total_transitions": sum(len(t.transitions) for t in sample_trajs[:2]),
+            }).encode("utf-8")
+            man_p.write_bytes(man_raw)
+            man_sha = hashlib.sha256(man_raw).hexdigest()
+            aud_p = td_p / "independent_audit_manifest.json"
+            aud_raw = json.dumps({
+                "admitted": True,
+                "gate_version": gate.LAYERED_V2_VERSION,
+                "audit_fingerprint": afp,
+                "manifest_sha256": man_sha,
+                "episodes": 2,
+                "transitions": sum(len(t.transitions) for t in sample_trajs[:2]),
+            }).encode("utf-8")
+            aud_p.write_bytes(aud_raw)
+            aud_sha = hashlib.sha256(aud_raw).hexdigest()
+            up.update(
+                sample_trajs[:2],
+                actor_optimizer=ao, critic_optimizer=co,
+                actor_scheduler=asched, critic_scheduler=csched,
+                rollout_manifest_path=man_p,
+                audit_manifest_path=aud_p,
+                expected_audit_sha256=aud_sha,
+                expected_audit_fingerprint=afp,
+                expected_manifest_sha256=man_sha,
+                require_admission_binding=True,
+                _inject_nan_after_step=1,
+            )
+    except ppo.PPOUpdateGateError as exc:
         raised = True
+        nan_err = str(exc)
+    finally:
+        ao.step = orig_ao_step
+
     exact_restored = all(torch.equal(clone.state_dict()[k], sd_init[k]) for k in sd_init)
-    assert raised and exact_restored and up.total_updates_executed == 0
-    return {"nan_injected_step": 1, "gate_error_raised": raised, "clone_exact_restored": exact_restored}
+    assert raised and "non-finite" in nan_err.lower(), f"Expected NaN gate error, got: {nan_err!r}"
+    assert ao_steps_executed >= 1, "NaN injection step was never reached!"
+    assert exact_restored and up.total_updates_executed == 0
+    assert ao.state_dict()["state"].keys() == ao_init["state"].keys()
+    assert co.state_dict()["state"].keys() == co_init["state"].keys()
+    assert asched.state_dict() == asched_init and csched.state_dict() == csched_init
+    return {
+        "missing_manifest_rejected": missing_err,
+        "nan_injected_step": 1,
+        "ao_steps_before_rollback": ao_steps_executed,
+        "gate_error_raised": raised,
+        "nan_error": nan_err,
+        "clone_exact_restored": exact_restored,
+    }
 
 
 @torch.inference_mode()
@@ -444,6 +521,17 @@ def main() -> None:
     )
     updater = ppo.PPOUpdater(model, ppo_cfg)
 
+    # Independent audit manifest binding: expected_audit_sha256 comes from EXPECTED_DATA_AUDIT_SHA-verified SHA256SUMS.txt
+    audit_man_p = audit_dir / "independent_audit_manifest.json"
+    assert audit_man_p.exists(), f"Missing independent_audit_manifest.json in {audit_dir}"
+    sums_map = {}
+    for line in audit_sums_p.read_text(encoding="utf-8").splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) == 2:
+            sums_map[Path(parts[1]).name] = parts[0].lower()
+    expected_audit_man_sha = sums_map.get("independent_audit_manifest.json")
+    assert expected_audit_man_sha, "independent_audit_manifest.json missing from SHA256SUMS.txt"
+
     try:
         update_res = updater.update(
             trajectories,
@@ -454,8 +542,9 @@ def main() -> None:
             expected_checkpoint_sha=c3_sha,
             actual_checkpoint_sha=c3_sha,
             rollout_manifest_path=data_man_p,
+            audit_manifest_path=audit_man_p,
+            expected_audit_sha256=expected_audit_man_sha,
             expected_audit_fingerprint=gate.admission_fingerprint(),
-            expected_manifest_sha256=data_man_sha,
             require_admission_binding=True,
         )
     except BaseException as exc:

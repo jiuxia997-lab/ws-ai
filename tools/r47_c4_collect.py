@@ -742,6 +742,8 @@ def main() -> None:
         "stage": "R47-C-4-Data",
         "generated_at_utc": now_utc,
         "ppo_admissible": ppo_admissible,
+        "gate_version": gate.LAYERED_V2_VERSION,
+        "audit_fingerprint": gate.admission_fingerprint(),
         "provenance": prov,
         "model_sha256": c3_sha,
         "policy_version": EXPECTED_R47_0003_POLICY_VER_EPS000,
@@ -751,6 +753,7 @@ def main() -> None:
         "historical_seed_overlap": 0,
         "raw_files_on_disk": raw_on_disk,
         "dataset_files_on_disk": ds_on_disk,
+        "total_episodes": len(ordered),
         "total_transitions": total_tr,
         "episodes": ordered,
     }

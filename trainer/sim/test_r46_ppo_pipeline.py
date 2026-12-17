@@ -1023,6 +1023,57 @@ class ProductionAdmissionBindingTests(unittest.TestCase):
             sha = hashlib.sha256(raw).hexdigest()
             with self.assertRaisesRegex(ppo.PPOUpdateGateError, "admission gate_version mismatch"):
                 upd.update(trajs, rollout_manifest_path=mp, expected_manifest_sha256=sha)
+
+            # 3. Positive + negative closed-loop: valid bound manifest + audit passes, relabeled old manifest fails!
+            afp = gate.admission_fingerprint()
+            good_raw = json.dumps({
+                "ppo_admissible": True,
+                "gate_version": gate.LAYERED_V2_VERSION,
+                "audit_fingerprint": afp,
+                "total_episodes": 4,
+                "total_transitions": 16,
+            }).encode()
+            good_mp = Path(td) / "good_manifest.json"
+            good_mp.write_bytes(good_raw)
+            good_sha = hashlib.sha256(good_raw).hexdigest()
+            aud_raw = json.dumps({
+                "admitted": True,
+                "gate_version": gate.LAYERED_V2_VERSION,
+                "audit_fingerprint": afp,
+                "manifest_sha256": good_sha,
+                "episodes": 4,
+                "transitions": 16,
+            }).encode()
+            aud_p = Path(td) / "independent_audit_manifest.json"
+            aud_p.write_bytes(aud_raw)
+            aud_sha = hashlib.sha256(aud_raw).hexdigest()
+            diag = upd.validate_update_inputs(
+                trajs,
+                rollout_manifest_path=good_mp,
+                audit_manifest_path=aud_p,
+                expected_audit_sha256=aud_sha,
+                expected_audit_fingerprint=afp,
+                require_admission_binding=True,
+            )
+            self.assertEqual(diag["total_transitions"], 16)
+
+            relabeled_mp = Path(td) / "relabeled_old_manifest.json"
+            relabeled_mp.write_bytes(json.dumps({
+                "ppo_admissible": True,
+                "gate_version": gate.LAYERED_V2_VERSION,
+                "audit_fingerprint": afp,
+                "total_episodes": 1024,
+                "total_transitions": 52896,
+            }).encode())
+            with self.assertRaisesRegex(ppo.PPOUpdateGateError, "audit episode count mismatch|rollout manifest sha256 mismatch"):
+                upd.update(
+                    trajs,
+                    rollout_manifest_path=relabeled_mp,
+                    audit_manifest_path=aud_p,
+                    expected_audit_sha256=aud_sha,
+                    expected_audit_fingerprint=afp,
+                    require_admission_binding=True,
+                )
         for k, v in m.state_dict().items():
             self.assertTrue(torch.equal(before[k], v))
 

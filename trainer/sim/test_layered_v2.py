@@ -183,6 +183,28 @@ class P0SafetyTests(unittest.TestCase):
             programs[0]["cmd_windows"][0]["pc"] = bad_pc
             self.assertTrue(gate.l1_violations({}, programs, rows))
 
+        programs, rows = deepcopy(original)
+        rows[0]["effect_input"]["pc"] = False
+        self.assertTrue(gate.l1_violations({}, programs, rows))
+
+    def test_reveal_gate_accepts_post_reveal_draw_command(self):
+        db = {"C/1": _make_card("C/1")}
+        gs, eng = self._engine_with_cards(db, ["C/1"] * 10, ["C/1"] * 5)
+        p = gs.players[0]
+        src = p.deck.top
+        gs.move(src, p.hand)
+        body = ["RevealUpTo Deck 1", "PutTheRestIntoTheWaitingRoom", "DrawCard 1"]
+        gen = eng.fx.run(body, src, p)
+        req = next(gen)
+        self.assertEqual(req["t"], "yesno")
+        start = len(gs.moves)
+        row = dict(seq=0, episode=eng.episode, t="yesno", seat=1, answer=True)
+        eng.rows.append(row)
+        with self.assertRaises(StopIteration):
+            gen.send(True)
+        row["moves"] = gs.moves[start:]
+        self.assertFalse(gate.l1_violations({}, eng.programs, eng.rows))
+
 
 class ReorderAndTargetBoundaryTests(unittest.TestCase):
     def _run_gen(self, eng, gen, responder):

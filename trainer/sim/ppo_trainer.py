@@ -755,6 +755,9 @@ class PPOUpdater:
         *,
         rollout_manifest: dict[str, Any] | None = None,
         rollout_manifest_path: Path | str | None = None,
+        audit_manifest: dict[str, Any] | None = None,
+        audit_manifest_path: Path | str | None = None,
+        expected_audit_sha256: str | None = None,
         expected_audit_fingerprint: str | None = None,
         expected_manifest_sha256: str | None = None,
         actual_manifest_sha256: str | None = None,
@@ -767,12 +770,17 @@ class PPOUpdater:
             or len(trajectories) >= 64
             or rollout_manifest is not None
             or rollout_manifest_path is not None
+            or audit_manifest is not None
+            or audit_manifest_path is not None
         )
         if must_bind:
             try:
                 gate.validate_ppo_admission_binding(
                     rollout_manifest,
                     manifest_path=rollout_manifest_path,
+                    audit_manifest=audit_manifest,
+                    audit_manifest_path=audit_manifest_path,
+                    expected_audit_sha256=expected_audit_sha256,
                     expected_gate_version=gate.LAYERED_V2_VERSION,
                     expected_audit_fingerprint=expected_audit_fingerprint,
                     expected_manifest_sha256=expected_manifest_sha256,
@@ -834,6 +842,9 @@ class PPOUpdater:
         actual_checkpoint_sha: str | None = None,
         rollout_manifest: dict[str, Any] | None = None,
         rollout_manifest_path: Path | str | None = None,
+        audit_manifest: dict[str, Any] | None = None,
+        audit_manifest_path: Path | str | None = None,
+        expected_audit_sha256: str | None = None,
         expected_audit_fingerprint: str | None = None,
         expected_manifest_sha256: str | None = None,
         actual_manifest_sha256: str | None = None,
@@ -901,6 +912,9 @@ class PPOUpdater:
                 trajectories,
                 rollout_manifest=rollout_manifest,
                 rollout_manifest_path=rollout_manifest_path,
+                audit_manifest=audit_manifest,
+                audit_manifest_path=audit_manifest_path,
+                expected_audit_sha256=expected_audit_sha256,
                 expected_audit_fingerprint=expected_audit_fingerprint,
                 expected_manifest_sha256=expected_manifest_sha256,
                 actual_manifest_sha256=actual_manifest_sha256,

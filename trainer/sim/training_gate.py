@@ -763,12 +763,15 @@ def validate_ppo_admission_binding(
     manifest=None,
     *,
     manifest_path=None,
+    audit_manifest=None,
+    audit_manifest_path=None,
+    expected_audit_sha256=None,
     expected_gate_version=LAYERED_V2_VERSION,
     expected_audit_fingerprint=None,
     expected_manifest_sha256=None,
     actual_manifest_sha256=None,
 ):
-    """Verify PPO data manifest binds current admission version, audit fingerprint, and manifest SHA256."""
+    """Verify PPO data manifest binds independent audit record, admission version, and manifest SHA256."""
     if manifest_path is not None:
         raw_bytes = Path(manifest_path).read_bytes()
         computed_sha = sha256(raw_bytes).hexdigest()
@@ -783,6 +786,27 @@ def validate_ppo_admission_binding(
     exp_afp = admission_fingerprint() if expected_audit_fingerprint is None else expected_audit_fingerprint
     require(_is_hex64(exp_afp) and manifest.get("audit_fingerprint") == exp_afp,
             "admission audit_fingerprint mismatch")
+
+    if audit_manifest_path is not None:
+        audit_bytes = Path(audit_manifest_path).read_bytes()
+        actual_audit_sha = sha256(audit_bytes).hexdigest()
+        require(_is_hex64(expected_audit_sha256) and actual_audit_sha == expected_audit_sha256,
+                "independent audit sha256 mismatch")
+        audit_manifest = json.loads(audit_bytes.decode("utf-8"))
+
+    if audit_manifest is not None:
+        require(isinstance(audit_manifest, dict), "invalid audit manifest")
+        require(audit_manifest.get("admitted") is True, "audit manifest not admitted")
+        require(audit_manifest.get("gate_version") == expected_gate_version,
+                "audit manifest gate_version mismatch")
+        require(audit_manifest.get("audit_fingerprint") == exp_afp,
+                "audit manifest fingerprint mismatch")
+        expected_manifest_sha256 = audit_manifest.get("manifest_sha256")
+        if "episodes" in audit_manifest and "total_episodes" in manifest:
+            require(manifest["total_episodes"] == audit_manifest["episodes"], "audit episode count mismatch")
+        if "transitions" in audit_manifest and "total_transitions" in manifest:
+            require(manifest["total_transitions"] == audit_manifest["transitions"], "audit transition count mismatch")
+
     require(_is_hex64(expected_manifest_sha256) and _is_hex64(actual_sha)
             and actual_sha == expected_manifest_sha256,
             "rollout manifest sha256 mismatch")
@@ -939,18 +963,22 @@ def _reveal_boundary(tx, rows):
                 row = rows[seq]
                 inp = row["effect_input"]
                 require(row["seq"] == seq and row["answer"] is answer and row["episode"] == tx["episode"]
+                        and type(inp.get("parent")) is int and type(inp.get("pc")) is int
                         and row["parent"] == inp["parent"] == tx["id"] and inp["pc"] == pc
                         and inp["source_uid"] == tx["source"] and inp["meta"] == _REVEAL_PROMPT
                         and row["seat"] == inp["seat"] == tx["owner"] and row["t"] == inp["t"] == "yesno",
                         "decision link")
+                has_draw_cmd = any(
+                    body[w_pc].strip().split()[:1][0] in ("DrawCard", "Draw")
+                    for w_pc in tx["path"]
+                )
+                forbidden_post = (["deck", "effect"],) if has_draw_cmd else (["deck", "effect"], ["deck", "hand"])
                 if answer:
                     require(canonical(row["moves"][:1]) == canonical(expected[-1:])
-                            and not any(m[1:] in (["deck", "effect"], ["deck", "hand"])
-                                        for m in row["moves"][1:]),
+                            and not any(m[1:] in forbidden_post for m in row["moves"][1:]),
                             "decision move")
                 else:
-                    require(not any(m[1:] in (["deck", "effect"], ["deck", "hand"])
-                                    for m in row["moves"]),
+                    require(not any(m[1:] in forbidden_post for m in row["moves"]),
                             "decision move")
         require(len(win_questions) == limit or not win_questions[-1]["answer"], "missing prompt")
         win_moves = tx_moves[w["start"]:w["end"]]
