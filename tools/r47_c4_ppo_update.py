@@ -45,6 +45,7 @@ import r47_c2_eval as c2e  # noqa: E402
 import r47_c2_ppo_update as c2u  # noqa: E402
 import r47_c4_collect as c4c  # noqa: E402
 import r47_c_first_ppo_update as c1u  # noqa: E402
+import r47_cross_deck_init as cdi  # noqa: E402
 import r47_pilot_collect as r47c  # noqa: E402
 import r47b_critic_warmup as r47b  # noqa: E402
 import rl_contract as rlc  # noqa: E402
@@ -383,20 +384,22 @@ def run_8game_natural_smoke_test(
     db: Any,
     decks: Any,
     *,
+    deck_names: list[str] | None = None,
     mix_eps: float = 0.0,
     base_seed: int = 4819001,
 ) -> dict[str, Any]:
     """8-game frozen natural inference smoke test (4 selfplay + 4 heuristic, eps=0.0) with 100% deterministic replay."""
     model.eval()
+    d0, d1 = list(deck_names) if deck_names is not None else ["bd2", "xingta"]
     specs = [
-        ("selfplay", ["bd2", "xingta"], 1, 1),
-        ("selfplay", ["bd2", "xingta"], 2, 2),
-        ("selfplay", ["xingta", "bd2"], 1, 2),
-        ("selfplay", ["xingta", "bd2"], 2, 1),
-        ("heuristic", ["bd2", "xingta"], 1, 1),
-        ("heuristic", ["bd2", "xingta"], 2, 2),
-        ("heuristic", ["xingta", "bd2"], 1, 2),
-        ("heuristic", ["xingta", "bd2"], 2, 1),
+        ("selfplay", [d0, d1], 1, 1),
+        ("selfplay", [d0, d1], 2, 2),
+        ("selfplay", [d1, d0], 1, 2),
+        ("selfplay", [d1, d0], 2, 1),
+        ("heuristic", [d0, d1], 1, 1),
+        ("heuristic", [d0, d1], 2, 2),
+        ("heuristic", [d1, d0], 1, 2),
+        ("heuristic", [d1, d0], 2, 1),
     ]
     games = []
     for idx, (opp_mode, deck_pair, seat, first) in enumerate(specs, start=1):
@@ -443,6 +446,9 @@ def main() -> None:
     ap.add_argument("--data-dir", default=r"D:\temp\ws-d11-native-9bfda18\r47\R47-C-4-Data")
     ap.add_argument("--audit-dir", default=r"D:\temp\ws-d11-native-9bfda18\r47\R47-C-4-Data-Independent-Audit")
     ap.add_argument("--out-dir", default=r"D:\temp\ws-d11-native-9bfda18\r47\R47-C-4")
+    ap.add_argument("--decks", default="bd2,xingta", help="Comma-separated 2-deck pair, e.g. bd2,xingta or tuizi,xingta")
+    ap.add_argument("--checkpoint", default=None, help="Explicit starting checkpoint path (defaults to R47-0003)")
+    ap.add_argument("--expected-checkpoint-sha", default=None, help="Expected SHA256 of starting checkpoint")
     ap.add_argument("--expected-audit-sha256", default=None, help="Trusted SHA256 of independent_audit_manifest.json")
     ap.add_argument("--expected-audit-sums-sha256", default=None, help="Trusted SHA256 of audit_dir/SHA256SUMS.txt")
     ap.add_argument("--min-episodes", type=int, default=64)
@@ -452,6 +458,7 @@ def main() -> None:
     t0 = time.perf_counter()
     torch.set_num_threads(1)
 
+    deck_names = cdi.parse_deck_pair(args.decks)
     game_root = Path(args.game_root).resolve()
     temp_root = Path(args.temp_root).resolve()
     data_dir = Path(args.data_dir).resolve()
@@ -473,13 +480,23 @@ def main() -> None:
     independent_audit_sha = independent_audit_sums_sha or expected_audit_man_sha
 
     db = cards.CardDB(game_root / "Weiss Schwarz_Data" / "StreamingAssets" / "Cards")
-    decks = arena.load_decks(db, game_root, ["bd2", "xingta"])
+    decks = arena.load_decks(db, game_root, deck_names)
     deck_sig = arena.effect_fingerprint(db, decks)
 
-    c3_ckpt_path = temp_root / "r47" / "R47-C-3" / "checkpoints" / "r47_ppo_update_0003_candidate.pt"
-    model, c3_sha, fp_before, pver_before = c4c.verify_r47_0003_identity(
-        c3_ckpt_path, deck_sig, mix_eps=0.0,
+    using_default_c3 = args.checkpoint is None
+    c3_ckpt_path = (
+        (temp_root / "r47" / "R47-C-3" / "checkpoints" / "r47_ppo_update_0003_candidate.pt")
+        if using_default_c3
+        else Path(args.checkpoint).resolve()
     )
+    if using_default_c3:
+        model, c3_sha, fp_before, pver_before = c4c.verify_r47_0003_identity(
+            c3_ckpt_path, deck_sig, mix_eps=0.0,
+        )
+    else:
+        model, c3_sha, fp_before, pver_before = c4c.verify_checkpoint_identity(
+            c3_ckpt_path, deck_sig, expected_sha=args.expected_checkpoint_sha, mix_eps=0.0,
+        )
     sd_before = deepcopy(model.state_dict())
 
     # Pre-check 2 & 3: Bind rollout manifest strictly to independent audit manifest & verify all episodes on disk
@@ -490,14 +507,22 @@ def main() -> None:
         expected_audit_sha256=expected_audit_man_sha,
         expected_gate_version=gate.LAYERED_V2_VERSION,
         expected_audit_fingerprint=gate.admission_fingerprint(),
-        expected_policy_version=EXPECTED_R47_0003_PVER_EPS000,
+        expected_policy_version=pver_before,
         expected_checkpoint_sha256=c3_sha,
     )
     data_man = binding["manifest"]
     audit_man = binding["audit_manifest"]
     data_man_sha = binding["manifest_sha256"]
     assert data_man["historical_seed_overlap"] == 0
-    assert data_man["policy_version"] == EXPECTED_R47_0003_PVER_EPS000
+    assert data_man["policy_version"] == pver_before
+    if "deck_pool" in data_man:
+        assert list(data_man["deck_pool"]) == deck_names
+    if "deck_signature" in data_man:
+        assert data_man["deck_signature"] == deck_sig
+    if "deck_pool" in audit_man:
+        assert list(audit_man["deck_pool"]) == deck_names
+    if "deck_signature" in audit_man:
+        assert audit_man["deck_signature"] == deck_sig
     assert abs(float(data_man["category_mix_eps"]) - 0.0) <= 1e-12
     assert len(data_man["episodes"]) == int(data_man["total_episodes"]) == int(audit_man["episodes"])
     assert len(data_man["episodes"]) >= args.min_episodes, (
@@ -647,8 +672,14 @@ def main() -> None:
             "elapsed_sec": round(time.perf_counter() - t0, 2),
             "episodes": len(trajectories),
             "transitions": len(all_transitions),
+            "deck_pool": list(deck_names),
+            "deck_signature": deck_sig,
+            "checkpoint_path": str(c3_ckpt_path),
+            "checkpoint_sha256": c3_sha,
+            "policy_version": pver_before,
             "data_manifest_sha256": data_man_sha,
             "independent_audit_manifest_sha256": expected_audit_man_sha,
+            "trajectories_digest": audit_man["trajectories_digest"],
             "audit_fingerprint": gate.admission_fingerprint(),
             "gate_version": gate.LAYERED_V2_VERSION,
             "validation_diag": val_diag,
@@ -833,7 +864,7 @@ def main() -> None:
         "rollout_manifest_sha256": data_man_sha,
         "episode_count": len(trajectories),
         "transition_count": len(all_transitions),
-        "deck_pool": ["bd2", "xingta"],
+        "deck_pool": list(deck_names),
         "opponent_pool": ["selfplay", "heuristic"],
         "training_data_split": "r47-c4-data-on-policy-1024-eps0",
         "rollout_source": str(data_man_p),
@@ -879,7 +910,9 @@ def main() -> None:
     fwd_check = c2u.verify_reloaded_forward_contract(reloaded_model, all_transitions[:64], category_mix_eps=0.0)
     assert fwd_check["all_finite"] and fwd_check["max_illegal_prob"] == 0.0 and fwd_check["max_prob_sum_err"] <= 1e-5
 
-    smoke_res = run_8game_natural_smoke_test(reloaded_model, cand_sha, db, decks, mix_eps=0.0, base_seed=4819001)
+    smoke_res = run_8game_natural_smoke_test(
+        reloaded_model, cand_sha, db, decks, deck_names=deck_names, mix_eps=0.0, base_seed=4819001,
+    )
     (out_dir / "smoke-test-8games.json").write_text(json.dumps(smoke_res, indent=2), encoding="utf-8")
 
     # Verify ALL 9 historical checkpoints AFTER update

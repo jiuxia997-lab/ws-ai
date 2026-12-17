@@ -139,7 +139,8 @@ class Ctx:
         self.other = None
         self.grants = {}
         self.until_opponents_turn = False
-        self.targets: list[CardInst] = []
+        self._targets: list[CardInst] = []
+        self.targets_assigned = False
         self.continuous_recipients: tuple[CardInst, ...] = ()
         self.resonated = False
         self.revealed: list[CardInst] = []
@@ -157,6 +158,15 @@ class Ctx:
         self.unknown_control_flows: list[str] = []
         self.from_auto = False
         self.usage_key = None
+
+    @property
+    def targets(self) -> list[CardInst]:
+        return self._targets
+
+    @targets.setter
+    def targets(self, value: list[CardInst]) -> None:
+        self._targets = value
+        self.targets_assigned = True
 
 
 class EffectRuntime:
@@ -687,7 +697,10 @@ class EffectRuntime:
                         self.gs.move(ctx.owner.clock.top, ctx.owner.wr, face_up=True)
             elif cmd in ("Stand", "Rest", "Reverse") and mode != "static":
                 position = Pos.STAND if cmd == "Stand" else (Pos.REST if cmd == "Rest" else Pos.REVERSE)
-                pos_targets = ctx.targets if ctx.targets else ([ctx.source] if cmd == "Stand" and ctx.source is not None else [])
+                if cmd == "Stand" and not ctx.targets_assigned:
+                    pos_targets = [ctx.source] if (ctx.source is not None and ctx.source.on_stage) else []
+                else:
+                    pos_targets = ctx.targets
                 for card in pos_targets:
                     if card.on_stage and card.pos != position:
                         card.pos = position

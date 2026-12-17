@@ -41,6 +41,7 @@ import cards  # noqa: E402
 import r47_b3_release_critic as rel  # noqa: E402
 import r47_c2_collect as c2c  # noqa: E402
 import r47_c2_eval as c2e  # noqa: E402
+import r47_cross_deck_init as cdi  # noqa: E402
 import r47_pilot_collect as r47c  # noqa: E402
 import r47b_critic_warmup as r47b  # noqa: E402
 import rl_contract as rlc  # noqa: E402
@@ -103,12 +104,17 @@ def verify_all_9_checkpoints(temp_root: Path) -> dict[str, Any]:
     return {"all_9_match": all_ok, "checkpoints": ckpts}
 
 
-def build_c4_1024_schedule(base_seed: int = 4810001, games_per_cell: int = 64) -> list[dict[str, Any]]:
-    """Exact 16-cell x games_per_cell completely balanced schedule."""
+def build_c4_1024_schedule(
+    base_seed: int = 4810001,
+    games_per_cell: int = 64,
+    deck_names: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Exact 16-cell x games_per_cell completely balanced schedule for a 2-deck pair."""
     assert games_per_cell >= 1
+    d0, d1 = list(deck_names) if deck_names is not None else ["bd2", "xingta"]
     cells = []
     for opp_mode in ("selfplay", "heuristic"):
-        for deck_pair in (["bd2", "xingta"], ["xingta", "bd2"]):
+        for deck_pair in ([d0, d1], [d1, d0]):
             for seat in (1, 2):
                 for first in (1, 2):
                     cells.append((opp_mode, deck_pair, seat, 3 - seat, first))
@@ -121,9 +127,9 @@ def build_c4_1024_schedule(base_seed: int = 4810001, games_per_cell: int = 64) -
             idx += 1
             schedule.append({
                 "episode": f"R47C4-{idx:04d}",
-                "batch": "R47-C-4-Data",
+                "batch": f"R47-C-4-Data-{d0}-{d1}",
                 "cell_id": cell_id,
-                "deck_assignment": "A_bd2_xingta" if deck_pair == ["bd2", "xingta"] else "B_xingta_bd2",
+                "deck_assignment": f"A_{d0}_{d1}" if deck_pair == [d0, d1] else f"B_{d1}_{d0}",
                 "decks": list(deck_pair),
                 "seat": seat,
                 "opponent_seat": opp_seat,
@@ -165,22 +171,39 @@ def collect_all_historical_seeds(temp_root: Path) -> tuple[set[int], dict[str, A
     return used, sources
 
 
+def verify_checkpoint_identity(
+    ckpt_path: Path,
+    deck_signature: str,
+    *,
+    expected_sha: str | None = None,
+    expected_policy_version: str | None = None,
+    mix_eps: float = 0.0,
+) -> tuple[arena.ArenaNet, str, dict[str, Any], str]:
+    actual_sha = sha256_file(ckpt_path)
+    if expected_sha is not None and actual_sha != expected_sha.lower():
+        raise ValueError(f"Checkpoint SHA256 mismatch: expected {expected_sha}, got {actual_sha}")
+    model, _ = c2e.strict_load_model(ckpt_path, deck_signature)
+    rel.inspect_model_architecture(model)
+    fp = r47b.module_fingerprints(model)
+    pver = rlc.policy_version_tag(model.policy_arch_version, gate.weights(model), mix_eps)
+    if expected_policy_version is not None and pver != expected_policy_version:
+        raise ValueError(f"Policy version mismatch: expected {expected_policy_version}, got {pver}")
+    return model, actual_sha, fp, pver
+
+
 def verify_r47_0003_identity(
     ckpt_path: Path,
     deck_signature: str,
     *,
     mix_eps: float = 0.0,
 ) -> tuple[arena.ArenaNet, str, dict[str, Any], str]:
-    actual_sha = sha256_file(ckpt_path)
-    if actual_sha != EXPECTED_R47_0003_SHA:
-        raise ValueError(f"R47-0003 SHA256 mismatch: expected {EXPECTED_R47_0003_SHA}, got {actual_sha}")
-    model, _ = c2e.strict_load_model(ckpt_path, deck_signature)
-    rel.inspect_model_architecture(model)
-    fp = r47b.module_fingerprints(model)
-    pver = rlc.policy_version_tag(model.policy_arch_version, gate.weights(model), mix_eps)
-    if abs(mix_eps - 0.0) < 1e-9 and pver != EXPECTED_R47_0003_POLICY_VER_EPS000:
-        raise ValueError(f"Policy version mismatch: expected {EXPECTED_R47_0003_POLICY_VER_EPS000}, got {pver}")
-    return model, actual_sha, fp, pver
+    exp_pver = EXPECTED_R47_0003_POLICY_VER_EPS000 if abs(mix_eps - 0.0) < 1e-9 else None
+    return verify_checkpoint_identity(
+        ckpt_path, deck_signature,
+        expected_sha=EXPECTED_R47_0003_SHA,
+        expected_policy_version=exp_pver,
+        mix_eps=mix_eps,
+    )
 
 
 # Worker globals (resident per worker)
@@ -193,14 +216,20 @@ _W_OUT_DIR = None
 _W_MIX_EPS = 0.0
 
 
-def _init_worker(game_root_str: str, ckpt_path_str: str, out_dir_str: str, mix_eps: float) -> None:
+def _init_worker(
+    game_root_str: str,
+    ckpt_path_str: str,
+    out_dir_str: str,
+    mix_eps: float,
+    deck_names: list[str],
+) -> None:
     global _W_DB, _W_DECKS, _W_MODEL, _W_CKPT_SHA, _W_POLICY_VER, _W_OUT_DIR, _W_MIX_EPS
     torch.set_num_threads(1)
     game_root = Path(game_root_str)
     _W_OUT_DIR = Path(out_dir_str)
     _W_MIX_EPS = float(mix_eps)
     _W_DB = cards.CardDB(game_root / "Weiss Schwarz_Data" / "StreamingAssets" / "Cards")
-    _W_DECKS = arena.load_decks(_W_DB, game_root, ["bd2", "xingta"])
+    _W_DECKS = arena.load_decks(_W_DB, game_root, deck_names)
     deck_sig = arena.effect_fingerprint(_W_DB, _W_DECKS)
     _W_CKPT_SHA = sha256_file(Path(ckpt_path_str))
     _W_MODEL, _ = c2e.strict_load_model(Path(ckpt_path_str), deck_sig)
@@ -389,12 +418,17 @@ def main() -> None:
     ap.add_argument("--base-seed", type=int, default=4810001)
     ap.add_argument("--games-per-cell", type=int, default=64)
     ap.add_argument("--category-mix-eps", type=float, default=0.0)
+    ap.add_argument("--decks", default="bd2,xingta", help="Comma-separated 2-deck pair, e.g. bd2,xingta or tuizi,xingta")
+    ap.add_argument("--checkpoint", default=None, help="Explicit behavior checkpoint path (defaults to R47-0003)")
+    ap.add_argument("--expected-checkpoint-sha", default=None, help="Expected SHA256 of behavior checkpoint")
     ap.add_argument("--no-repo-report", action="store_true")
     args = ap.parse_args()
 
     t0 = time.perf_counter()
     torch.set_num_threads(1)
 
+    deck_names = cdi.parse_deck_pair(args.decks)
+    d0, d1 = deck_names
     game_root = Path(args.game_root).resolve()
     temp_root = Path(args.temp_root).resolve()
     out_dir = Path(args.out_dir).resolve()
@@ -408,17 +442,31 @@ def main() -> None:
     assert ckpt_before["all_9_match"], "Pre-collection 9-checkpoint check FAILED!"
 
     db = cards.CardDB(game_root / "Weiss Schwarz_Data" / "StreamingAssets" / "Cards")
-    decks = arena.load_decks(db, game_root, ["bd2", "xingta"])
+    decks = arena.load_decks(db, game_root, deck_names)
     deck_sig = arena.effect_fingerprint(db, decks)
 
-    c3_ckpt_path = temp_root / "r47" / "R47-C-3" / "checkpoints" / "r47_ppo_update_0003_candidate.pt"
-    _, c3_sha, fp_before, pver_before = verify_r47_0003_identity(
-        c3_ckpt_path, deck_sig, mix_eps=args.category_mix_eps,
+    using_default_c3 = args.checkpoint is None
+    ckpt_path = (
+        (temp_root / "r47" / "R47-C-3" / "checkpoints" / "r47_ppo_update_0003_candidate.pt")
+        if using_default_c3
+        else Path(args.checkpoint).resolve()
     )
+    if using_default_c3:
+        _, ckpt_sha, fp_before, pver_before = verify_r47_0003_identity(
+            ckpt_path, deck_sig, mix_eps=args.category_mix_eps,
+        )
+    else:
+        _, ckpt_sha, fp_before, pver_before = verify_checkpoint_identity(
+            ckpt_path, deck_sig,
+            expected_sha=args.expected_checkpoint_sha,
+            mix_eps=args.category_mix_eps,
+        )
 
     # 2. Schedule & historical seed zero-overlap check
     expected_episodes = 16 * args.games_per_cell
-    schedule = build_c4_1024_schedule(base_seed=args.base_seed, games_per_cell=args.games_per_cell)
+    schedule = build_c4_1024_schedule(
+        base_seed=args.base_seed, games_per_cell=args.games_per_cell, deck_names=deck_names,
+    )
     hist_seeds, hist_sources = collect_all_historical_seeds(temp_root)
     c2c.validate_no_seed_overlap(schedule, hist_seeds)
 
@@ -456,7 +504,7 @@ def main() -> None:
     with ProcessPoolExecutor(
         max_workers=args.workers,
         initializer=_init_worker,
-        initargs=(str(game_root), str(c3_ckpt_path), str(out_dir), args.category_mix_eps),
+        initargs=(str(game_root), str(ckpt_path), str(out_dir), args.category_mix_eps, deck_names),
     ) as ex:
         list(ex.map(_ping, range(args.workers * 2)))
         steady_t0 = time.perf_counter()
@@ -485,8 +533,8 @@ def main() -> None:
     # 5. Verify ALL 9 historical checkpoints AFTER collection
     ckpt_after = verify_all_9_checkpoints(temp_root)
     assert ckpt_after["all_9_match"], "Post-collection 9-checkpoint check FAILED!"
-    _, _, fp_after, pver_after = verify_r47_0003_identity(
-        c3_ckpt_path, deck_sig, mix_eps=args.category_mix_eps,
+    _, _, fp_after, pver_after = verify_checkpoint_identity(
+        ckpt_path, deck_sig, expected_sha=ckpt_sha, expected_policy_version=pver_before, mix_eps=args.category_mix_eps,
     )
     assert fp_after == fp_before and pver_after == pver_before
 
@@ -572,18 +620,18 @@ def main() -> None:
 
     strat_summary = {}
     for label, fn in [
-        ("deck:bd2", lambda r: r["learner_deck"] == "bd2"),
-        ("deck:xingta", lambda r: r["learner_deck"] == "xingta"),
+        (f"deck:{d0}", lambda r, _d=d0: r["learner_deck"] == _d),
+        (f"deck:{d1}", lambda r, _d=d1: r["learner_deck"] == _d),
         ("seat:P1", lambda r: r["seat"] == 1),
         ("seat:P2", lambda r: r["seat"] == 2),
         ("turn:first", lambda r: r["turn_order"] == "first"),
         ("turn:second", lambda r: r["turn_order"] == "second"),
         ("opp:selfplay", lambda r: r["opponent_mode"] == "selfplay"),
         ("opp:heuristic", lambda r: r["opponent_mode"] == "heuristic"),
-        ("heuristic:bd2", lambda r: r["opponent_mode"] == "heuristic" and r["learner_deck"] == "bd2"),
-        ("heuristic:xingta", lambda r: r["opponent_mode"] == "heuristic" and r["learner_deck"] == "xingta"),
-        ("selfplay:bd2", lambda r: r["opponent_mode"] == "selfplay" and r["learner_deck"] == "bd2"),
-        ("selfplay:xingta", lambda r: r["opponent_mode"] == "selfplay" and r["learner_deck"] == "xingta"),
+        (f"heuristic:{d0}", lambda r, _d=d0: r["opponent_mode"] == "heuristic" and r["learner_deck"] == _d),
+        (f"heuristic:{d1}", lambda r, _d=d1: r["opponent_mode"] == "heuristic" and r["learner_deck"] == _d),
+        (f"selfplay:{d0}", lambda r, _d=d0: r["opponent_mode"] == "selfplay" and r["learner_deck"] == _d),
+        (f"selfplay:{d1}", lambda r, _d=d1: r["opponent_mode"] == "selfplay" and r["learner_deck"] == _d),
     ]:
         sub = [r for r in ordered if fn(r)]
         strat_summary[label] = {
@@ -606,8 +654,8 @@ def main() -> None:
         and agg["chain_ok"] == expected_episodes
         and agg["rl_ok"] == expected_episodes
         and all_cells_balanced
-        and agg["unique_policy_versions"] == [EXPECTED_R47_0003_POLICY_VER_EPS000]
-        and agg["unique_category_mix_eps"] == [0.0]
+        and agg["unique_policy_versions"] == [pver_before]
+        and agg["unique_category_mix_eps"] == [float(args.category_mix_eps)]
         and agg["max_lp_err"] <= 1e-5
         and agg["max_val_err"] <= 1e-5
         and agg["max_gae_adv_err"] <= 1e-12
@@ -644,7 +692,7 @@ def main() -> None:
     )
     (out_dir / "reports" / "behavior-policy-audit.md").write_text(
         f"# R47-C-4-Data Behavior Policy & Old LogP Audit\n\n"
-        f"- **Behavior Model**: `r47_ppo_update_0003_candidate.pt` (`SHA256: {c3_sha}`)\n"
+        f"- **Behavior Model**: `{ckpt_path.name}` (`SHA256: {ckpt_sha}`)\n"
         f"- **Policy Version (All 1,024 Episodes)**: `{agg['unique_policy_versions']}`\n"
         f"- **`category_mix_eps` (All 1,024 Episodes & {total_tr} Transitions)**: `{agg['unique_category_mix_eps']}`\n"
         f"- **Max Independent Old LogP Recomputation Error**: `{agg['max_lp_err']}` (limit `<= 1e-5`)\n"
@@ -696,7 +744,7 @@ def main() -> None:
         f"- **Completed At (UTC)**: `{now_utc}` | **Total Wall**: `{elapsed_sec} s` (steady `{perf['steady_sec']} s`, **`{perf['steady_games_per_sec']} games/s`**, `{perf['vs_8w_baseline_steady_gps_pct']:+.1f}%` vs 8W)\n"
         f"- **PPO Admission Verdict**: **`{'PASS' if ppo_admissible else 'FAIL'}`**\n"
         f"- **Runner Provenance**: `{prov['runner_git_branch']}` @ `{prov['runner_git_sha']}` (`git_dirty={prov['git_dirty']}`), script SHA256 `{prov['runner_script_sha256']}`\n"
-        f"- **Behavior Model**: `r47_ppo_update_0003_candidate.pt` (`SHA256: {c3_sha}`), policy version `{EXPECTED_R47_0003_POLICY_VER_EPS000}`\n\n"
+        f"- **Behavior Model**: `{ckpt_path.name}` (`SHA256: {ckpt_sha}`), policy version `{pver_before}`, decks `{deck_names}`\n\n"
         f"## Key Audit Metrics\n\n"
         f"| Metric | Value | Requirement |\n|---|---:|---|\n"
         f"| Games Completed / Terminated / Admitted / Replayed | `{agg['episodes_total']}` / `{agg['terminated']}` / `{agg['admitted']}` / `{agg['replay_passed']}` | `1024 / 1024 / 1024 / 1024` |\n"
@@ -731,8 +779,10 @@ def main() -> None:
         "elapsed_sec": elapsed_sec,
         "ppo_admissible": ppo_admissible,
         "provenance": prov,
-        "model_sha256": c3_sha,
-        "policy_version": EXPECTED_R47_0003_POLICY_VER_EPS000,
+        "model_sha256": ckpt_sha,
+        "policy_version": pver_before,
+        "deck_pool": list(deck_names),
+        "deck_signature": deck_sig,
         "category_mix_eps": args.category_mix_eps,
         "historical_seeds_checked": len(hist_seeds),
         "historical_seed_overlap": 0,
@@ -752,8 +802,10 @@ def main() -> None:
         "gate_version": gate.LAYERED_V2_VERSION,
         "audit_fingerprint": gate.admission_fingerprint(),
         "provenance": prov,
-        "model_sha256": c3_sha,
-        "policy_version": EXPECTED_R47_0003_POLICY_VER_EPS000,
+        "model_sha256": ckpt_sha,
+        "policy_version": pver_before,
+        "deck_pool": list(deck_names),
+        "deck_signature": deck_sig,
         "category_mix_eps": args.category_mix_eps,
         "seed_range": [args.base_seed, args.base_seed + expected_episodes - 1],
         "historical_seeds_checked": len(hist_seeds),
@@ -797,8 +849,11 @@ def main() -> None:
         "max_val_err": agg["max_val_err"],
         "max_gae_adv_err": agg["max_gae_adv_err"],
         "max_gae_ret_err": agg["max_gae_ret_err"],
-        "heuristic_bd2_wins": strat_summary["heuristic:bd2"]["wins"],
-        "heuristic_xingta_wins": strat_summary["heuristic:xingta"]["wins"],
+        "deck_pool": list(deck_names),
+        "deck_signature": deck_sig,
+        "model_sha256": ckpt_sha,
+        f"heuristic_{d0}_wins": strat_summary[f"heuristic:{d0}"]["wins"],
+        f"heuristic_{d1}_wins": strat_summary[f"heuristic:{d1}"]["wins"],
         "all_9_checkpoints_unchanged": True,
     }, indent=2))
 

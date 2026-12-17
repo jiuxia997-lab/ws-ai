@@ -520,6 +520,42 @@ class TuiziXingtaPublicPrimitivesTests(unittest.TestCase):
         self.assertIn(cx, p.wr.cards)
         self.assertEqual(src.pos, rules.Pos.STAND)
 
+    def test_stand_empty_explicit_targets_and_departed_source(self):
+        """Regression for CyberWS Stand semantics: explicit empty targets MUST NOT stand rested source."""
+        db = {"C/1": cards.Card(id="C/1", name="Hero", cat="Character", traits=("芸能界",))}
+        gs = gate.ObservedState(db, [["C/1"] * 50, ["C/1"] * 50], seed=105)
+        gs.moves = []
+        eng = gate.StrictEngine(gs, 105, deck_reorder=True)
+        eng.episode, eng.rows = "stand-empty-targets", []
+        p = gs.players[0]
+        opp = gs.players[1]
+        src = p.deck.top
+        gs.move(src, p.stage["left"])
+        src.pos = rules.Pos.REST
+
+        # Case 1: TargetLocation OpponentStage when opponent stage is empty -> Stand must NOT stand rested source!
+        self.assertEqual(list(opp.all_stage_cards()), [])
+        ctx_empty = self._run_gen(eng, eng.fx.run(["TargetLocation OpponentStage", "Stand"], src, p), lambda req: [])
+        self.assertEqual(ctx_empty.unsupported, [])
+        self.assertEqual(src.pos, rules.Pos.REST)
+
+        # Case 2: TargetLocation OpponentStage when opponent has a rested character -> stands opponent, NOT source
+        opp_c = opp.deck.top
+        gs.move(opp_c, opp.stage["mid"])
+        opp_c.pos = rules.Pos.REST
+        ctx_opp = self._run_gen(eng, eng.fx.run(["TargetLocation OpponentStage", "Stand"], src, p), lambda req: [])
+        self.assertEqual(ctx_opp.unsupported, [])
+        self.assertEqual(opp_c.pos, rules.Pos.STAND)
+        self.assertEqual(src.pos, rules.Pos.REST)
+
+        # Case 3: Default initial target when source is no longer on stage (departed to WR) -> no-op
+        gs.move(src, p.wr)
+        src.pos = rules.Pos.REST
+        ctx_dep = self._run_gen(eng, eng.fx.run(["Stand"], src, p), lambda req: [])
+        self.assertEqual(ctx_dep.unsupported, [])
+        self.assertFalse(src.on_stage)
+        self.assertEqual(src.pos, rules.Pos.REST)
+
     def test_if_owner_evaluates_source_not_recipient(self):
         c_src = cards.Card(
             id="C/SRC", name="Aura", cat="Character", traits=("芸能界",), power=5000,

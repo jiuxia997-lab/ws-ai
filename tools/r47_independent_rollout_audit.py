@@ -39,6 +39,7 @@ import arena  # noqa: E402
 import cards  # noqa: E402
 import r47_c2_collect as c2c  # noqa: E402
 import r47_c2_eval as c2e  # noqa: E402
+import r47_cross_deck_init as cdi  # noqa: E402
 import rl_contract as rlc  # noqa: E402
 import training_gate as gate  # noqa: E402
 
@@ -79,6 +80,7 @@ def audit_rollout_directory(
     audit_dir: Path,
     checkpoint_path: Path,
     game_root: Path,
+    deck_names: list[str] | None = None,
     category_mix_eps: float = 0.0,
     replay: bool = True,
     db: Any = None,
@@ -88,6 +90,7 @@ def audit_rollout_directory(
     """Independently audit all episodes in data_dir and emit signed audit deliverables to audit_dir."""
     t0 = time.perf_counter()
     torch.set_num_threads(1)
+    deck_names = list(deck_names) if deck_names is not None else ["bd2", "xingta"]
     data_dir = Path(data_dir).resolve()
     audit_dir = Path(audit_dir).resolve()
     checkpoint_path = Path(checkpoint_path).resolve()
@@ -97,7 +100,7 @@ def audit_rollout_directory(
     if db is None:
         db = cards.CardDB(game_root / "Weiss Schwarz_Data" / "StreamingAssets" / "Cards")
     if decks is None:
-        decks = arena.load_decks(db, game_root, ["bd2", "xingta"])
+        decks = arena.load_decks(db, game_root, deck_names)
     deck_sig = arena.effect_fingerprint(db, decks)
 
     ckpt_sha = sha256_file(checkpoint_path)
@@ -136,6 +139,10 @@ def audit_rollout_directory(
         fail("manifest", f"model_sha256 mismatch: {manifest.get('model_sha256')!r} != {ckpt_sha!r}")
     if manifest.get("policy_version") != expected_pver:
         fail("manifest", f"policy_version mismatch: {manifest.get('policy_version')!r} != {expected_pver!r}")
+    if "deck_pool" in manifest and list(manifest.get("deck_pool") or []) != deck_names:
+        fail("manifest", f"deck_pool mismatch: {manifest.get('deck_pool')!r} != {deck_names!r}")
+    if "deck_signature" in manifest and manifest.get("deck_signature") != deck_sig:
+        fail("manifest", f"deck_signature mismatch: {manifest.get('deck_signature')!r} != {deck_sig!r}")
     if abs(float(manifest.get("category_mix_eps", -1.0)) - float(category_mix_eps)) > 1e-12:
         fail("manifest", f"category_mix_eps mismatch: {manifest.get('category_mix_eps')!r} != {category_mix_eps!r}")
     if manifest.get("historical_seed_overlap") != 0:
@@ -363,6 +370,8 @@ def audit_rollout_directory(
         "transitions": verified_transitions,
         "checkpoint_sha256": ckpt_sha,
         "policy_version": expected_pver,
+        "deck_pool": list(deck_names),
+        "deck_signature": deck_sig,
         "category_mix_eps": float(category_mix_eps),
         "replay_verified": bool(replay),
         "episodes_digest": episodes_digest,
@@ -435,6 +444,7 @@ def main() -> None:
     ap.add_argument("--data-dir", required=True)
     ap.add_argument("--audit-dir", required=True)
     ap.add_argument("--checkpoint", required=True)
+    ap.add_argument("--decks", default="bd2,xingta", help="Comma-separated 2-deck pair, e.g. bd2,xingta or tuizi,xingta")
     ap.add_argument("--game-root", default=os.environ.get("WS_GAME_ROOT", r"D:\CyberWS CH-0.7"))
     ap.add_argument("--category-mix-eps", type=float, default=0.0)
     ap.add_argument("--no-replay", action="store_true", help="Skip full re-simulation (diagnostics only)")
@@ -445,6 +455,7 @@ def main() -> None:
         audit_dir=Path(args.audit_dir),
         checkpoint_path=Path(args.checkpoint),
         game_root=Path(args.game_root),
+        deck_names=cdi.parse_deck_pair(args.decks),
         category_mix_eps=args.category_mix_eps,
         replay=not args.no_replay,
     )
