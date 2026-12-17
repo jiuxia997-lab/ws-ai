@@ -104,10 +104,27 @@ def verify_all_9_checkpoints(temp_root: Path) -> dict[str, Any]:
     return {"all_9_match": all_ok, "checkpoints": ckpts}
 
 
+def assert_clean_collect_out_dir(out_dir: Path) -> None:
+    """Fail closed if rollout output directory already contains existing deliverables."""
+    existing = []
+    for rel_name in ("manifest.json", "summary.json", "performance.json", "SHA256SUMS.txt"):
+        p = out_dir / rel_name
+        if p.exists():
+            existing.append(str(p))
+    for sub in ("raw", "dataset"):
+        sub_p = out_dir / sub
+        if sub_p.exists() and any(sub_p.iterdir()):
+            existing.append(str(sub_p))
+    if existing:
+        raise FileExistsError(f"Refusing to overwrite existing rollout outputs: {existing}")
+
+
 def build_c4_1024_schedule(
     base_seed: int = 4810001,
     games_per_cell: int = 64,
     deck_names: list[str] | None = None,
+    experiment_id: str = "R47-C-4-Data",
+    episode_prefix: str = "R47C4",
 ) -> list[dict[str, Any]]:
     """Exact 16-cell x games_per_cell completely balanced schedule for a 2-deck pair."""
     assert games_per_cell >= 1
@@ -126,8 +143,8 @@ def build_c4_1024_schedule(
         for _ in range(games_per_cell):
             idx += 1
             schedule.append({
-                "episode": f"R47C4-{idx:04d}",
-                "batch": f"R47-C-4-Data-{d0}-{d1}",
+                "episode": f"{episode_prefix}-{idx:04d}",
+                "batch": experiment_id,
                 "cell_id": cell_id,
                 "deck_assignment": f"A_{d0}_{d1}" if deck_pair == [d0, d1] else f"B_{d1}_{d0}",
                 "decks": list(deck_pair),
@@ -168,6 +185,11 @@ def collect_all_historical_seeds(temp_root: Path) -> tuple[set[int], dict[str, A
     add_range("R47-C-3-Eval-eps005", 4800001, 4802048)
     add_range("R47-C-3-Eval-eps000", 4802049, 4802560)
     add_range("R47-C-4-Perf", 4900001, 4900128)
+    add_range("R47-C-4-Data", 4810001, 4811024)
+    add_range("R47-C-4-smoke8", 4819001, 4819008)
+    add_range("R47-Admission-Closure-16", 4950001, 4950016)
+    add_range("R47-Tuizi-Xingta-Diag-16", 4960001, 4960016)
+    add_range("R47-Tuizi-Xingta-Preflight-16", 4970001, 4970016)
     return used, sources
 
 
@@ -421,6 +443,8 @@ def main() -> None:
     ap.add_argument("--decks", default="bd2,xingta", help="Comma-separated 2-deck pair, e.g. bd2,xingta or tuizi,xingta")
     ap.add_argument("--checkpoint", default=None, help="Explicit behavior checkpoint path (defaults to R47-0003)")
     ap.add_argument("--expected-checkpoint-sha", default=None, help="Expected SHA256 of behavior checkpoint")
+    ap.add_argument("--experiment-id", default="R47-C-4-Data", help="Unique experiment/stage identifier")
+    ap.add_argument("--episode-prefix", default="R47C4", help="Unique episode ID prefix")
     ap.add_argument("--no-repo-report", action="store_true")
     args = ap.parse_args()
 
@@ -432,6 +456,11 @@ def main() -> None:
     game_root = Path(args.game_root).resolve()
     temp_root = Path(args.temp_root).resolve()
     out_dir = Path(args.out_dir).resolve()
+    assert_clean_collect_out_dir(out_dir)
+    if not args.no_repo_report:
+        repo_rep_check = REPO_ROOT / "reports" / "native-parity-issue30" / "round47-c4-data-report.md"
+        if repo_rep_check.exists():
+            raise FileExistsError(f"Refusing to overwrite existing historical repo report: {repo_rep_check}")
     for sub in ("raw", "dataset", "reports"):
         (out_dir / sub).mkdir(parents=True, exist_ok=True)
 
@@ -465,7 +494,11 @@ def main() -> None:
     # 2. Schedule & historical seed zero-overlap check
     expected_episodes = 16 * args.games_per_cell
     schedule = build_c4_1024_schedule(
-        base_seed=args.base_seed, games_per_cell=args.games_per_cell, deck_names=deck_names,
+        base_seed=args.base_seed,
+        games_per_cell=args.games_per_cell,
+        deck_names=deck_names,
+        experiment_id=args.experiment_id,
+        episode_prefix=args.episode_prefix,
     )
     hist_seeds, hist_sources = collect_all_historical_seeds(temp_root)
     c2c.validate_no_seed_overlap(schedule, hist_seeds)
@@ -774,7 +807,7 @@ def main() -> None:
 
     (out_dir / "performance.json").write_text(json.dumps(perf, indent=2), encoding="utf-8")
     summary = {
-        "stage": "R47-C-4-Data",
+        "stage": args.experiment_id,
         "completed_at_utc": now_utc,
         "elapsed_sec": elapsed_sec,
         "ppo_admissible": ppo_admissible,
@@ -796,7 +829,7 @@ def main() -> None:
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     manifest = {
-        "stage": "R47-C-4-Data",
+        "stage": args.experiment_id,
         "generated_at_utc": now_utc,
         "ppo_admissible": ppo_admissible,
         "gate_version": gate.LAYERED_V2_VERSION,

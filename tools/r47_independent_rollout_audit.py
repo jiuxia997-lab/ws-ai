@@ -73,6 +73,17 @@ def _atomic_write_bytes(path: Path, data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def assert_clean_audit_dir(audit_dir: Path) -> None:
+    """Fail closed if audit_dir already contains existing audit deliverables."""
+    existing = [
+        str(audit_dir / fn)
+        for fn in ("independent_audit_manifest.json", "independent-audit-report.md", "SHA256SUMS.txt")
+        if (audit_dir / fn).exists()
+    ]
+    if existing:
+        raise FileExistsError(f"Refusing to overwrite existing audit outputs: {existing}")
+
+
 @torch.inference_mode()
 def audit_rollout_directory(
     *,
@@ -83,6 +94,7 @@ def audit_rollout_directory(
     deck_names: list[str] | None = None,
     category_mix_eps: float = 0.0,
     replay: bool = True,
+    allow_overwrite: bool = False,
     db: Any = None,
     decks: Any = None,
     model: arena.ArenaNet | None = None,
@@ -95,6 +107,8 @@ def audit_rollout_directory(
     audit_dir = Path(audit_dir).resolve()
     checkpoint_path = Path(checkpoint_path).resolve()
     game_root = Path(game_root).resolve()
+    if not allow_overwrite:
+        assert_clean_audit_dir(audit_dir)
     audit_dir.mkdir(parents=True, exist_ok=True)
 
     if db is None:

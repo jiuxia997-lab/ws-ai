@@ -1246,6 +1246,54 @@ class ProductionAdmissionBindingTests(unittest.TestCase):
             self.assertEqual(asched.state_dict(), asched_snap)
             self.assertEqual(csched.state_dict(), csched_snap)
 
+    def test_overwrite_protection_and_dynamic_metadata_helpers(self):
+        """Verify all entry points refuse to overwrite existing outputs and compute dynamic config/embedding deltas."""
+        import sys
+        tools_dir = str(Path(__file__).resolve().parents[2] / "tools")
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        import r47_c4_collect as c4c
+        import r47_independent_rollout_audit as aud
+        import r47_c4_ppo_update as c4u
+        import r48_tx_heldout_eval as ev
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            # Clean dirs pass
+            c4c.assert_clean_collect_out_dir(td_p / "c_clean")
+            aud.assert_clean_audit_dir(td_p / "a_clean")
+            c4u.assert_clean_update_out_dir(td_p / "u_clean", candidate_name="cand.pt", snapshot_name="snap.pt")
+            ev.assert_clean_eval_dir(td_p / "e_clean")
+
+            # Existing deliverables fail closed
+            (td_p / "c_dirty").mkdir()
+            (td_p / "c_dirty" / "manifest.json").write_text("{}", encoding="utf-8")
+            with self.assertRaises(FileExistsError):
+                c4c.assert_clean_collect_out_dir(td_p / "c_dirty")
+
+            (td_p / "a_dirty").mkdir()
+            (td_p / "a_dirty" / "independent_audit_manifest.json").write_text("{}", encoding="utf-8")
+            with self.assertRaises(FileExistsError):
+                aud.assert_clean_audit_dir(td_p / "a_dirty")
+
+            (td_p / "u_dirty" / "checkpoints").mkdir(parents=True)
+            (td_p / "u_dirty" / "checkpoints" / "cand.pt").write_bytes(b"x")
+            with self.assertRaises(FileExistsError):
+                c4u.assert_clean_update_out_dir(td_p / "u_dirty", candidate_name="cand.pt", snapshot_name="snap.pt")
+
+            (td_p / "e_dirty").mkdir()
+            (td_p / "e_dirty" / "eval-summary.json").write_text("{}", encoding="utf-8")
+            with self.assertRaises(FileExistsError):
+                ev.assert_clean_eval_dir(td_p / "e_dirty")
+
+        # Dynamic config scales cleanly with actual transition count (not hardcoded 1024/52896/828)
+        cfg256 = c4u.build_frozen_c4_config(14000, seed=498501, stage="R48-TX-0001", update_cycle=1, source_label="tx_init")
+        self.assertEqual(cfg256["stage"], "R48-TX-0001")
+        self.assertEqual(cfg256["update_cycle"], 1)
+        self.assertEqual(cfg256["expected_minibatches_per_epoch"], 110)
+        self.assertEqual(cfg256["expected_total_minibatches"], 220)
+        self.assertGreaterEqual(cfg256["max_updates"], 220)
+
 
 if __name__ == "__main__":
     unittest.main()

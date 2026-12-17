@@ -139,12 +139,80 @@ def git_provenance() -> dict[str, Any]:
     }
 
 
-def build_frozen_c4_config(n_transitions: int, seed: int = 481501) -> dict[str, Any]:
+def assert_clean_update_out_dir(out_dir: Path, *, candidate_name: str, snapshot_name: str, preflight_only: bool = False) -> None:
+    """Fail closed if update/preflight output directory already contains existing deliverables."""
+    check_files = [
+        out_dir / "preflight-summary.json",
+        out_dir / "summary.json",
+        out_dir / "update-config.json",
+        out_dir / "update-log.json",
+        out_dir / "manifest.json",
+        out_dir / "SHA256SUMS.txt",
+        out_dir / snapshot_name,
+        out_dir / "checkpoints" / candidate_name,
+    ]
+    if preflight_only:
+        check_files = [out_dir / "preflight-summary.json", out_dir / "update-config.json", out_dir / snapshot_name]
+    existing = [str(p) for p in check_files if p.exists()]
+    if existing:
+        raise FileExistsError(f"Refusing to overwrite existing PPO update outputs: {existing}")
+
+
+def compute_per_deck_embedding_delta(
+    model: arena.ArenaNet,
+    sd_before: dict[str, torch.Tensor],
+    decks: dict[str, list[str]],
+    deck_names: list[str],
+) -> dict[str, Any]:
+    """Measure per-deck card_embedding.weight parameter deltas to verify new-deck gradient flow."""
+    vocab = tuple(model.card_vocab)
+    emb_before = sd_before["card_embedding.weight"].detach().cpu()
+    emb_after = model.state_dict()["card_embedding.weight"].detach().cpu()
+    diff = emb_after - emb_before
+    out: dict[str, Any] = {
+        "embedding_shape": list(emb_after.shape),
+        "pad0_l2_delta": round(float(diff[0].norm().item()), 8),
+        "per_deck": {},
+    }
+    for dname in deck_names:
+        uniq = sorted(set(decks[dname]))
+        idxs = [vocab.index(cid) + 1 for cid in uniq if cid in vocab]
+        row_deltas = [float(diff[i].norm().item()) for i in idxs]
+        norms_before = [float(emb_before[i].norm().item()) for i in idxs]
+        norms_after = [float(emb_after[i].norm().item()) for i in idxs]
+        distinct_before = len(set(tuple(emb_before[i].tolist()) for i in idxs))
+        distinct_after = len(set(tuple(emb_after[i].tolist()) for i in idxs))
+        sub_diff = diff[idxs]
+        out["per_deck"][dname] = {
+            "unique_cards": len(uniq),
+            "in_vocab": len(idxs),
+            "rows_updated_nonzero": sum(1 for d in row_deltas if d > 0.0),
+            "total_l2_delta": round(float(sub_diff.norm().item()), 8),
+            "max_abs_delta": round(float(sub_diff.abs().max().item()), 8),
+            "row_l2_delta_min": round(min(row_deltas), 8),
+            "row_l2_delta_max": round(max(row_deltas), 8),
+            "norm_before_min_max": [round(min(norms_before), 6), round(max(norms_before), 6)],
+            "norm_after_min_max": [round(min(norms_after), 6), round(max(norms_after), 6)],
+            "distinct_vectors_before": distinct_before,
+            "distinct_vectors_after": distinct_after,
+        }
+    return out
+
+
+def build_frozen_c4_config(
+    n_transitions: int,
+    seed: int = 481501,
+    *,
+    stage: str = "R47-C-4",
+    update_cycle: int = 4,
+    source_label: str = "R47_0003",
+) -> dict[str, Any]:
     mb_per_ep = math.ceil(n_transitions / 128)
+    total_mb = mb_per_ep * 2
     return {
-        "stage": "R47-C-4",
-        "update_cycle": 4,
-        "optimizer_init_scheme": "Scheme_B_reinit_dual_adam_preserve_all_R47_0003_weights",
+        "stage": stage,
+        "update_cycle": update_cycle,
+        "optimizer_init_scheme": f"Scheme_B_reinit_dual_adam_preserve_all_{source_label}_weights",
         "gamma": 0.99,
         "gae_lambda": 0.95,
         "use_env_step_discount": False,
@@ -157,8 +225,8 @@ def build_frozen_c4_config(n_transitions: int, seed: int = 481501) -> dict[str, 
         "batch_size": 128,
         "ppo_epochs": 2,
         "expected_minibatches_per_epoch": mb_per_ep,
-        "expected_total_minibatches": mb_per_ep * 2,
-        "max_updates": 900,
+        "expected_total_minibatches": total_mb,
+        "max_updates": max(total_mb, 64),
         "actor_max_grad_norm": 0.5,
         "critic_max_grad_norm": 0.5,
         "clip_epsilon": 0.15,
@@ -451,7 +519,13 @@ def main() -> None:
     ap.add_argument("--expected-checkpoint-sha", default=None, help="Expected SHA256 of starting checkpoint")
     ap.add_argument("--expected-audit-sha256", default=None, help="Trusted SHA256 of independent_audit_manifest.json")
     ap.add_argument("--expected-audit-sums-sha256", default=None, help="Trusted SHA256 of audit_dir/SHA256SUMS.txt")
+    ap.add_argument("--experiment-id", default="R47-C-4", help="Unique experiment/stage identifier")
+    ap.add_argument("--candidate-name", default="r47_ppo_update_0004_candidate.pt", help="Unique output candidate checkpoint filename")
+    ap.add_argument("--update-index", type=int, default=4, help="Update index recorded in checkpoint metadata")
+    ap.add_argument("--smoke-base-seed", type=int, default=4819001, help="Base seed for post-update 8-game natural smoke test")
+    ap.add_argument("--train-seed", type=int, default=481501, help="Seed for PPO minibatch shuffling")
     ap.add_argument("--min-episodes", type=int, default=64)
+    ap.add_argument("--no-repo-report", action="store_true", help="Do not write into repo reports/ directory")
     ap.add_argument("--preflight-only", action="store_true", help="Run all admission & rollback pre-checks with ZERO real parameter updates")
     args = ap.parse_args()
 
@@ -459,11 +533,20 @@ def main() -> None:
     torch.set_num_threads(1)
 
     deck_names = cdi.parse_deck_pair(args.decks)
+    stage_slug = args.experiment_id.lower().replace(" ", "_")
+    snap_name = f"{stage_slug}_pre_update_snapshot.pt"
     game_root = Path(args.game_root).resolve()
     temp_root = Path(args.temp_root).resolve()
     data_dir = Path(args.data_dir).resolve()
     audit_dir = Path(args.audit_dir).resolve()
     out_dir = Path(args.out_dir).resolve()
+    assert_clean_update_out_dir(
+        out_dir, candidate_name=args.candidate_name, snapshot_name=snap_name, preflight_only=args.preflight_only,
+    )
+    if not args.preflight_only and not args.no_repo_report:
+        repo_rep_p = REPO_ROOT / "reports" / "native-parity-issue30" / f"{stage_slug}-ppo-update-report.md"
+        if repo_rep_p.exists():
+            raise FileExistsError(f"Refusing to overwrite existing historical repo report: {repo_rep_p}")
     for sub in ("checkpoints", "reports"):
         (out_dir / sub).mkdir(parents=True, exist_ok=True)
 
@@ -567,7 +650,13 @@ def main() -> None:
     assert gate.trajectories_digest(trajectories) == audit_man["trajectories_digest"]
 
     # Pre-check 4 & 5: Freeze config, Scheme B dual optimizers & schedulers
-    frozen_cfg = build_frozen_c4_config(len(all_transitions), seed=481501)
+    frozen_cfg = build_frozen_c4_config(
+        len(all_transitions),
+        seed=args.train_seed,
+        stage=args.experiment_id,
+        update_cycle=args.update_index,
+        source_label=c3_ckpt_path.stem,
+    )
     assert frozen_cfg["ppo_epochs"] == 2
     assert frozen_cfg["expected_total_minibatches"] == frozen_cfg["expected_minibatches_per_epoch"] * 2
     assert frozen_cfg["max_updates"] >= frozen_cfg["expected_total_minibatches"]
@@ -598,7 +687,7 @@ def main() -> None:
     dry_run_res = run_step0_dry_run(model, all_transitions, frozen_cfg)
     rollback_precheck = verify_isolated_rollback_on_clone(model, trajectories, frozen_cfg)
 
-    snap_path = out_dir / "r47c4_pre_update_snapshot.pt"
+    snap_path = out_dir / snap_name
     snap_sha = ppo.save_pre_update_snapshot(
         snap_path,
         model=model, actor_optimizer=actor_opt, critic_optimizer=critic_opt,
@@ -841,16 +930,30 @@ def main() -> None:
     }
     (out_dir / "actor-delta.json").write_text(json.dumps(actor_delta_doc, indent=2), encoding="utf-8")
     (out_dir / "critic-delta.json").write_text(json.dumps(critic_delta_doc, indent=2), encoding="utf-8")
+    emb_delta_doc = compute_per_deck_embedding_delta(model, sd_before, decks, deck_names)
+    (out_dir / "embedding-delta.json").write_text(json.dumps(emb_delta_doc, indent=2), encoding="utf-8")
 
-    # Atomically save `r47_ppo_update_0004_candidate.pt` & strict=True reload + forward contract + 8-game smoke test
+    # Atomically save candidate checkpoint & strict=True reload + forward contract + 8-game smoke test
     all_finite_params = all(torch.isfinite(p).all().item() for p in model.parameters())
     assert all_finite_params
     new_w_sha = gate.weights(model)
     new_pver = rlc.policy_version_tag(model.policy_arch_version, new_w_sha, 0.0)
     assert new_pver != pver_before
 
+    d0, d1 = deck_names
+    parent_git_sha = str(
+        (data_man.get("provenance") or {}).get("runner_git_sha")
+        or prov["runner_git_sha"]
+    )
+    cand_path = (out_dir / "checkpoints" / args.candidate_name).resolve()
+    if cand_path == c3_ckpt_path.resolve() or cand_path.exists():
+        raise FileExistsError(f"Refusing to overwrite starting or existing checkpoint: {cand_path}")
+    protected_paths = {Path(v["path"]).resolve() for v in ckpt_before["checkpoints"].values()}
+    if cand_path in protected_paths:
+        raise FileExistsError(f"Refusing to overwrite protected historical checkpoint: {cand_path}")
+
     formal_meta = {
-        "model_version": "r47-ppo-update-0004-candidate",
+        "model_version": Path(args.candidate_name).stem,
         "architecture_version": model.policy_arch_version,
         "actor_checkpoint_sha256": c3_sha,
         "critic_checkpoint_sha256": c3_sha,
@@ -865,11 +968,12 @@ def main() -> None:
         "episode_count": len(trajectories),
         "transition_count": len(all_transitions),
         "deck_pool": list(deck_names),
+        "deck_signature": deck_sig,
         "opponent_pool": ["selfplay", "heuristic"],
-        "training_data_split": "r47-c4-data-on-policy-1024-eps0",
+        "training_data_split": f"{data_man.get('stage', args.experiment_id)}-{d0}-{d1}-on-policy-{len(trajectories)}-eps0",
         "rollout_source": str(data_man_p),
         "parent_checkpoint_sha256": c3_sha,
-        "parent_git_sha": "04e6fff491918fcb1ed8efee06aea81ac22b0fe4",
+        "parent_git_sha": parent_git_sha,
         "training_git_sha": prov["runner_git_sha"],
         "training_git_dirty": prov["git_dirty"],
         "runner_script_sha256": prov["runner_script_sha256"],
@@ -880,17 +984,17 @@ def main() -> None:
             "actor_max_grad_norm": 0.5, "critic_max_grad_norm": 0.5,
         },
         "scheduler_configuration": frozen_cfg["scheduler"],
-        "update_index": 4,
+        "update_index": args.update_index,
         "parent_policy_version": pver_before,
         "independent_audit_sha256": independent_audit_sha,
+        "trajectories_digest": audit_man["trajectories_digest"],
         "ppo_config_sha256": cfg_sha,
         "critic_parameter_fingerprint": fp_after["critic_encoder_sha256"] + ":" + fp_after["critic_params_sha256"],
         "trained_at_utc": datetime.now(timezone.utc).isoformat(),
         "training_result_summary": epoch_summary,
     }
-    cand_path = out_dir / "checkpoints" / "r47_ppo_update_0004_candidate.pt"
     payload = ppo.build_ppo_checkpoint_payload(
-        model, deck_signature=deck_sig, save_metadata=formal_meta, formal_save=True,
+        model, deck_signature=deck_sig, deck_pool=list(deck_names), save_metadata=formal_meta, formal_save=True,
     )
     payload["is_production_checkpoint"] = False
     payload["update_log_sha256"] = log_sha
@@ -900,10 +1004,11 @@ def main() -> None:
     payload["actor_scheduler_state_dict"] = deepcopy(actor_sched.state_dict())
     payload["critic_scheduler_state_dict"] = deepcopy(critic_sched.state_dict())
     payload["module_fingerprints"] = fp_after
+    payload["embedding_delta"] = emb_delta_doc
     ppo.atomic_save_checkpoint(payload, cand_path)
     cand_sha = sha256_file(cand_path)
 
-    # Strict reload + forward contract + 8-game natural smoke test (seeds 4819001..4819008, eps=0.0)
+    # Strict reload + forward contract + 8-game natural smoke test
     reloaded_model, _ = c2e.strict_load_model(cand_path, deck_sig)
     reload_exact = all(torch.equal(reloaded_model.state_dict()[k], model.state_dict()[k]) for k in model.state_dict())
     assert reload_exact
@@ -911,22 +1016,29 @@ def main() -> None:
     assert fwd_check["all_finite"] and fwd_check["max_illegal_prob"] == 0.0 and fwd_check["max_prob_sum_err"] <= 1e-5
 
     smoke_res = run_8game_natural_smoke_test(
-        reloaded_model, cand_sha, db, decks, deck_names=deck_names, mix_eps=0.0, base_seed=4819001,
+        reloaded_model, cand_sha, db, decks, deck_names=deck_names, mix_eps=0.0, base_seed=args.smoke_base_seed,
     )
     (out_dir / "smoke-test-8games.json").write_text(json.dumps(smoke_res, indent=2), encoding="utf-8")
 
-    # Verify ALL 9 historical checkpoints AFTER update
+    # Verify ALL 9 historical checkpoints + source starting checkpoint AFTER update
     ckpt_after = c4c.verify_all_9_checkpoints(temp_root)
     assert ckpt_after["all_9_match"], "Post-update 9-checkpoint check FAILED!"
+    assert sha256_file(c3_ckpt_path) == c3_sha, "Starting checkpoint SHA256 changed during update!"
 
     now_utc = datetime.now(timezone.utc).isoformat()
     elapsed_sec = round(time.perf_counter() - t0, 2)
 
     summary = {
-        "stage": "R47-C-4",
+        "stage": args.experiment_id,
         "status": "PASS",
         "completed_at_utc": now_utc,
         "elapsed_sec": elapsed_sec,
+        "deck_pool": list(deck_names),
+        "deck_signature": deck_sig,
+        "starting_checkpoint_path": str(c3_ckpt_path),
+        "starting_checkpoint_sha256": c3_sha,
+        "episodes": len(trajectories),
+        "transitions": len(all_transitions),
         "provenance": prov,
         "rolled_back": False,
         "early_stopped_kl": update_res["early_stopped_kl"],
@@ -940,13 +1052,14 @@ def main() -> None:
         "config_sha256": cfg_sha,
         "data_manifest_sha256": data_man_sha,
         "independent_audit_sha256": independent_audit_sha,
+        "trajectories_digest": audit_man["trajectories_digest"],
         "pre_update_snapshot": {"path": str(snap_path), "sha256": snap_sha, "reload_exact_equal": snap_exact},
         "candidate_checkpoint": {
             "path": str(cand_path),
             "sha256": cand_sha,
             "size_bytes": cand_path.stat().st_size,
             "policy_version": new_pver,
-            "policy_version_changed_from_r47_0003": True,
+            "policy_version_changed_from_parent": True,
             "strict_reload_missing": [],
             "strict_reload_unexpected": [],
             "reload_exact_equal": reload_exact,
@@ -954,11 +1067,13 @@ def main() -> None:
             "forward_contract_check": fwd_check,
             "is_production_checkpoint": False,
         },
-        "smoke_test_8games": {"passed": smoke_res["passed"], "games_count": smoke_res["games_count"]},
+        "smoke_test_8games": {"passed": smoke_res["passed"], "games_count": smoke_res["games_count"], "base_seed": args.smoke_base_seed},
         "epoch_summary": epoch_summary,
         "actor_delta_overview": {k: v for k, v in actor_delta_doc.items() if k != "per_tensor"},
         "critic_delta_overview": {k: v for k, v in critic_delta_doc.items() if k != "per_tensor"},
+        "embedding_delta": emb_delta_doc,
         "all_9_prior_checkpoints_unchanged": True,
+        "starting_checkpoint_unchanged": True,
     }
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
@@ -1052,10 +1167,12 @@ def main() -> None:
         f"|---|---:|---:|---:|---:|---:|---:|---:|\n"
         f"{ep_rows}\n"
     )
-    (out_dir / "reports" / "round47-c4-ppo-update-report.md").write_text(rep_md, encoding="utf-8")
-    (REPO_ROOT / "reports" / "native-parity-issue30" / "round47-c4-ppo-update-report.md").write_text(rep_md, encoding="utf-8")
+    rep_rel = f"reports/{stage_slug}-ppo-update-report.md"
+    (out_dir / rep_rel).write_text(rep_md, encoding="utf-8")
+    if not args.no_repo_report:
+        (REPO_ROOT / "reports" / "native-parity-issue30" / f"{stage_slug}-ppo-update-report.md").write_text(rep_md, encoding="utf-8")
 
-    # Manifest, SHA256SUMS.txt, and R47-C-4-audit.zip
+    # Manifest, SHA256SUMS.txt, and audit zip
     tracked = [
         "optimizer-audit.md",
         "kl-and-entropy-report.md",
@@ -1067,12 +1184,13 @@ def main() -> None:
         "update-log.json",
         "actor-delta.json",
         "critic-delta.json",
+        "embedding-delta.json",
         "rare-action-monitoring.json",
         "smoke-test-8games.json",
         "summary.json",
-        "reports/round47-c4-ppo-update-report.md",
-        "r47c4_pre_update_snapshot.pt",
-        "checkpoints/r47_ppo_update_0004_candidate.pt",
+        rep_rel,
+        snap_name,
+        f"checkpoints/{args.candidate_name}",
     ]
     files_meta = []
     sha_lines = []
@@ -1083,15 +1201,18 @@ def main() -> None:
         sha_lines.append(f"{h}  {rel_f}")
 
     manifest = {
-        "stage": "R47-C-4",
+        "stage": args.experiment_id,
         "generated_at_utc": now_utc,
         "status": "PASS",
+        "deck_pool": list(deck_names),
+        "deck_signature": deck_sig,
         "provenance": prov,
         "starting_checkpoint_sha256": c3_sha,
         "candidate_checkpoint_sha256": cand_sha,
         "candidate_policy_version": new_pver,
         "data_manifest_sha256": data_man_sha,
         "independent_audit_sha256": independent_audit_sha,
+        "trajectories_digest": audit_man["trajectories_digest"],
         "minibatches_logged": len(step_logs),
         "epochs_executed": len(epochs_executed),
         "files": files_meta,
@@ -1101,7 +1222,7 @@ def main() -> None:
     sha_lines.append(f"{sha256_file(man_p)}  manifest.json")
     (out_dir / "SHA256SUMS.txt").write_text("\n".join(sha_lines) + "\n", encoding="utf-8")
 
-    zip_p = out_dir / "R47-C-4-audit.zip"
+    zip_p = out_dir / f"{args.experiment_id}-audit.zip"
     with zipfile.ZipFile(zip_p, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for rel_f in tracked + ["manifest.json", "SHA256SUMS.txt"]:
             zf.write(out_dir / rel_f, arcname=rel_f)
