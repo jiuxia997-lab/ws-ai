@@ -3,12 +3,14 @@ from collections import Counter
 from hashlib import sha256
 import json
 import math
+from pathlib import Path
 import zlib
 
 import torch
 
 import arena
 import effects
+import rules
 import effect_contracts as ec
 import continuous_gate as cg
 
@@ -735,14 +737,22 @@ def validate_aux_teacher(req, answer, eng=None):
 
 _REVEAL_PROMPT = "Reveal one more card from the deck?"
 _DECK_EFFECT_COMMANDS = frozenset(("RevealUpTo", "RevealExactly", "Brainstorm", "Peek", "PeekTop", "Reveal", "RevealTop"))
+_HEX64 = frozenset("0123456789abcdef")
+
+
+def _is_hex64(value):
+    return isinstance(value, str) and len(value) == 64 and all(c in _HEX64 for c in value)
 
 
 def admission_fingerprint(db=None, decks=None):
-    """Compute the L1/engine audit fingerprint bound to LAYERED_V2_VERSION."""
+    """Compute the L1/engine/gate audit fingerprint bound to LAYERED_V2_VERSION."""
     payload = {
         "gate_version": LAYERED_V2_VERSION,
         "engine": arena.engine_fingerprint(),
-        "reveal_window_protocol": "cmd_windows_v1",
+        "training_gate_sha256": sha256(Path(__file__).read_bytes()).hexdigest(),
+        "effects_sha256": sha256(Path(effects.__file__).read_bytes()).hexdigest(),
+        "rules_sha256": sha256(Path(rules.__file__).read_bytes()).hexdigest(),
+        "reveal_window_protocol": "cmd_windows_v2",
     }
     if db is not None and decks is not None:
         payload["effects"] = arena.effect_fingerprint(db, decks)
@@ -750,69 +760,87 @@ def admission_fingerprint(db=None, decks=None):
 
 
 def validate_ppo_admission_binding(
-    manifest,
+    manifest=None,
     *,
+    manifest_path=None,
     expected_gate_version=LAYERED_V2_VERSION,
     expected_audit_fingerprint=None,
     expected_manifest_sha256=None,
     actual_manifest_sha256=None,
 ):
     """Verify PPO data manifest binds current admission version, audit fingerprint, and manifest SHA256."""
+    if manifest_path is not None:
+        raw_bytes = Path(manifest_path).read_bytes()
+        computed_sha = sha256(raw_bytes).hexdigest()
+        manifest = json.loads(raw_bytes.decode("utf-8"))
+        actual_sha = computed_sha
+    else:
+        actual_sha = actual_manifest_sha256
     require(isinstance(manifest, dict), "invalid rollout manifest")
     require(manifest.get("ppo_admissible") is True, "rollout manifest not ppo_admissible")
     require(manifest.get("gate_version") == expected_gate_version,
             f"admission gate_version mismatch: {manifest.get('gate_version')!r} != {expected_gate_version!r}")
-    if expected_audit_fingerprint is not None:
-        require(manifest.get("audit_fingerprint") == expected_audit_fingerprint,
-                "admission audit_fingerprint mismatch")
-    else:
-        afp = manifest.get("audit_fingerprint")
-        require(isinstance(afp, str) and len(afp) == 64, "missing admission audit_fingerprint")
-    if expected_manifest_sha256 is not None:
-        require(actual_manifest_sha256 == expected_manifest_sha256,
-                "rollout manifest sha256 mismatch")
-    if "manifest_sha256" in manifest and actual_manifest_sha256 is not None:
-        require(manifest["manifest_sha256"] == actual_manifest_sha256,
+    exp_afp = admission_fingerprint() if expected_audit_fingerprint is None else expected_audit_fingerprint
+    require(_is_hex64(exp_afp) and manifest.get("audit_fingerprint") == exp_afp,
+            "admission audit_fingerprint mismatch")
+    require(_is_hex64(expected_manifest_sha256) and _is_hex64(actual_sha)
+            and actual_sha == expected_manifest_sha256,
+            "rollout manifest sha256 mismatch")
+    if "manifest_sha256" in manifest:
+        require(manifest["manifest_sha256"] == actual_sha,
                 "embedded manifest_sha256 mismatch")
     return True
 
 
 def _validate_cmd_windows(tx):
-    """Verify command execution windows match tx['path'] and partition tx['moves'] cleanly."""
+    """Verify contiguous command execution windows match tx['path'] and partition tx['moves']."""
     windows = tx.get("cmd_windows")
     require(isinstance(windows, list), "missing command windows")
     path = tx.get("path", [])
-    require(isinstance(path, list) and len(windows) == len(path), "window path length")
+    body = tx.get("body", [])
+    require(isinstance(path, list) and isinstance(body, list) and len(windows) == len(path),
+            "window path length")
     tx_moves = tx.get("moves", [])
     require(isinstance(tx_moves, list), "invalid tx moves")
     prev_end = 0
     for idx, (w, pc) in enumerate(zip(windows, path)):
+        require(type(pc) is int and 0 <= pc < len(body), f"invalid path pc[{idx}]")
         require(isinstance(w, dict) and type(w.get("pc")) is int and w["pc"] == pc, f"window pc[{idx}]")
         start, end = w.get("start"), w.get("end")
         require(type(start) is int and type(end) is int
-                and prev_end <= start <= end <= len(tx_moves), f"window bounds[{idx}]")
+                and start == prev_end and start <= end <= len(tx_moves), f"window bounds[{idx}]")
         prev_end = end
     if windows:
         require(prev_end == len(tx_moves), "trailing unwindowed moves")
     return windows
 
 
-def _deck_set_before(tx, start):
-    """Replay tx['before']['deck'] through tx['moves'][:start] to prove deck membership at window start."""
+def _deck_before_at(tx, windows, start):
+    """Replay ordered tx['before']['deck'] through tx['moves'][:start]."""
     init_deck = tx["before"]["deck"]
     require(isinstance(init_deck, list) and all(type(u) is int for u in init_deck)
             and len(set(init_deck)) == len(init_deck), "initial deck")
-    deck_set = set(init_deck)
-    for m in tx["moves"][:start]:
+    deck = list(init_deck)
+    shuffled = False
+    body = tx["body"]
+    for idx, m in enumerate(tx["moves"][:start]):
         require(isinstance(m, list) and len(m) == 3, "move format")
         uid, src, dst = m
+        require(type(uid) is int, "move uid")
         if src == "deck":
-            require(type(uid) is int and uid in deck_set, "prior deck underflow")
-            deck_set.remove(uid)
-        if dst == "deck":
-            require(type(uid) is int and uid not in deck_set, "prior deck duplicate")
-            deck_set.add(uid)
-    return deck_set
+            require(uid in deck, "prior deck underflow")
+            deck.remove(uid)
+        elif src is None and dst == "deck":
+            owner_pcs = [w["pc"] for w in windows if w["start"] <= idx < w["end"]]
+            require(owner_pcs and all(
+                body[pc].strip().split()[:1][0] in ("SearchDeck", "Refresh", "PutTheRestIntoTheWaitingRoom")
+                for pc in owner_pcs
+            ), "unexpected prior deck shuffle")
+            shuffled = True
+        if dst == "deck" and src is not None:
+            require(uid not in deck, "prior deck duplicate")
+            deck.append(uid)
+    return deck, shuffled
 
 
 def _reveal_boundary(tx, rows):
@@ -846,6 +874,14 @@ def _reveal_boundary(tx, rows):
     reveal_windows = [w for w in windows if w["pc"] in commands]
     require(len(reveal_windows) == len(pcs) and len(reveal_windows) > 0, "execution path")
 
+    for idx, m in enumerate(tx_moves):
+        if m[1:] == ["deck", "effect"]:
+            owner_ws = [w for w in windows if w["start"] <= idx < w["end"]]
+            require(len(owner_ws) == 1, "unowned deck->effect move")
+            opc = owner_ws[0]["pc"]
+            if opc not in commands:
+                require(body[opc].strip().split()[:1][0] in _DECK_EFFECT_COMMANDS, "illegal deck->effect owner")
+
     for q in prompt_reqs:
         require(q.get("t") == "yesno" and q.get("meta") == _REVEAL_PROMPT
                 and type(q.get("pc")) is int and q["pc"] in commands, "prompt identity")
@@ -862,7 +898,12 @@ def _reveal_boundary(tx, rows):
         deck = w.get("deck_before")
         require(isinstance(deck, list) and all(type(i) is int for i in deck)
                 and len(set(deck)) == len(deck), "window deck")
-        require(set(deck) == _deck_set_before(tx, w["start"]), "deck membership mismatch")
+        expected_deck, shuffled = _deck_before_at(tx, windows, w["start"])
+        if shuffled:
+            require(len(deck) == len(expected_deck) and set(deck) == set(expected_deck),
+                    "deck membership mismatch")
+        else:
+            require(deck == expected_deck, "deck order mismatch")
         limit = min(len(deck), count)
         if limit == 0:
             require(tx_moves[w["start"]:w["end"]] == [], "empty reveal moves")
@@ -904,10 +945,12 @@ def _reveal_boundary(tx, rows):
                         "decision link")
                 if answer:
                     require(canonical(row["moves"][:1]) == canonical(expected[-1:])
-                            and not any(m[1:] == ["deck", "effect"] for m in row["moves"][1:]),
+                            and not any(m[1:] in (["deck", "effect"], ["deck", "hand"])
+                                        for m in row["moves"][1:]),
                             "decision move")
                 else:
-                    require(not any(m[1:] == ["deck", "effect"] for m in row["moves"]),
+                    require(not any(m[1:] in (["deck", "effect"], ["deck", "hand"])
+                                    for m in row["moves"]),
                             "decision move")
         require(len(win_questions) == limit or not win_questions[-1]["answer"], "missing prompt")
         win_moves = tx_moves[w["start"]:w["end"]]

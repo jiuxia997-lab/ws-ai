@@ -991,5 +991,41 @@ class R46PPOPipelineTests(unittest.TestCase):
                 self.assertTrue(torch.equal(loaded_ckpt["model"][k], v), f"loaded ckpt mismatch at {k}")
 
 
+class ProductionAdmissionBindingTests(unittest.TestCase):
+    """Verify production PPOUpdater call paths enforce admission binding before any parameter update."""
+
+    def test_require_explicit_gates_rejects_missing_or_legacy_manifest_without_mutating_weights(self):
+        import copy
+        import hashlib
+        m = _make_synth_hier(46200)
+        before = copy.deepcopy(m.state_dict())
+        trajs = _make_synthetic_trajectories(m, n_episodes=4, steps_per_ep=4, seed=46200)
+        cfg = ppo.PPOConfig(
+            min_episodes=4, ppo_epochs=1, batch_size=8, lr=2e-3,
+            max_updates=10, target_kl=10.0, category_mix_eps=0.10, seed=46200,
+            max_clip_fraction=1.0, ratio_min_bound=0.0, ratio_max_bound=100.0,
+            max_value_loss=100.0, max_actor_grad_norm_gate=100.0, max_critic_grad_norm_gate=100.0,
+            max_actor_param_delta=1.0, max_critic_param_delta=1.0,
+            require_explicit_gates=True,
+        )
+        upd = ppo.PPOUpdater(m, cfg)
+        # 1. Production call omitting rollout_manifest (like old r47_c4_ppo_update.py) -> blocked before update!
+        with self.assertRaisesRegex(ppo.PPOUpdateGateError, "invalid rollout manifest"):
+            upd.update(trajs)
+        for k, v in m.state_dict().items():
+            self.assertTrue(torch.equal(before[k], v))
+
+        # 2. Legacy layered-v2 manifest -> blocked before update!
+        with tempfile.TemporaryDirectory() as td:
+            mp = Path(td) / "manifest.json"
+            raw = json.dumps({"ppo_admissible": True, "gate_version": "layered-v2"}).encode()
+            mp.write_bytes(raw)
+            sha = hashlib.sha256(raw).hexdigest()
+            with self.assertRaisesRegex(ppo.PPOUpdateGateError, "admission gate_version mismatch"):
+                upd.update(trajs, rollout_manifest_path=mp, expected_manifest_sha256=sha)
+        for k, v in m.state_dict().items():
+            self.assertTrue(torch.equal(before[k], v))
+
+
 if __name__ == "__main__":
     unittest.main()

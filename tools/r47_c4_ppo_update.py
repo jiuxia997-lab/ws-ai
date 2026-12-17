@@ -453,6 +453,10 @@ def main() -> None:
             critic_scheduler=critic_sched,
             expected_checkpoint_sha=c3_sha,
             actual_checkpoint_sha=c3_sha,
+            rollout_manifest_path=data_man_p,
+            expected_audit_fingerprint=gate.admission_fingerprint(),
+            expected_manifest_sha256=data_man_sha,
+            require_admission_binding=True,
         )
     except BaseException as exc:
         rb_exact = all(torch.equal(model.state_dict()[k], sd_before[k]) for k in sd_before)

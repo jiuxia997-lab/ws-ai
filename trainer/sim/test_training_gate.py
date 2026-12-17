@@ -133,3 +133,35 @@ class EvidenceTests(unittest.TestCase):
         row = arena.Decision(torch.zeros(arena.STATE_DIM),torch.zeros(2,arena.ACTION_DIM),0)
         with self.assertRaisesRegex(FloatingPointError,"non-finite training loss"):
             arena.diagnostic_loss(model,[(1,[row])],False,float("nan"))
+
+
+class AdmissionBindingTests(unittest.TestCase):
+    def test_ppo_admission_binding_rejects_legacy_and_mismatched_manifests(self):
+        afp = gate.admission_fingerprint()
+        man = dict(
+            ppo_admissible=True,
+            gate_version=gate.LAYERED_V2_VERSION,
+            audit_fingerprint=afp,
+            manifest_sha256="a" * 64,
+        )
+        self.assertTrue(gate.validate_ppo_admission_binding(
+            man,
+            expected_audit_fingerprint=afp,
+            expected_manifest_sha256="a" * 64,
+            actual_manifest_sha256="a" * 64,
+        ))
+        for bad_man, err in (
+            (dict(ppo_admissible=True), "admission gate_version mismatch"),
+            (dict(man, gate_version="layered-v2"), "admission gate_version mismatch"),
+            (dict(man, audit_fingerprint="z" * 64), "admission audit_fingerprint mismatch"),
+            (dict(man, audit_fingerprint="0" * 64), "admission audit_fingerprint mismatch"),
+            (dict(man, ppo_admissible=False), "rollout manifest not ppo_admissible"),
+            (dict(man, manifest_sha256="b" * 64), "embedded manifest_sha256 mismatch"),
+        ):
+            with self.assertRaisesRegex(ValueError, err):
+                gate.validate_ppo_admission_binding(
+                    bad_man,
+                    expected_audit_fingerprint=afp,
+                    expected_manifest_sha256="a" * 64,
+                    actual_manifest_sha256="a" * 64,
+                )

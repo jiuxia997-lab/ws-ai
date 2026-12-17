@@ -102,6 +102,87 @@ class P0SafetyTests(unittest.TestCase):
         list(eng.fx.run(["MoveCards Hand"], a, p, targets=[b]))
         self.assertIs(b.zone, p.hand)
 
+    def _reveal(self, size, answers):
+        db = {"C/1": _make_card("C/1")}
+        gs, eng = self._engine_with_cards(db, ["C/1"] * (size + 4), ["C/1"] * 5)
+        p = gs.players[0]
+        src = p.deck.top
+        gs.move(src, p.hand)
+        for _ in range(3):
+            gs.move(p.deck.top, p.wr)
+        body = ["RevealUpTo Deck 3", "PutTheRestIntoTheWaitingRoom"]
+        gen = eng.fx.run(body, src, p)
+        req = next(gen)
+        for i, answer in enumerate(answers):
+            self.assertEqual(req["t"], "yesno")
+            start = len(gs.moves)
+            row = dict(seq=i, episode=eng.episode, t="yesno", seat=1, answer=answer)
+            eng.rows.append(row)
+            if i + 1 < len(answers):
+                req = gen.send(answer)
+            else:
+                with self.assertRaises(StopIteration):
+                    gen.send(answer)
+            row["moves"] = gs.moves[start:]
+        return eng.programs, eng.rows
+
+    def test_reveal_gate_accepts_pre_draw_and_multiple_reveal_stages(self):
+        db = {"C/1": _make_card("C/1")}
+        gs, eng = self._engine_with_cards(db, ["C/1"] * 12, ["C/1"] * 5)
+        p = gs.players[0]
+        src = p.deck.top
+        gs.move(src, p.hand)
+        body = [
+            "DrawCard 1",
+            "RevealUpTo Deck 2",
+            "PutTheRestIntoTheWaitingRoom",
+            "RevealUpTo Deck 2",
+            "PutTheRestIntoTheWaitingRoom",
+        ]
+        gen = eng.fx.run(body, src, p)
+        req = next(gen)
+        answers = [True, False, True, True]
+        for i, answer in enumerate(answers):
+            self.assertEqual(req["t"], "yesno")
+            start = len(gs.moves)
+            row = dict(seq=i, episode=eng.episode, t="yesno", seat=1, answer=answer)
+            eng.rows.append(row)
+            if i + 1 < len(answers):
+                req = gen.send(answer)
+            else:
+                with self.assertRaises(StopIteration):
+                    gen.send(answer)
+            row["moves"] = gs.moves[start:]
+        self.assertFalse(gate.l1_violations({}, eng.programs, eng.rows))
+
+    def test_reveal_gate_blocks_window_gap_ordered_deck_swap_and_bad_pc(self):
+        original = self._reveal(4, [True, True, False])
+        programs, rows = deepcopy(original)
+        tx = programs[0]
+        hidden = [tx["before"]["deck"][0], "deck", "effect"]
+        tx["moves"].insert(tx["cmd_windows"][0]["end"], hidden)
+        tx["cmd_windows"][1]["start"] += 1
+        tx["cmd_windows"][1]["end"] += 1
+        self.assertTrue(gate.l1_violations({}, programs, rows))
+
+        programs, rows = deepcopy(original)
+        tx = programs[0]
+        db = tx["cmd_windows"][0]["deck_before"]
+        db[-1], db[-2] = db[-2], db[-1]
+        tx["moves"][0][0], tx["moves"][1][0] = tx["moves"][1][0], tx["moves"][0][0]
+        rows[0]["moves"][0][0], rows[1]["moves"][0][0] = rows[1]["moves"][0][0], rows[0]["moves"][0][0]
+        self.assertTrue(gate.l1_violations({}, programs, rows))
+
+        programs, rows = deepcopy(original)
+        rows[0]["moves"].append([programs[0]["before"]["deck"][0], "deck", "hand"])
+        self.assertTrue(gate.l1_violations({}, programs, rows))
+
+        for bad_pc in (999, True):
+            programs, rows = deepcopy(original)
+            programs[0]["path"][0] = bad_pc
+            programs[0]["cmd_windows"][0]["pc"] = bad_pc
+            self.assertTrue(gate.l1_violations({}, programs, rows))
+
 
 class ReorderAndTargetBoundaryTests(unittest.TestCase):
     def _run_gen(self, eng, gen, responder):

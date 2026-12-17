@@ -132,6 +132,51 @@ def test_emilia_check_three_can_decline_even_with_one_card_to_choose():
     assert set(p.deck.cards + p.clock.cards) == {revealed, previous}
 
 
+def test_reveal_up_to_single_card_stops_before_refresh_in_event():
+    gs, eng, p, _ = empty_game()
+    event = put(gs, p, p.hand, "BRD/W139-020")
+    for _ in range(event.cost()):
+        put(gs, p, p.stock, cards_db.Card("stock"))
+    top = put(gs, p, p.deck, cards_db.Card("top", cat="Event"))
+    previous = [put(gs, p, p.wr, cards_db.Card(str(i))) for i in range(3)]
+    effect = eng.play_event(p, event)
+    assert next(effect)["t"] == "yesno"
+    menu = effect.send(True)
+    assert menu["t"] == "choose" and menu["opt"] and menu["uids"] == [top.uid], menu
+    assert p.clock.size == 0 and p.deck.size == 0 and top.zone is gs.effect_zone
+    assert next_after_answer(effect, []) is None
+    assert p.clock.size == 1 and p.wr.cards == [event] and not gs.effect_zone.size
+    assert all(c in p.deck.cards + p.clock.cards for c in previous + [top])
+
+
+def test_reveal_up_to_short_deck_paid_main_act():
+    gs, eng, p, source, paid = main_act_fixture("OSK/S107-070", ["OSK/S133-061"] * 2)
+    previous = put(gs, p, p.wr, cards_db.Card("waiting"))
+    first, second = reversed(p.deck.cards)
+    main = eng.main_phase(p)
+    act = next(a for a in next(main)["acts"] if a["kind"] == "use_act")
+    assert main.send(act)["t"] == "yesno"
+    assert main.send(True)["t"] == "yesno"
+    menu = main.send(True)
+    assert menu["t"] == "choose" and menu["uids"] == [first.uid, second.uid], menu
+    assert not p.clock.size and not p.stock.size and paid.zone is p.wr and source.zone is p.memory
+    main.send([1])
+    assert p.hand.cards == [second] and not gs.effect_zone.size
+    assert p.clock.size == 1 and p.deck.size == 2 and not p.wr.size
+    assert set(p.deck.cards + p.clock.cards) == {paid, previous, first}
+    main.close()
+
+
+def test_refresh_penalty_empties_single_card_wr_declares_deck_out():
+    gs, eng, p, _ = empty_game()
+    only_card = put(gs, p, p.wr, cards_db.Card("only"))
+    assert p.deck.size == 0 and p.wr.size == 1
+    list(eng.refresh(p))
+    assert only_card.zone is p.clock
+    assert p.deck.size == 0 and p.wr.size == 0
+    assert gs.game_over is True and gs.winner == 1 - p.idx
+
+
 def test_xingta_otoha_counts_visible_and_hidden_markers_without_changing_memory_cards():
     gs, eng, p, _ = empty_game()
     otoha = put(gs, p, p.hand, "STS/W140-003")

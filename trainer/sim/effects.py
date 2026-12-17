@@ -794,6 +794,9 @@ class EffectRuntime:
                     continue
                 ctx.revealed = []
                 for _ in range(self._int(count, 0)):
+                    # An open scry area delays refresh until the revealed cards leave it.
+                    if ctx.revealed and not ctx.owner.deck.size:
+                        break
                     proceed = yield from self.eng.ask({
                         "t": "yesno", "p": ctx.owner.idx + 1, "opt": 1,
                         "meta": "Reveal one more card from the deck?"})
