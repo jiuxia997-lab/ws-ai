@@ -82,21 +82,40 @@ class StrictEffects(ec.Observer, effects.EffectRuntime):
             sweep.start(body,source,owner,kwargs.get("targets") or [],obligation)
         e.stack.append(tx)
         start = len(getattr(self.gs,"moves",()))
+        if tx is not None:
+            tx["_move_start"] = start
+            tx["_owner"] = owner
+            tx["cmd_windows"] = []
         try:
             ctx = yield from super().run(body, source, owner, *args, **kwargs)
             if sweep:
                 sweep.finish(ctx)
             if tx:
+                if tx.get("cmd_windows"):
+                    tx["cmd_windows"][-1]["end"] = len(self.gs.moves) - start
                 tx.update(after=ec.area(owner),end_stats=ec.attributes(owner),returned=not self.gs.game_over,
                           unsupported=ctx.unsupported,unknown_conditions=list(ctx.unknown_conditions),
                           unknown_control_flows=list(ctx.unknown_control_flows),
                           moves=self.gs.moves[start:],targets=[c.uid for c in ctx.targets])
             return ctx
         finally:
+            if tx:
+                tx.pop("_move_start", None)
+                tx.pop("_owner", None)
             e.stack.pop()
 
     def command(self,i):
         super().command(i)
+        tx = self.eng.stack[-1] if self.eng.stack else None
+        if tx is not None and "cmd_windows" in tx:
+            pos = len(getattr(self.gs, "moves", ())) - tx["_move_start"]
+            if tx["cmd_windows"]:
+                tx["cmd_windows"][-1]["end"] = pos
+            entry = dict(pc=i, start=pos, end=pos)
+            body = tx.get("body", [])
+            if 0 <= i < len(body) and body[i].strip().split()[:1] == ["RevealUpTo"]:
+                entry["deck_before"] = [c.uid for c in tx["_owner"].deck.cards]
+            tx["cmd_windows"].append(entry)
         sweep=self.eng.sweep
         if sweep and sweep.group:
             sweep.group["actual_path"].append(i)
@@ -655,7 +674,7 @@ def preview(record, job, model, db, decks, entropy_coef, *, checkpoint=None):
 # L2 frozen deterministic auxiliary teacher isolation).
 # Never unlocks arena.update() or performs parameter updates.
 # ----------------------------------------------------------------------
-LAYERED_V2_VERSION = "layered-v2"
+LAYERED_V2_VERSION = "layered-v2.1"
 AUX_TEACHER_DECISIONS = frozenset((
     "mulligan", "end_discard", "yesno", "choose", "slot_place",
     "encore", "multi", "counter", "number", "deck_reorder",
@@ -714,7 +733,191 @@ def validate_aux_teacher(req, answer, eng=None):
         return
 
 
-def l1_violations(rules, programs):
+_REVEAL_PROMPT = "Reveal one more card from the deck?"
+_DECK_EFFECT_COMMANDS = frozenset(("RevealUpTo", "RevealExactly", "Brainstorm", "Peek", "PeekTop", "Reveal", "RevealTop"))
+
+
+def admission_fingerprint(db=None, decks=None):
+    """Compute the L1/engine audit fingerprint bound to LAYERED_V2_VERSION."""
+    payload = {
+        "gate_version": LAYERED_V2_VERSION,
+        "engine": arena.engine_fingerprint(),
+        "reveal_window_protocol": "cmd_windows_v1",
+    }
+    if db is not None and decks is not None:
+        payload["effects"] = arena.effect_fingerprint(db, decks)
+    return digest(payload)
+
+
+def validate_ppo_admission_binding(
+    manifest,
+    *,
+    expected_gate_version=LAYERED_V2_VERSION,
+    expected_audit_fingerprint=None,
+    expected_manifest_sha256=None,
+    actual_manifest_sha256=None,
+):
+    """Verify PPO data manifest binds current admission version, audit fingerprint, and manifest SHA256."""
+    require(isinstance(manifest, dict), "invalid rollout manifest")
+    require(manifest.get("ppo_admissible") is True, "rollout manifest not ppo_admissible")
+    require(manifest.get("gate_version") == expected_gate_version,
+            f"admission gate_version mismatch: {manifest.get('gate_version')!r} != {expected_gate_version!r}")
+    if expected_audit_fingerprint is not None:
+        require(manifest.get("audit_fingerprint") == expected_audit_fingerprint,
+                "admission audit_fingerprint mismatch")
+    else:
+        afp = manifest.get("audit_fingerprint")
+        require(isinstance(afp, str) and len(afp) == 64, "missing admission audit_fingerprint")
+    if expected_manifest_sha256 is not None:
+        require(actual_manifest_sha256 == expected_manifest_sha256,
+                "rollout manifest sha256 mismatch")
+    if "manifest_sha256" in manifest and actual_manifest_sha256 is not None:
+        require(manifest["manifest_sha256"] == actual_manifest_sha256,
+                "embedded manifest_sha256 mismatch")
+    return True
+
+
+def _validate_cmd_windows(tx):
+    """Verify command execution windows match tx['path'] and partition tx['moves'] cleanly."""
+    windows = tx.get("cmd_windows")
+    require(isinstance(windows, list), "missing command windows")
+    path = tx.get("path", [])
+    require(isinstance(path, list) and len(windows) == len(path), "window path length")
+    tx_moves = tx.get("moves", [])
+    require(isinstance(tx_moves, list), "invalid tx moves")
+    prev_end = 0
+    for idx, (w, pc) in enumerate(zip(windows, path)):
+        require(isinstance(w, dict) and type(w.get("pc")) is int and w["pc"] == pc, f"window pc[{idx}]")
+        start, end = w.get("start"), w.get("end")
+        require(type(start) is int and type(end) is int
+                and prev_end <= start <= end <= len(tx_moves), f"window bounds[{idx}]")
+        prev_end = end
+    if windows:
+        require(prev_end == len(tx_moves), "trailing unwindowed moves")
+    return windows
+
+
+def _deck_set_before(tx, start):
+    """Replay tx['before']['deck'] through tx['moves'][:start] to prove deck membership at window start."""
+    init_deck = tx["before"]["deck"]
+    require(isinstance(init_deck, list) and all(type(u) is int for u in init_deck)
+            and len(set(init_deck)) == len(init_deck), "initial deck")
+    deck_set = set(init_deck)
+    for m in tx["moves"][:start]:
+        require(isinstance(m, list) and len(m) == 3, "move format")
+        uid, src, dst = m
+        if src == "deck":
+            require(type(uid) is int and uid in deck_set, "prior deck underflow")
+            deck_set.remove(uid)
+        if dst == "deck":
+            require(type(uid) is int and uid not in deck_set, "prior deck duplicate")
+            deck_set.add(uid)
+    return deck_set
+
+
+def _reveal_boundary(tx, rows):
+    """Verify all executed RevealUpTo command windows against deck snapshots and decision receipts."""
+    body = tx.get("body", [])
+    require(isinstance(body, list), "invalid body")
+    commands = {i for i, line in enumerate(body) if line.strip().split()[:1] == ["RevealUpTo"]}
+    all_reqs = tx.get("requests", [])
+    require(isinstance(all_reqs, list), "invalid requests")
+    prompt_reqs = [q for q in all_reqs if q.get("meta") == _REVEAL_PROMPT or q.get("pc") in commands]
+    pcs = [i for i in tx.get("path", []) if i in commands]
+    tx_moves = tx.get("moves", [])
+    windows = tx.get("cmd_windows")
+
+    has_reveal_window = isinstance(windows, list) and any(
+        isinstance(w, dict) and w.get("pc") in commands for w in windows
+    )
+    if not pcs and not prompt_reqs and not has_reveal_window:
+        if commands and isinstance(tx_moves, list) and any(m[1:] == ["deck", "effect"] for m in tx_moves):
+            checked_windows = _validate_cmd_windows(tx)
+            for idx, m in enumerate(tx_moves):
+                if m[1:] == ["deck", "effect"]:
+                    owner_pcs = [w["pc"] for w in checked_windows if w["start"] <= idx < w["end"]]
+                    require(owner_pcs and all(
+                        pc not in commands and body[pc].strip().split()[:1][0] in _DECK_EFFECT_COMMANDS
+                        for pc in owner_pcs
+                    ), "hidden reveal execution")
+        return set()
+
+    windows = _validate_cmd_windows(tx)
+    reveal_windows = [w for w in windows if w["pc"] in commands]
+    require(len(reveal_windows) == len(pcs) and len(reveal_windows) > 0, "execution path")
+
+    for q in prompt_reqs:
+        require(q.get("t") == "yesno" and q.get("meta") == _REVEAL_PROMPT
+                and type(q.get("pc")) is int and q["pc"] in commands, "prompt identity")
+
+    seqs = set()
+    last_seq = -1
+    req_cursor = 0
+    for w in reveal_windows:
+        pc = w["pc"]
+        parts = body[pc].strip().split()
+        require(len(parts) == 3 and parts[0] == "RevealUpTo" and parts[1] == "Deck"
+                and parts[2].isdecimal() and int(parts[2]) > 0, "command")
+        count = int(parts[2])
+        deck = w.get("deck_before")
+        require(isinstance(deck, list) and all(type(i) is int for i in deck)
+                and len(set(deck)) == len(deck), "window deck")
+        require(set(deck) == _deck_set_before(tx, w["start"]), "deck membership mismatch")
+        limit = min(len(deck), count)
+        if limit == 0:
+            require(tx_moves[w["start"]:w["end"]] == [], "empty reveal moves")
+            continue
+
+        win_questions = []
+        while req_cursor < len(prompt_reqs):
+            q = prompt_reqs[req_cursor]
+            if q["pc"] != pc:
+                break
+            win_questions.append(q)
+            req_cursor += 1
+            if q.get("answer") is False or len(win_questions) == limit:
+                break
+
+        require(0 < len(win_questions) <= limit, "prompt count")
+        expected = []
+        for index, q in enumerate(win_questions):
+            seq, answer = q["seq"], q["answer"]
+            require(type(seq) is int and seq > last_seq and seq >= 0
+                    and type(answer) is bool and type(q["pc"]) is int
+                    and type(q["tx"]) is int and type(q["seat"]) is int
+                    and q["t"] == "yesno" and q["pc"] == pc and q["tx"] == tx["id"]
+                    and q["episode"] == tx["episode"] and q["seat"] == tx["owner"], "question")
+            last_seq = seq
+            seqs.add(seq)
+            if answer:
+                expected.append([deck[-1 - index], "deck", "effect"])
+            else:
+                require(index == len(win_questions) - 1, "continued after decline")
+            if rows is not None:
+                require(0 <= seq < len(rows), "decision row bounds")
+                row = rows[seq]
+                inp = row["effect_input"]
+                require(row["seq"] == seq and row["answer"] is answer and row["episode"] == tx["episode"]
+                        and row["parent"] == inp["parent"] == tx["id"] and inp["pc"] == pc
+                        and inp["source_uid"] == tx["source"] and inp["meta"] == _REVEAL_PROMPT
+                        and row["seat"] == inp["seat"] == tx["owner"] and row["t"] == inp["t"] == "yesno",
+                        "decision link")
+                if answer:
+                    require(canonical(row["moves"][:1]) == canonical(expected[-1:])
+                            and not any(m[1:] == ["deck", "effect"] for m in row["moves"][1:]),
+                            "decision move")
+                else:
+                    require(not any(m[1:] == ["deck", "effect"] for m in row["moves"]),
+                            "decision move")
+        require(len(win_questions) == limit or not win_questions[-1]["answer"], "missing prompt")
+        win_moves = tx_moves[w["start"]:w["end"]]
+        require(canonical(win_moves) == canonical(expected), "deck prefix")
+
+    require(req_cursor == len(prompt_reqs), "prompt window mismatch")
+    return seqs
+
+
+def l1_violations(rules, programs, rows=None):
     """Collect all zero-tolerance L1 unknown/unsafe rule findings."""
     found = {}
     for key, count in (rules or {}).items():
@@ -726,13 +929,31 @@ def l1_violations(rules, programs):
                                    "unverified dynamic act grant:",
                                    "safety limit:", "partial payment:"))):
             found[key] = count
+    linked = set()
+    seen_tx_ids = set()
     for tx in programs or ():
+        tx_id = tx.get("id")
+        if type(tx_id) is not int or tx_id in seen_tx_ids:
+            found[f"RevealUpTo: {tx.get('card','?')}#{tx_id!r} duplicate or invalid tx id"] = 1
+        else:
+            seen_tx_ids.add(tx_id)
+        try:
+            seqs = _reveal_boundary(tx, rows)
+            require(not linked.intersection(seqs), "duplicate decision")
+            linked.update(seqs)
+        except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
+            found[f"RevealUpTo: {tx.get('card','?')}#{tx.get('id','?')} {exc}"] = 1
         if tx.get("unsupported"):
             found[f"program unsupported: {tx.get('card','?')}#{tx.get('id','?')}"] = len(tx["unsupported"])
         if tx.get("unknown_conditions"):
             found[f"program unknown condition: {tx.get('card','?')}#{tx.get('id','?')}"] = len(tx["unknown_conditions"])
         if tx.get("unknown_control_flows"):
             found[f"program unknown control flow: {tx.get('card','?')}#{tx.get('id','?')}"] = len(tx["unknown_control_flows"])
+    if rows is not None:
+        prompts = {i for i, row in enumerate(rows)
+                   if (row.get("effect_input") or {}).get("meta") == _REVEAL_PROMPT}
+        if prompts != linked:
+            found["RevealUpTo: unbound decision"] = len(prompts ^ linked)
     return found
 
 

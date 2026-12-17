@@ -749,8 +749,28 @@ class PPOUpdater:
         self.config = config
         self.total_updates_executed = 0
 
-    def validate_update_inputs(self, trajectories: list[rlc.RLTrajectory]) -> dict[str, Any]:
+    def validate_update_inputs(
+        self,
+        trajectories: list[rlc.RLTrajectory],
+        *,
+        rollout_manifest: dict[str, Any] | None = None,
+        expected_audit_fingerprint: str | None = None,
+        expected_manifest_sha256: str | None = None,
+        actual_manifest_sha256: str | None = None,
+        require_admission_binding: bool = False,
+    ) -> dict[str, Any]:
         cfg = self.config
+        if require_admission_binding or rollout_manifest is not None:
+            try:
+                gate.validate_ppo_admission_binding(
+                    rollout_manifest,
+                    expected_gate_version=gate.LAYERED_V2_VERSION,
+                    expected_audit_fingerprint=expected_audit_fingerprint,
+                    expected_manifest_sha256=expected_manifest_sha256,
+                    actual_manifest_sha256=actual_manifest_sha256,
+                )
+            except ValueError as exc:
+                raise PPOUpdateGateError(str(exc)) from exc
         expected_pver = rlc.policy_version_tag(
             self.model.policy_arch_version, gate.weights(self.model), cfg.category_mix_eps
         )
@@ -803,6 +823,11 @@ class PPOUpdater:
         formal_save: bool = False,
         expected_checkpoint_sha: str | None = None,
         actual_checkpoint_sha: str | None = None,
+        rollout_manifest: dict[str, Any] | None = None,
+        expected_audit_fingerprint: str | None = None,
+        expected_manifest_sha256: str | None = None,
+        actual_manifest_sha256: str | None = None,
+        require_admission_binding: bool = False,
         _inject_nan_after_step: int | None = None,
         _inject_gate_override: dict[str, float] | None = None,
     ) -> dict[str, Any]:
@@ -862,7 +887,14 @@ class PPOUpdater:
                 if unset:
                     raise PPOUpdateGateError(f"explicit stop-gate thresholds missing: {unset}")
 
-            batch_diag = self.validate_update_inputs(trajectories)
+            batch_diag = self.validate_update_inputs(
+                trajectories,
+                rollout_manifest=rollout_manifest,
+                expected_audit_fingerprint=expected_audit_fingerprint,
+                expected_manifest_sha256=expected_manifest_sha256,
+                actual_manifest_sha256=actual_manifest_sha256,
+                require_admission_binding=(require_admission_binding or formal_save),
+            )
             transitions = [t for traj in trajectories for t in traj.transitions]
             ep_count = len(trajectories)
             tr_count = len(transitions)

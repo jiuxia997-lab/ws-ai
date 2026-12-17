@@ -272,7 +272,7 @@ class Engine:
 
     def refresh(self, p: PlayerState):
         if p.wr.size == 0:
-            if p.deck.size == 0:
+            if p.deck.size == 0 and not any(c.is_climax for c in self.gs.damage_zone.cards):
                 self.end_game(1 - p.idx)
             return
         while p.wr.size:
@@ -281,6 +281,11 @@ class Engine:
         # penalty: top of new deck goes to clock (uncancellable damage)
         if p.deck.size:
             self.gs.move(p.deck.top, p.clock, face_up=True)
+        # CyberWS MoveCard -> CheckForEmptyDeck: if penalty emptied the last card and WR is empty,
+        # declare deck-out immediately unless damage_zone currently holds a climax (Rule 9.2.2.1).
+        if not p.deck.size and not p.wr.size and not any(c.is_climax for c in self.gs.damage_zone.cards):
+            self.end_game(1 - p.idx)
+            return
         yield from self.level_check(p)
 
     def level_check(self, p: PlayerState):
