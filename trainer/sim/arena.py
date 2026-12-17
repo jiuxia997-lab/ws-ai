@@ -357,7 +357,8 @@ class ArenaNet(nn.Module):
     def __init__(self, card_vocab=(), *, action_encoding=ACTION_ENCODING_VERSION,
                  feature_schema_version=FEATURE_SCHEMA_V1,
                  policy_arch_version=POLICY_ARCH_FLAT_V1,
-                 independent_critic_encoder: bool = False):
+                 independent_critic_encoder: bool = False,
+                 candidate_residual_version: int = 0):
         super().__init__()
         if feature_schema_version not in (FEATURE_SCHEMA_V1, FEATURE_SCHEMA_V2):
             raise ValueError(f"unsupported feature_schema_version: {feature_schema_version}")
@@ -365,6 +366,11 @@ class ArenaNet(nn.Module):
             raise ValueError(f"unsupported policy_arch_version: {policy_arch_version}")
         self.action_encoding = action_encoding
         self.feature_schema_version = feature_schema_version
+        if type(candidate_residual_version) is not int or candidate_residual_version not in (0, 1):
+            raise ValueError("invalid candidate residual version")
+        if candidate_residual_version and policy_arch_version != POLICY_ARCH_HIERARCHICAL_V1:
+            raise ValueError("candidate residual requires hierarchical policy")
+        self.candidate_residual_version = candidate_residual_version
         self.policy_arch_version = policy_arch_version
         self.independent_critic_encoder = bool(independent_critic_encoder)
         self.card_vocab = tuple(card_vocab)
@@ -388,6 +394,9 @@ class ArenaNet(nn.Module):
             nn.Linear(96, NUM_ACTION_CATEGORIES)
             if policy_arch_version == POLICY_ARCH_HIERARCHICAL_V1 else None
         )
+        if candidate_residual_version:
+            # Part of the actor's existing category head, including its optimizer and fingerprint.
+            self.category_head.register_parameter("candidate_residual_v1", nn.Parameter(torch.zeros(192)))
         self.card_embedding = None
         if self.card_vocab:
             self.card_embedding = nn.Embedding(len(self.card_vocab) + 1, 96, padding_idx=0)
@@ -408,28 +417,45 @@ class ArenaNet(nn.Module):
         sc = self.encode_critic_state(states)
         return self.score_actions(s, candidates, card_ids), self.critic(sc).squeeze(-1)
 
-    def score_actions(self, encoded_states, candidates, card_ids=None):
+    def encode_candidates(self, candidates, card_ids=None):
         a = self.action_encoder(candidates)
         if self.card_embedding is not None and card_ids is not None:
             a = a + self.card_embedding(card_ids)
+        return a
+
+    def score_actions(self, encoded_states, candidates, card_ids=None):
+        return self._scores(encoded_states, self.encode_candidates(candidates, card_ids))
+
+    def _scores(self, encoded_states, a):
         return (a * encoded_states.unsqueeze(1)).sum(-1) / 96 ** 0.5 + self.action_bias(a).squeeze(-1)
 
     def policy_distribution(self, states, candidates, card_ids=None, *, categories=None, mask=None,
                             category_mix_eps: float = 0.0):
         """Return (action_log_probs, cat_log_probs, within_log_probs, values).
 
-        For hierarchical_v1: P(a|s) = P_mix(c|s) * P(a|c,s) with category head depending solely on s.
+        For hierarchical_v1: P(a|s) = P_mix(c|s) * P(a|c,s), optionally conditioned on legal candidates.
         For flat_v1: standard masked log_softmax over all legal candidates.
         """
         s = self.state_encoder(states)
         values = self.critic(self.encode_critic_state(states)).squeeze(-1)
-        cand_logits = self.score_actions(s, candidates, card_ids)
+        encoded = self.encode_candidates(candidates, card_ids)
+        cand_logits = self._scores(s, encoded)
         if mask is None:
             mask = torch.ones_like(cand_logits, dtype=torch.bool)
         if self.policy_arch_version == POLICY_ARCH_HIERARCHICAL_V1:
             if categories is None:
                 raise ValueError("hierarchical_v1 requires action category indices")
             cat_logits = self.category_head(s)
+            if self.candidate_residual_version:
+                for name in ("main_use_act", "main_play_event"):
+                    cid = CATEGORY_INDEX[name]
+                    valid = (mask & (categories == cid)).unsqueeze(-1)
+                    count = valid.sum(1)
+                    mean = encoded.masked_fill(~valid, 0.).sum(1) / count.clamp_min(1)
+                    maximum = encoded.masked_fill(~valid, -torch.inf).amax(1)
+                    maximum = maximum.masked_fill(count == 0, 0.)
+                    signal = torch.cat((mean * s, maximum * s), dim=1)
+                    cat_logits[:, cid] += signal @ self.category_head.candidate_residual_v1
             action_log_probs, cat_log_probs, within_log_probs = hierarchical_log_probs(
                 cat_logits, cand_logits, categories, mask, category_mix_eps=category_mix_eps,
             )
@@ -796,6 +822,13 @@ def load_checkpoint(path, deck_signature=None):
     if any(not isinstance(key, str) or not isinstance(value, torch.Tensor)
            or not torch.isfinite(value).all().item() for key, value in weights.items()):
         raise ValueError("checkpoint model weights must be finite tensors")
+    residual = data.get("candidate_residual_version", 0)
+    key = "category_head.candidate_residual_v1"
+    if (type(residual) is not int or residual not in (0, 1)
+            or (key in weights) != bool(residual)
+            or (residual and (data["arena_version"] != HIERARCHICAL_FORMAT_VERSION
+                              or tuple(weights[key].shape) != (192,)))):
+        raise ValueError("candidate residual version or shape mismatch")
     pool = data.get("deck_pool", [DECK_NAME])
     if not isinstance(pool, list) or not pool or any(not isinstance(name, str) or not name for name in pool):
         raise ValueError("checkpoint requires a nonempty list of deck selectors")
@@ -872,6 +905,7 @@ def build_model_from_checkpoint(checkpoint):
         feature_schema_version=checkpoint_feature_schema(checkpoint),
         policy_arch_version=checkpoint_policy_arch(checkpoint),
         independent_critic_encoder=indep_critic,
+        candidate_residual_version=checkpoint.get("candidate_residual_version", 0),
     )
     model.load_state_dict(checkpoint["model"])
     return model

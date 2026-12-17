@@ -177,6 +177,8 @@ def build_ppo_checkpoint_payload(
         "card_vocab": list(model.card_vocab),
         "model": model.state_dict(),
     }
+    if model.candidate_residual_version:
+        payload["candidate_residual_version"] = model.candidate_residual_version
     if validated_meta is not None:
         payload["ppo_checkpoint_metadata"] = validated_meta
     return payload

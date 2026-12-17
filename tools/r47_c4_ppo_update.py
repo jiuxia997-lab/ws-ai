@@ -207,6 +207,12 @@ def extract_parent_checkpoint_provenance(parent_ckpt_path: Path, deck_sig: str) 
     if ppo_meta.get("training_git_sha"):
         parent_git_sha = str(ppo_meta["training_git_sha"])
         source_kind = "ppo_checkpoint_metadata.training_git_sha"
+    elif raw.get("candidate_residual_version") == 1 and raw.get("residual_init"):
+        init = raw["residual_init"]
+        return dict(parent_git_sha=init["git_sha"], parent_git_sha_source="residual_init.git_sha",
+                    parent_model_version="M3+candidate_residual_v1_zero",
+                    parent_update_index=init["source_update_index"],
+                    parent_origin_checkpoint_sha256=init["source_checkpoint_sha256"])
     elif (mig.get("provenance") or {}).get("git_sha"):
         parent_git_sha = str(mig["provenance"]["git_sha"])
         source_kind = "cross_deck_migration.provenance.git_sha"
@@ -716,7 +722,8 @@ def main() -> None:
         critic_weight_decay=frozen_cfg["critic_weight_decay"],
     )
     opt_isolation = ppo.validate_dual_optimizers(model, actor_opt, critic_opt)
-    assert opt_isolation["actor_param_count"] == 32662 and opt_isolation["critic_param_count"] == 18081
+    expected_actor = 32662 + 192 * model.candidate_residual_version
+    assert opt_isolation["actor_param_count"] == expected_actor and opt_isolation["critic_param_count"] == 18081
     assert all(torch.equal(model.state_dict()[k], sd_before[k]) for k in sd_before)
 
     actor_sched = torch.optim.lr_scheduler.StepLR(actor_opt, step_size=1, gamma=1.0)
