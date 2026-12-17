@@ -52,7 +52,69 @@ import training_gate as gate  # noqa: E402
 
 EXPECTED_R47_0003_SHA = "9432d6f0f335ed8172a1e26e81f628f6a89315e6b08da2325772ba279ea8b7f0"
 EXPECTED_R47_0003_PVER_EPS000 = "hierarchical_v1:eps=0.0000:6beff4a88ed27850"
-EXPECTED_DATA_AUDIT_SHA = "d225e5adbbb1eca851398e12af0e88e191c0e78317edf744f4c02c063a480dd4"
+
+
+def _assert_optimizer_state_equal(actual_sd: dict[str, Any], expected_sd: dict[str, Any], label: str) -> None:
+    """Strictly compare optimizer param_groups and every state tensor/value (not just keys)."""
+    assert actual_sd["param_groups"] == expected_sd["param_groups"], f"{label} param_groups mismatch"
+    act_state = actual_sd["state"]
+    exp_state = expected_sd["state"]
+    assert set(act_state.keys()) == set(exp_state.keys()), f"{label} state keys mismatch"
+    for pid in exp_state:
+        a_entry = act_state[pid]
+        e_entry = exp_state[pid]
+        assert set(a_entry.keys()) == set(e_entry.keys()), f"{label} state[{pid}] keys mismatch"
+        for k in e_entry:
+            av, ev = a_entry[k], e_entry[k]
+            if isinstance(ev, torch.Tensor):
+                assert isinstance(av, torch.Tensor) and av.dtype == ev.dtype and av.shape == ev.shape, (
+                    f"{label} state[{pid}][{k}] tensor metadata mismatch"
+                )
+                assert torch.equal(av, ev), f"{label} state[{pid}][{k}] tensor value mismatch"
+            else:
+                assert av == ev, f"{label} state[{pid}][{k}] value mismatch: {av!r} != {ev!r}"
+
+
+def resolve_expected_audit_manifest_sha256(
+    audit_dir: Path,
+    *,
+    expected_audit_sha256: str | None = None,
+    expected_audit_sums_sha256: str | None = None,
+) -> tuple[Path, str, str | None]:
+    """Resolve expected SHA256 of independent_audit_manifest.json strictly from an external trusted hash."""
+    audit_man_p = audit_dir / "independent_audit_manifest.json"
+    if not audit_man_p.is_file():
+        raise FileNotFoundError(f"Missing independent_audit_manifest.json in {audit_dir}")
+    sums_p = audit_dir / "SHA256SUMS.txt"
+    resolved_from_sums = None
+    if expected_audit_sums_sha256 is not None:
+        if not sums_p.is_file():
+            raise FileNotFoundError(f"Missing SHA256SUMS.txt in {audit_dir}")
+        actual_sums_sha = sha256_file(sums_p)
+        if actual_sums_sha != expected_audit_sums_sha256.lower():
+            raise ValueError(
+                f"Audit SHA256SUMS.txt mismatch: expected {expected_audit_sums_sha256}, got {actual_sums_sha}"
+            )
+        sums_map: dict[str, str] = {}
+        for line in sums_p.read_text(encoding="utf-8").splitlines():
+            parts = line.strip().split(None, 1)
+            if len(parts) == 2:
+                sums_map[Path(parts[1]).name] = parts[0].lower()
+        resolved_from_sums = sums_map.get("independent_audit_manifest.json")
+        if not resolved_from_sums:
+            raise ValueError("independent_audit_manifest.json missing from SHA256SUMS.txt")
+    if expected_audit_sha256 is not None:
+        expected_audit_sha256 = expected_audit_sha256.lower()
+        if resolved_from_sums is not None and resolved_from_sums != expected_audit_sha256:
+            raise ValueError(
+                f"Conflicting expected audit manifest sha256: arg={expected_audit_sha256} vs sums={resolved_from_sums}"
+            )
+        return audit_man_p, expected_audit_sha256, expected_audit_sums_sha256
+    if resolved_from_sums is not None:
+        return audit_man_p, resolved_from_sums, expected_audit_sums_sha256
+    raise ValueError(
+        "Trusted independent audit hash required: pass --expected-audit-sha256 or --expected-audit-sums-sha256"
+    )
 
 
 def sha256_file(path: Path) -> str:
@@ -231,7 +293,7 @@ def verify_isolated_rollback_on_clone(
         )
     except ppo.PPOUpdateGateError as exc:
         missing_err = str(exc)
-    assert "invalid rollout manifest" in missing_err, f"Unexpected error on missing manifest: {missing_err}"
+    assert "rollout manifest_path required" in missing_err, f"Unexpected error on missing manifest: {missing_err}"
     assert up.total_updates_executed == 0
 
     # 2. Isolated NaN rollback check using a valid temporary test manifest + independent audit manifest
@@ -250,13 +312,14 @@ def verify_isolated_rollback_on_clone(
         with tempfile.TemporaryDirectory() as td:
             td_p = Path(td)
             afp = gate.admission_fingerprint()
+            n_tr_sample = sum(len(t.transitions) for t in sample_trajs[:2])
             man_p = td_p / "manifest.json"
             man_raw = json.dumps({
                 "ppo_admissible": True,
                 "gate_version": gate.LAYERED_V2_VERSION,
                 "audit_fingerprint": afp,
                 "total_episodes": 2,
-                "total_transitions": sum(len(t.transitions) for t in sample_trajs[:2]),
+                "total_transitions": n_tr_sample,
             }).encode("utf-8")
             man_p.write_bytes(man_raw)
             man_sha = hashlib.sha256(man_raw).hexdigest()
@@ -267,7 +330,7 @@ def verify_isolated_rollback_on_clone(
                 "audit_fingerprint": afp,
                 "manifest_sha256": man_sha,
                 "episodes": 2,
-                "transitions": sum(len(t.transitions) for t in sample_trajs[:2]),
+                "transitions": n_tr_sample,
             }).encode("utf-8")
             aud_p.write_bytes(aud_raw)
             aud_sha = hashlib.sha256(aud_raw).hexdigest()
@@ -279,7 +342,6 @@ def verify_isolated_rollback_on_clone(
                 audit_manifest_path=aud_p,
                 expected_audit_sha256=aud_sha,
                 expected_audit_fingerprint=afp,
-                expected_manifest_sha256=man_sha,
                 require_admission_binding=True,
                 _inject_nan_after_step=1,
             )
@@ -289,12 +351,15 @@ def verify_isolated_rollback_on_clone(
     finally:
         ao.step = orig_ao_step
 
-    exact_restored = all(torch.equal(clone.state_dict()[k], sd_init[k]) for k in sd_init)
+    exact_restored = (
+        set(clone.state_dict().keys()) == set(sd_init.keys())
+        and all(torch.equal(clone.state_dict()[k], sd_init[k]) for k in sd_init)
+    )
     assert raised and "non-finite" in nan_err.lower(), f"Expected NaN gate error, got: {nan_err!r}"
     assert ao_steps_executed >= 1, "NaN injection step was never reached!"
     assert exact_restored and up.total_updates_executed == 0
-    assert ao.state_dict()["state"].keys() == ao_init["state"].keys()
-    assert co.state_dict()["state"].keys() == co_init["state"].keys()
+    _assert_optimizer_state_equal(ao.state_dict(), ao_init, "actor_optimizer")
+    _assert_optimizer_state_equal(co.state_dict(), co_init, "critic_optimizer")
     assert asched.state_dict() == asched_init and csched.state_dict() == csched_init
     return {
         "missing_manifest_rejected": missing_err,
@@ -303,6 +368,9 @@ def verify_isolated_rollback_on_clone(
         "gate_error_raised": raised,
         "nan_error": nan_err,
         "clone_exact_restored": exact_restored,
+        "optimizer_states_exact_restored": True,
+        "schedulers_exact_restored": True,
+        "update_counter_restored": up.total_updates_executed == 0,
     }
 
 
@@ -373,6 +441,10 @@ def main() -> None:
     ap.add_argument("--data-dir", default=r"D:\temp\ws-d11-native-9bfda18\r47\R47-C-4-Data")
     ap.add_argument("--audit-dir", default=r"D:\temp\ws-d11-native-9bfda18\r47\R47-C-4-Data-Independent-Audit")
     ap.add_argument("--out-dir", default=r"D:\temp\ws-d11-native-9bfda18\r47\R47-C-4")
+    ap.add_argument("--expected-audit-sha256", default=None, help="Trusted SHA256 of independent_audit_manifest.json")
+    ap.add_argument("--expected-audit-sums-sha256", default=None, help="Trusted SHA256 of audit_dir/SHA256SUMS.txt")
+    ap.add_argument("--min-episodes", type=int, default=64)
+    ap.add_argument("--preflight-only", action="store_true", help="Run all admission & rollback pre-checks with ZERO real parameter updates")
     args = ap.parse_args()
 
     t0 = time.perf_counter()
@@ -388,15 +460,15 @@ def main() -> None:
 
     prov = git_provenance()
 
-    # Pre-check 1: Verify ALL 9 historical checkpoints BEFORE update + independent data audit SHA256
+    # Pre-check 1: Verify ALL 9 historical checkpoints BEFORE update + resolve trusted independent audit hash
     ckpt_before = c4c.verify_all_9_checkpoints(temp_root)
     assert ckpt_before["all_9_match"], "Pre-update 9-checkpoint check FAILED!"
-    audit_sums_p = audit_dir / "SHA256SUMS.txt"
-    assert audit_sums_p.exists() and (audit_dir / "independent-audit-report.md").exists()
-    independent_audit_sha = sha256_file(audit_sums_p)
-    assert independent_audit_sha == EXPECTED_DATA_AUDIT_SHA, (
-        f"Data audit SHA256 mismatch: expected {EXPECTED_DATA_AUDIT_SHA}, got {independent_audit_sha}"
+    audit_man_p, expected_audit_man_sha, independent_audit_sums_sha = resolve_expected_audit_manifest_sha256(
+        audit_dir,
+        expected_audit_sha256=args.expected_audit_sha256,
+        expected_audit_sums_sha256=args.expected_audit_sums_sha256,
     )
+    independent_audit_sha = independent_audit_sums_sha or expected_audit_man_sha
 
     db = cards.CardDB(game_root / "Weiss Schwarz_Data" / "StreamingAssets" / "Cards")
     decks = arena.load_decks(db, game_root, ["bd2", "xingta"])
@@ -408,13 +480,27 @@ def main() -> None:
     )
     sd_before = deepcopy(model.state_dict())
 
-    # Pre-check 2 & 3: Load & verify ALL 1,024 independently audited R47-C-4-Data trajectories
+    # Pre-check 2 & 3: Bind rollout manifest strictly to independent audit manifest & verify all episodes on disk
     data_man_p = data_dir / "manifest.json"
-    data_man_sha = sha256_file(data_man_p)
-    data_man = json.loads(data_man_p.read_text(encoding="utf-8"))
-    assert len(data_man["episodes"]) == 1024 and data_man["historical_seed_overlap"] == 0
+    binding = gate.validate_ppo_admission_binding(
+        manifest_path=data_man_p,
+        audit_manifest_path=audit_man_p,
+        expected_audit_sha256=expected_audit_man_sha,
+        expected_gate_version=gate.LAYERED_V2_VERSION,
+        expected_audit_fingerprint=gate.admission_fingerprint(),
+        expected_policy_version=EXPECTED_R47_0003_PVER_EPS000,
+        expected_checkpoint_sha256=c3_sha,
+    )
+    data_man = binding["manifest"]
+    audit_man = binding["audit_manifest"]
+    data_man_sha = binding["manifest_sha256"]
+    assert data_man["historical_seed_overlap"] == 0
     assert data_man["policy_version"] == EXPECTED_R47_0003_PVER_EPS000
     assert abs(float(data_man["category_mix_eps"]) - 0.0) <= 1e-12
+    assert len(data_man["episodes"]) == int(data_man["total_episodes"]) == int(audit_man["episodes"])
+    assert len(data_man["episodes"]) >= args.min_episodes, (
+        f"Episode count {len(data_man['episodes'])} < min_episodes {args.min_episodes}"
+    )
 
     trajectories: list[rlc.RLTrajectory] = []
     for entry in data_man["episodes"]:
@@ -435,11 +521,13 @@ def main() -> None:
             use_env_step_discount=bool(em["use_env_step_discount"]),
         ))
     all_transitions = [t for trj in trajectories for t in trj.transitions]
-    assert len(trajectories) == 1024 and len(all_transitions) == 52896
+    assert len(trajectories) == int(data_man["total_episodes"]) == int(audit_man["episodes"])
+    assert len(all_transitions) == int(data_man["total_transitions"]) == int(audit_man["transitions"]) > 0
 
     # Pre-check 4 & 5: Freeze config, Scheme B dual optimizers & schedulers
     frozen_cfg = build_frozen_c4_config(len(all_transitions), seed=481501)
-    assert frozen_cfg["ppo_epochs"] == 2 and frozen_cfg["expected_total_minibatches"] == 828
+    assert frozen_cfg["ppo_epochs"] == 2
+    assert frozen_cfg["expected_total_minibatches"] == frozen_cfg["expected_minibatches_per_epoch"] * 2
     assert frozen_cfg["max_updates"] >= frozen_cfg["expected_total_minibatches"]
     assert frozen_cfg["actor_param_delta_limit"] == 0.50 and frozen_cfg["critic_param_delta_limit"] == 0.50
     cfg_p = out_dir / "update-config.json"
@@ -474,7 +562,7 @@ def main() -> None:
         model=model, actor_optimizer=actor_opt, critic_optimizer=critic_opt,
         actor_scheduler=actor_sched, critic_scheduler=critic_sched,
         training_config={**frozen_cfg, "config_sha256": cfg_sha},
-        rollout_manifest={"path": str(data_man_p), "sha256": data_man_sha, "episodes": 1024, "transitions": 52896},
+        rollout_manifest={"path": str(data_man_p), "sha256": data_man_sha, "episodes": len(trajectories), "transitions": len(all_transitions)},
         git_sha=prov["runner_git_sha"],
         formal_model_sha256=c3_sha,
         actor_checkpoint_sha256=c3_sha,
@@ -515,22 +603,48 @@ def main() -> None:
         max_critic_param_delta=frozen_cfg["critic_param_delta_limit"],
         require_explicit_gates=True,
         max_updates=frozen_cfg["max_updates"],
-        min_episodes=64,
+        min_episodes=args.min_episodes,
         normalize_advantages=frozen_cfg["normalize_advantages"],
         seed=frozen_cfg["seed"],
     )
     updater = ppo.PPOUpdater(model, ppo_cfg)
 
-    # Independent audit manifest binding: expected_audit_sha256 comes from EXPECTED_DATA_AUDIT_SHA-verified SHA256SUMS.txt
-    audit_man_p = audit_dir / "independent_audit_manifest.json"
-    assert audit_man_p.exists(), f"Missing independent_audit_manifest.json in {audit_dir}"
-    sums_map = {}
-    for line in audit_sums_p.read_text(encoding="utf-8").splitlines():
-        parts = line.strip().split(None, 1)
-        if len(parts) == 2:
-            sums_map[Path(parts[1]).name] = parts[0].lower()
-    expected_audit_man_sha = sums_map.get("independent_audit_manifest.json")
-    assert expected_audit_man_sha, "independent_audit_manifest.json missing from SHA256SUMS.txt"
+    if args.preflight_only:
+        val_diag = updater.validate_update_inputs(
+            trajectories,
+            rollout_manifest_path=data_man_p,
+            audit_manifest_path=audit_man_p,
+            expected_audit_sha256=expected_audit_man_sha,
+            expected_audit_fingerprint=gate.admission_fingerprint(),
+            expected_checkpoint_sha=c3_sha,
+            require_admission_binding=True,
+        )
+        assert all(torch.equal(model.state_dict()[k], sd_before[k]) for k in sd_before)
+        assert updater.total_updates_executed == 0
+        ckpt_after_pre = c4c.verify_all_9_checkpoints(temp_root)
+        assert ckpt_after_pre["all_9_match"]
+        preflight_doc = {
+            "stage": "R47-C-4-Preflight-Only",
+            "status": "PASS",
+            "completed_at_utc": datetime.now(timezone.utc).isoformat(),
+            "elapsed_sec": round(time.perf_counter() - t0, 2),
+            "episodes": len(trajectories),
+            "transitions": len(all_transitions),
+            "data_manifest_sha256": data_man_sha,
+            "independent_audit_manifest_sha256": expected_audit_man_sha,
+            "audit_fingerprint": gate.admission_fingerprint(),
+            "gate_version": gate.LAYERED_V2_VERSION,
+            "validation_diag": val_diag,
+            "dry_run_step0": dry_run_res,
+            "rollback_precheck": rollback_precheck,
+            "real_weights_unchanged": True,
+            "real_updates_executed": 0,
+            "all_9_prior_checkpoints_unchanged": True,
+            "provenance": prov,
+        }
+        (out_dir / "preflight-summary.json").write_text(json.dumps(preflight_doc, indent=2), encoding="utf-8")
+        print(json.dumps(preflight_doc, indent=2))
+        return
 
     try:
         update_res = updater.update(
@@ -700,8 +814,8 @@ def main() -> None:
         "category_mix_eps": 0.0,
         "policy_config": frozen_cfg,
         "rollout_manifest_sha256": data_man_sha,
-        "episode_count": 1024,
-        "transition_count": 52896,
+        "episode_count": len(trajectories),
+        "transition_count": len(all_transitions),
         "deck_pool": ["bd2", "xingta"],
         "opponent_pool": ["selfplay", "heuristic"],
         "training_data_split": "r47-c4-data-on-policy-1024-eps0",

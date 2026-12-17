@@ -760,60 +760,88 @@ def admission_fingerprint(db=None, decks=None):
 
 
 def validate_ppo_admission_binding(
-    manifest=None,
     *,
-    manifest_path=None,
-    audit_manifest=None,
-    audit_manifest_path=None,
-    expected_audit_sha256=None,
+    manifest_path,
+    audit_manifest_path,
+    expected_audit_sha256,
     expected_gate_version=LAYERED_V2_VERSION,
     expected_audit_fingerprint=None,
-    expected_manifest_sha256=None,
-    actual_manifest_sha256=None,
+    expected_episodes=None,
+    expected_transitions=None,
+    expected_policy_version=None,
+    expected_checkpoint_sha256=None,
 ):
-    """Verify PPO data manifest binds independent audit record, admission version, and manifest SHA256."""
-    if manifest_path is not None:
-        raw_bytes = Path(manifest_path).read_bytes()
-        computed_sha = sha256(raw_bytes).hexdigest()
-        manifest = json.loads(raw_bytes.decode("utf-8"))
-        actual_sha = computed_sha
-    else:
-        actual_sha = actual_manifest_sha256
+    """Verify PPO rollout manifest strictly against an independently verified on-disk audit manifest.
+
+    Rejects in-memory dicts, missing audit files, or self-certified manifest hashes.
+    """
+    require(isinstance(manifest_path, (str, Path)) and Path(manifest_path).is_file(),
+            "rollout manifest_path required")
+    require(isinstance(audit_manifest_path, (str, Path)) and Path(audit_manifest_path).is_file(),
+            "independent audit_manifest_path required")
+    require(_is_hex64(expected_audit_sha256), "expected_audit_sha256 required")
+
+    audit_bytes = Path(audit_manifest_path).read_bytes()
+    actual_audit_sha = sha256(audit_bytes).hexdigest()
+    require(actual_audit_sha == expected_audit_sha256, "independent audit sha256 mismatch")
+    audit_manifest = json.loads(audit_bytes.decode("utf-8"))
+    require(isinstance(audit_manifest, dict), "invalid audit manifest")
+    require(audit_manifest.get("admitted") is True, "audit manifest not admitted")
+    require(audit_manifest.get("gate_version") == expected_gate_version,
+            "audit manifest gate_version mismatch")
+
+    exp_afp = admission_fingerprint() if expected_audit_fingerprint is None else expected_audit_fingerprint
+    require(_is_hex64(exp_afp) and audit_manifest.get("audit_fingerprint") == exp_afp,
+            "audit manifest fingerprint mismatch")
+    trusted_manifest_sha = audit_manifest.get("manifest_sha256")
+    require(_is_hex64(trusted_manifest_sha), "audit manifest missing manifest_sha256")
+
+    raw_bytes = Path(manifest_path).read_bytes()
+    actual_sha = sha256(raw_bytes).hexdigest()
+    require(actual_sha == trusted_manifest_sha, "rollout manifest sha256 mismatch")
+    manifest = json.loads(raw_bytes.decode("utf-8"))
     require(isinstance(manifest, dict), "invalid rollout manifest")
     require(manifest.get("ppo_admissible") is True, "rollout manifest not ppo_admissible")
     require(manifest.get("gate_version") == expected_gate_version,
             f"admission gate_version mismatch: {manifest.get('gate_version')!r} != {expected_gate_version!r}")
-    exp_afp = admission_fingerprint() if expected_audit_fingerprint is None else expected_audit_fingerprint
-    require(_is_hex64(exp_afp) and manifest.get("audit_fingerprint") == exp_afp,
-            "admission audit_fingerprint mismatch")
-
-    if audit_manifest_path is not None:
-        audit_bytes = Path(audit_manifest_path).read_bytes()
-        actual_audit_sha = sha256(audit_bytes).hexdigest()
-        require(_is_hex64(expected_audit_sha256) and actual_audit_sha == expected_audit_sha256,
-                "independent audit sha256 mismatch")
-        audit_manifest = json.loads(audit_bytes.decode("utf-8"))
-
-    if audit_manifest is not None:
-        require(isinstance(audit_manifest, dict), "invalid audit manifest")
-        require(audit_manifest.get("admitted") is True, "audit manifest not admitted")
-        require(audit_manifest.get("gate_version") == expected_gate_version,
-                "audit manifest gate_version mismatch")
-        require(audit_manifest.get("audit_fingerprint") == exp_afp,
-                "audit manifest fingerprint mismatch")
-        expected_manifest_sha256 = audit_manifest.get("manifest_sha256")
-        if "episodes" in audit_manifest and "total_episodes" in manifest:
-            require(manifest["total_episodes"] == audit_manifest["episodes"], "audit episode count mismatch")
-        if "transitions" in audit_manifest and "total_transitions" in manifest:
-            require(manifest["total_transitions"] == audit_manifest["transitions"], "audit transition count mismatch")
-
-    require(_is_hex64(expected_manifest_sha256) and _is_hex64(actual_sha)
-            and actual_sha == expected_manifest_sha256,
-            "rollout manifest sha256 mismatch")
+    require(manifest.get("audit_fingerprint") == exp_afp, "admission audit_fingerprint mismatch")
     if "manifest_sha256" in manifest:
-        require(manifest["manifest_sha256"] == actual_sha,
-                "embedded manifest_sha256 mismatch")
-    return True
+        require(manifest["manifest_sha256"] == actual_sha, "embedded manifest_sha256 mismatch")
+
+    aud_eps = audit_manifest.get("episodes")
+    aud_trs = audit_manifest.get("transitions")
+    man_eps = manifest.get("total_episodes")
+    man_trs = manifest.get("total_transitions")
+    require(type(aud_eps) is int and aud_eps > 0, "invalid audit episode count")
+    require(type(aud_trs) is int and aud_trs > 0, "invalid audit transition count")
+    require(type(man_eps) is int and man_eps == aud_eps, "audit episode count mismatch")
+    require(type(man_trs) is int and man_trs == aud_trs, "audit transition count mismatch")
+    if expected_episodes is not None:
+        require(type(expected_episodes) is int and man_eps == expected_episodes,
+                "trajectory episode count mismatch")
+    if expected_transitions is not None:
+        require(type(expected_transitions) is int and man_trs == expected_transitions,
+                "trajectory transition count mismatch")
+    if expected_policy_version is not None:
+        if "policy_version" in audit_manifest:
+            require(audit_manifest["policy_version"] == expected_policy_version,
+                    "audit policy_version mismatch")
+        if "policy_version" in manifest:
+            require(manifest["policy_version"] == expected_policy_version,
+                    "manifest policy_version mismatch")
+    if expected_checkpoint_sha256 is not None:
+        if "checkpoint_sha256" in audit_manifest:
+            require(audit_manifest["checkpoint_sha256"] == expected_checkpoint_sha256,
+                    "audit checkpoint_sha256 mismatch")
+        if "model_sha256" in manifest:
+            require(manifest["model_sha256"] == expected_checkpoint_sha256,
+                    "manifest model_sha256 mismatch")
+    return {
+        "manifest": manifest,
+        "audit_manifest": audit_manifest,
+        "manifest_sha256": actual_sha,
+        "audit_sha256": actual_audit_sha,
+    }
 
 
 def _validate_cmd_windows(tx):
@@ -867,6 +895,61 @@ def _deck_before_at(tx, windows, start):
     return deck, shuffled
 
 
+def _verified_post_reveal_draws(tx, windows, w_idx, next_reveal_start, after_seq):
+    """Verify and collect exact deck->hand moves from DrawCard/Draw windows immediately following w_idx
+    before any subsequent ask request or next RevealUpTo window."""
+    body = tx["body"]
+    tx_moves = tx["moves"]
+    subsequent_reqs = [q for q in tx.get("requests", []) if type(q.get("seq")) is int and q["seq"] > after_seq]
+    next_req_pc = subsequent_reqs[0].get("pc") if subsequent_reqs else None
+
+    allowed_draws = []
+    for sw in windows[w_idx + 1 :]:
+        if sw["start"] >= next_reveal_start:
+            break
+        sw_pc = sw["pc"]
+        if next_req_pc is not None and sw_pc == next_req_pc:
+            break
+        sw_parts = body[sw_pc].strip().split()
+        sw_cmd = sw_parts[0] if sw_parts else ""
+        if sw_cmd not in ("DrawCard", "Draw"):
+            continue
+        max_draw = None
+        if len(sw_parts) == 1:
+            max_draw = 1
+        elif len(sw_parts) >= 2 and sw_parts[1].isdecimal():
+            max_draw = int(sw_parts[1])
+        sw_deck, sw_shuffled = _deck_before_at(tx, windows, sw["start"])
+        sw_draws = []
+        for m in tx_moves[sw["start"]:sw["end"]]:
+            require(isinstance(m, list) and len(m) == 3 and type(m[0]) is int, "draw move format")
+            uid, src, dst = m
+            if src == "deck" and dst == "hand":
+                if sw_shuffled:
+                    require(uid in sw_deck, "draw membership mismatch")
+                    sw_deck.remove(uid)
+                else:
+                    require(sw_deck and sw_deck[-1] == uid, "draw order mismatch")
+                    sw_deck.pop()
+                sw_draws.append(m)
+            elif src == "wr" and dst == "deck":
+                sw_shuffled = True
+                sw_deck.append(uid)
+            elif src is None and dst == "deck":
+                sw_shuffled = True
+            elif src == "deck":
+                if sw_shuffled:
+                    require(uid in sw_deck, "draw deck mismatch")
+                    sw_deck.remove(uid)
+                else:
+                    require(sw_deck and sw_deck[-1] == uid, "draw deck mismatch")
+                    sw_deck.pop()
+        if max_draw is not None:
+            require(len(sw_draws) <= max_draw, "draw count exceeded")
+        allowed_draws.extend(sw_draws)
+    return allowed_draws
+
+
 def _reveal_boundary(tx, rows):
     """Verify all executed RevealUpTo command windows against deck snapshots and decision receipts."""
     body = tx.get("body", [])
@@ -895,8 +978,8 @@ def _reveal_boundary(tx, rows):
         return set()
 
     windows = _validate_cmd_windows(tx)
-    reveal_windows = [w for w in windows if w["pc"] in commands]
-    require(len(reveal_windows) == len(pcs) and len(reveal_windows) > 0, "execution path")
+    reveal_entries = [(idx, w) for idx, w in enumerate(windows) if w["pc"] in commands]
+    require(len(reveal_entries) == len(pcs) and len(reveal_entries) > 0, "execution path")
 
     for idx, m in enumerate(tx_moves):
         if m[1:] == ["deck", "effect"]:
@@ -913,7 +996,8 @@ def _reveal_boundary(tx, rows):
     seqs = set()
     last_seq = -1
     req_cursor = 0
-    for w in reveal_windows:
+    for r_pos, (w_idx, w) in enumerate(reveal_entries):
+        next_reveal_start = reveal_entries[r_pos + 1][1]["start"] if r_pos + 1 < len(reveal_entries) else len(tx_moves)
         pc = w["pc"]
         parts = body[pc].strip().split()
         require(len(parts) == 3 and parts[0] == "RevealUpTo" and parts[1] == "Deck"
@@ -968,18 +1052,16 @@ def _reveal_boundary(tx, rows):
                         and inp["source_uid"] == tx["source"] and inp["meta"] == _REVEAL_PROMPT
                         and row["seat"] == inp["seat"] == tx["owner"] and row["t"] == inp["t"] == "yesno",
                         "decision link")
-                has_draw_cmd = any(
-                    body[w_pc].strip().split()[:1][0] in ("DrawCard", "Draw")
-                    for w_pc in tx["path"]
-                )
-                forbidden_post = (["deck", "effect"],) if has_draw_cmd else (["deck", "effect"], ["deck", "hand"])
+                post_moves = row["moves"][1:] if answer else row["moves"]
                 if answer:
-                    require(canonical(row["moves"][:1]) == canonical(expected[-1:])
-                            and not any(m[1:] in forbidden_post for m in row["moves"][1:]),
-                            "decision move")
+                    require(canonical(row["moves"][:1]) == canonical(expected[-1:]), "decision move")
+                require(not any(m[1:] == ["deck", "effect"] for m in post_moves), "decision move")
+                post_draws = [m for m in post_moves if m[1:] == ["deck", "hand"]]
+                if index < len(win_questions) - 1:
+                    require(not post_draws, "decision move")
                 else:
-                    require(not any(m[1:] in forbidden_post for m in row["moves"]),
-                            "decision move")
+                    allowed_draws = _verified_post_reveal_draws(tx, windows, w_idx, next_reveal_start, seq)
+                    require(canonical(post_draws) == canonical(allowed_draws), "decision draw move")
         require(len(win_questions) == limit or not win_questions[-1]["answer"], "missing prompt")
         win_moves = tx_moves[w["start"]:w["end"]]
         require(canonical(win_moves) == canonical(expected), "deck prefix")
@@ -1218,7 +1300,7 @@ def collect_layered_v2(job, db, decks, model, *, capture=False):
         reasons["exception"] += 1
         l0_failures.append(f"exception:{type(exc).__name__}:{exc}")
 
-    l1_bad = l1_violations(rules, record.get("programs"))
+    l1_bad = l1_violations(rules, record.get("programs"), rows)
     for k, v in l1_bad.items():
         reasons[f"L1:{k}"] += v
 
@@ -1284,7 +1366,7 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
             and record.get("reward") == (1 if record["winner"] == job["seat"] else -1), "L0 reward")
 
     # L1 zero-tolerance unknown rules
-    l1_bad = l1_violations(record.get("rules"), record.get("programs"))
+    l1_bad = l1_violations(record.get("rules"), record.get("programs"), record.get("rows"))
     require(not l1_bad, "L1 unknown rule violation: " + ", ".join(sorted(l1_bad)))
 
     # Walk full row chain: L0 + L2

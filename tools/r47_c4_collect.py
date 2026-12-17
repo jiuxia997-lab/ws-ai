@@ -103,8 +103,9 @@ def verify_all_9_checkpoints(temp_root: Path) -> dict[str, Any]:
     return {"all_9_match": all_ok, "checkpoints": ckpts}
 
 
-def build_c4_1024_schedule(base_seed: int = 4810001) -> list[dict[str, Any]]:
-    """Exact 16-cell x 64-game = 1,024 completely balanced schedule."""
+def build_c4_1024_schedule(base_seed: int = 4810001, games_per_cell: int = 64) -> list[dict[str, Any]]:
+    """Exact 16-cell x games_per_cell completely balanced schedule."""
+    assert games_per_cell >= 1
     cells = []
     for opp_mode in ("selfplay", "heuristic"):
         for deck_pair in (["bd2", "xingta"], ["xingta", "bd2"]):
@@ -116,7 +117,7 @@ def build_c4_1024_schedule(base_seed: int = 4810001) -> list[dict[str, Any]]:
     idx = 0
     for cell_id, (opp_mode, deck_pair, seat, opp_seat, first) in enumerate(cells, start=1):
         learner_deck = deck_pair[seat - 1]
-        for _ in range(64):
+        for _ in range(games_per_cell):
             idx += 1
             schedule.append({
                 "episode": f"R47C4-{idx:04d}",
@@ -132,7 +133,7 @@ def build_c4_1024_schedule(base_seed: int = 4810001) -> list[dict[str, Any]]:
                 "opponent_mode": opp_mode,
                 "seed": base_seed + idx - 1,
             })
-    assert len(schedule) == 1024
+    assert len(schedule) == 16 * games_per_cell
     return schedule
 
 
@@ -386,7 +387,9 @@ def main() -> None:
     ap.add_argument("--out-dir", default=r"D:\temp\ws-d11-native-9bfda18\r47\R47-C-4-Data")
     ap.add_argument("--workers", type=int, default=12)
     ap.add_argument("--base-seed", type=int, default=4810001)
+    ap.add_argument("--games-per-cell", type=int, default=64)
     ap.add_argument("--category-mix-eps", type=float, default=0.0)
+    ap.add_argument("--no-repo-report", action="store_true")
     args = ap.parse_args()
 
     t0 = time.perf_counter()
@@ -414,7 +417,8 @@ def main() -> None:
     )
 
     # 2. Schedule & historical seed zero-overlap check
-    schedule = build_c4_1024_schedule(base_seed=args.base_seed)
+    expected_episodes = 16 * args.games_per_cell
+    schedule = build_c4_1024_schedule(base_seed=args.base_seed, games_per_cell=args.games_per_cell)
     hist_seeds, hist_sources = collect_all_historical_seeds(temp_root)
     c2c.validate_no_seed_overlap(schedule, hist_seeds)
 
@@ -530,7 +534,7 @@ def main() -> None:
         mc_ok.update(r["main_actions_receipt_ok"])
 
     cell_counts = Counter(r["cell_id"] for r in ordered)
-    all_cells_64 = (len(cell_counts) == 16 and all(v == 64 for v in cell_counts.values()))
+    all_cells_balanced = (len(cell_counts) == 16 and all(v == args.games_per_cell for v in cell_counts.values()))
 
     agg = {
         "episodes_total": len(ordered),
@@ -544,7 +548,9 @@ def main() -> None:
         "total_transitions": total_tr,
         "mean_transitions_per_ep": round(float(tr_lens.mean()), 2),
         "episode_ess": round(ess, 2),
-        "all_16_cells_64": all_cells_64,
+        "all_16_cells_64": all_cells_balanced,
+        "all_16_cells_balanced": all_cells_balanced,
+        "games_per_cell": args.games_per_cell,
         "unique_policy_versions": sorted(set(r["policy_version"] for r in ordered)),
         "unique_category_mix_eps": sorted(set(r["category_mix_eps"] for r in ordered)),
         "max_lp_err": max(r["max_lp_err"] for r in ordered),
@@ -591,15 +597,15 @@ def main() -> None:
         }
 
     ppo_admissible = (
-        agg["episodes_total"] == 1024
-        and agg["terminated"] == 1024
+        agg["episodes_total"] == expected_episodes
+        and agg["terminated"] == expected_episodes
         and agg["truncated"] == 0
         and agg["exceptions"] == 0
-        and agg["admitted"] == 1024
-        and agg["replay_passed"] == 1024
-        and agg["chain_ok"] == 1024
-        and agg["rl_ok"] == 1024
-        and all_cells_64
+        and agg["admitted"] == expected_episodes
+        and agg["replay_passed"] == expected_episodes
+        and agg["chain_ok"] == expected_episodes
+        and agg["rl_ok"] == expected_episodes
+        and all_cells_balanced
         and agg["unique_policy_versions"] == [EXPECTED_R47_0003_POLICY_VER_EPS000]
         and agg["unique_category_mix_eps"] == [0.0]
         and agg["max_lp_err"] <= 1e-5
@@ -660,7 +666,7 @@ def main() -> None:
     )
     (out_dir / "reports" / "balance-16cell-report.md").write_text(
         f"# R47-C-4-Data 16-Cell Balance & Stratified Summary\n\n"
-        f"- **16 Cells x 64 Games == 1,024**: `{all_cells_64}`\n"
+        f"- **16 Cells x {args.games_per_cell} Games == {expected_episodes}**: `{all_cells_balanced}`\n"
         f"- **Total Learner Transitions**: `{total_tr}` (`ESS = {agg['episode_ess']}`)\n\n"
         f"| Stratum | Episodes | Wins | Win Rate | Transitions | Mean V | Mean MC | Mean MSE |\n"
         f"|---|---:|---:|---:|---:|---:|---:|---:|\n"
@@ -695,7 +701,7 @@ def main() -> None:
         f"| Metric | Value | Requirement |\n|---|---:|---|\n"
         f"| Games Completed / Terminated / Admitted / Replayed | `{agg['episodes_total']}` / `{agg['terminated']}` / `{agg['admitted']}` / `{agg['replay_passed']}` | `1024 / 1024 / 1024 / 1024` |\n"
         f"| Total Learner Transitions / Episode ESS | `{total_tr}` / `{agg['episode_ess']}` | — |\n"
-        f"| 16-Cell Balance (`64` each) | `{all_cells_64}` | `True` |\n"
+        f"| 16-Cell Balance (`{args.games_per_cell}` each) | `{all_cells_balanced}` | `True` |\n"
         f"| Historical Seed Overlap (vs `{len(hist_seeds)}` seeds) | `0` | `0` |\n"
         f"| `category_mix_eps` / Policy Version Unique | `{agg['unique_category_mix_eps']}` / `1` | `[0.0]` / `1` |\n"
         f"| Max Old LogP Error / Max Old Value Error | `{agg['max_lp_err']:.2e}` / `{agg['max_val_err']:.2e}` | `<= 1e-5` |\n"
@@ -709,13 +715,14 @@ def main() -> None:
         f"{strat_rows}\n"
     )
     (out_dir / "reports" / "experiment-summary.md").write_text(report_md, encoding="utf-8")
-    repo_rep = REPO_ROOT / "reports" / "native-parity-issue30" / "round47-c4-data-report.md"
-    repo_rep.write_text(report_md, encoding="utf-8")
+    if not args.no_repo_report:
+        repo_rep = REPO_ROOT / "reports" / "native-parity-issue30" / "round47-c4-data-report.md"
+        repo_rep.write_text(report_md, encoding="utf-8")
 
     # 9. Verify on-disk file counts + write summary.json, performance.json, manifest.json, SHA256SUMS.txt
     raw_on_disk = len(list((out_dir / "raw").glob("*.json")))
     ds_on_disk = len(list((out_dir / "dataset").glob("*.json")))
-    assert raw_on_disk == 1024 and ds_on_disk == 1024
+    assert raw_on_disk == expected_episodes and ds_on_disk == expected_episodes
 
     (out_dir / "performance.json").write_text(json.dumps(perf, indent=2), encoding="utf-8")
     summary = {
@@ -748,7 +755,7 @@ def main() -> None:
         "model_sha256": c3_sha,
         "policy_version": EXPECTED_R47_0003_POLICY_VER_EPS000,
         "category_mix_eps": args.category_mix_eps,
-        "seed_range": [args.base_seed, args.base_seed + 1023],
+        "seed_range": [args.base_seed, args.base_seed + expected_episodes - 1],
         "historical_seeds_checked": len(hist_seeds),
         "historical_seed_overlap": 0,
         "raw_files_on_disk": raw_on_disk,

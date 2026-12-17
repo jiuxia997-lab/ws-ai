@@ -753,44 +753,40 @@ class PPOUpdater:
         self,
         trajectories: list[rlc.RLTrajectory],
         *,
-        rollout_manifest: dict[str, Any] | None = None,
         rollout_manifest_path: Path | str | None = None,
-        audit_manifest: dict[str, Any] | None = None,
         audit_manifest_path: Path | str | None = None,
         expected_audit_sha256: str | None = None,
         expected_audit_fingerprint: str | None = None,
-        expected_manifest_sha256: str | None = None,
-        actual_manifest_sha256: str | None = None,
+        expected_checkpoint_sha: str | None = None,
         require_admission_binding: bool = False,
     ) -> dict[str, Any]:
         cfg = self.config
+        expected_pver = rlc.policy_version_tag(
+            self.model.policy_arch_version, gate.weights(self.model), cfg.category_mix_eps
+        )
         must_bind = (
             require_admission_binding
             or cfg.require_explicit_gates
             or len(trajectories) >= 64
-            or rollout_manifest is not None
             or rollout_manifest_path is not None
-            or audit_manifest is not None
             or audit_manifest_path is not None
+            or expected_audit_sha256 is not None
         )
         if must_bind:
             try:
                 gate.validate_ppo_admission_binding(
-                    rollout_manifest,
                     manifest_path=rollout_manifest_path,
-                    audit_manifest=audit_manifest,
                     audit_manifest_path=audit_manifest_path,
                     expected_audit_sha256=expected_audit_sha256,
                     expected_gate_version=gate.LAYERED_V2_VERSION,
                     expected_audit_fingerprint=expected_audit_fingerprint,
-                    expected_manifest_sha256=expected_manifest_sha256,
-                    actual_manifest_sha256=actual_manifest_sha256,
+                    expected_episodes=len(trajectories),
+                    expected_transitions=sum(len(t.transitions) for t in trajectories),
+                    expected_policy_version=expected_pver,
+                    expected_checkpoint_sha256=expected_checkpoint_sha,
                 )
             except (ValueError, OSError) as exc:
                 raise PPOUpdateGateError(str(exc)) from exc
-        expected_pver = rlc.policy_version_tag(
-            self.model.policy_arch_version, gate.weights(self.model), cfg.category_mix_eps
-        )
         try:
             batch_diag = rlc.validate_ppo_batch(
                 trajectories, min_episodes=cfg.min_episodes, expected_policy_version=expected_pver,
@@ -840,14 +836,10 @@ class PPOUpdater:
         formal_save: bool = False,
         expected_checkpoint_sha: str | None = None,
         actual_checkpoint_sha: str | None = None,
-        rollout_manifest: dict[str, Any] | None = None,
         rollout_manifest_path: Path | str | None = None,
-        audit_manifest: dict[str, Any] | None = None,
         audit_manifest_path: Path | str | None = None,
         expected_audit_sha256: str | None = None,
         expected_audit_fingerprint: str | None = None,
-        expected_manifest_sha256: str | None = None,
-        actual_manifest_sha256: str | None = None,
         require_admission_binding: bool = False,
         _inject_nan_after_step: int | None = None,
         _inject_gate_override: dict[str, float] | None = None,
@@ -910,14 +902,11 @@ class PPOUpdater:
 
             batch_diag = self.validate_update_inputs(
                 trajectories,
-                rollout_manifest=rollout_manifest,
                 rollout_manifest_path=rollout_manifest_path,
-                audit_manifest=audit_manifest,
                 audit_manifest_path=audit_manifest_path,
                 expected_audit_sha256=expected_audit_sha256,
                 expected_audit_fingerprint=expected_audit_fingerprint,
-                expected_manifest_sha256=expected_manifest_sha256,
-                actual_manifest_sha256=actual_manifest_sha256,
+                expected_checkpoint_sha=expected_checkpoint_sha,
                 require_admission_binding=(
                     require_admission_binding
                     or formal_save

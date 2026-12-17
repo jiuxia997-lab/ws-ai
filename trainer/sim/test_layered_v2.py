@@ -205,6 +205,75 @@ class P0SafetyTests(unittest.TestCase):
         row["moves"] = gs.moves[start:]
         self.assertFalse(gate.l1_violations({}, eng.programs, eng.rows))
 
+        # Adversarial 1: extra deck->hand draw appended to row['moves'] beyond DrawCard 1 must fail
+        extra_rows = deepcopy(eng.rows)
+        extra_rows[0]["moves"].append([p.deck.top.uid, "deck", "hand"])
+        self.assertTrue(gate.l1_violations({}, eng.programs, extra_rows))
+
+        # Adversarial 2: wrong card UID / non-top draw order inside DrawCard 1 window must fail
+        bad_order_progs = deepcopy(eng.programs)
+        bad_order_rows = deepcopy(eng.rows)
+        wrong_uid = p.deck.cards[0].uid
+        draw_win = bad_order_progs[0]["cmd_windows"][-1]
+        bad_order_progs[0]["moves"][draw_win["start"]] = [wrong_uid, "deck", "hand"]
+        for idx_m, m in enumerate(bad_order_rows[0]["moves"]):
+            if m[1:] == ["deck", "hand"]:
+                bad_order_rows[0]["moves"][idx_m] = [wrong_uid, "deck", "hand"]
+        self.assertTrue(gate.l1_violations({}, bad_order_progs, bad_order_rows))
+
+        # Adversarial 3: DrawCard 1 window drawing 2 cards must fail
+        extra_win_progs = deepcopy(eng.programs)
+        extra_win_rows = deepcopy(eng.rows)
+        extra_move = [p.deck.top.uid, "deck", "hand"]
+        extra_win_progs[0]["moves"].append(extra_move)
+        extra_win_progs[0]["cmd_windows"][-1]["end"] += 1
+        extra_win_rows[0]["moves"].append(extra_move)
+        self.assertTrue(gate.l1_violations({}, extra_win_progs, extra_win_rows))
+
+    def test_reveal_gate_rejects_draw_on_intermediate_prompt_or_from_pre_draw_only(self):
+        db = {"C/1": _make_card("C/1")}
+        # Case A: DrawCard BEFORE RevealUpTo must NOT authorize a post-reveal deck->hand move
+        gs, eng = self._engine_with_cards(db, ["C/1"] * 10, ["C/1"] * 5)
+        p = gs.players[0]
+        src = p.deck.top
+        gs.move(src, p.hand)
+        body = ["DrawCard 1", "RevealUpTo Deck 1", "PutTheRestIntoTheWaitingRoom"]
+        gen = eng.fx.run(body, src, p)
+        req = next(gen)
+        start = len(gs.moves)
+        row = dict(seq=0, episode=eng.episode, t="yesno", seat=1, answer=True)
+        eng.rows.append(row)
+        with self.assertRaises(StopIteration):
+            gen.send(True)
+        row["moves"] = gs.moves[start:]
+        self.assertFalse(gate.l1_violations({}, eng.programs, eng.rows))
+        forged_rows = deepcopy(eng.rows)
+        forged_rows[0]["moves"].append([p.deck.top.uid, "deck", "hand"])
+        self.assertTrue(gate.l1_violations({}, eng.programs, forged_rows))
+
+        # Case B: Intermediate RevealUpTo prompt row cannot contain deck->hand even if DrawCard follows
+        gs2, eng2 = self._engine_with_cards(db, ["C/1"] * 10, ["C/1"] * 5)
+        p2 = gs2.players[0]
+        src2 = p2.deck.top
+        gs2.move(src2, p2.hand)
+        body2 = ["RevealUpTo Deck 2", "PutTheRestIntoTheWaitingRoom", "DrawCard 1"]
+        gen2 = eng2.fx.run(body2, src2, p2)
+        req2 = next(gen2)
+        for seq_i, ans in enumerate((True, True)):
+            start2 = len(gs2.moves)
+            r2 = dict(seq=seq_i, episode=eng2.episode, t="yesno", seat=1, answer=ans)
+            eng2.rows.append(r2)
+            if seq_i == 0:
+                req2 = gen2.send(ans)
+            else:
+                with self.assertRaises(StopIteration):
+                    gen2.send(ans)
+            r2["moves"] = gs2.moves[start2:]
+        self.assertFalse(gate.l1_violations({}, eng2.programs, eng2.rows))
+        tampered_mid = deepcopy(eng2.rows)
+        tampered_mid[0]["moves"].append([p2.deck.top.uid, "deck", "hand"])
+        self.assertTrue(gate.l1_violations({}, eng2.programs, tampered_mid))
+
 
 class ReorderAndTargetBoundaryTests(unittest.TestCase):
     def _run_gen(self, eng, gen, responder):

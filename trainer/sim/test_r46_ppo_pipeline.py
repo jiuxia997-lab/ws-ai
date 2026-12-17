@@ -1009,22 +1009,25 @@ class ProductionAdmissionBindingTests(unittest.TestCase):
             require_explicit_gates=True,
         )
         upd = ppo.PPOUpdater(m, cfg)
-        # 1. Production call omitting rollout_manifest (like old r47_c4_ppo_update.py) -> blocked before update!
-        with self.assertRaisesRegex(ppo.PPOUpdateGateError, "invalid rollout manifest"):
+        # 1. Production call omitting rollout_manifest_path -> blocked before update!
+        with self.assertRaisesRegex(ppo.PPOUpdateGateError, "rollout manifest_path required"):
             upd.update(trajs)
         for k, v in m.state_dict().items():
             self.assertTrue(torch.equal(before[k], v))
 
-        # 2. Legacy layered-v2 manifest -> blocked before update!
+        # 2. Dict bypass must not be accepted by formal PPOUpdater
+        with self.assertRaises(TypeError):
+            upd.update(trajs, rollout_manifest={"ppo_admissible": True})
+
+        # 3. Legacy layered-v2 manifest without independent audit file -> blocked before update!
         with tempfile.TemporaryDirectory() as td:
             mp = Path(td) / "manifest.json"
             raw = json.dumps({"ppo_admissible": True, "gate_version": "layered-v2"}).encode()
             mp.write_bytes(raw)
-            sha = hashlib.sha256(raw).hexdigest()
-            with self.assertRaisesRegex(ppo.PPOUpdateGateError, "admission gate_version mismatch"):
-                upd.update(trajs, rollout_manifest_path=mp, expected_manifest_sha256=sha)
+            with self.assertRaisesRegex(ppo.PPOUpdateGateError, "independent audit_manifest_path required"):
+                upd.update(trajs, rollout_manifest_path=mp)
 
-            # 3. Positive + negative closed-loop: valid bound manifest + audit passes, relabeled old manifest fails!
+            # 4. Positive + negative closed-loop: valid bound manifest + audit passes, relabeled old manifest fails!
             afp = gate.admission_fingerprint()
             good_raw = json.dumps({
                 "ppo_admissible": True,
@@ -1065,7 +1068,7 @@ class ProductionAdmissionBindingTests(unittest.TestCase):
                 "total_episodes": 1024,
                 "total_transitions": 52896,
             }).encode())
-            with self.assertRaisesRegex(ppo.PPOUpdateGateError, "audit episode count mismatch|rollout manifest sha256 mismatch"):
+            with self.assertRaisesRegex(ppo.PPOUpdateGateError, "rollout manifest sha256 mismatch"):
                 upd.update(
                     trajs,
                     rollout_manifest_path=relabeled_mp,
@@ -1076,6 +1079,116 @@ class ProductionAdmissionBindingTests(unittest.TestCase):
                 )
         for k, v in m.state_dict().items():
             self.assertTrue(torch.equal(before[k], v))
+
+    def test_full_optimizer_tensor_param_group_scheduler_and_counter_rollback(self):
+        """Verify rollback restores non-empty Adam exp_avg/exp_avg_sq/step tensors, param_groups, schedulers & counter."""
+        import copy
+        import hashlib
+
+        torch.manual_seed(46201)
+        m = arena.ArenaNet(
+            card_vocab=_make_synth_hier(46201).card_vocab,
+            action_encoding=arena.ACTION_ENCODING_VERSION,
+            feature_schema_version=arena.FEATURE_SCHEMA_V2,
+            policy_arch_version=arena.POLICY_ARCH_HIERARCHICAL_V1,
+            independent_critic_encoder=True,
+        ).eval()
+        trajs1 = _make_synthetic_trajectories(m, n_episodes=4, steps_per_ep=4, seed=46201)
+        ao, co = ppo.build_dual_optimizers(m, actor_lr=1e-3, critic_lr=1e-3)
+        asched = torch.optim.lr_scheduler.StepLR(ao, step_size=1, gamma=0.9)
+        csched = torch.optim.lr_scheduler.StepLR(co, step_size=1, gamma=0.9)
+        cfg = ppo.PPOConfig(
+            min_episodes=4, ppo_epochs=1, batch_size=8,
+            max_updates=10, target_kl=10.0, category_mix_eps=0.10, seed=46201,
+            max_clip_fraction=1.0, ratio_min_bound=0.0, ratio_max_bound=100.0,
+            max_value_loss=100.0, max_actor_grad_norm_gate=100.0, max_critic_grad_norm_gate=100.0,
+            max_actor_param_delta=1.0, max_critic_param_delta=1.0,
+            require_explicit_gates=True,
+        )
+        upd = ppo.PPOUpdater(m, cfg)
+
+        def _write_bound(td_p: Path, tag: str, ts: list[rlc.RLTrajectory]):
+            afp = gate.admission_fingerprint()
+            mp = td_p / f"man_{tag}.json"
+            mraw = json.dumps({
+                "ppo_admissible": True,
+                "gate_version": gate.LAYERED_V2_VERSION,
+                "audit_fingerprint": afp,
+                "total_episodes": len(ts),
+                "total_transitions": sum(len(t.transitions) for t in ts),
+            }).encode()
+            mp.write_bytes(mraw)
+            msha = hashlib.sha256(mraw).hexdigest()
+            ap = td_p / f"aud_{tag}.json"
+            araw = json.dumps({
+                "admitted": True,
+                "gate_version": gate.LAYERED_V2_VERSION,
+                "audit_fingerprint": afp,
+                "manifest_sha256": msha,
+                "episodes": len(ts),
+                "transitions": sum(len(t.transitions) for t in ts),
+            }).encode()
+            ap.write_bytes(araw)
+            asha = hashlib.sha256(araw).hexdigest()
+            return mp, ap, asha, afp
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            # First real update to populate non-empty Adam exp_avg / exp_avg_sq / step tensors and scheduler state
+            mp1, ap1, asha1, afp = _write_bound(td_p, "1", trajs1)
+            res1 = upd.update(
+                trajs1,
+                actor_optimizer=ao, critic_optimizer=co,
+                actor_scheduler=asched, critic_scheduler=csched,
+                rollout_manifest_path=mp1, audit_manifest_path=ap1,
+                expected_audit_sha256=asha1, expected_audit_fingerprint=afp,
+                require_admission_binding=True,
+            )
+            self.assertGreater(res1["updates_executed"], 0)
+            self.assertTrue(len(ao.state_dict()["state"]) > 0 and len(co.state_dict()["state"]) > 0)
+
+            # Snapshot COMPLETE state AFTER update 1 (non-empty optimizer tensors, param_groups, schedulers, counter)
+            sd_snap = copy.deepcopy(m.state_dict())
+            ao_snap = copy.deepcopy(ao.state_dict())
+            co_snap = copy.deepcopy(co.state_dict())
+            asched_snap = copy.deepcopy(asched.state_dict())
+            csched_snap = copy.deepcopy(csched.state_dict())
+            updates_snap = upd.total_updates_executed
+
+            # Second update on fresh trajectories for the updated model, injecting NaN after step 1
+            trajs2 = _make_synthetic_trajectories(m, n_episodes=4, steps_per_ep=4, seed=46202)
+            mp2, ap2, asha2, _ = _write_bound(td_p, "2", trajs2)
+            with self.assertRaisesRegex(ppo.PPOUpdateGateError, "non-finite"):
+                upd.update(
+                    trajs2,
+                    actor_optimizer=ao, critic_optimizer=co,
+                    actor_scheduler=asched, critic_scheduler=csched,
+                    rollout_manifest_path=mp2, audit_manifest_path=ap2,
+                    expected_audit_sha256=asha2, expected_audit_fingerprint=afp,
+                    require_admission_binding=True,
+                    _inject_nan_after_step=1,
+                )
+
+            # Bitwise exact verification of model, EVERY optimizer state tensor, param_groups, schedulers, counter
+            self.assertEqual(upd.total_updates_executed, updates_snap)
+            self.assertEqual(set(m.state_dict().keys()), set(sd_snap.keys()))
+            for k, v in sd_snap.items():
+                self.assertTrue(torch.equal(m.state_dict()[k], v), f"model tensor mismatch: {k}")
+            for name, opt, snap in (("actor_opt", ao, ao_snap), ("critic_opt", co, co_snap)):
+                cur = opt.state_dict()
+                self.assertEqual(cur["param_groups"], snap["param_groups"], f"{name} param_groups mismatch")
+                self.assertEqual(set(cur["state"].keys()), set(snap["state"].keys()), f"{name} state keys mismatch")
+                for pid, exp_entry in snap["state"].items():
+                    act_entry = cur["state"][pid]
+                    self.assertEqual(set(act_entry.keys()), set(exp_entry.keys()))
+                    for sk, ev in exp_entry.items():
+                        av = act_entry[sk]
+                        if isinstance(ev, torch.Tensor):
+                            self.assertTrue(torch.equal(av, ev), f"{name} state[{pid}][{sk}] tensor mismatch")
+                        else:
+                            self.assertEqual(av, ev, f"{name} state[{pid}][{sk}] value mismatch")
+            self.assertEqual(asched.state_dict(), asched_snap)
+            self.assertEqual(csched.state_dict(), csched_snap)
 
 
 if __name__ == "__main__":

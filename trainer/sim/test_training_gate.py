@@ -136,32 +136,101 @@ class EvidenceTests(unittest.TestCase):
 
 
 class AdmissionBindingTests(unittest.TestCase):
-    def test_ppo_admission_binding_rejects_legacy_and_mismatched_manifests(self):
+    def test_ppo_admission_binding_requires_independent_audit_file_and_rejects_bypasses(self):
+        import hashlib
+        import json
+        from pathlib import Path
+        import tempfile
+
         afp = gate.admission_fingerprint()
-        man = dict(
-            ppo_admissible=True,
-            gate_version=gate.LAYERED_V2_VERSION,
-            audit_fingerprint=afp,
-            manifest_sha256="a" * 64,
-        )
-        self.assertTrue(gate.validate_ppo_admission_binding(
-            man,
-            expected_audit_fingerprint=afp,
-            expected_manifest_sha256="a" * 64,
-            actual_manifest_sha256="a" * 64,
-        ))
-        for bad_man, err in (
-            (dict(ppo_admissible=True), "admission gate_version mismatch"),
-            (dict(man, gate_version="layered-v2"), "admission gate_version mismatch"),
-            (dict(man, audit_fingerprint="z" * 64), "admission audit_fingerprint mismatch"),
-            (dict(man, audit_fingerprint="0" * 64), "admission audit_fingerprint mismatch"),
-            (dict(man, ppo_admissible=False), "rollout manifest not ppo_admissible"),
-            (dict(man, manifest_sha256="b" * 64), "embedded manifest_sha256 mismatch"),
-        ):
-            with self.assertRaisesRegex(ValueError, err):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            man = dict(
+                ppo_admissible=True,
+                gate_version=gate.LAYERED_V2_VERSION,
+                audit_fingerprint=afp,
+                total_episodes=4,
+                total_transitions=16,
+                policy_version="hierarchical_v1:eps=0.0000:abcd",
+                model_sha256="c" * 64,
+            )
+            man_p = td_p / "manifest.json"
+            man_raw = json.dumps(man).encode("utf-8")
+            man_p.write_bytes(man_raw)
+            man_sha = hashlib.sha256(man_raw).hexdigest()
+
+            aud = dict(
+                admitted=True,
+                gate_version=gate.LAYERED_V2_VERSION,
+                audit_fingerprint=afp,
+                manifest_sha256=man_sha,
+                episodes=4,
+                transitions=16,
+                policy_version="hierarchical_v1:eps=0.0000:abcd",
+                checkpoint_sha256="c" * 64,
+            )
+            aud_p = td_p / "independent_audit_manifest.json"
+            aud_raw = json.dumps(aud).encode("utf-8")
+            aud_p.write_bytes(aud_raw)
+            aud_sha = hashlib.sha256(aud_raw).hexdigest()
+
+            res = gate.validate_ppo_admission_binding(
+                manifest_path=man_p,
+                audit_manifest_path=aud_p,
+                expected_audit_sha256=aud_sha,
+                expected_audit_fingerprint=afp,
+                expected_episodes=4,
+                expected_transitions=16,
+                expected_policy_version="hierarchical_v1:eps=0.0000:abcd",
+                expected_checkpoint_sha256="c" * 64,
+            )
+            self.assertEqual(res["manifest_sha256"], man_sha)
+            self.assertEqual(res["audit_sha256"], aud_sha)
+
+            # In-memory dict or self-certification bypass must be impossible
+            with self.assertRaises(TypeError):
+                gate.validate_ppo_admission_binding(man, expected_audit_fingerprint=afp)
+            with self.assertRaisesRegex(ValueError, "independent audit_manifest_path required"):
                 gate.validate_ppo_admission_binding(
-                    bad_man,
-                    expected_audit_fingerprint=afp,
-                    expected_manifest_sha256="a" * 64,
-                    actual_manifest_sha256="a" * 64,
+                    manifest_path=man_p, audit_manifest_path=None, expected_audit_sha256=aud_sha,
                 )
+            with self.assertRaisesRegex(ValueError, "independent audit sha256 mismatch"):
+                gate.validate_ppo_admission_binding(
+                    manifest_path=man_p, audit_manifest_path=aud_p, expected_audit_sha256="0" * 64,
+                )
+
+            # Relabeled / mutated rollout manifest (even with valid version + fingerprint) must fail
+            for idx, (delta, err) in enumerate((
+                (dict(gate_version="layered-v2"), "rollout manifest sha256 mismatch"),
+                (dict(audit_fingerprint="0" * 64), "rollout manifest sha256 mismatch"),
+                (dict(ppo_admissible=False), "rollout manifest sha256 mismatch"),
+            )):
+                bad_p = td_p / f"bad_man_{idx}.json"
+                bad_p.write_bytes(json.dumps(dict(man, **delta)).encode("utf-8"))
+                with self.assertRaisesRegex(ValueError, err):
+                    gate.validate_ppo_admission_binding(
+                        manifest_path=bad_p,
+                        audit_manifest_path=aud_p,
+                        expected_audit_sha256=aud_sha,
+                        expected_audit_fingerprint=afp,
+                    )
+
+            # Tampered audit manifest (e.g. admitted=False, bad version, bad count) must fail even with matching sha
+            for idx, (aud_delta, err) in enumerate((
+                (dict(admitted=False), "audit manifest not admitted"),
+                (dict(gate_version="layered-v2"), "audit manifest gate_version mismatch"),
+                (dict(audit_fingerprint="0" * 64), "audit manifest fingerprint mismatch"),
+                (dict(episodes=99), "audit episode count mismatch"),
+                (dict(transitions=999), "audit transition count mismatch"),
+            )):
+                bad_aud_p = td_p / f"bad_aud_{idx}.json"
+                bad_aud_raw = json.dumps(dict(aud, **aud_delta)).encode("utf-8")
+                bad_aud_p.write_bytes(bad_aud_raw)
+                bad_aud_sha = hashlib.sha256(bad_aud_raw).hexdigest()
+                with self.assertRaisesRegex(ValueError, err):
+                    gate.validate_ppo_admission_binding(
+                        manifest_path=man_p,
+                        audit_manifest_path=bad_aud_p,
+                        expected_audit_sha256=bad_aud_sha,
+                        expected_audit_fingerprint=afp,
+                    )
