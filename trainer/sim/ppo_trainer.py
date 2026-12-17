@@ -774,6 +774,7 @@ class PPOUpdater:
         )
         if must_bind:
             try:
+                actual_traj_digest = gate.trajectories_digest(trajectories)
                 gate.validate_ppo_admission_binding(
                     manifest_path=rollout_manifest_path,
                     audit_manifest_path=audit_manifest_path,
@@ -784,6 +785,7 @@ class PPOUpdater:
                     expected_transitions=sum(len(t.transitions) for t in trajectories),
                     expected_policy_version=expected_pver,
                     expected_checkpoint_sha256=expected_checkpoint_sha,
+                    expected_trajectories_digest=actual_traj_digest,
                 )
             except (ValueError, OSError) as exc:
                 raise PPOUpdateGateError(str(exc)) from exc

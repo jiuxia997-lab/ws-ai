@@ -1041,9 +1041,11 @@ class ProductionAdmissionBindingTests(unittest.TestCase):
             good_sha = hashlib.sha256(good_raw).hexdigest()
             aud_raw = json.dumps({
                 "admitted": True,
+                "replay_verified": True,
                 "gate_version": gate.LAYERED_V2_VERSION,
                 "audit_fingerprint": afp,
                 "manifest_sha256": good_sha,
+                "trajectories_digest": gate.trajectories_digest(trajs),
                 "episodes": 4,
                 "transitions": 16,
             }).encode()
@@ -1059,6 +1061,58 @@ class ProductionAdmissionBindingTests(unittest.TestCase):
                 require_admission_binding=True,
             )
             self.assertEqual(diag["total_transitions"], 16)
+
+            # P0: replay_verified=False audit manifest MUST be rejected by PPOUpdater
+            noreplay_raw = json.dumps({
+                "admitted": True,
+                "replay_verified": False,
+                "gate_version": gate.LAYERED_V2_VERSION,
+                "audit_fingerprint": afp,
+                "manifest_sha256": good_sha,
+                "trajectories_digest": gate.trajectories_digest(trajs),
+                "episodes": 4,
+                "transitions": 16,
+            }).encode()
+            noreplay_p = Path(td) / "noreplay_audit.json"
+            noreplay_p.write_bytes(noreplay_raw)
+            noreplay_sha = hashlib.sha256(noreplay_raw).hexdigest()
+            with self.assertRaisesRegex(ppo.PPOUpdateGateError, "replay_verified must be True"):
+                upd.validate_update_inputs(
+                    trajs,
+                    rollout_manifest_path=good_mp,
+                    audit_manifest_path=noreplay_p,
+                    expected_audit_sha256=noreplay_sha,
+                    expected_audit_fingerprint=afp,
+                    require_admission_binding=True,
+                )
+
+            # P1: Mutating trajectory seed (e.g. to 9123456) MUST fail trajectories_digest check
+            mut_trajs = copy.deepcopy(trajs)
+            mut_meta = rlc.RLEpisodeMeta(
+                episode_id=mut_trajs[0].meta.episode_id,
+                seat=mut_trajs[0].meta.seat,
+                model_sha256=mut_trajs[0].meta.model_sha256,
+                policy_arch_version=mut_trajs[0].meta.policy_arch_version,
+                feature_schema_version=mut_trajs[0].meta.feature_schema_version,
+                seed=9123456,
+                opponent_id=mut_trajs[0].meta.opponent_id,
+                game_result=mut_trajs[0].meta.game_result,
+                category_mix_eps=mut_trajs[0].meta.category_mix_eps,
+            )
+            mut_trajs[0] = rlc.RLTrajectory(
+                meta=mut_meta, transitions=mut_trajs[0].transitions,
+                gamma=mut_trajs[0].gamma, lam=mut_trajs[0].lam,
+                use_env_step_discount=mut_trajs[0].use_env_step_discount,
+            )
+            with self.assertRaisesRegex(ppo.PPOUpdateGateError, "trajectories_digest mismatch"):
+                upd.validate_update_inputs(
+                    mut_trajs,
+                    rollout_manifest_path=good_mp,
+                    audit_manifest_path=aud_p,
+                    expected_audit_sha256=aud_sha,
+                    expected_audit_fingerprint=afp,
+                    require_admission_binding=True,
+                )
 
             relabeled_mp = Path(td) / "relabeled_old_manifest.json"
             relabeled_mp.write_bytes(json.dumps({
@@ -1122,9 +1176,11 @@ class ProductionAdmissionBindingTests(unittest.TestCase):
             ap = td_p / f"aud_{tag}.json"
             araw = json.dumps({
                 "admitted": True,
+                "replay_verified": True,
                 "gate_version": gate.LAYERED_V2_VERSION,
                 "audit_fingerprint": afp,
                 "manifest_sha256": msha,
+                "trajectories_digest": gate.trajectories_digest(ts),
                 "episodes": len(ts),
                 "transitions": sum(len(t.transitions) for t in ts),
             }).encode()

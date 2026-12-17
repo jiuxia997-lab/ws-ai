@@ -759,6 +759,44 @@ def admission_fingerprint(db=None, decks=None):
     return digest(payload)
 
 
+def trajectory_digest(traj):
+    """Compute canonical SHA256 digest over an RLTrajectory's meta and all transitions."""
+    m = traj.meta
+    h = sha256()
+    header = [
+        m.episode_id, m.seat, m.model_sha256, m.policy_arch_version,
+        m.feature_schema_version, m.seed, m.opponent_id, m.game_result,
+        m.category_mix_eps, traj.gamma, traj.lam, traj.use_env_step_discount,
+        len(traj.transitions),
+    ]
+    h.update(canonical(header))
+    for tr in traj.transitions:
+        h.update(canonical(tr.to_dict(m)))
+    return h.hexdigest()
+
+
+def trajectories_digest(trajectories):
+    """Compute order-independent canonical SHA256 over a batch of RLTrajectory objects.
+
+    Rejects duplicate episode_id or duplicate seed across trajectories.
+    """
+    seen_ids = set()
+    seen_seeds = set()
+    items = []
+    for traj in trajectories:
+        eid = traj.meta.episode_id
+        seed = traj.meta.seed
+        require(isinstance(eid, str) and bool(eid) and eid not in seen_ids,
+                "duplicate or invalid trajectory episode_id")
+        require(type(seed) is int and seed not in seen_seeds,
+                "duplicate or invalid trajectory seed")
+        seen_ids.add(eid)
+        seen_seeds.add(seed)
+        items.append([eid, seed, trajectory_digest(traj)])
+    items.sort()
+    return digest(items)
+
+
 def validate_ppo_admission_binding(
     *,
     manifest_path,
@@ -770,10 +808,12 @@ def validate_ppo_admission_binding(
     expected_transitions=None,
     expected_policy_version=None,
     expected_checkpoint_sha256=None,
+    expected_trajectories_digest=None,
 ):
     """Verify PPO rollout manifest strictly against an independently verified on-disk audit manifest.
 
-    Rejects in-memory dicts, missing audit files, or self-certified manifest hashes.
+    Rejects in-memory dicts, missing audit files, unverified-replay audits, self-certified hashes,
+    or trajectory identity/content mismatches.
     """
     require(isinstance(manifest_path, (str, Path)) and Path(manifest_path).is_file(),
             "rollout manifest_path required")
@@ -787,6 +827,7 @@ def validate_ppo_admission_binding(
     audit_manifest = json.loads(audit_bytes.decode("utf-8"))
     require(isinstance(audit_manifest, dict), "invalid audit manifest")
     require(audit_manifest.get("admitted") is True, "audit manifest not admitted")
+    require(audit_manifest.get("replay_verified") is True, "audit manifest replay_verified must be True")
     require(audit_manifest.get("gate_version") == expected_gate_version,
             "audit manifest gate_version mismatch")
 
@@ -795,6 +836,11 @@ def validate_ppo_admission_binding(
             "audit manifest fingerprint mismatch")
     trusted_manifest_sha = audit_manifest.get("manifest_sha256")
     require(_is_hex64(trusted_manifest_sha), "audit manifest missing manifest_sha256")
+    aud_traj_digest = audit_manifest.get("trajectories_digest")
+    require(_is_hex64(aud_traj_digest), "audit manifest missing trajectories_digest")
+    if expected_trajectories_digest is not None:
+        require(_is_hex64(expected_trajectories_digest) and aud_traj_digest == expected_trajectories_digest,
+                "trajectories_digest mismatch")
 
     raw_bytes = Path(manifest_path).read_bytes()
     actual_sha = sha256(raw_bytes).hexdigest()

@@ -108,7 +108,7 @@ def stage_only_condition(clause: str) -> bool:
 def stage_only_continuous(body: tuple[str, ...]) -> bool:
     for line in body:
         cmd, _, rest = line.strip().partition(" ")
-        if cmd in ("If", "IfOther", "IfSelf", "IfTarget", "IfNot"):
+        if cmd in ("If", "IfOther", "IfSelf", "IfOwner", "IfTarget", "IfNot"):
             if not stage_only_condition(rest):
                 return False
         elif cmd not in ("", "{", "}", "Text", "GainPower", "GainPowerAll", "GainSoul",
@@ -572,18 +572,12 @@ class EffectRuntime:
                         self.gs.move(a, zb)
                         self.gs.move(b, za)
             elif cmd == "IfOwner":
-                cond_ok = False
-                if ctx.targets:
-                    loc = rest.split()[1] if len(rest.split()) > 1 else ""
-                    z = self.zone_of(ctx.owner, loc) if loc else None
-                    cond_ok = all(c.owner == ctx.owner.idx for c in ctx.targets)
-                    if isinstance(z, list):
-                        cond_ok = cond_ok and all(c in z for c in ctx.targets)
-                    elif z is not None:
-                        cond_ok = cond_ok and all(c in z.cards for c in ctx.targets)
+                res = self.cond_eval(rest, ctx, ctx.source) if ctx.source is not None else False
                 j = self._find_block_end(lines, i, end)
-                if cond_ok:
+                if res is True:
                     yield from self._exec(lines, i + 1, j, ctx, mode)
+                elif res is UNKNOWN:
+                    ctx.unknown_conditions.append(rest)
                 i = j + 1
                 continue
             elif cmd == "MultipleChoiceQuestion":
@@ -691,9 +685,10 @@ class EffectRuntime:
                 for _ in range(self._int(rest, 1)):
                     if ctx.owner.clock.size:
                         self.gs.move(ctx.owner.clock.top, ctx.owner.wr, face_up=True)
-            elif cmd in ("Rest", "Reverse") and mode != "static":
-                position = Pos.REST if cmd == "Rest" else Pos.REVERSE
-                for card in ctx.targets:
+            elif cmd in ("Stand", "Rest", "Reverse") and mode != "static":
+                position = Pos.STAND if cmd == "Stand" else (Pos.REST if cmd == "Rest" else Pos.REVERSE)
+                pos_targets = ctx.targets if ctx.targets else ([ctx.source] if cmd == "Stand" and ctx.source is not None else [])
+                for card in pos_targets:
                     if card.on_stage and card.pos != position:
                         card.pos = position
                         if position == Pos.REVERSE:
@@ -1100,19 +1095,18 @@ class EffectRuntime:
 
         insufficient = stock > p.stock.size
         plan = []
-        if (ctx.source and ctx.source.id == "OSK/S133-082"
-                and spec == "Discard 1 Any &&& Resonate 個人間才ーディション"):
-            # PayCost reserves the first named instance before offering discards.
-            named = next((c for c in p.hand.cards if c.card.name == spec.split()[-1]), None)
-            if insufficient or named is None or p.hand.size < 2:
-                return CostPlanResult(CostStatus.INSUFFICIENT, stock=stock, reason="resonate_or_hand")
-            return CostPlanResult(
-                CostStatus.VALID,
-                stock=stock,
-                plan=(("move", [c for c in p.hand.cards if c is not named], 1, p.wr),
-                      ("resonate", [named], 1, p.hand)),
-            )
-        for part in extra.split(" &&& ") if extra else ():
+        parts = extra.split(" &&& ") if extra else []
+        resonate_reserved = None
+        for part in parts:
+            if part.startswith("Resonate "):
+                card_name = part.split(" ", 1)[1].strip()
+                named = next((c for c in p.hand.cards if c.card.name == card_name), None)
+                if named is None:
+                    insufficient = True
+                else:
+                    resonate_reserved = named
+                break
+        for part in parts:
             if part == "Clock":
                 if not (p.deck.size or p.wr.size or stock):
                     insufficient = True
@@ -1133,6 +1127,20 @@ class EffectRuntime:
                     insufficient = True
                 else:
                     plan.append(("move", [ctx.source], 1, p.memory if part.endswith("Memory") else p.wr))
+            elif part.startswith("SendClimax "):
+                loc = part.split(" ", 1)[1].strip()
+                destination = self.zone_of(p, loc)
+                if not isinstance(destination, Zone):
+                    return _unsupported(part)
+                if not p.climax.size:
+                    insufficient = True
+                else:
+                    plan.append(("move", [p.climax.top], 1, destination))
+            elif part.startswith("Resonate "):
+                if resonate_reserved is None:
+                    insufficient = True
+                else:
+                    plan.append(("resonate", [resonate_reserved], 1, p.hand))
             else:
                 cost, _, rest = part.partition(" ")
                 count, _, selector = rest.partition(" ")
@@ -1140,7 +1148,8 @@ class EffectRuntime:
                     return _unsupported(part)
                 amount = int(count)
                 if cost == "Discard":
-                    pool, destination = p.hand.cards, p.wr
+                    pool = [c for c in p.hand.cards if c is not resonate_reserved] if resonate_reserved is not None else p.hand.cards
+                    destination = p.wr
                 elif cost in ("Send", "SendFromWaitingRoomToBottom"):
                     loc, _, selector = selector.partition(" ")
                     destination = self.zone_of(p, loc)

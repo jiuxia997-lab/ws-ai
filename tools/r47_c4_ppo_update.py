@@ -326,9 +326,11 @@ def verify_isolated_rollback_on_clone(
             aud_p = td_p / "independent_audit_manifest.json"
             aud_raw = json.dumps({
                 "admitted": True,
+                "replay_verified": True,
                 "gate_version": gate.LAYERED_V2_VERSION,
                 "audit_fingerprint": afp,
                 "manifest_sha256": man_sha,
+                "trajectories_digest": gate.trajectories_digest(sample_trajs[:2]),
                 "episodes": 2,
                 "transitions": n_tr_sample,
             }).encode("utf-8")
@@ -503,12 +505,26 @@ def main() -> None:
     )
 
     trajectories: list[rlc.RLTrajectory] = []
+    seen_eids, seen_seeds, seen_ds_paths, seen_ds_shas = set(), set(), set(), set()
     for entry in data_man["episodes"]:
         assert entry["admitted"] and entry["replay_success"] and entry["rl_ok"]
-        dp = data_dir / entry["dataset_path"]
-        assert sha256_file(dp) == entry["dataset_sha256"]
+        eid = entry["episode_id"]
+        seed = int(entry["seed"])
+        seat = int(entry["seat"])
+        assert eid not in seen_eids and seed not in seen_seeds
+        seen_eids.add(eid)
+        seen_seeds.add(seed)
+        dp = (data_dir / entry["dataset_path"]).resolve()
+        dp_key = str(dp).lower()
+        assert dp_key not in seen_ds_paths, f"Duplicate dataset_path: {dp}"
+        seen_ds_paths.add(dp_key)
+        ds_sha = sha256_file(dp)
+        assert ds_sha == entry["dataset_sha256"] and ds_sha not in seen_ds_shas
+        seen_ds_shas.add(ds_sha)
         obj = json.loads(dp.read_text(encoding="utf-8"))
         em = obj["meta"]
+        assert em["episode_id"] == eid and int(em["seed"]) == seed and int(em["seat"]) == seat
+        assert em["model_sha256"] == c3_sha
         meta = rlc.RLEpisodeMeta(
             episode_id=em["episode_id"], seat=int(em["seat"]), model_sha256=em["model_sha256"],
             policy_arch_version=em["policy_arch_version"], feature_schema_version=int(em["feature_schema_version"]),
@@ -523,6 +539,7 @@ def main() -> None:
     all_transitions = [t for trj in trajectories for t in trj.transitions]
     assert len(trajectories) == int(data_man["total_episodes"]) == int(audit_man["episodes"])
     assert len(all_transitions) == int(data_man["total_transitions"]) == int(audit_man["transitions"]) > 0
+    assert gate.trajectories_digest(trajectories) == audit_man["trajectories_digest"]
 
     # Pre-check 4 & 5: Freeze config, Scheme B dual optimizers & schedulers
     frozen_cfg = build_frozen_c4_config(len(all_transitions), seed=481501)

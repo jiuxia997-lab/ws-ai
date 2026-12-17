@@ -146,6 +146,9 @@ def audit_rollout_directory(
         fail("manifest", "manifest episodes list is empty or invalid")
         entries = []
 
+    if not replay:
+        fail("replay", "replay_verified is False (--no-replay diagnostic mode cannot grant formal admission)")
+
     verified_episodes = 0
     verified_transitions = 0
     max_lp_err = 0.0
@@ -155,7 +158,12 @@ def audit_rollout_directory(
     max_replay_logp_err = 0.0
     seen_ep_ids: set[str] = set()
     seen_seeds: set[int] = set()
+    seen_raw_paths: set[str] = set()
+    seen_ds_paths: set[str] = set()
+    seen_raw_shas: set[str] = set()
+    seen_ds_shas: set[str] = set()
     ep_hash_records: list[list[str]] = []
+    verified_trajs: list[rlc.RLTrajectory] = []
 
     for idx, entry in enumerate(entries):
         ep_id = str(entry.get("episode_id", f"index:{idx}"))
@@ -170,14 +178,28 @@ def audit_rollout_directory(
         else:
             seen_seeds.add(seed)
 
+        entry_seat = entry.get("seat")
+        if type(entry_seat) is not int or entry_seat not in (1, 2):
+            ep_errs.append("invalid manifest seat")
+
         raw_rel = entry.get("raw_path")
         ds_rel = entry.get("dataset_path")
-        raw_p = data_dir / str(raw_rel) if raw_rel else None
-        ds_p = data_dir / str(ds_rel) if ds_rel else None
+        raw_p = (data_dir / str(raw_rel)).resolve() if raw_rel else None
+        ds_p = (data_dir / str(ds_rel)).resolve() if ds_rel else None
         if raw_p is None or not raw_p.is_file():
             ep_errs.append("missing raw file")
+        else:
+            raw_key = str(raw_p).lower()
+            if raw_key in seen_raw_paths:
+                ep_errs.append("duplicate raw_path reference")
+            seen_raw_paths.add(raw_key)
         if ds_p is None or not ds_p.is_file():
             ep_errs.append("missing dataset file")
+        else:
+            ds_key = str(ds_p).lower()
+            if ds_key in seen_ds_paths:
+                ep_errs.append("duplicate dataset_path reference")
+            seen_ds_paths.add(ds_key)
 
         if ep_errs:
             fail(ep_id, "; ".join(ep_errs))
@@ -185,6 +207,12 @@ def audit_rollout_directory(
 
         actual_raw_sha = sha256_file(raw_p)
         actual_ds_sha = sha256_file(ds_p)
+        if actual_raw_sha in seen_raw_shas:
+            ep_errs.append("duplicate raw_sha256 content across episodes")
+        seen_raw_shas.add(actual_raw_sha)
+        if actual_ds_sha in seen_ds_shas:
+            ep_errs.append("duplicate dataset_sha256 content across episodes")
+        seen_ds_shas.add(actual_ds_sha)
         if actual_raw_sha != entry.get("raw_sha256"):
             ep_errs.append("raw_sha256 mismatch")
         if actual_ds_sha != entry.get("dataset_sha256"):
@@ -203,11 +231,17 @@ def audit_rollout_directory(
         if l1_bad:
             ep_errs.append("L1 violations: " + ", ".join(sorted(l1_bad)))
 
-        # 2. Full independent L0/L1/L2 verification + deterministic replay
+        # 2. Full independent L0/L1/L2 verification + deterministic replay + strict identity binding
         job = raw_rec.get("job")
         if not isinstance(job, dict):
             ep_errs.append("missing raw job")
         else:
+            if job.get("episode") != ep_id:
+                ep_errs.append(f"raw job episode mismatch: {job.get('episode')!r} != {ep_id!r}")
+            if job.get("seed") != seed:
+                ep_errs.append(f"raw job seed mismatch: {job.get('seed')!r} != {seed!r}")
+            if job.get("seat") != entry_seat:
+                ep_errs.append(f"raw job seat mismatch: {job.get('seat')!r} != {entry_seat!r}")
             if job.get("gate_version") != gate.LAYERED_V2_VERSION:
                 ep_errs.append(f"raw job gate_version mismatch: {job.get('gate_version')!r}")
             if job.get("policy") not in (ckpt_sha, gate.weights(model)):
@@ -219,6 +253,7 @@ def audit_rollout_directory(
                 ep_errs.append(f"verify_layered_v2 failed: {exc}")
 
         # 3. Independent RLTrajectory / dataset transition contract + GAE + logp + value audit
+        ds_traj = None
         try:
             expected_traj = rlc.build_learner_trajectory(
                 raw_rec, gamma=0.99, lam=0.95, use_env_step_discount=False,
@@ -235,6 +270,14 @@ def audit_rollout_directory(
                 game_result=int(em["game_result"]),
                 category_mix_eps=float(em["category_mix_eps"]),
             )
+            if ds_meta.episode_id != ep_id:
+                ep_errs.append(f"dataset meta episode_id mismatch: {ds_meta.episode_id!r} != {ep_id!r}")
+            if ds_meta.seed != seed:
+                ep_errs.append(f"dataset meta seed mismatch: {ds_meta.seed!r} != {seed!r}")
+            if ds_meta.seat != entry_seat:
+                ep_errs.append(f"dataset meta seat mismatch: {ds_meta.seat!r} != {entry_seat!r}")
+            if ds_meta.model_sha256 != ckpt_sha:
+                ep_errs.append("dataset meta model_sha256 mismatch")
             ds_trs = tuple(rlc.RLTransition.from_dict(d) for d in ds_obj["transitions"])
             if len(ds_trs) == 0 or len(ds_trs) != len(expected_traj.transitions):
                 ep_errs.append(f"transition count mismatch: dataset={len(ds_trs)} raw={len(expected_traj.transitions)}")
@@ -271,6 +314,14 @@ def audit_rollout_directory(
                     max_gae_ret_err = max(max_gae_ret_err, ret_e)
                     if adv_e > 1e-12 or ret_e > 1e-12:
                         ep_errs.append(f"GAE mismatch adv={adv_e:.2e} ret={ret_e:.2e}")
+                    else:
+                        ds_traj = rlc.RLTrajectory(
+                            meta=ds_meta,
+                            transitions=ds_trs,
+                            gamma=float(em["gamma"]),
+                            lam=float(em["lam"]),
+                            use_env_step_discount=bool(em["use_env_step_discount"]),
+                        )
         except Exception as exc:
             ep_errs.append(f"dataset/RL audit error: {exc}")
 
@@ -279,6 +330,8 @@ def audit_rollout_directory(
         else:
             verified_episodes += 1
             verified_transitions += len(ds_trs)
+            if ds_traj is not None:
+                verified_trajs.append(ds_traj)
 
     if manifest.get("total_episodes") != len(entries):
         fail("manifest", f"total_episodes mismatch: {manifest.get('total_episodes')} != {len(entries)}")
@@ -286,13 +339,16 @@ def audit_rollout_directory(
         fail("manifest", f"total_transitions mismatch: {manifest.get('total_transitions')} != {verified_transitions}")
 
     admitted = (
-        len(failures) == 0
+        bool(replay)
+        and len(failures) == 0
         and verified_episodes == len(entries)
         and verified_episodes > 0
         and verified_transitions > 0
+        and len(verified_trajs) == verified_episodes
     )
 
     episodes_digest = gate.digest(sorted(ep_hash_records))
+    trajs_digest = gate.trajectories_digest(verified_trajs) if admitted else ""
     now_utc = datetime.now(timezone.utc).isoformat()
     elapsed_sec = round(time.perf_counter() - t0, 2)
 
@@ -310,6 +366,7 @@ def audit_rollout_directory(
         "category_mix_eps": float(category_mix_eps),
         "replay_verified": bool(replay),
         "episodes_digest": episodes_digest,
+        "trajectories_digest": trajs_digest,
         "max_lp_err": max_lp_err,
         "max_val_err": max_val_err,
         "max_gae_adv_err": max_gae_adv_err,

@@ -8,6 +8,7 @@ import arena
 import cards
 import effects
 import players
+import rules
 import training_gate as gate
 
 
@@ -474,6 +475,151 @@ class LayeredV2GateTests(unittest.TestCase):
         # 8. Optimizer update remains disabled
         with self.assertRaisesRegex(PermissionError, "parameter updates disabled"):
             arena.update(model, None, [(1, [])], False, 0.01)
+
+
+class TuiziXingtaPublicPrimitivesTests(unittest.TestCase):
+    """Verify public primitives used by tuizi & xingta: SendClimax, Stand, IfOwner, generic Resonate, Reorder 0/2."""
+
+    def _run_gen(self, eng, gen, responder):
+        val = None
+        while True:
+            try:
+                req = gen.send(val)
+            except StopIteration as stop:
+                return stop.value
+            eng.rows.append(dict(seq=len(eng.rows)))
+            val = responder(req)
+
+    def test_send_climax_cost_and_stand_command(self):
+        db = {
+            "C/1": cards.Card(id="C/1", name="Hero", cat="Character", traits=("芸能界",)),
+            "CX/1": cards.Card(id="CX/1", name="CX", cat="Climax"),
+        }
+        gs = gate.ObservedState(db, [["C/1"] * 42 + ["CX/1"] * 8, ["C/1"] * 50], seed=101)
+        gs.moves = []
+        eng = gate.StrictEngine(gs, 101, deck_reorder=True)
+        eng.episode, eng.rows = "sendclimax-stand", []
+        p = gs.players[0]
+        src = next(c for c in p.deck.cards if c.id == "C/1")
+        cx = next(c for c in p.deck.cards if c.id == "CX/1")
+        gs.move(src, p.stage["left"])
+        src.pos = rules.Pos.REST
+
+        # Without climax in climax zone: insufficient (not unsupported!)
+        plan_empty = eng.fx.cost_plan("SendClimax WaitingRoom", effects.Ctx(src, p))
+        self.assertIs(plan_empty.status, effects.CostStatus.INSUFFICIENT)
+        self.assertEqual(gate.l1_violations(eng.rule_audit, []), {})
+
+        # With climax in climax zone: pays SendClimax WaitingRoom and executes Stand
+        gs.move(cx, p.climax)
+        body = ["PayCost SendClimax WaitingRoom", "{", "Stand", "}"]
+        ctx = self._run_gen(eng, eng.fx.run(body, src, p), lambda req: True if req["t"] == "yesno" else [0])
+        self.assertEqual(ctx.unsupported, [])
+        self.assertEqual(ctx.unknown_conditions, [])
+        self.assertEqual(p.climax.size, 0)
+        self.assertIn(cx, p.wr.cards)
+        self.assertEqual(src.pos, rules.Pos.STAND)
+
+    def test_if_owner_evaluates_source_not_recipient(self):
+        c_src = cards.Card(
+            id="C/SRC", name="Aura", cat="Character", traits=("芸能界",), power=5000,
+            blocks=[cards.Block("Cont", "GiveAll", [
+                "IfOwner InLocation CenterStage", "{", "If HasTrait 芸能界", "{", "GainPower 1000", "}", "}",
+            ])],
+        )
+        c_ally = cards.Card(id="C/ALLY", name="Ally", cat="Character", traits=("芸能界",), power=3000)
+        db = {"C/SRC": c_src, "C/ALLY": c_ally}
+        gs = gate.ObservedState(db, [["C/SRC"] * 4 + ["C/ALLY"] * 46, ["C/ALLY"] * 50], seed=102)
+        gs.moves = []
+        eng = gate.StrictEngine(gs, 102, deck_reorder=True)
+        p = gs.players[0]
+        src = next(c for c in p.deck.cards if c.id == "C/SRC")
+        ally_back = next(c for c in p.deck.cards if c.id == "C/ALLY")
+        ally_front = next(c for c in p.deck.cards if c.id == "C/ALLY" and c is not ally_back)
+
+        # Source in CenterStage -> both backstage and center-stage allies get +1000
+        gs.move(src, p.stage["mid"])
+        gs.move(ally_back, p.stage["leftback"])
+        gs.move(ally_front, p.stage["left"])
+        eng.recompute_static()
+        self.assertEqual(ally_back.power(), 4000)
+        self.assertEqual(ally_front.power(), 4000)
+        self.assertEqual(src.power(), 6000)
+
+        # Move source to BackStage -> NO ally gets +1000 (not even center-stage ally!)
+        gs.move(src, p.stage["rightback"])
+        eng.recompute_static()
+        self.assertEqual(ally_back.power(), 3000)
+        self.assertEqual(ally_front.power(), 3000)
+        self.assertEqual(src.power(), 5000)
+
+    def test_generic_resonate_cost_reserves_named_card(self):
+        db = {
+            "C/1": cards.Card(id="C/1", name="Other", cat="Character", traits=("芸能界",)),
+            "C/RES": cards.Card(id="C/RES", name="TargetRes", cat="Character", traits=("芸能界",)),
+        }
+        gs = gate.ObservedState(db, [["C/1"] * 46 + ["C/RES"] * 4, ["C/1"] * 50], seed=103)
+        gs.moves = []
+        eng = gate.StrictEngine(gs, 103, deck_reorder=True)
+        eng.episode, eng.rows = "resonate-test", []
+        p = gs.players[0]
+        src = next(c for c in p.deck.cards if c.id == "C/1")
+        res_card = next(c for c in p.deck.cards if c.id == "C/RES")
+        disc_card = next(c for c in p.deck.cards if c.id == "C/1" and c is not src)
+        gs.move(src, p.stage["mid"])
+        gs.move(res_card, p.hand)
+        gs.move(p.deck.top, p.stock)
+
+        # Only the resonate card in hand -> insufficient for Discard 1 + Resonate
+        plan_short = eng.fx.cost_plan("1 Discard 1 HasTrait 芸能界 &&& Resonate TargetRes", effects.Ctx(src, p))
+        self.assertIs(plan_short.status, effects.CostStatus.INSUFFICIENT)
+
+        # Add a discardable 芸能界 card -> valid; discards disc_card and preserves res_card in hand
+        gs.move(disc_card, p.hand)
+        body = ["PayCost 1 Discard 1 HasTrait 芸能界 &&& Resonate TargetRes", "{", "TargetSelf", "GainPower 500", "}"]
+        ctx = self._run_gen(eng, eng.fx.run(body, src, p), lambda req: True if req["t"] == "yesno" else [0])
+        self.assertTrue(ctx.resonated)
+        self.assertIn(disc_card, p.wr.cards)
+        self.assertIn(res_card, p.hand.cards)
+
+    def test_reorder_zero_of_two_and_nonempty_swap_on_peek(self):
+        db = {"STS/W140-035": _make_card("STS/W140-035")}
+        gs = gate.ObservedState(db, [["STS/W140-035"] * 50, ["STS/W140-035"] * 50], seed=104)
+        gs.moves = []
+        eng = gate.StrictEngine(gs, 104, deck_reorder=True)
+        eng.episode, eng.rows = "reorder-02", []
+        p = gs.players[0]
+        src = p.deck.cards[0]
+        body = ["Peek Deck 2", "ChooseCardsFromTargets 0 2 Any", "MoveCard Deck", "Reorder", "PutTheRestIntoTheWaitingRoom"]
+
+        # 0 of 2 chosen -> both go to WR, no deck_reorder asked
+        top2 = [p.deck.cards[-1].uid, p.deck.cards[-2].uid]
+        asked_reorder = []
+        ctx0 = self._run_gen(
+            eng, eng.fx.run(body, src, p),
+            lambda req: (asked_reorder.append(req), [])[1] if req["t"] == "deck_reorder" else [],
+        )
+        self.assertEqual(ctx0.unsupported, [])
+        self.assertEqual(asked_reorder, [])
+        self.assertEqual(set(c.uid for c in p.wr.cards), set(top2))
+
+        # 2 of 2 chosen + empty swap -> MoveCard Deck pushes [top, second] so top becomes second
+        top2_a = [p.deck.cards[-1].uid, p.deck.cards[-2].uid]
+        ctx1 = self._run_gen(
+            eng, eng.fx.run(body, src, p),
+            lambda req: [] if req["t"] == "deck_reorder" else [0, 1],
+        )
+        self.assertEqual(ctx1.unsupported, [])
+        self.assertEqual([p.deck.cards[-1].uid, p.deck.cards[-2].uid], [top2_a[1], top2_a[0]])
+
+        # 2 of 2 chosen + non-empty swap -> Reorder swaps them back to [top, second]!
+        top2_b = [p.deck.cards[-1].uid, p.deck.cards[-2].uid]
+        ctx2 = self._run_gen(
+            eng, eng.fx.run(body, src, p),
+            lambda req: [[req["uids"][0], req["uids"][1]]] if req["t"] == "deck_reorder" else [0, 1],
+        )
+        self.assertEqual(ctx2.unsupported, [])
+        self.assertEqual([p.deck.cards[-1].uid, p.deck.cards[-2].uid], [top2_b[0], top2_b[1]])
 
 
 if __name__ == "__main__":

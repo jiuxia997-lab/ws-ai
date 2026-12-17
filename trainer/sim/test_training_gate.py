@@ -161,9 +161,11 @@ class AdmissionBindingTests(unittest.TestCase):
 
             aud = dict(
                 admitted=True,
+                replay_verified=True,
                 gate_version=gate.LAYERED_V2_VERSION,
                 audit_fingerprint=afp,
                 manifest_sha256=man_sha,
+                trajectories_digest="d" * 64,
                 episodes=4,
                 transitions=16,
                 policy_version="hierarchical_v1:eps=0.0000:abcd",
@@ -183,6 +185,7 @@ class AdmissionBindingTests(unittest.TestCase):
                 expected_transitions=16,
                 expected_policy_version="hierarchical_v1:eps=0.0000:abcd",
                 expected_checkpoint_sha256="c" * 64,
+                expected_trajectories_digest="d" * 64,
             )
             self.assertEqual(res["manifest_sha256"], man_sha)
             self.assertEqual(res["audit_sha256"], aud_sha)
@@ -197,6 +200,14 @@ class AdmissionBindingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "independent audit sha256 mismatch"):
                 gate.validate_ppo_admission_binding(
                     manifest_path=man_p, audit_manifest_path=aud_p, expected_audit_sha256="0" * 64,
+                )
+            with self.assertRaisesRegex(ValueError, "trajectories_digest mismatch"):
+                gate.validate_ppo_admission_binding(
+                    manifest_path=man_p,
+                    audit_manifest_path=aud_p,
+                    expected_audit_sha256=aud_sha,
+                    expected_audit_fingerprint=afp,
+                    expected_trajectories_digest="e" * 64,
                 )
 
             # Relabeled / mutated rollout manifest (even with valid version + fingerprint) must fail
@@ -215,9 +226,12 @@ class AdmissionBindingTests(unittest.TestCase):
                         expected_audit_fingerprint=afp,
                     )
 
-            # Tampered audit manifest (e.g. admitted=False, bad version, bad count) must fail even with matching sha
+            # Tampered audit manifest (e.g. admitted=False, replay_verified=False, missing digest, bad count) must fail
             for idx, (aud_delta, err) in enumerate((
                 (dict(admitted=False), "audit manifest not admitted"),
+                (dict(replay_verified=False), "audit manifest replay_verified must be True"),
+                (dict(replay_verified=None), "audit manifest replay_verified must be True"),
+                (dict(trajectories_digest=""), "audit manifest missing trajectories_digest"),
                 (dict(gate_version="layered-v2"), "audit manifest gate_version mismatch"),
                 (dict(audit_fingerprint="0" * 64), "audit manifest fingerprint mismatch"),
                 (dict(episodes=99), "audit episode count mismatch"),
