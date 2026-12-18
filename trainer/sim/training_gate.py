@@ -1133,14 +1133,61 @@ def _verified_post_reveal_draws(tx, windows, w_idx, next_reveal_start, after_seq
     return allowed_draws
 
 
+def _settled_reveal_cleanup(tx, rows, seq):
+    """One confirmed reveal, no target, discard last hand card, then opponent cleanup."""
+    row, prev, nxt = rows[seq], rows[seq - 1], rows[seq + 1]
+    proof = row["turn_draw"]
+    require(seq > 0 and row["phase"] == prev["phase"] == "Encore"
+            and prev["turn"] == row["turn"] and prev["after"] == row["before"]
+            and prev["episode"] == row["episode"] == tx["episode"]
+            and prev["seat"] == row["seat"] == tx["owner"] == tx["source_owner"] == proof["seat"]
+            and prev["parent"] == row["parent"] == tx["id"]
+            and prev["receipt"] is True and prev["answer"] is True and _yesno_receipt(prev)
+            and tx["kind"] == "Auto" and tx["from_auto"] is True and tx["parent"] is None
+            and not tx["payment_moves"] and not tx["paid"] and len(tx["requests"]) == 2
+            and [q["seq"] for q in tx["requests"]] == [seq - 1, seq],
+            "settled reveal origin")
+    before = tx["before"]
+    deck = before["deck"]
+    require(len(deck) >= 3 and len(before["hand"]) == 1, "settled reveal zones")
+    reveal, draw, discard = deck[-1], deck[-2], before["hand"][0]
+    require(len({reveal, draw, discard}) == 3 and proof["before"] == [] and proof["top"] == draw
+            and canonical(tx["after"]) == canonical(dict(before, deck=deck[:-1], hand=[],
+                                                        wr=before["wr"] + [reveal, discard])),
+            "settled reveal result")
+    moves = [[reveal, "deck", "effect"], [reveal, "effect", "wr"], [discard, "hand", "wr"]]
+    require(canonical(tx["moves"]) == canonical(moves) and canonical(prev["moves"]) == canonical(moves[:1]),
+            "settled reveal moves")
+    owners = [(tx["body"][w["pc"]].split()[0], w["start"], w["end"])
+              for w in _validate_cmd_windows(tx) if w["end"] > w["start"]]
+    require(owners == [("RevealUpTo", 0, 1), ("PutTheRestIntoTheWaitingRoom", 1, 2), ("Discard", 2, 3)],
+            "settled reveal commands")
+    plays = [(w, m) for w in rows[:seq] if w["turn"] == row["turn"]
+             for m in w["moves"] if "climax" in m[1:]]
+    require(len(plays) == 1, "settled reveal cleanup count")
+    play, move = plays[0]
+    uid = move[0]
+    require(play["episode"] == row["episode"] and play["seat"] == 3 - row["seat"]
+            and play["phase"] == "Climax" and play["t"] == "climax_play"
+            and play["source"] == "opponent" and play["receipt"] is True
+            and type(uid) is int and uid not in deck and uid != discard and move == [uid, "hand", "climax"]
+            and canonical(row["moves"]) == canonical(moves[1:] + [[uid, "climax", "wr"], [draw, "deck", "hand"]])
+            and canonical(nxt["menu"]) == canonical([["clock", None, None, None, None, None, draw, 1],
+                                                     ["skip", None, None, None, None, None, None, 0]])
+            and canonical(nxt["mask"]) == canonical([True, True]), "settled reveal draw")
+
+
 def _decline_draw_suffix(tx, rows, seq):
-    """A declined, move-free reveal can resume through the next Draw phase."""
+    """Verify the next Draw phase separately from the declined prompt."""
     row, nxt = rows[seq], rows[seq + 1]
     proof = row["turn_draw"]
     require(row["phase"] in ("Attack", "Encore") and row["answer"] is False
             and row["receipt"] is True and _yesno_receipt(row)
-            and tx["returned"] is True and tx["moves"] == [] and not tx["children"]
-            and len(tx["requests"]) == 1, "declined reveal boundary")
+            and tx["returned"] is True and not tx["children"], "declined reveal boundary")
+    if tx["moves"] and len(tx["requests"]) == 2:
+        _settled_reveal_cleanup(tx, rows, seq)
+    else:
+        require(tx["moves"] == [] and len(tx["requests"]) == 1, "declined reveal boundary")
     require(nxt["episode"] == row["episode"] and nxt["seq"] == seq + 1
             and nxt["turn"] == row["turn"] + 1 == proof["turn"]
             and nxt["seat"] == proof["seat"] and nxt["phase"] == "Clock" and nxt["t"] == "clock"

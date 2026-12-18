@@ -541,6 +541,39 @@ class LayeredV2GateTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     gate._yesno_receipt(dict(row, **bad))
 
+    def test_settled_reveal_with_opponent_cleanup(self):
+        req = dict(t="yesno", p=1, opt=1, meta=gate._REVEAL_PROMPT)
+        actions = arena.enumerate_actions(None, req)
+        moves = [[8, "deck", "effect"], [8, "effect", "wr"], [4, "hand", "wr"]]
+        draw = [7, "deck", "hand"]
+        tx = dict(id=2, episode="e", owner=1, source_owner=1, kind="Auto", from_auto=True,
+                  parent=None, children=[], paid=[], payment_moves=[], returned=True, moves=moves,
+                  requests=[dict(seq=1), dict(seq=2)], before=dict(deck=[6,7,8], hand=[4], wr=[]),
+                  after=dict(deck=[6,7], hand=[], wr=[8,4]), path=[0,1,2],
+                  body=["RevealUpTo Deck 3","PutTheRestIntoTheWaitingRoom","Discard 1 Any"],
+                  cmd_windows=[dict(pc=i, start=i, end=i+1) for i in range(3)])
+        rows = [dict(episode="e", seat=2, phase="Climax", turn=2, t="climax_play", source="opponent",
+                     receipt=True, moves=[[99,"hand","climax"]])]
+        for answer in [True,False]:
+            rows.append(dict(episode="e", turn=2, phase="Encore", parent=2, seat=1, source="model",
+                             receipt=True, answer=answer, index=int(answer), seq=len(rows),
+                             before="a", after="a" if answer else "b", yesno_request=req,
+                             menu=[list(a.semantic_key) for a in actions], categories=arena.action_categories("yesno", actions),
+                             yesno_return=dict(request=req, answer=answer, parent=2),
+                             moves=moves[:1] if answer else moves[1:]+[[99,"climax","wr"],draw]))
+        rows[2]["turn_draw"] = dict(turn=3, seat=1, start=3, before=[], after=[7], top=7, clock="b", moves=[draw])
+        rows.append(dict(episode="e", seq=3, seat=1, phase="Clock", turn=3, t="clock", receipt=True,
+                         before="b", mask=[True,True], menu=[["clock",None,None,None,None,None,7,1],
+                                                           ["skip",None,None,None,None,None,None,0]]))
+        gate._decline_draw_suffix(tx, rows, 2)
+        for i,key,value in [(0,"receipt",False),(1,"moves",[]),(2,"moves",moves[1:]+[draw]),(3,"menu",[])]:
+            bad=deepcopy(rows)
+            bad[i][key]=value
+            with self.assertRaises(ValueError):
+                gate._decline_draw_suffix(tx,bad,2)
+        with self.assertRaises(ValueError):
+            gate._decline_draw_suffix(dict(tx,after=tx["before"]),rows,2)
+
     def test_decline_needs_distinct_turn_draw_evidence(self):
         req = dict(t="yesno", p=2, opt=1, meta=gate._REVEAL_PROMPT)
         actions = arena.enumerate_actions(None, req)
