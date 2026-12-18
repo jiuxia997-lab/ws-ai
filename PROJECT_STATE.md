@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R59 离线优势与梯度诊断
+
+[报告与复验索引](reports/native-parity-issue30/round59.md)。R58 的 66,638 条转移回报与 GAE 全部复算一致。早段预测误差接近恒零，主阶段与攻击方式方向波动明显，tuizi ACT 和事件各仅 4 次正选。建议优先离线验证价值校准。无新增训练、对局或参数更新，保留 M3 和 E，Gate E HOLD。
+
 ## R58 正常 PPO 三组独立验证
 
 [报告与复验索引](reports/native-parity-issue30/round58.md)。从 E 分别新采 256 局并更新。512 组共同留出 E/A/B/C 胜 225/220/219/242。平均增益 +0.39 个百分点，tuizi 持平，xingta 方向不一。未稳定复现，不晋升。保留 M3，Gate E HOLD，仅本地。
