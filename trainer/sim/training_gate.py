@@ -182,6 +182,27 @@ class StrictEngine(arena.Engine):
         self.pending_act = None
         self.programs, self.stack = [], []
 
+    def draw_phase(self, p):
+        # Audit only. Never expose later card identities to the model.
+        row = self.rows[-1] if self.rows else {}
+        watch = (hasattr(self, "row_move_start") and row.get("yesno_return", {}).get("answer") is False
+                 and row["yesno_request"].get("meta") == _REVEAL_PROMPT
+                 and self.gs.phase == "Draw" and not self.stack and p.deck.size > 1)
+        if watch:
+            start = len(self.gs.moves)
+            top = p.deck.top.uid
+            hand = [c.uid for c in p.hand.cards]
+        yield from super().draw_phase(p)
+        if watch and self.rows[-1] is row and not self.stack and not self.gs.game_over:
+            state = {}
+            snapshot(self.gs, state)
+            layout, turn, number, phase, winner = state["layout"]
+            require(phase == "Draw" and turn == p.idx, "draw phase identity")
+            row["turn_draw"] = dict(
+                start=start - self.row_move_start, seat=p.idx + 1, turn=number, top=top, before=hand,
+                after=[c.uid for c in p.hand.cards], moves=self.gs.moves[start:],
+                clock=digest([layout, turn, number, "Clock", winner]))
+
     def recompute_static(self):
         stamp=(self.gs.turn,self.gs.turn_no,self.gs.stage_revision)
         if self._static_stamp==stamp:
@@ -1036,6 +1057,29 @@ def _verified_post_reveal_draws(tx, windows, w_idx, next_reveal_start, after_seq
     return allowed_draws
 
 
+def _decline_draw_suffix(tx, rows, seq):
+    """A declined, move-free reveal can resume through the next Draw phase."""
+    row, nxt = rows[seq], rows[seq + 1]
+    proof = row["turn_draw"]
+    require(row["phase"] in ("Attack", "Encore") and row["answer"] is False
+            and row["receipt"] is True and _yesno_receipt(row)
+            and tx["returned"] is True and tx["moves"] == [] and not tx["children"]
+            and len(tx["requests"]) == 1, "declined reveal boundary")
+    require(nxt["episode"] == row["episode"] and nxt["seq"] == seq + 1
+            and nxt["turn"] == row["turn"] + 1 == proof["turn"]
+            and nxt["seat"] == proof["seat"] and nxt["phase"] == "Clock" and nxt["t"] == "clock"
+            and row["after"] == proof["clock"] == nxt["before"] and nxt["receipt"] is True,
+            "declined reveal successor")
+    uid = proof["top"]
+    draw = [[uid, "deck", "hand"]]
+    require(type(uid) is int and uid not in proof["before"] and proof["after"] == proof["before"] + [uid]
+            and canonical(proof["moves"]) == canonical(draw)
+            and canonical(row["moves"][-1:]) == canonical(draw)
+            and sum(m[1:] == ["deck", "hand"] for m in row["moves"]) == 1
+            and proof["start"] == len(row["moves"]) - 1,
+            "declined reveal draw")
+
+
 def _encore_draw_suffix(tx, rows, seq):
     """Verify a full root transaction followed by end cleanup and next-turn draw.
 
@@ -1189,7 +1233,9 @@ def _reveal_boundary(tx, rows):
                     require(not post_draws, "decision move")
                 else:
                     allowed_draws = _verified_post_reveal_draws(tx, windows, w_idx, next_reveal_start, seq)
-                    if post_draws and not allowed_draws and row.get("phase") == "Encore":
+                    if post_draws and not allowed_draws and "turn_draw" in row:
+                        _decline_draw_suffix(tx, rows, seq)
+                    elif post_draws and not allowed_draws and row.get("phase") == "Encore":
                         _encore_draw_suffix(tx, rows, seq)
                     else:
                         require(canonical(post_draws) == canonical(allowed_draws), "decision draw move")
@@ -1410,6 +1456,7 @@ def collect_layered_v2(job, db, decks, model, *, capture=False):
 
             planned = expected(eng, r) if r["source"] in ("model", "forced") else []
             start, attacks, mode_start = len(gs.moves), len(eng.attacks), len(modes)
+            eng.row_move_start = start
             try:
                 req = game.send(r["answer"])
             except StopIteration as stop:

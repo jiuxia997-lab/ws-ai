@@ -436,6 +436,29 @@ class LayeredV2GateTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     gate._yesno_receipt(dict(row, **bad))
 
+    def test_decline_needs_distinct_turn_draw_evidence(self):
+        req = dict(t="yesno", p=2, opt=1, meta=gate._REVEAL_PROMPT)
+        actions = arena.enumerate_actions(None, req)
+        move = [37, "deck", "hand"]
+        row = dict(phase="Attack", seq=0, turn=4, episode="test", seat=2, parent=8, source="model",
+                   receipt=True, answer=False, index=0, yesno_request=req, after="clock_hash",
+                   menu=[list(a.semantic_key) for a in actions], categories=arena.action_categories("yesno", actions),
+                   yesno_return=dict(request=req, answer=False, parent=8),
+                   moves=[[18, "damage", "clock"], move],
+                   turn_draw=dict(seat=1, turn=5, start=1, top=37, moves=[move], clock="clock_hash",
+                                  before=[41], after=[41, 37]))
+        nxt = dict(phase="Clock", seq=1, turn=5, episode="test", seat=1, t="clock",
+                   before="clock_hash", receipt=True)
+        tx = dict(returned=True, moves=[], children=[], requests=[{}])
+        gate._decline_draw_suffix(tx, [row, nxt], 0)
+        for key in ("start", "top", "moves", "seat", "turn", "clock", "after"):
+            bad = deepcopy(row)
+            bad["turn_draw"][key] = None
+            with self.assertRaises(ValueError):
+                gate._decline_draw_suffix(tx, [bad, nxt], 0)
+        with self.assertRaises(ValueError):
+            gate._decline_draw_suffix(dict(tx, moves=[move]), [row, nxt], 0)
+
     def test_yesno_rejects_unrepresented_requests(self):
         req = dict(t="yesno", p=1, opt=1, meta="question")
         for bad in (dict(p=2), dict(opt=0), dict(amt=2), dict(uids=[1]), dict(meta=None)):
