@@ -56,7 +56,7 @@ def evaluate_actor_and_critic_on_transitions(
         batch = ppo._collate_transitions(transitions[start : start + 256])
         lp_all, cat_lp, _, v = model.policy_distribution(
             batch["states"], batch["candidates"], batch["ids"],
-            categories=batch["categories"], mask=batch["mask"],
+            categories=batch["categories"], mask=batch["mask"], yesno_v1=batch["yesno_v1"],
             category_mix_eps=category_mix_eps,
         )
         lp = lp_all.gather(1, batch["actions"][:, None]).squeeze(1)

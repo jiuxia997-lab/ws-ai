@@ -33,6 +33,7 @@ for _p in (str(SIM_DIR), str(TOOLS_DIR)):
         sys.path.insert(0, _p)
 
 import arena  # noqa: E402
+import yesno_policy as yn  # noqa: E402
 import cards  # noqa: E402
 import ppo_trainer as ppo  # noqa: E402
 import r47_b3_release_critic as rel  # noqa: E402
@@ -109,6 +110,7 @@ def verify_reloaded_forward_contract(
         mk = torch.tensor([tr.action_mask], dtype=torch.bool)
         lp_all, _, _, v = model.policy_distribution(
             s, c, ci, categories=ca, mask=mk, category_mix_eps=category_mix_eps,
+            yesno_v1=yn.batch([tr.yesno_v1]),
         )
         probs = torch.where(mk, lp_all.exp(), torch.zeros_like(lp_all))
         if not (torch.isfinite(lp_all[mk]).all().item() and torch.isfinite(probs).all().item() and torch.isfinite(v).all().item()):
