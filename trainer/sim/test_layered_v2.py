@@ -573,6 +573,16 @@ class LayeredV2GateTests(unittest.TestCase):
                 gate._decline_draw_suffix(tx,bad,2)
         with self.assertRaises(ValueError):
             gate._decline_draw_suffix(dict(tx,after=tx["before"]),rows,2)
+        selected = ["climax_play",None,None,None,None,None,99,1]
+        rows[0].update(source="model", seat_role="opponent_model", index=0,
+                       menu=[selected], mask=[True], selected=selected, answer=[0])
+        rows[2]["seat_role"] = "learner"
+        gate._decline_draw_suffix(tx, rows, 2)
+        for change in (dict(selected=selected[:6]+[98,1]), dict(mask=[False]), dict(index=False),
+                       dict(menu=[]), dict(receipt=False), dict(answer=[1]), dict(source="unknown"),
+                       dict(seat_role="learner"), dict(moves=[[98,"hand","climax"]])):
+            with self.assertRaises(ValueError):
+                gate._decline_draw_suffix(tx, [dict(rows[0], **change), *rows[1:]], 2)
 
     def test_decline_needs_distinct_turn_draw_evidence(self):
         req = dict(t="yesno", p=2, opt=1, meta=gate._REVEAL_PROMPT)

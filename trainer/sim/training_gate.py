@@ -1167,9 +1167,23 @@ def _settled_reveal_cleanup(tx, rows, seq):
     require(len(plays) == 1, "settled reveal cleanup count")
     play, move = plays[0]
     uid = move[0]
+    if play["source"] == "model":
+        # Self-play uses the same policy on both seats. Bind the exact
+        # selected climax instance to the prior hand -> climax receipt.
+        idx, menu, mask = play.get("index"), play.get("menu"), play.get("mask")
+        expected = ["climax_play", None, None, None, None, None, uid, 1]
+        require((play.get("seat_role"), row.get("seat_role")) in
+                (("opponent_model", "learner"), ("learner", "opponent_model"))
+                and type(idx) is int and isinstance(menu, list) and isinstance(mask, list)
+                and 0 <= idx < len(menu) == len(mask) and mask[idx] is True
+                and canonical(menu[idx]) == canonical(play.get("selected")) == canonical(expected)
+                and canonical(play.get("answer")) == canonical([idx]),
+                "settled reveal selfplay climax")
+    else:
+        require(play["source"] == "opponent", "settled reveal opponent")
     require(play["episode"] == row["episode"] and play["seat"] == 3 - row["seat"]
             and play["phase"] == "Climax" and play["t"] == "climax_play"
-            and play["source"] == "opponent" and play["receipt"] is True
+            and play["receipt"] is True
             and type(uid) is int and uid not in deck and uid != discard and move == [uid, "hand", "climax"]
             and canonical(row["moves"]) == canonical(moves[1:] + [[uid, "climax", "wr"], [draw, "deck", "hand"]])
             and canonical(nxt["menu"]) == canonical([["clock", None, None, None, None, None, draw, 1],
