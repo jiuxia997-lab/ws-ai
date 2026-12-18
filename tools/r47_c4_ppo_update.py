@@ -571,6 +571,35 @@ def run_8game_natural_smoke_test(
     return {"passed": passed, "games_count": len(games), "games": games}
 
 
+def restore_cycle_state(opt, sched, parent, role):
+    """Resume only the existing constant-LR, two-Adam C4 recipe."""
+    saved = parent[role + "_optimizer_state_dict"]
+    clock = parent[role + "_scheduler_state_dict"]
+    if saved["param_groups"] != opt.state_dict()["param_groups"]:
+        raise ValueError("optimizer configuration mismatch")
+    for key in ("step_size", "gamma", "base_lrs", "_last_lr"):
+        if clock[key] != sched.state_dict()[key]:
+            raise ValueError("scheduler configuration mismatch")
+    if clock["last_epoch"] <= 0 or clock["_step_count"] != clock["last_epoch"] + 1:
+        raise ValueError("invalid scheduler epoch")
+    for sg, group in zip(saved["param_groups"], opt.param_groups, strict=True):
+        for idx, param in zip(sg["params"], group["params"], strict=True):
+            entry = saved["state"][idx]
+            step = float(entry["step"])
+            if not step.is_integer() or step < 1:
+                raise ValueError("invalid Adam step")
+            for key in ("exp_avg", "exp_avg_sq"):
+                m = entry[key]
+                if m.shape != param.shape or m.dtype != param.dtype or not torch.isfinite(m).all():
+                    raise ValueError("invalid Adam moment")
+            if (entry["exp_avg_sq"] < 0).any():
+                raise ValueError("negative Adam variance")
+    sched.load_state_dict(deepcopy(clock))
+    opt.load_state_dict(deepcopy(saved))
+    _assert_optimizer_state_equal(opt.state_dict(), saved, role)
+    assert sched.state_dict() == clock
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="WS-AI R47-C-4 Fourth Controlled PPO Update (eps=0.0)")
     ap.add_argument("--game-root", default=os.environ.get("WS_GAME_ROOT", r"D:\CyberWS CH-0.7"))
@@ -594,6 +623,8 @@ def main() -> None:
     ap.add_argument("--model-choose", action="store_true", help="Model owns verified single choices only")
     ap.add_argument("--model-yesno", action="store_true", help="Opt in to model-owned binary prompts")
     ap.add_argument("--actor-mc-advantage", action="store_true")
+    ap.add_argument("--continue-dual-adam", action="store_true",
+                    help="Restore named dual Adam and scheduler states from the pinned preceding cycle")
     ap.add_argument("--freeze-candidate-encoder", action="store_true")
     ap.add_argument("--category-mix-eps", type=float, choices=(0.0, 0.05), default=0.0)
     args = ap.parse_args()
@@ -736,6 +767,10 @@ def main() -> None:
     frozen_cfg["model_choose"] = args.model_choose
     frozen_cfg["actor_mc_advantage"] = args.actor_mc_advantage
     frozen_cfg["model_yesno"] = args.model_yesno
+    if args.continue_dual_adam:
+        if not args.expected_checkpoint_sha or args.update_index != parent_prov["parent_update_index"] + 1:
+            raise ValueError("continuous PPO requires a pinned consecutive parent")
+        frozen_cfg["optimizer_init_scheme"] = "resume_dual_adam_and_step_lr"
     assert frozen_cfg["ppo_epochs"] == 2
     assert frozen_cfg["expected_total_minibatches"] == frozen_cfg["expected_minibatches_per_epoch"] * 2
     assert frozen_cfg["max_updates"] >= frozen_cfg["expected_total_minibatches"]
@@ -766,6 +801,17 @@ def main() -> None:
     actor_sched = torch.optim.lr_scheduler.StepLR(actor_opt, step_size=1, gamma=1.0)
     critic_sched = torch.optim.lr_scheduler.StepLR(critic_opt, step_size=1, gamma=1.0)
 
+    named = {id(param): name for name, param in model.named_parameters()}
+    pairs = (("actor", actor_opt, actor_sched), ("critic", critic_opt, critic_sched))
+    param_names = {role: [[named[id(p)] for p in g["params"]] for g in opt.param_groups]
+                   for role, opt, sched in pairs}
+    if args.continue_dual_adam:
+        parent = arena.load_checkpoint(c3_ckpt_path, deck_signature=deck_sig)
+        if sha256_file(c3_ckpt_path) != c3_sha or parent.get("optimizer_parameter_names") != param_names:
+            raise ValueError("continuous PPO parent or parameter order mismatch")
+        for role, opt, sched in pairs:
+            restore_cycle_state(opt, sched, parent, role)
+
     # Pre-check 6, 7, 8: Step-0 Dry-Run, Isolated Clone Rollback Verification, Atomic Pre-Update Snapshot
     dry_run_res = run_step0_dry_run(model, all_transitions, frozen_cfg)
     rollback_precheck = verify_isolated_rollback_on_clone(model, trajectories, frozen_cfg)
@@ -791,6 +837,10 @@ def main() -> None:
     )
     snap_exact = all(torch.equal(vclone.state_dict()[k], sd_before[k]) for k in sd_before)
     assert snap_exact
+    if args.continue_dual_adam:
+        for role, opt, sched in (("actor", ao_v, as_v), ("critic", co_v, cs_v)):
+            _assert_optimizer_state_equal(opt.state_dict(), parent[role + "_optimizer_state_dict"], role)
+            assert sched.state_dict() == parent[role + "_scheduler_state_dict"]
 
     # Pre-update evaluation across all 52,896 transitions (including category/rare-action probabilities)
     eval_before = c1u.evaluate_actor_and_critic_on_transitions(model, all_transitions, category_mix_eps=eps)
@@ -1080,7 +1130,8 @@ def main() -> None:
         "gamma": 0.99,
         "gae_lambda": 0.95,
         "optimizer_configuration": {
-            "scheme": "Scheme_B_reinit_dual_adam", "actor_lr": 7.5e-5, "critic_lr": 7.5e-5,
+            "scheme": "resume_dual_adam_and_step_lr" if args.continue_dual_adam else "Scheme_B_reinit_dual_adam",
+            "actor_lr": 7.5e-5, "critic_lr": 7.5e-5,
             "actor_max_grad_norm": 0.5, "critic_max_grad_norm": 0.5,
         },
         "scheduler_configuration": frozen_cfg["scheduler"],
@@ -1100,6 +1151,7 @@ def main() -> None:
     payload["update_log_sha256"] = log_sha
     payload["pre_update_snapshot_sha256"] = snap_sha
     payload["actor_optimizer_state_dict"] = deepcopy(actor_opt.state_dict())
+    payload["optimizer_parameter_names"] = param_names
     payload["critic_optimizer_state_dict"] = deepcopy(critic_opt.state_dict())
     payload["actor_scheduler_state_dict"] = deepcopy(actor_sched.state_dict())
     payload["critic_scheduler_state_dict"] = deepcopy(critic_sched.state_dict())
