@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R60 早期校准与 Actor 优势对照
+
+[实验报告](reports/native-parity-issue30/round60.md)。早期校准降低 MSE 但未改善梯度，单独测试 Actor λ=1。512 组新留出 E/A/M 胜 234/227/244。M 比 A 多赢 17 局，p=.118，未确认稳定提升。新选项默认关闭，保留 M3 和 E。Gate E HOLD。
+
 ## R59 离线优势与梯度诊断
 
 [报告与复验索引](reports/native-parity-issue30/round59.md)。R58 的 66,638 条转移回报与 GAE 全部复算一致。早段预测误差接近恒零，主阶段与攻击方式方向波动明显，tuizi ACT 和事件各仅 4 次正选。建议优先离线验证价值校准。无新增训练、对局或参数更新，保留 M3 和 E，Gate E HOLD。
