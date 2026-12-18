@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R58 正常 PPO 三组独立验证
+
+[报告与复验索引](reports/native-parity-issue30/round58.md)。从 E 分别新采 256 局并更新。512 组共同留出 E/A/B/C 胜 225/220/219/242。平均增益 +0.39 个百分点，tuizi 持平，xingta 方向不一。未稳定复现，不晋升。保留 M3，Gate E HOLD，仅本地。
+
 ## R57 本地候选编码冻结对照
 
 [实验报告](reports/native-parity-issue30/round57.md)。512 组留出中 E 胜 222、正常更新胜 247、冻结胜 236。未证实冻结提升胜率，暂保留正常更新和 M3 参考权重。Gate E HOLD。仅本地。
