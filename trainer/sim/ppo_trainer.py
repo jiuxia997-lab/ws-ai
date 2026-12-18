@@ -180,6 +180,8 @@ def build_ppo_checkpoint_payload(
     }
     if model.candidate_residual_version:
         payload["candidate_residual_version"] = model.candidate_residual_version
+    if model.attack_risk_version:
+        payload["attack_risk_version"] = model.attack_risk_version
     if model.yesno_mode != "off":
         payload["yesno_mode"] = model.yesno_mode
     if validated_meta is not None:

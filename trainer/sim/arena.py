@@ -354,12 +354,41 @@ def encode_decision(req, actions, me, op, *, own_turn, first_turn, known, colors
     return torch.tensor(state, dtype=torch.float32), torch.tensor(candidates, dtype=torch.float32)
 
 
+ATTACK_RISK_PARAMS = 5
+ATTACK_RISK_KEY = "category_head.attack_risk_v1"
+
+
+def with_attack_risk(checkpoint):
+    """Opt in on a separate in-memory parent. Old checkpoint keys remain unchanged."""
+    if checkpoint.get("attack_risk_version", 0) != 0 or ATTACK_RISK_KEY in checkpoint["model"]:
+        raise ValueError("attack risk already configured")
+    return dict(checkpoint, attack_risk_version=1,
+                model={**checkpoint["model"], ATTACK_RISK_KEY: torch.zeros(ATTACK_RISK_PARAMS)})
+
+
+def attack_risk_features(candidates, categories, mask):
+    """Public pre-trigger tradeoff for a single legal front/side pair."""
+    front = mask & (categories == CATEGORY_INDEX["attack_front"])
+    side = mask & (categories == CATEGORY_INDEX["attack_side"])
+    pair = (front.sum(1) == 1) & (side.sum(1) == 1) & (mask.sum(1) == 2)
+    d = features.CARD_DIM
+    fields = candidates[:, :, [2, 3, d + 8, d + 9]]
+    a, soul, level, b = fields.masked_fill(~front.unsqueeze(-1), 0.).sum(1).unbind(1)
+    diff = (a * 12000).round() - (b * 16000).round()
+    # At saturation the power ordering can be ambiguous. Do not invent a tie.
+    known = (a < 1) & (b < 1)
+    signal = torch.stack((diff / 16000 * known, (diff < 0) & known, (diff == 0) & known,
+                          level, torch.minimum(soul, level * (4 / 6))), dim=1)
+    return signal.masked_fill(~pair.unsqueeze(-1), 0.)
+
+
 class ArenaNet(nn.Module):
     def __init__(self, card_vocab=(), *, action_encoding=ACTION_ENCODING_VERSION,
                  feature_schema_version=FEATURE_SCHEMA_V1,
                  policy_arch_version=POLICY_ARCH_FLAT_V1,
                  independent_critic_encoder: bool = False,
-                 candidate_residual_version: int = 0, yesno_mode: str = "off"):
+                 candidate_residual_version: int = 0, yesno_mode: str = "off",
+                 attack_risk_version: int = 0):
         super().__init__()
         if feature_schema_version not in (FEATURE_SCHEMA_V1, FEATURE_SCHEMA_V2):
             raise ValueError(f"unsupported feature_schema_version: {feature_schema_version}")
@@ -395,6 +424,12 @@ class ArenaNet(nn.Module):
             nn.Linear(96, NUM_ACTION_CATEGORIES)
             if policy_arch_version == POLICY_ARCH_HIERARCHICAL_V1 else None
         )
+        if (type(attack_risk_version) is not int or attack_risk_version not in (0, 1)
+                or (attack_risk_version and (self.category_head is None or feature_schema_version != FEATURE_SCHEMA_V2))):
+            raise ValueError("invalid attack risk version or architecture")
+        self.attack_risk_version = attack_risk_version
+        if attack_risk_version:
+            self.category_head.register_parameter("attack_risk_v1", nn.Parameter(torch.zeros(ATTACK_RISK_PARAMS)))
         if candidate_residual_version:
             # Part of the actor's existing category head, including its optimizer and fingerprint.
             self.category_head.register_parameter("candidate_residual_v1", nn.Parameter(torch.zeros(192)))
@@ -455,6 +490,9 @@ class ArenaNet(nn.Module):
             if categories is None:
                 raise ValueError("hierarchical_v1 requires action category indices")
             cat_logits = self.category_head(s)
+            if self.attack_risk_version:
+                signal = attack_risk_features(candidates, categories, mask)
+                cat_logits[:, CATEGORY_INDEX["attack_side"]] += signal @ self.category_head.attack_risk_v1
             if self.candidate_residual_version:
                 for name in ("main_use_act", "main_play_event"):
                     cid = CATEGORY_INDEX[name]
@@ -840,6 +878,13 @@ def load_checkpoint(path, deck_signature=None):
             or (keys and (data["arena_version"] != HIERARCHICAL_FORMAT_VERSION
                           or weights[keys[0]].shape != (yn.PARAMS if mode == "learned_v1" else 1,)))):
         raise ValueError("yesno mode or shape mismatch")
+    attack = data.get("attack_risk_version", 0)
+    if (type(attack) is not int or attack not in (0, 1)
+            or (ATTACK_RISK_KEY in weights) != bool(attack)
+            or (attack and (data["arena_version"] != HIERARCHICAL_FORMAT_VERSION
+                            or checkpoint_feature_schema(data) != FEATURE_SCHEMA_V2
+                            or weights[ATTACK_RISK_KEY].shape != (ATTACK_RISK_PARAMS,)))):
+        raise ValueError("attack risk version or shape mismatch")
     residual = data.get("candidate_residual_version", 0)
     key = "category_head.candidate_residual_v1"
     if (type(residual) is not int or residual not in (0, 1)
@@ -924,6 +969,7 @@ def build_model_from_checkpoint(checkpoint):
         policy_arch_version=checkpoint_policy_arch(checkpoint),
         independent_critic_encoder=indep_critic,
         yesno_mode=checkpoint.get("yesno_mode", "off"),
+        attack_risk_version=checkpoint.get("attack_risk_version", 0),
         candidate_residual_version=checkpoint.get("candidate_residual_version", 0),
     )
     model.load_state_dict(checkpoint["model"])

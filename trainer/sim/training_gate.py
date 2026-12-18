@@ -1482,6 +1482,8 @@ def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mod
         effects=arena.effect_fingerprint(db, decks),
         decks_sha=digest(decks),
     )
+    if getattr(model, "attack_risk_version", 0):
+        job["attack_risk_version"] = model.attack_risk_version
     if getattr(model, "yesno_mode", "off") != "off":
         require(model_yesno, "yesno mode requires yesno scope")
         job["yesno_mode"] = model.yesno_mode
@@ -1733,6 +1735,9 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
 
     mode = getattr(model, "yesno_mode", "off")
     require(job.get("yesno_mode", "off") == mode, "yesno mode mismatch")
+    attack = job.get("attack_risk_version", 0)
+    require(type(attack) is int and attack == getattr(model, "attack_risk_version", 0),
+            "attack risk version mismatch")
     if mode != "off":
         require(replay and "yesno" in scope, "yesno_v1 requires replay and scope")
     programs_by_id = {tx["id"]: tx for tx in record["programs"]}
