@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R62 tuizi 战术诊断
+
+[报告与复验索引](reports/native-parity-issue30/round62.md)。五批 E 对固定 Heuristic 使用 tuizi 胜 409/1280。128 个配对条件 E 胜 36，双启发式 tuizi 胜 51。三类同状态干预各 48 对，未确认稳定收益，全空场角色排序偏好中前排。建议优先验证空线与强敌之间的位置判断。416 个诊断分支全部隔离，未训练、未改模型，Gate E HOLD。
+
 ## R61 Actor λ=1 跨种子验证
 
 [报告与复验索引](reports/native-parity-issue30/round61.md)。三对模型使用同一批 512 组全新留出，λ=1 相对原方案分别少赢 2 局、少赢 1 局和持平。tuizi 平均下降 1.56 个百分点，xingta 平均提升 1.17 个百分点。未确认稳定收益，维持默认 λ=.95、M3 参考与 E 起点。Gate E HOLD。
