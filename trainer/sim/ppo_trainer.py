@@ -368,6 +368,7 @@ class PPOConfig:
     param_whitelist: tuple[str, ...] | None = None
     model_yesno: bool = False
     model_choose: bool = False
+    actor_mc_advantage: bool = False
 
 
 def _collate_transitions(transitions: list[rlc.RLTransition]) -> dict[str, torch.Tensor]:
@@ -438,6 +439,21 @@ def compute_mc_returns(
         for t_idx in range(t_len):
             mc_targets.append((gamma ** (t_len - 1 - t_idx)) * r_t)
     return mc_targets
+
+
+def actor_mc_advantages(trajectories: list[rlc.RLTrajectory]) -> torch.Tensor:
+    """Actor-only lambda=1 for audited terminal-reward rollouts. Keep Critic GAE targets."""
+    targets = compute_mc_returns(trajectories, gamma=0.99)
+    values = []
+    for traj in trajectories:
+        if traj.gamma != 0.99 or traj.use_env_step_discount:
+            raise PPOUpdateGateError("actor MC requires learner-step gamma=0.99")
+        for i, t in enumerate(traj.transitions):
+            end = i == len(traj.transitions) - 1
+            if t.truncated or t.terminated != end or t.reward != (traj.meta.game_result if end else 0):
+                raise PPOUpdateGateError("actor MC requires terminal-only rewards")
+            values.append(t.value)
+    return torch.tensor([g - v for g, v in zip(targets, values, strict=True)], dtype=torch.float32)
 
 
 @torch.inference_mode()
@@ -928,6 +944,7 @@ class PPOUpdater:
                 ),
             )
             transitions = [t for traj in trajectories for t in traj.transitions]
+            actor_mc = actor_mc_advantages(trajectories) if cfg.actor_mc_advantage else None
             ep_count = len(trajectories)
             tr_count = len(transitions)
 
@@ -976,7 +993,7 @@ class PPOUpdater:
                         raise PPOUpdateGateError(f"update budget exceeded: max_updates={cfg.max_updates}")
                     idx = order[start : start + cfg.batch_size]
                     batch = _collate_transitions([transitions[i] for i in idx])
-                    adv = batch["advantages"]
+                    adv = batch["advantages"] if actor_mc is None else actor_mc[idx]
                     if cfg.normalize_advantages and adv.numel() > 1:
                         adv = (adv - adv.mean()) / (adv.std(unbiased=False) + 1e-8)
 

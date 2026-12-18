@@ -586,6 +586,7 @@ def main() -> None:
     ap.add_argument("--preflight-only", action="store_true", help="Run all admission & rollback pre-checks with ZERO real parameter updates")
     ap.add_argument("--model-choose", action="store_true", help="Model owns verified single choices only")
     ap.add_argument("--model-yesno", action="store_true", help="Opt in to model-owned binary prompts")
+    ap.add_argument("--actor-mc-advantage", action="store_true")
     ap.add_argument("--freeze-candidate-encoder", action="store_true")
     ap.add_argument("--category-mix-eps", type=float, choices=(0.0, 0.05), default=0.0)
     args = ap.parse_args()
@@ -726,6 +727,7 @@ def main() -> None:
         category_mix_eps=eps,
     )
     frozen_cfg["model_choose"] = args.model_choose
+    frozen_cfg["actor_mc_advantage"] = args.actor_mc_advantage
     frozen_cfg["model_yesno"] = args.model_yesno
     assert frozen_cfg["ppo_epochs"] == 2
     assert frozen_cfg["expected_total_minibatches"] == frozen_cfg["expected_minibatches_per_epoch"] * 2
@@ -793,6 +795,7 @@ def main() -> None:
             raise RuntimeError("no candidate encoder parameters to freeze")
     ppo_cfg = ppo.PPOConfig(
         param_whitelist=whitelist,
+        actor_mc_advantage=args.actor_mc_advantage,
         model_choose=args.model_choose,
         model_yesno=args.model_yesno,
         category_mix_eps=frozen_cfg["category_mix_eps"],
@@ -1034,6 +1037,7 @@ def main() -> None:
         "model_version": Path(args.candidate_name).stem,
         "architecture_version": model.policy_arch_version,
         "freeze_candidate_encoder": args.freeze_candidate_encoder,
+        "actor_mc_advantage": args.actor_mc_advantage,
         "model_choose": args.model_choose,
         "model_yesno": args.model_yesno,
         "actor_checkpoint_sha256": c3_sha,
