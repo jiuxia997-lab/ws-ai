@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R57 本地候选编码冻结对照
+
+[实验报告](reports/native-parity-issue30/round57.md)。512 组留出中 E 胜 222、正常更新胜 247、冻结胜 236。未证实冻结提升胜率，暂保留正常更新和 M3 参考权重。Gate E HOLD。仅本地。
+
 ## R55 本地单选校准与受控 PPO（2026-12-18）
 
 [报告与复验索引](reports/native-parity-issue30/round55.md)。512 组独立复验中 C 对 M3 少赢 19 局。复用 R53 示范校准 choose，256 局审计通过并完成一次受控 PPO。另一批 512 组对固定 Heuristic，M3、C、初始化 E、更新 F 分别胜 215、226、232、226 局。F 自主决策占 85.50%，相对 E 在 tuizi 多赢 4 局、xingta 少赢 10 局，整体未确认增益。保留 M3，优先核查目标选择差异。仅本地，Gate E HOLD。
