@@ -208,6 +208,12 @@ def extract_parent_checkpoint_provenance(parent_ckpt_path: Path, deck_sig: str) 
     if ppo_meta.get("training_git_sha"):
         parent_git_sha = str(ppo_meta["training_git_sha"])
         source_kind = "ppo_checkpoint_metadata.training_git_sha"
+    elif raw.get("risk_init"):
+        init = raw["risk_init"]
+        return dict(parent_git_sha=init["git_sha"], parent_git_sha_source="risk_init.git_sha",
+                    parent_model_version="R70-risk" + ("+attack_v1_zero" if raw.get("attack_risk_version") else ""),
+                    parent_update_index=init["source_update_index"],
+                    parent_origin_checkpoint_sha256=init["source_checkpoint_sha256"])
     elif raw.get("choose_init"):
         init = raw["choose_init"]
         return dict(parent_git_sha=init["git_sha"], parent_git_sha_source="choose_init.git_sha",
@@ -751,6 +757,7 @@ def main() -> None:
     )
     opt_isolation = ppo.validate_dual_optimizers(model, actor_opt, critic_opt)
     expected_actor = 32662 + 192 * model.candidate_residual_version
+    expected_actor += arena.ATTACK_RISK_PARAMS * model.attack_risk_version
     if model.yesno_mode == "learned_v1":
         expected_actor += yn.PARAMS
     assert opt_isolation["actor_param_count"] == expected_actor and opt_isolation["critic_param_count"] == 18081
