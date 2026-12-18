@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R79 PPO 更新影响复核
+
+[报告](reports/native-parity-issue30/round79.md)。补算 R78 同条件父模型，P/A/B 胜场 236/238/239，tuizi 均为 93/256。A 相对 P 在 tuizi 有 28 负转胜与 28 胜转负。R78 训练中 tuizi 仅 1 次 ACT、0 次事件。建议先验证主阶段同状态配对偏好标签的可靠性，再决定是否增加辅助损失。未训练、未晋升，保留 R70 及旧权重，Gate E HOLD。
+
 ## R78 攻击类别残差对照
 
 [报告](reports/native-parity-issue30/round78.md)。共同 R70 起点，A/B 各 512 局，独立配对留出对固定 Heuristic 为 238/512 与 239/512。tuizi 同为 93/256，xingta 145 与 146。仅一组胜负不同，未证实收益。不晋升，停止本支攻击专项。保留旧权重及 R70，Gate E HOLD，Issue #30 开放。
