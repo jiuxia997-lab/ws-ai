@@ -95,6 +95,7 @@ def audit_rollout_directory(
     category_mix_eps: float = 0.0,
     replay: bool = True,
     model_yesno: bool = False,
+    model_choose: bool = False,
     allow_overwrite: bool = False,
     db: Any = None,
     decks: Any = None,
@@ -144,6 +145,8 @@ def audit_rollout_directory(
         fail("manifest", "manifest root is not a JSON object")
         manifest = {}
 
+    if type(model_choose) is not bool or manifest.get("model_choose", False) is not model_choose:
+        fail("manifest", "choose scope mismatch")
     if type(model_yesno) is not bool or manifest.get("model_yesno", False) is not model_yesno:
         fail("manifest", "yesno scope mismatch")
     if manifest.get("ppo_admissible") is not True:
@@ -260,6 +263,8 @@ def audit_rollout_directory(
         if not isinstance(job, dict):
             ep_errs.append("missing raw job")
         else:
+            if job.get("model_choose", False) is not model_choose:
+                ep_errs.append("choose job scope mismatch")
             if job.get("model_yesno", False) is not model_yesno:
                 ep_errs.append("yesno job scope mismatch")
             if job.get("episode") != ep_id:
@@ -379,6 +384,7 @@ def audit_rollout_directory(
     elapsed_sec = round(time.perf_counter() - t0, 2)
 
     audit_manifest = {
+        "model_choose": model_choose,
         "model_yesno": model_yesno,
         "schema_version": "independent_audit_manifest_v1",
         "admitted": admitted,
@@ -466,6 +472,7 @@ def main() -> None:
     ap.add_argument("--checkpoint", required=True)
     ap.add_argument("--decks", default="bd2,xingta", help="Comma-separated 2-deck pair, e.g. bd2,xingta or tuizi,xingta")
     ap.add_argument("--game-root", default=os.environ.get("WS_GAME_ROOT", r"D:\CyberWS CH-0.7"))
+    ap.add_argument("--model-choose", action="store_true", help="Model owns verified single choices only")
     ap.add_argument("--model-yesno", action="store_true", help="Opt in to model-owned binary prompts")
     ap.add_argument("--category-mix-eps", type=float, default=0.0)
     ap.add_argument("--no-replay", action="store_true", help="Skip full re-simulation (diagnostics only)")
@@ -478,7 +485,7 @@ def main() -> None:
         game_root=Path(args.game_root),
         deck_names=cdi.parse_deck_pair(args.decks),
         category_mix_eps=args.category_mix_eps,
-        replay=not args.no_replay, model_yesno=args.model_yesno,
+        replay=not args.no_replay, model_yesno=args.model_yesno, model_choose=args.model_choose,
     )
     print(json.dumps(res, indent=2))
     if not res["admitted"]:

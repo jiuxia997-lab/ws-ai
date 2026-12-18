@@ -24,6 +24,39 @@ class P0SafetyTests(unittest.TestCase):
         eng.episode, eng.rows = "p0-test", []
         return gs, eng
 
+    def test_choose_scope_and_multistep(self):
+        db = {"C/1": _make_card("C/1")}
+        gs, eng = self._engine_with_cards(db, ["C/1"] * 50, ["C/1"] * 50)
+        pool = gs.players[0].deck.cards[:2]
+        req = dict(t="choose", p=1, amt=1, opt=True, meta="test",
+                   ids=[c.id for c in pool], uids=[c.uid for c in pool])
+        self.assertNotIn("choose", gate.model_scope(True))
+        self.assertIn("choose", gate.model_scope(True, True))
+        self.assertEqual(gate.choose_teacher_reason(eng, req), "no_single_contract")
+        eng.stack.append(dict(id=3))
+        eng.choice_window = (0, 2, pool)
+        self.assertEqual(gate.choose_teacher_reason(eng, req), "multi_step")
+        self.assertEqual(gate.choose_teacher_reason(eng, dict(req, amt=2)), "group")
+        eng.choice_window = (0, 1, pool)
+        self.assertIsNone(gate.choose_teacher_reason(eng, req))
+        with self.assertRaises(ValueError):
+            gate.choose_teacher_reason(eng, dict(req, uids=req["uids"][::-1]))
+        for optional in (True, False):
+            req["opt"] = optional
+            actions = arena.enumerate_actions(eng, req)
+            self.assertEqual(len(actions), 2 + optional)
+            for i, action in enumerate(actions):
+                row = dict(seat=1, parent=3, index=i, answer=action.answer,
+                           choose_request=req, choose_return=dict(request=req, parent=3, answer=action.answer),
+                           menu=[list(a.semantic_key) for a in actions],
+                           categories=arena.action_categories("choose", actions),
+                           picked_uids=[pool[j].uid for j in action.answer])
+                self.assertTrue(gate._choose_receipt(row))
+                for bad in (dict(index=True), dict(answer=[False]), dict(picked_uids=[9999]),
+                            dict(menu=row["menu"][::-1]), dict(parent=9)):
+                    with self.assertRaises(ValueError):
+                        gate._choose_receipt(dict(row, **bad))
+
     def test_three_valued_unknown_condition(self):
         db = {"C/1": _make_card("C/1")}
         gs, eng = self._engine_with_cards(db, ["C/1"] * 50, ["C/1"] * 50)

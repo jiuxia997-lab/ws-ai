@@ -143,7 +143,17 @@ class StrictEffects(ec.Observer, effects.EffectRuntime):
             ]
 
         initial_pool = _selectable(options)
-        picked = yield from super()._choose(ctx, options, minimum, maximum, label, **kwargs)
+        # amt=1 is also used for each question in a multi-pick loop.
+        previous = self.eng.choice_window
+        start = len(getattr(self.eng, "rows", ()))
+        self.eng.choice_window = (minimum, maximum, initial_pool)
+        try:
+            picked = yield from super()._choose(ctx, options, minimum, maximum, label, **kwargs)
+        finally:
+            self.eng.choice_window = previous
+        if start < len(getattr(self.eng, "rows", ())) and "choose_request" in self.eng.rows[start]:
+            require(len(self.eng.rows) == start + 1, "choose retried after sampling")
+            self.eng.rows[start]["picked_uids"] = [c.uid for c in picked]
         refresh_options = kwargs.get("refresh_options")
         if refresh_options is not None:
             live_after = _selectable(refresh_options())
@@ -181,6 +191,7 @@ class StrictEngine(arena.Engine):
         self.cache_proof = None
         self.pending_act = None
         self.programs, self.stack = [], []
+        self.choice_window = None
 
     def draw_phase(self, p):
         # Audit only. Never expose later card identities to the model.
@@ -232,6 +243,8 @@ class StrictEngine(arena.Engine):
                        seat=req["p"],t=req["t"],uids=list(req.get("uids",[])),amt=req.get("amt"),
                        opt=req.get("opt"),meta=req.get("meta"),source=req.get("effect_source"))
         answer = yield from super().ask(req)
+        if req["t"] == "choose" and self.rows and "choose_request" in self.rows[-1]:
+            self.rows[-1]["choose_return"] = dict(request=dict(req), answer=answer, parent=tx["id"])
         if req["t"] == "yesno" and self.rows and self.rows[-1].get("source") == "model":
             # Captured on resume, independently of the sampled index.
             self.rows[-1]["yesno_return"] = dict(request=dict(req), answer=answer,
@@ -306,6 +319,50 @@ def _yesno_request(req, seat):
             and set(req) <= {"t", "p", "opt", "meta", "amt", "effect_source"}, "yesno request")
 
 
+def choose_teacher_reason(eng, req):
+    """Route before sampling. Never truncate an option list or retry via the teacher."""
+    if type(req.get("amt")) is not int or req["amt"] != 1:
+        return "group"
+    if not eng.choice_window or not eng.stack or not eng.stack[-1]:
+        return "no_single_contract"
+    minimum, maximum, pool = eng.choice_window
+    if maximum != 1 or minimum not in (0, 1):
+        return "multi_step"
+    if (not pool or type(req.get("opt")) is not bool or req["opt"] != (minimum == 0)
+            or set(req) - {"t", "p", "amt", "opt", "meta", "uids", "ids", "source_uid"}):
+        return "unrepresented"
+    uids = [c.uid for c in pool]
+    require(len(set(uids)) == len(pool) and canonical(req["uids"]) == canonical(uids)
+            and req["ids"] == [c.id for c in pool]
+            and all(eng.gs.cards_by_uid.get(c.uid) is c for c in pool), "choose instance mismatch")
+    return None
+
+
+def _choose_receipt(row):
+    req = row["choose_request"]
+    ret = row["choose_return"]
+    uids = req["uids"]
+    require(req["t"] == "choose" and req["p"] == row["seat"]
+            and type(req["amt"]) is int and req["amt"] == 1 and type(req["opt"]) is bool
+            and uids and all(type(uid) is int for uid in uids)
+            and len(uids) == len(set(uids)) == len(req["ids"])
+            and canonical(req) == canonical(ret["request"])
+            and type(ret["parent"]) is int and ret["parent"] == row["parent"], "choose request")
+    menu = [["choose", None, None, None, None, None, uid, 1] for uid in uids]
+    cats = [arena.CATEGORY_INDEX["choose_select"]] * len(menu)
+    if req["opt"]:
+        menu.append(["skip", None, None, None, None, None, None, 0])
+        cats.append(arena.CATEGORY_INDEX["choose_skip"])
+    i = row["index"]
+    require(type(i) is int and 0 <= i < len(menu) and canonical(menu) == canonical(row["menu"])
+            and canonical(cats) == canonical(row["categories"]), "choose menu")
+    answer = [] if i == len(uids) else [i]
+    picked = [uids[j] for j in answer]
+    require(canonical(row["answer"]) == canonical(ret["answer"]) == canonical(answer)
+            and canonical(row["picked_uids"]) == canonical(picked), "choose selection")
+    return True
+
+
 def _yesno_receipt(row):
     ret = row["yesno_return"]
     _yesno_request(ret["request"], row["seat"])
@@ -331,6 +388,8 @@ def validate_row(r, episode, n, *, feature_schema_version=arena.FEATURE_SCHEMA_V
         validate_teacher(r, r["answer"])
         return
     require(r["t"] in model_decisions, "unsupported decision")
+    if r["t"] == "choose":
+        _choose_receipt(r)
     if r["t"] == "yesno":
         _yesno_receipt(r)
     width = len(r["menu"])
@@ -449,6 +508,9 @@ def choose(driver, req, r, reasons):
     if t == "yesno" and t in (getattr(driver, "model_decisions", None) or ()):
         _yesno_request(req, r["seat"])
         r["yesno_request"] = dict(req)
+    elif t == "choose" and t in (getattr(driver, "model_decisions", None) or ()):
+        require(choose_teacher_reason(driver.eng, req) is None, "choose outside single contract")
+        r["choose_request"] = dict(req)
     elif t not in arena.LIVE_DECISIONS:
         r["source"] = "fallback"
         if t not in ("mulligan","end_discard"):
@@ -534,6 +596,10 @@ def expected(eng, r):
             moves.extend([c.uid,"deck","hand"] for c in reversed(p.deck.cards[len(p.deck.cards)-len(a):]))
         return moves
     kind, uid, _, slot, dst, _, target, _ = r["selected"]
+    if t == "choose":
+        require(type(a) is list and canonical(a) == canonical([] if kind == "skip" else [r["index"]]),
+                "choose answer")
+        return []
     if t == "yesno":
         require(type(a) is bool and a is bool(r["index"]), "yesno answer")
         return []
@@ -566,6 +632,8 @@ def receipt(r, eng, next_req, planned):
         return False
     if r["moves"][:len(planned)] != planned:
         return False
+    if r["t"] == "choose":
+        return _choose_receipt(r)
     if r["t"] == "yesno":
         return _yesno_receipt(r)
     if r["source"] == "teacher":
@@ -868,6 +936,7 @@ def validate_ppo_admission_binding(
     expected_checkpoint_sha256=None,
     expected_trajectories_digest=None,
     model_yesno=False,
+    model_choose=False,
 ):
     """Verify PPO rollout manifest strictly against an independently verified on-disk audit manifest.
 
@@ -906,6 +975,8 @@ def validate_ppo_admission_binding(
     require(actual_sha == trusted_manifest_sha, "rollout manifest sha256 mismatch")
     manifest = json.loads(raw_bytes.decode("utf-8"))
     require(isinstance(manifest, dict), "invalid rollout manifest")
+    require(type(model_choose) is bool and manifest.get("model_choose", False) is model_choose
+            and audit_manifest.get("model_choose", False) is model_choose, "choose admission scope mismatch")
     require(type(model_yesno) is bool and manifest.get("model_yesno", False) is model_yesno
             and audit_manifest.get("model_yesno", False) is model_yesno, "yesno admission scope mismatch")
     require(manifest.get("ppo_admissible") is True, "rollout manifest not ppo_admissible")
@@ -1298,23 +1369,24 @@ def _validate_opponent_answer(eng, req, answer):
     require(any(a.answer == answer for a in actions), f"illegal opponent action: {t}")
 
 
-def model_scope(model_yesno):
+def model_scope(model_yesno, model_choose=False):
     require(type(model_yesno) is bool, "invalid yesno scope")
-    return arena.LIVE_DECISIONS | {"yesno"} if model_yesno else arena.LIVE_DECISIONS
+    require(type(model_choose) is bool, "invalid choose scope")
+    return arena.LIVE_DECISIONS.union({"yesno"} if model_yesno else (), {"choose"} if model_choose else ())
 
 
 def _job_scope(job):
-    scope = model_scope(job.get("model_yesno", False))
-    require(not job.get("model_yesno") or job["policy_arch_version"] == arena.POLICY_ARCH_HIERARCHICAL_V1,
-            "yesno requires hierarchical policy")
+    scope = model_scope(job.get("model_yesno", False), job.get("model_choose", False))
+    require(scope == arena.LIVE_DECISIONS or job["policy_arch_version"] == arena.POLICY_ARCH_HIERARCHICAL_V1,
+            "extended decisions require hierarchical policy")
     require(job["decisions"] == sorted(scope)
-            and job["aux_teacher"] == sorted(AUX_TEACHER_DECISIONS - scope)
+            and job["aux_teacher"] == sorted(AUX_TEACHER_DECISIONS - (scope - {"choose"}))
             and job["plan"] == digest({k: v for k, v in job.items() if k != "plan"}), "job decision scope")
     return scope
 
 
 def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mode, model, db,
-                   checkpoint_sha=None, category_mix_eps: float = 0.0, model_yesno=False):
+                   checkpoint_sha=None, category_mix_eps: float = 0.0, model_yesno=False, model_choose=False):
     """Build a frozen, self-describing Layered-v2 job specification."""
     require(opponent_mode in ("selfplay", "heuristic"), "invalid opponent_mode")
     require(seat in (1, 2) and first in (1, 2), "invalid seat or first")
@@ -1330,7 +1402,9 @@ def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mod
         opponent_mode=opponent_mode,
         seed=seed,
         model_yesno=model_yesno,
-        decisions=sorted(model_scope(model_yesno)),
+        model_choose=model_choose,
+        decisions=sorted(model_scope(model_yesno, model_choose)),
+        # choose remains an authorized fallback for non-single contracts.
         aux_teacher=sorted(AUX_TEACHER_DECISIONS - model_scope(model_yesno)),
         policy_mode=f"CPU multinomial ({opponent_mode})",
         policy=checkpoint_sha or weights(model),
@@ -1426,13 +1500,16 @@ def collect_layered_v2(job, db, decks, model, *, capture=False):
             if capture:
                 r["request"] = json.loads(json.dumps(req, default=str))
 
-            if seat != job["seat"] and opponent_mode == "heuristic":
+            is_opponent = seat != job["seat"] and opponent_mode == "heuristic"
+            if t == "choose" and t in scope and not is_opponent:
+                r["choose_teacher_reason"] = choose_teacher_reason(eng, req)
+            if is_opponent:
                 pre_snap = snapshot(gs)
                 ans = opp_driver.answer(req)
                 require(snapshot(gs) == pre_snap, "opponent direct state mutation")
                 _validate_opponent_answer(eng, req, ans)
                 r.update(source="opponent", answer=ans)
-            elif t not in scope:
+            elif t not in scope or r.get("choose_teacher_reason"):
                 pre_snap = snapshot(gs)
                 ans = aux_driver.answer(req)
                 require(snapshot(gs) == pre_snap, "aux teacher direct state mutation")
@@ -1587,6 +1664,7 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
         require(linked == {i for i, r in enumerate(record["rows"])
                            if r["t"] == "yesno" and r.get("parent") is not None}, "unbound yesno")
 
+    programs_by_id = {tx["id"]: tx for tx in record["programs"]} if "choose" in scope else {}
     # Walk full row chain: L0 + L2
     rows = record["rows"]
     previous = record["initial"]
@@ -1599,6 +1677,25 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
         require(r["before"] == previous and r.get("after") and r.get("receipt") is True, "L0 state chain")
         previous = r["after"]
         src = r.get("source")
+        if r["t"] == "choose" and "choose" in scope:
+            opponent = r["seat"] != job["seat"] and job["opponent_mode"] == "heuristic"
+            if opponent:
+                require(src == "opponent", "choose opponent")
+            elif r["choose_teacher_reason"] is not None:
+                require(src == "aux_teacher" and r["choose_teacher_reason"] in
+                        ("group", "multi_step", "no_single_contract", "unrepresented"), "choose delegation")
+            else:
+                require(src in ("model", "forced")
+                        and r["seat_role"] == ("learner" if r["seat"] == job["seat"] else "opponent_model"),
+                        "choose ownership")
+                req = r["choose_request"]
+                tx = programs_by_id[r["parent"]]
+                matches = [q for q in tx["requests"] if q["seq"] == i]
+                require(len(matches) == 1 and matches[0]["t"] == "choose"
+                        and matches[0]["episode"] == job["episode"] and matches[0]["tx"] == r["parent"]
+                        and matches[0]["seat"] == r["seat"] and matches[0]["pc"] == r["effect_input"]["pc"]
+                        and matches[0]["uids"] == req["uids"] and matches[0]["meta"] == req["meta"]
+                        and canonical(matches[0]["answer"]) == canonical(r["answer"]), "choose parent")
         if r["t"] == "yesno":
             opponent = r["seat"] != job["seat"] and job["opponent_mode"] == "heuristic"
             expected_src = "opponent" if opponent else ("model" if "yesno" in scope else "aux_teacher")

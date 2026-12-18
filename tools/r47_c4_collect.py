@@ -246,6 +246,7 @@ _W_CKPT_SHA = None
 _W_POLICY_VER = None
 _W_OUT_DIR = None
 _W_MIX_EPS = 0.0
+_W_MODEL_CHOOSE = False
 _W_MODEL_YESNO = False
 
 
@@ -256,8 +257,11 @@ def _init_worker(
     mix_eps: float,
     deck_names: list[str],
     model_yesno: bool = False,
+    model_choose: bool = False,
 ) -> None:
+    global _W_MODEL_CHOOSE
     global _W_MODEL_YESNO
+    _W_MODEL_CHOOSE = model_choose
     _W_MODEL_YESNO = model_yesno
     global _W_DB, _W_DECKS, _W_MODEL, _W_CKPT_SHA, _W_POLICY_VER, _W_OUT_DIR, _W_MIX_EPS
     torch.set_num_threads(1)
@@ -286,7 +290,7 @@ def _collect_one_episode(spec: dict[str, Any]) -> dict[str, Any]:
         ep_id, _W_DECKS, spec["decks"],
         seed=int(spec["seed"]), seat=seat, first=int(spec["first"]),
         opponent_mode=spec["opponent_mode"], model=_W_MODEL, db=_W_DB,
-        checkpoint_sha=_W_CKPT_SHA, category_mix_eps=_W_MIX_EPS, model_yesno=_W_MODEL_YESNO,
+        checkpoint_sha=_W_CKPT_SHA, category_mix_eps=_W_MIX_EPS, model_yesno=_W_MODEL_YESNO, model_choose=_W_MODEL_CHOOSE,
     )
     rec = gate.collect_layered_v2(job, _W_DB, _W_DECKS, _W_MODEL, capture=False)
     raw_bytes = json.dumps(rec, separators=(",", ":")).encode("utf-8")
@@ -453,6 +457,7 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=12)
     ap.add_argument("--base-seed", type=int, default=4810001)
     ap.add_argument("--games-per-cell", type=int, default=64)
+    ap.add_argument("--model-choose", action="store_true", help="Model owns verified single choices only")
     ap.add_argument("--model-yesno", action="store_true", help="Opt in to model-owned binary prompts")
     ap.add_argument("--category-mix-eps", type=float, default=0.0)
     ap.add_argument("--decks", default="bd2,xingta", help="Comma-separated 2-deck pair, e.g. bd2,xingta or tuizi,xingta")
@@ -552,7 +557,7 @@ def main() -> None:
     with ProcessPoolExecutor(
         max_workers=args.workers,
         initializer=_init_worker,
-        initargs=(str(game_root), str(ckpt_path), str(out_dir), args.category_mix_eps, deck_names, args.model_yesno),
+        initargs=(str(game_root), str(ckpt_path), str(out_dir), args.category_mix_eps, deck_names, args.model_yesno, args.model_choose),
     ) as ex:
         list(ex.map(_ping, range(args.workers * 2)))
         steady_t0 = time.perf_counter()
@@ -844,6 +849,7 @@ def main() -> None:
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     manifest = {
+        "model_choose": args.model_choose,
         "model_yesno": args.model_yesno,
         "stage": args.experiment_id,
         "generated_at_utc": now_utc,
