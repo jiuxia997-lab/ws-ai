@@ -207,6 +207,12 @@ def extract_parent_checkpoint_provenance(parent_ckpt_path: Path, deck_sig: str) 
     if ppo_meta.get("training_git_sha"):
         parent_git_sha = str(ppo_meta["training_git_sha"])
         source_kind = "ppo_checkpoint_metadata.training_git_sha"
+    elif raw.get("choose_init"):
+        init = raw["choose_init"]
+        return dict(parent_git_sha=init["git_sha"], parent_git_sha_source="choose_init.git_sha",
+                    parent_model_version="R55_choose_init",
+                    parent_update_index=init["source_update_index"],
+                    parent_origin_checkpoint_sha256=init["source_checkpoint_sha256"])
     elif raw.get("yesno_init"):
         init = raw["yesno_init"]
         return dict(parent_git_sha=init["git_sha"], parent_git_sha_source="yesno_init.git_sha",
