@@ -404,6 +404,44 @@ class ReorderAndTargetBoundaryTests(unittest.TestCase):
 
 
 class LayeredV2GateTests(unittest.TestCase):
+    def test_yesno_authority(self):
+        self.assertNotIn("yesno", gate.model_scope(False))
+        scope = gate.model_scope(True)
+        self.assertEqual(scope - arena.LIVE_DECISIONS, {"yesno"})
+        self.assertNotIn("choose", scope)
+        with self.assertRaises(ValueError):
+            gate.model_scope(1)
+        job = dict(model_yesno=True, decisions=sorted(scope),
+                   policy_arch_version=arena.POLICY_ARCH_HIERARCHICAL_V1,
+                   aux_teacher=sorted(gate.AUX_TEACHER_DECISIONS - scope))
+        self.assertEqual(gate._job_scope(dict(job, plan=gate.digest(job))), scope)
+        job["aux_teacher"].append("yesno")
+        with self.assertRaises(ValueError):
+            gate._job_scope(dict(job, plan=gate.digest(job)))
+
+    def test_yesno_resume_and_identity(self):
+        req = dict(t="yesno", p=1, opt=1, meta="Book: draw a card?")
+        actions = arena.enumerate_actions(None, req)
+        self.assertEqual([a.kind for a in actions], ["decline", "accept"])
+        for i, answer in enumerate((False, True)):
+            row = dict(yesno_request=req, source="model", seat=1, index=i, answer=answer,
+                       menu=[list(a.semantic_key) for a in actions],
+                       categories=arena.action_categories("yesno", actions),
+                       yesno_return=dict(request=req, answer=answer, parent=None))
+            self.assertTrue(gate._yesno_receipt(row))
+            for bad in (dict(answer=i), dict(index=not i), dict(index=1-i),
+                        dict(menu=row["menu"][::-1]), dict(categories=row["categories"][::-1]),
+                        dict(yesno_return=dict(row["yesno_return"], answer=not answer)),
+                        dict(yesno_request=dict(req, meta="other")), dict(parent=1)):
+                with self.assertRaises(ValueError):
+                    gate._yesno_receipt(dict(row, **bad))
+
+    def test_yesno_rejects_unrepresented_requests(self):
+        req = dict(t="yesno", p=1, opt=1, meta="question")
+        for bad in (dict(p=2), dict(opt=0), dict(amt=2), dict(uids=[1]), dict(meta=None)):
+            with self.assertRaises(ValueError):
+                gate._yesno_request(dict(req, **bad), 1)
+
     def test_l2_aux_teacher_validation(self):
         gate.validate_aux_teacher({"t": "yesno", "p": 1}, True)
         gate.validate_aux_teacher({"t": "encore", "p": 1}, False)

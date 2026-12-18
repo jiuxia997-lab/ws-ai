@@ -358,6 +358,7 @@ def verify_isolated_rollback_on_clone(
     asched = torch.optim.lr_scheduler.StepLR(ao, step_size=1, gamma=1.0)
     csched = torch.optim.lr_scheduler.StepLR(co, step_size=1, gamma=1.0)
     pcfg = ppo.PPOConfig(
+        model_yesno=cfg.get("model_yesno", False),
         category_mix_eps=cfg["category_mix_eps"],
         clip_eps=cfg["clip_epsilon"],
         vf_coef=cfg["value_loss_coefficient"],
@@ -421,6 +422,7 @@ def verify_isolated_rollback_on_clone(
             n_tr_sample = sum(len(t.transitions) for t in sample_trajs[:2])
             man_p = td_p / "manifest.json"
             man_raw = json.dumps({
+                "model_yesno": pcfg.model_yesno,
                 "ppo_admissible": True,
                 "gate_version": gate.LAYERED_V2_VERSION,
                 "audit_fingerprint": afp,
@@ -431,6 +433,7 @@ def verify_isolated_rollback_on_clone(
             man_sha = hashlib.sha256(man_raw).hexdigest()
             aud_p = td_p / "independent_audit_manifest.json"
             aud_raw = json.dumps({
+                "model_yesno": pcfg.model_yesno,
                 "admitted": True,
                 "replay_verified": True,
                 "gate_version": gate.LAYERED_V2_VERSION,
@@ -492,6 +495,7 @@ def run_8game_natural_smoke_test(
     deck_names: list[str] | None = None,
     mix_eps: float = 0.0,
     base_seed: int = 4819001,
+    model_yesno: bool = False,
 ) -> dict[str, Any]:
     """8-game frozen natural inference smoke test (4 selfplay + 4 heuristic, eps=0.0) with 100% deterministic replay."""
     model.eval()
@@ -513,7 +517,7 @@ def run_8game_natural_smoke_test(
         job = gate.layered_v2_job(
             ep_id, decks, deck_pair, seed=seed, seat=seat, first=first,
             opponent_mode=opp_mode, model=model, db=db,
-            checkpoint_sha=ckpt_sha, category_mix_eps=mix_eps,
+            checkpoint_sha=ckpt_sha, category_mix_eps=mix_eps, model_yesno=model_yesno,
         )
         rec = gate.collect_layered_v2(job, db, decks, model, capture=False)
         ver = r47c.verify_episode_replay(rec, job, model, db, decks)
@@ -564,6 +568,7 @@ def main() -> None:
     ap.add_argument("--min-episodes", type=int, default=64)
     ap.add_argument("--no-repo-report", action="store_true", help="Do not write into repo reports/ directory")
     ap.add_argument("--preflight-only", action="store_true", help="Run all admission & rollback pre-checks with ZERO real parameter updates")
+    ap.add_argument("--model-yesno", action="store_true", help="Opt in to model-owned binary prompts")
     ap.add_argument("--category-mix-eps", type=float, choices=(0.0, 0.05), default=0.0)
     args = ap.parse_args()
     eps = args.category_mix_eps
@@ -627,7 +632,7 @@ def main() -> None:
     # Pre-check 2 & 3: Bind rollout manifest strictly to independent audit manifest & verify all episodes on disk
     data_man_p = data_dir / "manifest.json"
     binding = gate.validate_ppo_admission_binding(
-        manifest_path=data_man_p,
+        manifest_path=data_man_p, model_yesno=args.model_yesno,
         audit_manifest_path=audit_man_p,
         expected_audit_sha256=expected_audit_man_sha,
         expected_gate_version=gate.LAYERED_V2_VERSION,
@@ -702,6 +707,7 @@ def main() -> None:
         source_label=c3_ckpt_path.stem,
         category_mix_eps=eps,
     )
+    frozen_cfg["model_yesno"] = args.model_yesno
     assert frozen_cfg["ppo_epochs"] == 2
     assert frozen_cfg["expected_total_minibatches"] == frozen_cfg["expected_minibatches_per_epoch"] * 2
     assert frozen_cfg["max_updates"] >= frozen_cfg["expected_total_minibatches"]
@@ -761,6 +767,7 @@ def main() -> None:
 
     # Execute R47-C-4 Controlled PPO Update (max 2 epochs, strict 0.50 delta gates, eps=0.0)
     ppo_cfg = ppo.PPOConfig(
+        model_yesno=args.model_yesno,
         category_mix_eps=frozen_cfg["category_mix_eps"],
         clip_eps=frozen_cfg["clip_epsilon"],
         vf_coef=frozen_cfg["value_loss_coefficient"],
@@ -999,6 +1006,7 @@ def main() -> None:
     formal_meta = {
         "model_version": Path(args.candidate_name).stem,
         "architecture_version": model.policy_arch_version,
+        "model_yesno": args.model_yesno,
         "actor_checkpoint_sha256": c3_sha,
         "critic_checkpoint_sha256": c3_sha,
         "independent_critic_encoder": True,
@@ -1065,7 +1073,7 @@ def main() -> None:
     assert fwd_check["all_finite"] and fwd_check["max_illegal_prob"] == 0.0 and fwd_check["max_prob_sum_err"] <= 1e-5
 
     smoke_res = run_8game_natural_smoke_test(
-        reloaded_model, cand_sha, db, decks, deck_names=deck_names, mix_eps=eps, base_seed=args.smoke_base_seed,
+        reloaded_model, cand_sha, db, decks, deck_names=deck_names, mix_eps=eps, base_seed=args.smoke_base_seed, model_yesno=args.model_yesno,
     )
     (out_dir / "smoke-test-8games.json").write_text(json.dumps(smoke_res, indent=2), encoding="utf-8")
 

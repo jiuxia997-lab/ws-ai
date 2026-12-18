@@ -366,6 +366,7 @@ class PPOConfig:
     normalize_advantages: bool = True
     seed: int = 46001
     param_whitelist: tuple[str, ...] | None = None
+    model_yesno: bool = False
 
 
 def _collate_transitions(transitions: list[rlc.RLTransition]) -> dict[str, torch.Tensor]:
@@ -766,8 +767,11 @@ class PPOUpdater:
         expected_pver = rlc.policy_version_tag(
             self.model.policy_arch_version, gate.weights(self.model), cfg.category_mix_eps
         )
+        if type(cfg.model_yesno) is not bool or (not cfg.model_yesno and any(
+                tr.decision_type == "yesno" for traj in trajectories for tr in traj.transitions)):
+            raise PPOUpdateGateError("yesno decision outside policy scope")
         must_bind = (
-            require_admission_binding
+            cfg.model_yesno or require_admission_binding
             or cfg.require_explicit_gates
             or len(trajectories) >= 64
             or rollout_manifest_path is not None
@@ -787,7 +791,7 @@ class PPOUpdater:
                     expected_transitions=sum(len(t.transitions) for t in trajectories),
                     expected_policy_version=expected_pver,
                     expected_checkpoint_sha256=expected_checkpoint_sha,
-                    expected_trajectories_digest=actual_traj_digest,
+                    expected_trajectories_digest=actual_traj_digest, model_yesno=cfg.model_yesno,
                 )
             except (ValueError, OSError) as exc:
                 raise PPOUpdateGateError(str(exc)) from exc

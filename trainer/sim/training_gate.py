@@ -211,6 +211,10 @@ class StrictEngine(arena.Engine):
                        seat=req["p"],t=req["t"],uids=list(req.get("uids",[])),amt=req.get("amt"),
                        opt=req.get("opt"),meta=req.get("meta"),source=req.get("effect_source"))
         answer = yield from super().ask(req)
+        if req["t"] == "yesno" and self.rows and self.rows[-1].get("source") == "model":
+            # Captured on resume, independently of the sampled index.
+            self.rows[-1]["yesno_return"] = dict(request=dict(req), answer=answer,
+                                                 parent=tx["id"] if tx else None)
         if tx and req["t"] in ("choose","yesno"):
             self.rows[-1]["effect_input"] = raw
         if tx:
@@ -273,7 +277,30 @@ def validate_teacher(req, answer):
             and (req["t"] == "mulligan" or len(answer) == req["amt"]), "illegal teacher")
 
 
-def validate_row(r, episode, n, *, feature_schema_version=arena.FEATURE_SCHEMA_V1):
+def _yesno_request(req, seat):
+    require(req["t"] == "yesno" and type(req["p"]) is int and req["p"] == seat
+            and seat in (1, 2) and type(req["opt"]) is int and req["opt"] == 1
+            and type(req.get("amt", 1)) is int and req.get("amt", 1) == 1
+            and isinstance(req.get("meta"), str)
+            and set(req) <= {"t", "p", "opt", "meta", "amt", "effect_source"}, "yesno request")
+
+
+def _yesno_receipt(row):
+    ret = row["yesno_return"]
+    _yesno_request(ret["request"], row["seat"])
+    actions = arena.enumerate_actions(None, ret["request"])
+    i = row["index"]
+    require(type(i) is int and i in (0, 1) and row["source"] == "model"
+            and canonical(row["menu"]) == canonical([list(a.semantic_key) for a in actions])
+            and canonical(row["categories"]) == canonical(arena.action_categories("yesno", actions))
+            and row["answer"] is actions[i].answer and ret["answer"] is row["answer"]
+            and canonical(ret["request"]) == canonical(row["yesno_request"])
+            and canonical(ret["parent"]) == canonical(row.get("parent")), "yesno return")
+    return True
+
+
+def validate_row(r, episode, n, *, feature_schema_version=arena.FEATURE_SCHEMA_V1,
+                 model_decisions=arena.LIVE_DECISIONS):
     require(r["episode"] == episode and r["seq"] == n, "episode identity")
     require(r.get("receipt") is True and r.get("after"), "missing successor")
     if r["source"] == "effect_teacher":
@@ -282,7 +309,9 @@ def validate_row(r, episode, n, *, feature_schema_version=arena.FEATURE_SCHEMA_V
     if r["source"] == "teacher":
         validate_teacher(r, r["answer"])
         return
-    require(r["t"] in arena.LIVE_DECISIONS, "unsupported decision")
+    require(r["t"] in model_decisions, "unsupported decision")
+    if r["t"] == "yesno":
+        _yesno_receipt(r)
     width = len(r["menu"])
     require(width > 0, "empty menu")
     require(r["source"] == ("forced" if width == 1 else "model"), "action source")
@@ -396,7 +425,10 @@ def rng_hash(rng):
 
 def choose(driver, req, r, reasons):
     t = req["t"]
-    if t not in arena.LIVE_DECISIONS:
+    if t == "yesno" and t in (getattr(driver, "model_decisions", None) or ()):
+        _yesno_request(req, r["seat"])
+        r["yesno_request"] = dict(req)
+    elif t not in arena.LIVE_DECISIONS:
         r["source"] = "fallback"
         if t not in ("mulligan","end_discard"):
             reasons["unauthorized teacher: " + t] += 1
@@ -481,6 +513,9 @@ def expected(eng, r):
             moves.extend([c.uid,"deck","hand"] for c in reversed(p.deck.cards[len(p.deck.cards)-len(a):]))
         return moves
     kind, uid, _, slot, dst, _, target, _ = r["selected"]
+    if t == "yesno":
+        require(type(a) is bool and a is bool(r["index"]), "yesno answer")
+        return []
     if kind in ("pass","skip","attack_choice","frontal","side"):
         return []
     if t == "level":
@@ -510,6 +545,8 @@ def receipt(r, eng, next_req, planned):
         return False
     if r["moves"][:len(planned)] != planned:
         return False
+    if r["t"] == "yesno":
+        return _yesno_receipt(r)
     if r["source"] == "teacher":
         return True
     kind, uid, _, slot, dst, _, target, _ = r["selected"]
@@ -809,6 +846,7 @@ def validate_ppo_admission_binding(
     expected_policy_version=None,
     expected_checkpoint_sha256=None,
     expected_trajectories_digest=None,
+    model_yesno=False,
 ):
     """Verify PPO rollout manifest strictly against an independently verified on-disk audit manifest.
 
@@ -847,6 +885,8 @@ def validate_ppo_admission_binding(
     require(actual_sha == trusted_manifest_sha, "rollout manifest sha256 mismatch")
     manifest = json.loads(raw_bytes.decode("utf-8"))
     require(isinstance(manifest, dict), "invalid rollout manifest")
+    require(type(model_yesno) is bool and manifest.get("model_yesno", False) is model_yesno
+            and audit_manifest.get("model_yesno", False) is model_yesno, "yesno admission scope mismatch")
     require(manifest.get("ppo_admissible") is True, "rollout manifest not ppo_admissible")
     require(manifest.get("gate_version") == expected_gate_version,
             f"admission gate_version mismatch: {manifest.get('gate_version')!r} != {expected_gate_version!r}")
@@ -1212,8 +1252,23 @@ def _validate_opponent_answer(eng, req, answer):
     require(any(a.answer == answer for a in actions), f"illegal opponent action: {t}")
 
 
+def model_scope(model_yesno):
+    require(type(model_yesno) is bool, "invalid yesno scope")
+    return arena.LIVE_DECISIONS | {"yesno"} if model_yesno else arena.LIVE_DECISIONS
+
+
+def _job_scope(job):
+    scope = model_scope(job.get("model_yesno", False))
+    require(not job.get("model_yesno") or job["policy_arch_version"] == arena.POLICY_ARCH_HIERARCHICAL_V1,
+            "yesno requires hierarchical policy")
+    require(job["decisions"] == sorted(scope)
+            and job["aux_teacher"] == sorted(AUX_TEACHER_DECISIONS - scope)
+            and job["plan"] == digest({k: v for k, v in job.items() if k != "plan"}), "job decision scope")
+    return scope
+
+
 def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mode, model, db,
-                   checkpoint_sha=None, category_mix_eps: float = 0.0):
+                   checkpoint_sha=None, category_mix_eps: float = 0.0, model_yesno=False):
     """Build a frozen, self-describing Layered-v2 job specification."""
     require(opponent_mode in ("selfplay", "heuristic"), "invalid opponent_mode")
     require(seat in (1, 2) and first in (1, 2), "invalid seat or first")
@@ -1228,8 +1283,9 @@ def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mod
         decks=list(deck_pair),
         opponent_mode=opponent_mode,
         seed=seed,
-        decisions=sorted(arena.LIVE_DECISIONS),
-        aux_teacher=sorted(AUX_TEACHER_DECISIONS),
+        model_yesno=model_yesno,
+        decisions=sorted(model_scope(model_yesno)),
+        aux_teacher=sorted(AUX_TEACHER_DECISIONS - model_scope(model_yesno)),
         policy_mode=f"CPU multinomial ({opponent_mode})",
         policy=checkpoint_sha or weights(model),
         weights=weights(model),
@@ -1270,8 +1326,8 @@ def collect_layered_v2(job, db, decks, model, *, capture=False):
         require(weights(model) == job["weights"] and not model.training
                 and digest(model.card_vocab) == job["vocab"], "model identity")
         require(job["seat"] in (1, 2) and job["first"] in (1, 2)
-                and digest(decks) == job["decks_sha"]
-                and job["decisions"] == sorted(arena.LIVE_DECISIONS), "job identity")
+                and digest(decks) == job["decks_sha"], "job identity")
+        scope = _job_scope(job)
         require(job["encoding"] == model.action_encoding == arena.ACTION_ENCODING_VERSION, "encoding")
         require(job.get("feature_schema_version", arena.FEATURE_SCHEMA_V1)
                 == getattr(model, "feature_schema_version", arena.FEATURE_SCHEMA_V1), "feature schema")
@@ -1293,13 +1349,13 @@ def collect_layered_v2(job, db, decks, model, *, capture=False):
         mix_eps = float(job.get("category_mix_eps", 0.0))
         rng_learn = torch.Generator().manual_seed(seed)
         learner_driver = arena.ArenaDriver(
-            eng, model, rng_learn, record=True, model_decisions=arena.LIVE_DECISIONS,
+            eng, model, rng_learn, record=True, model_decisions=scope,
             category_mix_eps=mix_eps,
         )
         if opponent_mode == "selfplay":
             rng_opp = torch.Generator().manual_seed(seed + 1_000_003)
             opp_driver = arena.ArenaDriver(
-                eng, model, rng_opp, record=True, model_decisions=arena.LIVE_DECISIONS,
+                eng, model, rng_opp, record=True, model_decisions=scope,
                 category_mix_eps=mix_eps,
             )
         else:
@@ -1330,7 +1386,7 @@ def collect_layered_v2(job, db, decks, model, *, capture=False):
                 require(snapshot(gs) == pre_snap, "opponent direct state mutation")
                 _validate_opponent_answer(eng, req, ans)
                 r.update(source="opponent", answer=ans)
-            elif t not in arena.LIVE_DECISIONS:
+            elif t not in scope:
                 pre_snap = snapshot(gs)
                 ans = aux_driver.answer(req)
                 require(snapshot(gs) == pre_snap, "aux teacher direct state mutation")
@@ -1440,6 +1496,7 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
     require(record.get("seal") == digest({k: v for k, v in record.items() if k != "seal"}), "worker seal")
 
     # L0 fingerprints
+    scope = _job_scope(job)
     require(job.get("gate_version") == LAYERED_V2_VERSION, "gate version")
     require(weights(model) == job["weights"] and not model.training
             and digest(model.card_vocab) == job["vocab"], "wrong model")
@@ -1460,6 +1517,29 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
     l1_bad = l1_violations(record.get("rules"), record.get("programs"), record.get("rows"))
     require(not l1_bad, "L1 unknown rule violation: " + ", ".join(sorted(l1_bad)))
 
+    # Bind resumed effect prompts to the original request, even for declined costs.
+    if "yesno" in scope:
+        linked = set()
+        for tx in record["programs"]:
+            for q in tx["requests"]:
+                if q["t"] != "yesno":
+                    continue
+                seq = q["seq"]
+                require(type(seq) is int and 0 <= seq < len(record["rows"]), "yesno parent index")
+                row = record["rows"][seq]
+                require(row["t"] == "yesno" and seq not in linked
+                        and row["episode"] == q["episode"] == tx["episode"]
+                        and type(q["tx"]) is int and row["parent"] == q["tx"] == tx["id"]
+                        and row["seat"] == q["seat"] and q["answer"] is row["answer"],
+                        "yesno parent link")
+                if row["source"] == "model":
+                    req = row["yesno_request"]
+                    require(q["meta"] == req["meta"] and q["source"] == req.get("effect_source")
+                            and q["pc"] == row["effect_input"]["pc"], "yesno prompt link")
+                linked.add(seq)
+        require(linked == {i for i, r in enumerate(record["rows"])
+                           if r["t"] == "yesno" and r.get("parent") is not None}, "unbound yesno")
+
     # Walk full row chain: L0 + L2
     rows = record["rows"]
     previous = record["initial"]
@@ -1472,13 +1552,20 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
         require(r["before"] == previous and r.get("after") and r.get("receipt") is True, "L0 state chain")
         previous = r["after"]
         src = r.get("source")
+        if r["t"] == "yesno":
+            opponent = r["seat"] != job["seat"] and job["opponent_mode"] == "heuristic"
+            expected_src = "opponent" if opponent else ("model" if "yesno" in scope else "aux_teacher")
+            require(src == expected_src and type(r["answer"]) is bool, "yesno ownership")
+            if src == "model":
+                require(r["seat_role"] == ("learner" if r["seat"] == job["seat"] else "opponent_model"),
+                        "yesno role")
         if src == "aux_teacher":
             require(r["t"] in AUX_TEACHER_DECISIONS and r["t"] not in arena.LIVE_DECISIONS, "L2 unauthorized teacher")
             validate_aux_teacher(r["req_summary"], r["answer"])
         elif src == "opponent":
             require(r["seat"] != job["seat"], "L2 opponent seat mismatch")
         elif src in ("model", "forced"):
-            validate_row(r, job["episode"], i,
+            validate_row(r, job["episode"], i, model_decisions=scope,
                          feature_schema_version=job.get("feature_schema_version", arena.FEATURE_SCHEMA_V1))
             if src == "model" and r["seat"] == job["seat"]:
                 s = torch.tensor(r["state"], dtype=torch.float32)
@@ -1565,7 +1652,7 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
 
     if replay:
         replayed = collect_layered_v2(job, db, decks, model)
-        require(replayed == record, "L0 replay mismatch")
+        require(replayed == record and replayed["seal"] == record["seal"], "L0 replay mismatch")
 
     return dict(
         actor_count=len(actor),
