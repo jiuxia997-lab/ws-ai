@@ -10,6 +10,7 @@ import math
 from typing import Any
 
 import torch
+import yesno_policy as yn
 import torch.nn.functional as F
 
 import arena
@@ -116,6 +117,8 @@ class RLTransition:
     policy_arch_version: str = arena.POLICY_ARCH_HIERARCHICAL_V1
     category_mix_eps: float = 0.0
 
+    yesno_v1: tuple[int, ...] | None = None
+
     @property
     def old_log_prob(self) -> float:
         return self.behavior_log_prob
@@ -155,6 +158,7 @@ class RLTransition:
             "seed": meta.seed,
             "opponent_id": meta.opponent_id,
             "game_result": meta.game_result,
+            **({"yesno_v1": list(self.yesno_v1)} if self.yesno_v1 is not None else {}),
             "raw_seq": self.raw_seq,
             "interval_steps": self.interval_steps,
         }
@@ -292,6 +296,7 @@ class RLTransition:
             candidates=candidates,
             card_ids=card_ids,
             categories=categories,
+            yesno_v1=yn.validate(d["yesno_v1"]) if "yesno_v1" in d else None,
             menu=tuple(tuple(m) for m in d.get("menu", ())),
             episode_id=episode_id,
             seat=seat,
@@ -328,6 +333,7 @@ def recompute_transition_log_prob(model: arena.ArenaNet, tr: RLTransition) -> tu
     cats = torch.tensor([tr.categories], dtype=torch.long) if tr.categories is not None else None
     logp, _, _, val = model.policy_distribution(
         s, c, ids, categories=cats, mask=mask, category_mix_eps=tr.category_mix_eps,
+        yesno_v1=yn.batch([tr.yesno_v1]),
     )
     return float(logp[0, tr.action].item()), float(val[0].item())
 
@@ -396,7 +402,7 @@ def recompute_trajectory_values_and_gae(
             interval_steps=tr.interval_steps,
             candidates=tr.candidates,
             card_ids=tr.card_ids,
-            categories=tr.categories,
+            categories=tr.categories, yesno_v1=tr.yesno_v1,
             menu=tr.menu,
             episode_id=tr.episode_id,
             seat=tr.seat,
@@ -553,6 +559,7 @@ def build_learner_trajectory(
             interval_steps=interval_steps_list[t],
             candidates=tuple(tuple(float(x) for x in c) for c in r["candidates"]),
             card_ids=tuple(int(x) for x in r["ids"]),
+            yesno_v1=yn.validate(r["yesno_v1"]) if "yesno_v1" in r else None,
             categories=tuple(r["categories"]) if "categories" in r else None,
             menu=tuple(tuple(m) for m in r.get("menu", ())),
             episode_id=meta.episode_id,
@@ -576,6 +583,10 @@ def build_learner_trajectory(
 def validate_transition(tr: RLTransition, meta: RLEpisodeMeta):
     """Validate all 20 standalone fields and metadata consistency."""
     meta.validate()
+    if tr.yesno_v1 is not None:
+        yn.validate(tr.yesno_v1)
+        if tr.decision_type != "yesno":
+            raise ValueError("yesno_v1 outside yesno")
     if not tr.state or not all(math.isfinite(x) for x in tr.state):
         raise ValueError("invalid or non-finite state")
     if not tr.action_mask or not (0 <= tr.action < len(tr.action_mask)):

@@ -19,6 +19,7 @@ from typing import Any
 
 import numpy as np
 import torch
+import yesno_policy as yn
 from torch import nn
 import torch.nn.functional as F
 
@@ -179,6 +180,8 @@ def build_ppo_checkpoint_payload(
     }
     if model.candidate_residual_version:
         payload["candidate_residual_version"] = model.candidate_residual_version
+    if model.yesno_mode != "off":
+        payload["yesno_mode"] = model.yesno_mode
     if validated_meta is not None:
         payload["ppo_checkpoint_metadata"] = validated_meta
     return payload
@@ -371,7 +374,7 @@ class PPOConfig:
     actor_mc_advantage: bool = False
 
 
-def _collate_transitions(transitions: list[rlc.RLTransition]) -> dict[str, torch.Tensor]:
+def _collate_transitions(transitions: list[rlc.RLTransition]) -> dict[str, torch.Tensor | None]:
     states = torch.tensor([t.state for t in transitions], dtype=torch.float32)
     cands = nn.utils.rnn.pad_sequence(
         [torch.tensor(t.candidates, dtype=torch.float32) for t in transitions], batch_first=True
@@ -398,6 +401,7 @@ def _collate_transitions(transitions: list[rlc.RLTransition]) -> dict[str, torch
         "candidates": cands,
         "ids": ids,
         "categories": cats,
+        "yesno_v1": yn.batch([t.yesno_v1 for t in transitions]),
         "mask": mask,
         "actions": actions,
         "old_log_probs": old_lp,
@@ -579,7 +583,7 @@ def run_critic_warmup(
             actor_lp_before, _, _, _ = model.policy_distribution(
                 probe_batch["states"], probe_batch["candidates"], probe_batch["ids"],
                 categories=probe_batch["categories"], mask=probe_batch["mask"],
-                category_mix_eps=train_transitions[0].category_mix_eps,
+                category_mix_eps=train_transitions[0].category_mix_eps, yesno_v1=probe_batch["yesno_v1"],
             )
         non_critic_before = {
             name: p.detach().clone()
@@ -707,7 +711,7 @@ def run_critic_warmup(
             actor_lp_after, _, _, _ = model.policy_distribution(
                 probe_batch["states"], probe_batch["candidates"], probe_batch["ids"],
                 categories=probe_batch["categories"], mask=probe_batch["mask"],
-                category_mix_eps=train_transitions[0].category_mix_eps,
+                category_mix_eps=train_transitions[0].category_mix_eps, yesno_v1=probe_batch["yesno_v1"],
             )
         valid_m = probe_batch["mask"]
         actor_max_delta = float((actor_lp_after[valid_m] - actor_lp_before[valid_m]).abs().max().item())
@@ -1006,7 +1010,7 @@ class PPOUpdater:
 
                     new_lp_all, cat_lp, _, values = self.model.policy_distribution(
                         batch["states"], batch["candidates"], batch["ids"],
-                        categories=batch["categories"], mask=batch["mask"],
+                        categories=batch["categories"], mask=batch["mask"], yesno_v1=batch["yesno_v1"],
                         category_mix_eps=cfg.category_mix_eps,
                     )
                     new_lp = new_lp_all.gather(1, batch["actions"][:, None]).squeeze(1)

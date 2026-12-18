@@ -7,6 +7,7 @@ from pathlib import Path
 import zlib
 
 import torch
+import yesno_policy as yn
 
 import arena
 import effects
@@ -508,6 +509,9 @@ def choose(driver, req, r, reasons):
     if t == "yesno" and t in (getattr(driver, "model_decisions", None) or ()):
         _yesno_request(req, r["seat"])
         r["yesno_request"] = dict(req)
+        offer = yn.live(driver.model, driver.eng, req)
+        if offer is not None:
+            r["yesno_v1"] = list(offer)
     elif t == "choose" and t in (getattr(driver, "model_decisions", None) or ()):
         require(choose_teacher_reason(driver.eng, req) is None, "choose outside single contract")
         r["choose_request"] = dict(req)
@@ -554,6 +558,7 @@ def choose(driver, req, r, reasons):
             logp, cat_lp, within_lp, val = driver.model.policy_distribution(
                 state[None], candidates[None], d.card_ids[None],
                 categories=cats_t, mask=mask_t, category_mix_eps=mix_eps,
+                yesno_v1=yn.batch([r.get("yesno_v1")]),
             )
             probs = logp[0].exp()
             replay = torch.Generator().set_state(saved)
@@ -1477,6 +1482,9 @@ def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mod
         effects=arena.effect_fingerprint(db, decks),
         decks_sha=digest(decks),
     )
+    if getattr(model, "yesno_mode", "off") != "off":
+        require(model_yesno, "yesno mode requires yesno scope")
+        job["yesno_mode"] = model.yesno_mode
     return dict(job, plan=digest(job))
 
 
@@ -1723,7 +1731,11 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
         require(linked == {i for i, r in enumerate(record["rows"])
                            if r["t"] == "yesno" and r.get("parent") is not None}, "unbound yesno")
 
-    programs_by_id = {tx["id"]: tx for tx in record["programs"]} if "choose" in scope else {}
+    mode = getattr(model, "yesno_mode", "off")
+    require(job.get("yesno_mode", "off") == mode, "yesno mode mismatch")
+    if mode != "off":
+        require(replay and "yesno" in scope, "yesno_v1 requires replay and scope")
+    programs_by_id = {tx["id"]: tx for tx in record["programs"]}
     # Walk full row chain: L0 + L2
     rows = record["rows"]
     previous = record["initial"]
@@ -1736,6 +1748,11 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
         require(r["before"] == previous and r.get("after") and r.get("receipt") is True, "L0 state chain")
         previous = r["after"]
         src = r.get("source")
+        if mode != "off" and src == "model" and r["t"] == "yesno":
+            require(yn.validate(r.get("yesno_v1")) == yn.reconstruct(r, programs_by_id),
+                    "yesno_v1 evidence mismatch")
+        else:
+            require("yesno_v1" not in r, "unexpected yesno_v1 evidence")
         if r["t"] == "choose" and "choose" in scope:
             opponent = r["seat"] != job["seat"] and job["opponent_mode"] == "heuristic"
             if opponent:
@@ -1782,7 +1799,7 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
                     require(abs(float(r.get("category_mix_eps", 0.0)) - mix_eps) <= 1e-9, "L0 category_mix_eps mismatch")
                     logp, cat_lp, within_lp, val = model.policy_distribution(
                         s[None], c[None], ids[None], categories=cats_t, mask=mask_t,
-                        category_mix_eps=mix_eps,
+                        category_mix_eps=mix_eps, yesno_v1=yn.batch([r.get("yesno_v1")]),
                     )
                     require(torch.isfinite(logp[0, mask_t[0]]).all().item(), "L0 nonfinite log_probs")
                     probs = logp[0].exp()
@@ -1828,6 +1845,7 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
         mix_eps = float(job.get("category_mix_eps", 0.0))
         logp_batch, _, _, values = model.policy_distribution(
             states, candidates, ids, categories=cats_pad, mask=mask,
+            yesno_v1=yn.batch([rows[i].get("yesno_v1") for i in actor]),
             category_mix_eps=mix_eps,
         )
         require(torch.isfinite(logp_batch[mask]).all().item() and torch.isfinite(values).all().item(), "L0 batch nonfinite")

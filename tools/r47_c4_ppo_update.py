@@ -39,6 +39,7 @@ for _p in (str(SIM_DIR), str(TOOLS_DIR)):
         sys.path.insert(0, _p)
 
 import arena  # noqa: E402
+import yesno_policy as yn  # noqa: E402
 import cards  # noqa: E402
 import ppo_trainer as ppo  # noqa: E402
 import r47_c2_eval as c2e  # noqa: E402
@@ -306,7 +307,7 @@ def evaluate_category_probs(model: arena.ArenaNet, transitions: list[rlc.RLTrans
         b = ppo._collate_transitions(transitions[start : start + bs])
         _, cat_lp, _, _ = model.policy_distribution(
             b["states"], b["candidates"], b["ids"],
-            categories=b["categories"], mask=b["mask"], category_mix_eps=mix_eps,
+            categories=b["categories"], mask=b["mask"], yesno_v1=b["yesno_v1"], category_mix_eps=mix_eps,
         )
         valid = torch.isfinite(cat_lp)
         probs = torch.where(valid, cat_lp.exp(), torch.zeros_like(cat_lp))
@@ -333,7 +334,7 @@ def run_step0_dry_run(model: arena.ArenaNet, transitions: list[rlc.RLTransition]
         adv = (adv - adv.mean()) / (adv.std(unbiased=False) + 1e-8)
     lp_all, cat_lp, _, vals = model.policy_distribution(
         b["states"], b["candidates"], b["ids"],
-        categories=b["categories"], mask=b["mask"], category_mix_eps=cfg["category_mix_eps"],
+        categories=b["categories"], mask=b["mask"], yesno_v1=b["yesno_v1"], category_mix_eps=cfg["category_mix_eps"],
     )
     new_lp = lp_all.gather(1, b["actions"][:, None]).squeeze(1)
     a_ent, c_ent = ppo._policy_entropies(lp_all, cat_lp, b["mask"])
@@ -750,6 +751,8 @@ def main() -> None:
     )
     opt_isolation = ppo.validate_dual_optimizers(model, actor_opt, critic_opt)
     expected_actor = 32662 + 192 * model.candidate_residual_version
+    if model.yesno_mode == "learned_v1":
+        expected_actor += yn.PARAMS
     assert opt_isolation["actor_param_count"] == expected_actor and opt_isolation["critic_param_count"] == 18081
     assert all(torch.equal(model.state_dict()[k], sd_before[k]) for k in sd_before)
 

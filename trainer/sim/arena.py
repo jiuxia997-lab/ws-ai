@@ -19,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+import yesno_policy as yn
 from torch import nn
 from torch.nn import functional as F
 
@@ -90,7 +91,7 @@ CARD_ID_FORMAT_VERSION = 2
 SEMANTIC_FORMAT_VERSION = 3
 HIERARCHICAL_FORMAT_VERSION = 4
 ENGINE_FILES = ("act_map.py", "arena.py", "cards.py", "effects.py", "encode.py", "players.py", "python_acts.py", "rules.py",
-                "selfplay.py", "state.py", "../python/features.py")
+                "selfplay.py", "state.py", "conditional_yesno.py", "yesno_policy.py", "../python/features.py")
 
 
 @dataclass
@@ -358,7 +359,7 @@ class ArenaNet(nn.Module):
                  feature_schema_version=FEATURE_SCHEMA_V1,
                  policy_arch_version=POLICY_ARCH_FLAT_V1,
                  independent_critic_encoder: bool = False,
-                 candidate_residual_version: int = 0):
+                 candidate_residual_version: int = 0, yesno_mode: str = "off"):
         super().__init__()
         if feature_schema_version not in (FEATURE_SCHEMA_V1, FEATURE_SCHEMA_V2):
             raise ValueError(f"unsupported feature_schema_version: {feature_schema_version}")
@@ -397,6 +398,14 @@ class ArenaNet(nn.Module):
         if candidate_residual_version:
             # Part of the actor's existing category head, including its optimizer and fingerprint.
             self.category_head.register_parameter("candidate_residual_v1", nn.Parameter(torch.zeros(192)))
+        if yesno_mode not in yn.MODES or (yesno_mode != "off" and (
+                self.category_head is None or feature_schema_version != FEATURE_SCHEMA_V2)):
+            raise ValueError("unsupported yesno mode")
+        self.yesno_mode = yesno_mode
+        if yesno_mode == "learned_v1":
+            self.category_head.register_parameter("yesno_learned_v1", nn.Parameter(torch.zeros(yn.PARAMS)))
+        elif yesno_mode == "center_v1":
+            self.category_head.register_buffer("yesno_center_v1", torch.zeros(1))
         self.card_embedding = None
         if self.card_vocab:
             self.card_embedding = nn.Embedding(len(self.card_vocab) + 1, 96, padding_idx=0)
@@ -430,7 +439,7 @@ class ArenaNet(nn.Module):
         return (a * encoded_states.unsqueeze(1)).sum(-1) / 96 ** 0.5 + self.action_bias(a).squeeze(-1)
 
     def policy_distribution(self, states, candidates, card_ids=None, *, categories=None, mask=None,
-                            category_mix_eps: float = 0.0):
+                            category_mix_eps: float = 0.0, yesno_v1=None):
         """Return (action_log_probs, cat_log_probs, within_log_probs, values).
 
         For hierarchical_v1: P(a|s) = P_mix(c|s) * P(a|c,s), optionally conditioned on legal candidates.
@@ -456,6 +465,8 @@ class ArenaNet(nn.Module):
                     maximum = maximum.masked_fill(count == 0, 0.)
                     signal = torch.cat((mean * s, maximum * s), dim=1)
                     cat_logits[:, cid] += signal @ self.category_head.candidate_residual_v1
+            cat_logits = yn.adjust(self.category_head, self.yesno_mode, cat_logits, categories, mask,
+                                   yesno_v1, CATEGORY_INDEX["yesno_accept"], CATEGORY_INDEX["yesno_decline"])
             action_log_probs, cat_log_probs, within_log_probs = hierarchical_log_probs(
                 cat_logits, cand_logits, categories, mask, category_mix_eps=category_mix_eps,
             )
@@ -535,6 +546,7 @@ class ArenaDriver:
                         card_ids.unsqueeze(0) if card_ids is not None else None,
                         categories=cats, mask=mask,
                         category_mix_eps=self.category_mix_eps,
+                        yesno_v1=yn.batch([yn.live(self.model, self.eng, req)]),
                     )
                     if self.greedy:
                         index = int(logp[0].argmax())
@@ -822,6 +834,12 @@ def load_checkpoint(path, deck_signature=None):
     if any(not isinstance(key, str) or not isinstance(value, torch.Tensor)
            or not torch.isfinite(value).all().item() for key, value in weights.items()):
         raise ValueError("checkpoint model weights must be finite tensors")
+    mode = data.get("yesno_mode", "off")
+    keys = [k for k in weights if k.startswith("category_head.yesno_")]
+    if (mode not in yn.MODES or keys != ([] if mode == "off" else ["category_head.yesno_" + mode])
+            or (keys and (data["arena_version"] != HIERARCHICAL_FORMAT_VERSION
+                          or weights[keys[0]].shape != (yn.PARAMS if mode == "learned_v1" else 1,)))):
+        raise ValueError("yesno mode or shape mismatch")
     residual = data.get("candidate_residual_version", 0)
     key = "category_head.candidate_residual_v1"
     if (type(residual) is not int or residual not in (0, 1)
@@ -905,6 +923,7 @@ def build_model_from_checkpoint(checkpoint):
         feature_schema_version=checkpoint_feature_schema(checkpoint),
         policy_arch_version=checkpoint_policy_arch(checkpoint),
         independent_critic_encoder=indep_critic,
+        yesno_mode=checkpoint.get("yesno_mode", "off"),
         candidate_residual_version=checkpoint.get("candidate_residual_version", 0),
     )
     model.load_state_dict(checkpoint["model"])
