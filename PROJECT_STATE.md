@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R61 Actor λ=1 跨种子验证
+
+[报告与复验索引](reports/native-parity-issue30/round61.md)。三对模型使用同一批 512 组全新留出，λ=1 相对原方案分别少赢 2 局、少赢 1 局和持平。tuizi 平均下降 1.56 个百分点，xingta 平均提升 1.17 个百分点。未确认稳定收益，维持默认 λ=.95、M3 参考与 E 起点。Gate E HOLD。
+
 ## R60 早期校准与 Actor 优势对照
 
 [实验报告](reports/native-parity-issue30/round60.md)。早期校准降低 MSE 但未改善梯度，单独测试 Actor λ=1。512 组新留出 E/A/M 胜 234/227/244。M 比 A 多赢 17 局，p=.118，未确认稳定提升。新选项默认关闭，保留 M3 和 E。Gate E HOLD。
