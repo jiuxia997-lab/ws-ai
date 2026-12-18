@@ -586,6 +586,7 @@ def main() -> None:
     ap.add_argument("--preflight-only", action="store_true", help="Run all admission & rollback pre-checks with ZERO real parameter updates")
     ap.add_argument("--model-choose", action="store_true", help="Model owns verified single choices only")
     ap.add_argument("--model-yesno", action="store_true", help="Opt in to model-owned binary prompts")
+    ap.add_argument("--freeze-candidate-encoder", action="store_true")
     ap.add_argument("--category-mix-eps", type=float, choices=(0.0, 0.05), default=0.0)
     args = ap.parse_args()
     eps = args.category_mix_eps
@@ -784,7 +785,14 @@ def main() -> None:
     cats_before = evaluate_category_probs(model, all_transitions, mix_eps=eps)
 
     # Execute R47-C-4 Controlled PPO Update (max 2 epochs, strict 0.50 delta gates, eps=0.0)
+    whitelist = None
+    if args.freeze_candidate_encoder:
+        names = tuple(name for name, _ in model.named_parameters())
+        whitelist = tuple(n for n in names if not n.startswith(("action_encoder.", "card_embedding.")))
+        if len(whitelist) == len(names) or not any(n.startswith("action_encoder.") for n in names):
+            raise RuntimeError("no candidate encoder parameters to freeze")
     ppo_cfg = ppo.PPOConfig(
+        param_whitelist=whitelist,
         model_choose=args.model_choose,
         model_yesno=args.model_yesno,
         category_mix_eps=frozen_cfg["category_mix_eps"],
@@ -1025,6 +1033,7 @@ def main() -> None:
     formal_meta = {
         "model_version": Path(args.candidate_name).stem,
         "architecture_version": model.policy_arch_version,
+        "freeze_candidate_encoder": args.freeze_candidate_encoder,
         "model_choose": args.model_choose,
         "model_yesno": args.model_yesno,
         "actor_checkpoint_sha256": c3_sha,
