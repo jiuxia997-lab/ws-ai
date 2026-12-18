@@ -991,6 +991,35 @@ class R46PPOPipelineTests(unittest.TestCase):
                 self.assertTrue(torch.equal(loaded_ckpt["model"][k], v), f"loaded ckpt mismatch at {k}")
 
 
+class CycleResumeTests(unittest.TestCase):
+    def test_dual_adam_resume_preserves_moments_and_rejects_bad_state(self):
+        from copy import deepcopy
+        tools_dir = str(Path(__file__).resolve().parents[2] / "tools")
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        import r47_c4_ppo_update as updater
+        for role in ("actor", "critic"):
+            param = torch.nn.Parameter(torch.zeros(3))
+            opt = torch.optim.Adam([param], lr=7.5e-5)
+            sched = torch.optim.lr_scheduler.StepLR(opt, step_size=1, gamma=1.0)
+            state = opt.state_dict()
+            state["state"][0] = dict(step=torch.tensor(5.), exp_avg=torch.ones(3),
+                                     exp_avg_sq=torch.ones(3) * 2)
+            clock = dict(sched.state_dict(), last_epoch=2, _step_count=3)
+            key = role + "_optimizer_state_dict"
+            saved = {key: state, role + "_scheduler_state_dict": clock}
+            updater.restore_cycle_state(opt, sched, saved, role)
+            self.assertEqual(sched.state_dict(), clock)
+            updater._assert_optimizer_state_equal(opt.state_dict(), state, role)
+            for field, value in (("step", torch.tensor(0.)), ("exp_avg", torch.ones(4)),
+                                 ("exp_avg_sq", -torch.ones(3)), ("exp_avg", torch.full((3,), float("nan")))):
+                bad = deepcopy(saved)
+                bad[key]["state"][0][field] = value
+                with self.assertRaises(ValueError):
+                    updater.restore_cycle_state(opt, sched, bad, role)
+            updater._assert_optimizer_state_equal(opt.state_dict(), state, role)
+
+
 class ProductionAdmissionBindingTests(unittest.TestCase):
     """Verify production PPOUpdater call paths enforce admission binding before any parameter update."""
 
