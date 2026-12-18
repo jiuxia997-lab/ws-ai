@@ -17,6 +17,78 @@ def _make_card(cid, *, cat="Character", level=0, power=1000, traits=(), blocks=(
 
 
 class P0SafetyTests(unittest.TestCase):
+    def test_nested_reveal_keeps_its_own_move(self):
+        db = {"C": _make_card("C")}
+        gs, eng = self._engine_with_cards(db, ["C"] * 10, ["C"] * 10)
+        p = gs.players[0]
+        gs.move(p.deck.top, p.hand)
+        # Simulate an active parent on the observer stack. No sibling exception needed.
+        parent = dict(id=1, children=[])
+        eng.programs.append(parent)
+        eng.stack.append(parent)
+        gen = eng.fx.run(["RevealUpTo Deck 1", "PutTheRestIntoTheWaitingRoom"], p.hand.top, p)
+        req = next(gen)
+        start = len(gs.moves)
+        eng.rows.append(dict(seq=0, episode=eng.episode, t=req["t"], seat=1, answer=True))
+        with self.assertRaises(StopIteration):
+            gen.send(True)
+        eng.rows[0]["moves"] = gs.moves[start:]
+        self.assertEqual(eng.programs[1]["parent"], 1)
+        self.assertEqual(eng.rows[0]["moves"][0][1:], ["deck", "effect"])
+        self.assertEqual(gate.l1_violations({}, eng.programs, eng.rows), {})
+
+    def test_decline_then_adjacent_auto_peek(self):
+        for answer in (True, False):
+            self._check_adjacent_auto_peek(answer)
+
+    def _check_adjacent_auto_peek(self, bottom):
+        blocks = [cards.Block("Auto", "OnPlay", body) for body in (
+            ["RevealUpTo Deck 3", "If HasTarget", "{", "DrawCard 1", "}"],
+            ["PeekTop Deck", "AIChoice Scry", "Question bottom?", "If Yes", "{",
+             "MoveCardToBottom Deck", "}", "If No", "{", "EndPeek Deck", "}"])]
+        db = {"C": _make_card("C", blocks=blocks)}
+        gs, eng = self._engine_with_cards(db, ["C"] * 10, ["C"] * 10)
+        p = gs.players[0]
+        gs.move(p.deck.top, p.hand)
+        def queued():
+            for block in blocks:
+                yield from eng.fx.run(block.body, p.hand.top, p, from_auto=True)
+        gen = queued()
+        req = next(gen)
+        for i, answer in enumerate((False, bottom)):
+            row = dict(seq=i, episode=eng.episode, t=req["t"], seat=1, answer=answer,
+                       turn=2, phase="Main", before=str(i), after=str(i + 1))
+            eng.rows.append(row)
+            start = len(gs.moves)
+            if i == 0:
+                req = gen.send(answer)
+            else:
+                with self.assertRaises(StopIteration):
+                    gen.send(answer)
+            row["moves"] = gs.moves[start:]
+        self.assertEqual(eng.rows[0]["moves"][0][1:], ["deck", "effect"])
+        self.assertEqual(gate.l1_violations({}, eng.programs, eng.rows), {})
+        for field in ("parent", "window", "uid", "duplicate", "missing", "turn",
+                      "nested", "deck", "answer", "return", "extra", "missing_move"):
+            with self.subTest(field=field):
+                txs, rows = deepcopy(eng.programs), deepcopy(eng.rows)
+                tx = txs[1]
+                if field == "parent": rows[1]["effect_input"]["parent"] = 1
+                if field == "window": tx["body"][0] = "DrawCard 1"
+                if field == "uid": rows[0]["moves"][0][0] = -1
+                if field == "duplicate": rows[0]["moves"] *= 2
+                if field == "missing": rows.pop()
+                if field == "turn": rows[1]["turn"] += 1
+                if field == "nested": tx["parent"] = 1
+                if field == "deck": tx["before"]["deck"].reverse()
+                if field == "answer": rows[1]["answer"] = not bottom
+                if field == "missing_move": rows[0]["moves"] = []
+                if field == "return": tx["returned"] = False
+                if field == "extra": rows[1]["moves"].append([3, "deck", "effect"])
+                with self.assertRaises((ValueError, IndexError)):
+                    gate._reveal_boundary(txs[0], rows, tx)
+                self.assertTrue(gate.l1_violations({}, txs, rows))
+
     def _engine_with_cards(self, db, deck_a, deck_b, *, deck_reorder=True):
         gs = gate.ObservedState(db, [deck_a, deck_b], seed=42)
         gs.moves = []

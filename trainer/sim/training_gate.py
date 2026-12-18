@@ -1193,7 +1193,58 @@ def _encore_draw_suffix(tx, rows, seq):
             "decision draw move")
 
 
-def _reveal_boundary(tx, rows):
+def _verify_adjacent_peek(tx, nxt, rows, seq):
+    """A declined reveal may resume the Auto queue before the next decision."""
+    require(seq + 1 < len(rows), "missing peek request")
+    row, ask = rows[seq], rows[seq + 1]
+    for t in (tx, nxt):
+        require(t["kind"] == "Auto" and t["from_auto"] is True and t["returned"] is True
+                and t["parent"] is None and t["children"] == [] and t["payment_moves"] == []
+                and t["episode"] == tx["episode"] and t["owner"] == t["source_owner"] == tx["owner"]
+                and type(t["id"]) is int and type(t["source"]) is int, "peek transaction")
+    require(tx["moves"] == [] and tx["requests"][-1]["seq"] == seq
+            and tx["requests"][-1]["answer"] is False
+            and tx["before"] == tx["after"] == nxt["before"]
+            and tx["end_stats"] == nxt["stats"] and nxt["id"] == tx["id"] + 1,
+            "peek continuity")
+    windows = _validate_cmd_windows(nxt)
+    q, = nxt["requests"]
+    inp = ask["effect_input"]
+    pc = q["pc"]
+    require(all(type(n) is int for n in (pc, inp["pc"], inp["parent"], ask["parent"],
+                                         q["tx"], q["seq"], ask["seq"], q["source"], inp["source_uid"]))
+            and ask["seq"] == q["seq"] == seq + 1 and row["after"] == ask["before"]
+            and row["turn"] == ask["turn"] and row["phase"] == ask["phase"]
+            and ask["seat"] == inp["seat"] == q["seat"] == tx["owner"]
+            and ask["episode"] == q["episode"] == tx["episode"]
+            and ask["parent"] == inp["parent"] == q["tx"] == nxt["id"]
+            and inp["source_uid"] == q["source"] == nxt["source"]
+            and ask["t"] == inp["t"] == q["t"] == "yesno"
+            and inp["pc"] == pc and inp["meta"] == q["meta"]
+            and nxt["body"][pc].strip() == "Question " + q["meta"]
+            and type(q["answer"]) is bool and ask["answer"] is q["answer"], "peek request")
+    deck = nxt["before"]["deck"]
+    require(isinstance(deck, list) and deck and all(type(u) is int for u in deck), "peek deck")
+    uid = deck[-1]
+    moves = [[uid, "deck", "effect"], [uid, "effect", "deck"]]
+    require(len(set(deck)) == len(deck)
+            and canonical(row["moves"]) == canonical(moves[:1])
+            and canonical(ask["moves"]) == canonical(moves[1:])
+            and canonical(nxt["moves"]) == canonical(moves), "peek receipts")
+    commands = [nxt["body"][w["pc"]].strip() for w in windows]
+    restore = "MoveCardToBottom Deck" if q["answer"] else "EndPeek Deck"
+    owners = [(i, commands[i]) for i, w in enumerate(windows) if w["end"] > w["start"]]
+    at = nxt["path"].index(pc)
+    require(nxt["path"].count(pc) == 1 and len(owners) == 2
+            and all(i < j for i, j in zip(nxt["path"], nxt["path"][1:]))
+            and owners[0][0] < at < owners[1][0]
+            and commands.count("PeekTop Deck") == 1
+            and [op for _, op in owners] == ["PeekTop Deck", restore]
+            and nxt["after"] == dict(nxt["before"], deck=[uid] + deck[:-1] if q["answer"] else deck),
+            "peek command order")
+
+
+def _reveal_boundary(tx, rows, next_tx=None):
     """Verify all executed RevealUpTo command windows against deck snapshots and decision receipts."""
     body = tx.get("body", [])
     require(isinstance(body, list), "invalid body")
@@ -1298,7 +1349,14 @@ def _reveal_boundary(tx, rows):
                 post_moves = row["moves"][1:] if answer else row["moves"]
                 if answer:
                     require(canonical(row["moves"][:1]) == canonical(expected[-1:]), "decision move")
-                require(not any(m[1:] == ["deck", "effect"] for m in post_moves), "decision move")
+                # Check both directions: a recorded sibling peek also needs its row receipt.
+                adjacent_peek = (not answer and next_tx is not None and not tx_moves
+                                 and next_tx.get("requests") and next_tx["requests"][0].get("seq") == seq + 1
+                                 and next_tx.get("moves") and next_tx["moves"][0][1:] == ["deck", "effect"]
+                                 and "PeekTop Deck" in next_tx.get("body", []))
+                if adjacent_peek or any(m[1:] == ["deck", "effect"] for m in post_moves):
+                    require(not answer and next_tx is not None, "decision move")
+                    _verify_adjacent_peek(tx, next_tx, rows, seq)
                 post_draws = [m for m in post_moves if m[1:] == ["deck", "hand"]]
                 if index < len(win_questions) - 1:
                     require(not post_draws, "decision move")
@@ -1332,14 +1390,15 @@ def l1_violations(rules, programs, rows=None):
             found[key] = count
     linked = set()
     seen_tx_ids = set()
-    for tx in programs or ():
+    for pos, tx in enumerate(programs or ()):
         tx_id = tx.get("id")
         if type(tx_id) is not int or tx_id in seen_tx_ids:
             found[f"RevealUpTo: {tx.get('card','?')}#{tx_id!r} duplicate or invalid tx id"] = 1
         else:
             seen_tx_ids.add(tx_id)
         try:
-            seqs = _reveal_boundary(tx, rows)
+            successor = programs[pos + 1] if pos + 1 < len(programs) else None
+            seqs = _reveal_boundary(tx, rows, successor)
             require(not linked.intersection(seqs), "duplicate decision")
             linked.update(seqs)
         except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
