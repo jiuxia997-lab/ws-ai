@@ -469,6 +469,9 @@ def build_learner_trajectory(
     use_env_step_discount: bool = False,
 ) -> RLTrajectory:
     """Convert an admitted Layered-v2 episode record into a validated standalone RLTrajectory."""
+    job_info = record.get("job") or {}
+    if job_info.get("opponent_mode") == "frozen_eval" or "opponent_weights" in job_info:
+        raise ValueError("frozen opponent evaluation is not training data")
     lv2 = record.get("layered_v2") or {}
     if not lv2.get("admitted"):
         raise ValueError("only Layered-v2 admitted episodes can enter RL trajectory construction")

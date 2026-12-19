@@ -3,6 +3,7 @@ from collections import Counter
 from hashlib import sha256
 import json
 import math
+import random
 from pathlib import Path
 import zlib
 
@@ -199,7 +200,11 @@ class StrictEngine(arena.Engine):
         row = self.rows[-1] if self.rows else {}
         watch = (hasattr(self, "row_move_start") and row.get("yesno_return", {}).get("answer") is False
                  and row["yesno_request"].get("meta") == _REVEAL_PROMPT
-                 and self.gs.phase == "Draw" and not self.stack and p.deck.size > 1)
+                 and self.gs.phase == "Draw" and not self.stack and p.deck.size > 0)
+        refresh = watch and p.deck.size == 1
+        if refresh:
+            version, state, gauss = self.rng.getstate()
+            rng = [version, list(state), gauss]
         if watch:
             start = len(self.gs.moves)
             top = p.deck.top.uid
@@ -214,6 +219,10 @@ class StrictEngine(arena.Engine):
                 start=start - self.row_move_start, seat=p.idx + 1, turn=number, top=top, before=hand,
                 after=[c.uid for c in p.hand.cards], moves=self.gs.moves[start:],
                 clock=digest([layout, turn, number, "Clock", winner]))
+            if refresh:
+                row["turn_draw"]["refresh"] = dict(
+                    rng=rng, deck=[c.uid for c in p.deck.cards],
+                    clock=[c.uid for c in p.clock.cards], wr=[c.uid for c in p.wr.cards])
 
     def recompute_static(self):
         stamp=(self.gs.turn,self.gs.turn_no,self.gs.stage_revision)
@@ -1191,6 +1200,55 @@ def _settled_reveal_cleanup(tx, rows, seq):
             and canonical(nxt["mask"]) == canonical([True, True]), "settled reveal draw")
 
 
+def _last_card_refresh(tx, rows, seq):
+    """Only a declined root Auto, opponent climax cleanup, draw and one refresh."""
+    row, nxt = rows[seq], rows[seq + 1]
+    proof = row["turn_draw"]
+    refresh = proof["refresh"]
+    before = tx["after"]
+    hand, wr, clock = before["hand"], before["wr"], before["clock"]
+    top = proof["top"]
+    require(row["phase"] == "Encore" and row["seat"] == tx["owner"] == tx["source_owner"] == proof["seat"]
+            and tx["episode"] == row["episode"] and row["parent"] == tx["id"]
+            and tx["kind"] == "Auto" and tx["from_auto"] is True and tx["parent"] is None
+            and not tx["moves"] and not tx["paid"] and not tx["payment_moves"]
+            and tx["requests"][0]["seq"] == seq and tx["before"] == before,
+            "refresh root")
+    ids = hand + wr + clock + [top]
+    require(all(type(i) is int for i in ids) and len(set(ids)) == len(ids)
+            and before["deck"] == [top] and len(wr) > 1 and len(clock) < 6
+            and proof["before"] == hand and proof["after"] == hand + [top], "refresh zones")
+    plays = [(p, m) for p in rows[:seq] if p["turn"] == row["turn"]
+             for m in p["moves"] if "climax" in m[1:]]
+    require(len(plays) == 1, "refresh cleanup count")
+    play, move = plays[0]
+    uid = move[0]
+    require(type(uid) is int and uid not in ids and move == [uid, "hand", "climax"]
+            and play["seat"] == 3 - row["seat"] and play["episode"] == row["episode"]
+            and play["phase"] == "Climax" and play["t"] == "climax_play"
+            and play["receipt"] is True and play["source"] in ("opponent", "model")
+            and (play["source"] == "opponent" or play["selected"][6] == uid), "refresh origin")
+    # Reconstruct shuffle on a private RNG. The full replay binds its state to the game seed.
+    rng = random.Random(0)
+    version, state, gauss = refresh["rng"]
+    require(version == 3 and len(state) == 625 and gauss is None
+            and all(type(i) is int and 0 <= i < 2**32 for i in state)
+            and state[-1] <= 624, "refresh rng")
+    rng.setstate((version, tuple(state), gauss))
+    shuffled = wr.copy()
+    rng.shuffle(shuffled)
+    penalty = shuffled.pop()
+    moves = [[top, "deck", "hand"]] + [[i, None, "deck"] for i in wr] + [[penalty, "deck", "clock"]]
+    require(proof["start"] == 1 and canonical(proof["moves"]) == canonical(moves)
+            and canonical(row["moves"]) == canonical([[uid, "climax", "wr"]] + moves)
+            and canonical(refresh["deck"]) == canonical(shuffled) and refresh["wr"] == []
+            and canonical(refresh["clock"]) == canonical(clock + [penalty]), "refresh result")
+    menu = [["clock", None, None, None, None, None, i, 1] for i in hand + [top]]
+    menu.append(["skip", None, None, None, None, None, None, 0])
+    require(canonical(nxt["menu"]) == canonical(menu)
+            and canonical(nxt["mask"]) == canonical([True] * len(menu)), "refresh clock options")
+
+
 def _decline_draw_suffix(tx, rows, seq):
     """Verify the next Draw phase separately from the declined prompt."""
     row, nxt = rows[seq], rows[seq + 1]
@@ -1207,6 +1265,10 @@ def _decline_draw_suffix(tx, rows, seq):
             and nxt["seat"] == proof["seat"] and nxt["phase"] == "Clock" and nxt["t"] == "clock"
             and row["after"] == proof["clock"] == nxt["before"] and nxt["receipt"] is True,
             "declined reveal successor")
+    if "refresh" in proof or (tx.get("after", {}).get("deck") == [proof["top"]]):
+        require("refresh" in proof, "missing refresh")
+        _last_card_refresh(tx, rows, seq)
+        return
     uid = proof["top"]
     draw = [[uid, "deck", "hand"]]
     require(type(uid) is int and uid not in proof["before"] and proof["after"] == proof["before"] + [uid]
@@ -1510,10 +1572,26 @@ def _job_scope(job):
     return scope
 
 
+def _check_frozen_eval(job, model, opponent):
+    require(job["opponent_mode"] in ("frozen_eval", "selfplay", "heuristic"), "opponent mode")
+    if job["opponent_mode"] != "frozen_eval":
+        require(opponent is None and "opponent_weights" not in job and "opponent_policy" not in job,
+                "unexpected frozen opponent")
+        return
+    require(opponent is not None and not opponent.training and job["category_mix_eps"] == 0
+            and _is_hex64(job["opponent_policy"]) and weights(opponent) == job["opponent_weights"]
+            and digest(opponent.card_vocab) == job["vocab"]
+            and all(getattr(model, k, None) == getattr(opponent, k, None)
+                    for k in ("action_encoding", "feature_schema_version", "policy_arch_version",
+                              "yesno_mode", "attack_risk_version", "candidate_residual_version")),
+            "wrong frozen opponent")
+
+
 def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mode, model, db,
-                   checkpoint_sha=None, category_mix_eps: float = 0.0, model_yesno=False, model_choose=False):
+                   checkpoint_sha=None, category_mix_eps: float = 0.0, model_yesno=False, model_choose=False,
+                   opponent_model=None, opponent_sha=None):
     """Build a frozen, self-describing Layered-v2 job specification."""
-    require(opponent_mode in ("selfplay", "heuristic"), "invalid opponent_mode")
+    require(opponent_mode in ("selfplay", "heuristic", "frozen_eval"), "invalid opponent_mode")
     require(seat in (1, 2) and first in (1, 2), "invalid seat or first")
     require(0.0 <= float(category_mix_eps) <= 1.0, "invalid category_mix_eps")
     job = dict(
@@ -1548,11 +1626,17 @@ def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mod
     if getattr(model, "yesno_mode", "off") != "off":
         require(model_yesno, "yesno mode requires yesno scope")
         job["yesno_mode"] = model.yesno_mode
+    if opponent_mode == "frozen_eval":
+        require(opponent_model is not None, "missing frozen opponent")
+        job.update(opponent_policy=opponent_sha, opponent_weights=weights(opponent_model))
+    else:
+        require(opponent_sha is None, "unexpected opponent pin")
+    _check_frozen_eval(job, model, opponent_model)
     return dict(job, plan=digest(job))
 
 
 @torch.inference_mode()
-def collect_layered_v2(job, db, decks, model, *, capture=False):
+def collect_layered_v2(job, db, decks, model, *, capture=False, opponent_model=None):
     """Collect one isolated episode under Layered-v2 (L0/L1/L2). Never updates weights."""
     seed = job["seed"]
     opponent_mode = job.get("opponent_mode", "selfplay")
@@ -1572,7 +1656,8 @@ def collect_layered_v2(job, db, decks, model, *, capture=False):
     )
     try:
         require(job.get("gate_version") == LAYERED_V2_VERSION, "gate version")
-        require(opponent_mode in ("selfplay", "heuristic"), "opponent mode")
+        require(opponent_mode in ("selfplay", "heuristic", "frozen_eval"), "opponent mode")
+        _check_frozen_eval(job, model, opponent_model)
         require(weights(model) == job["weights"] and not model.training
                 and digest(model.card_vocab) == job["vocab"], "model identity")
         require(job["seat"] in (1, 2) and job["first"] in (1, 2)
@@ -1602,10 +1687,10 @@ def collect_layered_v2(job, db, decks, model, *, capture=False):
             eng, model, rng_learn, record=True, model_decisions=scope,
             category_mix_eps=mix_eps,
         )
-        if opponent_mode == "selfplay":
+        if opponent_mode in ("selfplay", "frozen_eval"):
             rng_opp = torch.Generator().manual_seed(seed + 1_000_003)
             opp_driver = arena.ArenaDriver(
-                eng, model, rng_opp, record=True, model_decisions=scope,
+                eng, model if opponent_model is None else opponent_model, rng_opp, record=True, model_decisions=scope,
                 category_mix_eps=mix_eps,
             )
         else:
@@ -1743,9 +1828,12 @@ def collect_layered_v2(job, db, decks, model, *, capture=False):
 
 
 @torch.inference_mode()
-def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coef=0.01):
+def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coef=0.01, opponent_model=None):
     """Independent L0/L1/L2 verifier. Raises ValueError on any violation or tampering."""
     require(record.get("job") == job, "job identity")
+    _check_frozen_eval(job, model, opponent_model)
+    if opponent_model is not None:
+        require(replay, "frozen evaluation requires replay")
     require(record.get("training_eligible") is False, "training_eligible must remain False")
     require(record.get("seal") == digest({k: v for k, v in record.items() if k != "seal"}), "worker seal")
 
@@ -1853,7 +1941,8 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
         elif src in ("model", "forced"):
             validate_row(r, job["episode"], i, model_decisions=scope,
                          feature_schema_version=job.get("feature_schema_version", arena.FEATURE_SCHEMA_V1))
-            if src == "model" and r["seat"] == job["seat"]:
+            if src == "model" and (r["seat"] == job["seat"] or opponent_model is not None):
+                policy = model if r["seat"] == job["seat"] else opponent_model
                 s = torch.tensor(r["state"], dtype=torch.float32)
                 c = torch.tensor(r["candidates"], dtype=torch.float32)
                 ids = torch.tensor(r["ids"], dtype=torch.long)
@@ -1863,7 +1952,7 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
                     mask_t = torch.tensor([r["mask"]], dtype=torch.bool)
                     mix_eps = float(job.get("category_mix_eps", 0.0))
                     require(abs(float(r.get("category_mix_eps", 0.0)) - mix_eps) <= 1e-9, "L0 category_mix_eps mismatch")
-                    logp, cat_lp, within_lp, val = model.policy_distribution(
+                    logp, cat_lp, within_lp, val = policy.policy_distribution(
                         s[None], c[None], ids[None], categories=cats_t, mask=mask_t,
                         category_mix_eps=mix_eps, yesno_v1=yn.batch([r.get("yesno_v1")]),
                     )
@@ -1879,7 +1968,7 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
                     require(abs(float(within_lp[0, idx].exp()) - r["within_prob"]) <= 1e-5, "L0 within_prob mismatch")
                     require(abs(float(val[0]) - r["value"]) <= 1e-5, "L0 value mismatch")
                 else:
-                    logits, _ = model(s[None], c[None], ids[None])
+                    logits, _ = policy(s[None], c[None], ids[None])
                     require(torch.isfinite(logits).all().item(), "L0 nonfinite logits")
                     probs = logits[0].softmax(0)
                     p_re = float(probs[idx])
@@ -1889,8 +1978,9 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
                 max_prob_err = max(max_prob_err, p_err)
                 max_logp_err = max(max_logp_err, lp_err)
                 require(p_err <= 1e-5 and lp_err <= 1e-5, f"L0 probability recomputation error: {lp_err}")
-                actor.append(i)
-                decisions.append(arena.Decision(s, c, idx, ids))
+                if r["seat"] == job["seat"]:
+                    actor.append(i)
+                    decisions.append(arena.Decision(s, c, idx, ids))
         else:
             raise ValueError(f"unknown row source: {src}")
 
@@ -1938,7 +2028,8 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
     require(lv2.get("admitted") is True and record.get("status") == "layered_v2_admitted", "not admitted")
 
     if replay:
-        replayed = collect_layered_v2(job, db, decks, model)
+        replayed = collect_layered_v2(job, db, decks, model, opponent_model=opponent_model)
+        _check_frozen_eval(job, model, opponent_model)
         require(replayed == record and replayed["seal"] == record["seal"], "L0 replay mismatch")
 
     return dict(

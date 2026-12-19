@@ -634,6 +634,58 @@ class LayeredV2GateTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     gate.validate_aux_teacher(bad_req, bad_ans)
 
+    def test_last_card_refresh_order_and_receipt(self):
+        import random
+        rng = random.Random(86)
+        wr = [2, 3, 4]
+        deck = wr.copy()
+        state = rng.getstate()
+        rng.shuffle(deck)
+        penalty = deck.pop()
+        zones = dict(hand=[1], deck=[5], wr=wr, clock=[])
+        tx = dict(before=zones, after=zones, kind="Auto", id=7, episode="e", owner=1,
+                  source_owner=1, parent=None, from_auto=True, moves=[], paid=[],
+                  payment_moves=[], requests=[dict(seq=1)])
+        moves = [[5,"deck","hand"]] + [[i,None,"deck"] for i in wr] + [[penalty,"deck","clock"]]
+        draw = dict(start=1, seat=1, top=5, before=[1], after=[1,5], moves=moves,
+                    refresh=dict(rng=state, deck=deck, clock=[penalty], wr=[]))
+        rows = [dict(episode="e", phase="Climax", turn=2, seat=2, receipt=True, t="climax_play",
+                     source="opponent", moves=[[51,"hand","climax"]]),
+                dict(episode="e", phase="Encore", turn=2, seat=1, parent=7,
+                     moves=[[51,"climax","wr"]]+moves, turn_draw=draw),
+                dict(menu=[["clock",None,None,None,None,None,i,1] for i in [1,5]]
+                          + [["skip",None,None,None,None,None,None,0]], mask=[True]*3)]
+        gate._last_card_refresh(tx, rows, 1)
+        for change in (dict(deck=deck[::-1]), dict(clock=[5]), dict(wr=[2])):
+            bad = deepcopy(rows)
+            bad[1]["turn_draw"]["refresh"].update(change)
+            with self.assertRaises(ValueError):
+                gate._last_card_refresh(tx, bad, 1)
+
+    def test_frozen_opponent_is_bound_and_eval_only(self):
+        import rl_contract
+        db, decks = gate.synthetic_inputs()
+        model, other = [arena.ArenaNet(card_vocab=("SYNTHETIC/UNPLAYABLE",)).eval() for _ in range(2)]
+        job = gate.layered_v2_job("two-policies", decks, ["fixture", "fixture"],
+                                  seed=42001, seat=1, first=1, opponent_mode="frozen_eval",
+                                  model=model, db=db, opponent_model=other, opponent_sha="7"*64)
+        rec = gate.collect_layered_v2(job, db, decks, model, opponent_model=other)
+        gate.verify_layered_v2(rec, job, model, db, decks, opponent_model=other)
+        with self.assertRaisesRegex(ValueError, "not training"):
+            rl_contract.build_learner_trajectory(rec)
+        for bad in (None, model):
+            with self.assertRaisesRegex(ValueError, "wrong frozen opponent"):
+                gate.verify_layered_v2(rec, job, model, db, decks, opponent_model=bad)
+        with self.assertRaisesRegex(ValueError, "requires replay"):
+            gate.verify_layered_v2(rec, job, model, db, decks, opponent_model=other, replay=False)
+        opponent = next(w for w in rec["rows"] if w["seat"] == 2 and w["source"] == "model")
+        self.assertNotIn(opponent["seq"], rec["actor_rows"])
+        opponent["log_prob"] -= .01
+        rec.pop("seal")
+        rec["seal"] = gate.digest(rec)
+        with self.assertRaisesRegex(ValueError, "sampling|recomputation"):
+            gate.verify_layered_v2(rec, job, model, db, decks, opponent_model=other)
+
     def test_layered_v2_end_to_end_and_tamper_rejection(self):
         db, decks = gate.synthetic_inputs()
         model = arena.ArenaNet(card_vocab=("SYNTHETIC/UNPLAYABLE",)).eval()
