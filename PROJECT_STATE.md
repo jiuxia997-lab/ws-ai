@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R86　冻结 P 配对评估
+
+[报告](reports/native-parity-issue30/round86.md)。已修复拒绝 RevealUpTo 后跨回合末张抽牌刷新的审计缺口。冻结 P 对手，512 组全部通过，P/A/B 各胜 264/277/277 局。A、B 增益均未达到预设标准，tuizi 后手无稳定改善。保留 P 和 R70 风险监督，暂不扩大普通 PPO，不晋升候选。未训练，Gate E HOLD。
+
 ## R85　25% 镜像训练对照
 
 [报告](reports/native-parity-issue30/round85.md)。P 起点两组各 512 局均通过训练审计。交叉留出 8560511 的 A/B 共同拒收，未补跑。其余 511 组 P/A/B 胜 248/267/264，B−A 为 −0.59 个百分点，tuizi 后手 56 对 54。未证实 25% 镜像收益，不晋升。保留 M3、E、R70 和 P，Gate E HOLD。
