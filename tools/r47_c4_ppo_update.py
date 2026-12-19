@@ -623,6 +623,7 @@ def main() -> None:
     ap.add_argument("--model-choose", action="store_true", help="Model owns verified single choices only")
     ap.add_argument("--model-yesno", action="store_true", help="Opt in to model-owned binary prompts")
     ap.add_argument("--actor-mc-advantage", action="store_true")
+    ap.add_argument("--isolate-mirror-main", action="store_true")
     ap.add_argument("--continue-dual-adam", action="store_true",
                     help="Restore named dual Adam and scheduler states from the pinned preceding cycle")
     ap.add_argument("--freeze-candidate-encoder", action="store_true")
@@ -766,6 +767,7 @@ def main() -> None:
     )
     frozen_cfg["model_choose"] = args.model_choose
     frozen_cfg["actor_mc_advantage"] = args.actor_mc_advantage
+    frozen_cfg["isolate_mirror_main"] = args.isolate_mirror_main
     frozen_cfg["model_yesno"] = args.model_yesno
     if args.continue_dual_adam:
         if not args.expected_checkpoint_sha or args.update_index != parent_prov["parent_update_index"] + 1:
@@ -856,6 +858,7 @@ def main() -> None:
     ppo_cfg = ppo.PPOConfig(
         param_whitelist=whitelist,
         actor_mc_advantage=args.actor_mc_advantage,
+        isolate_mirror_main=args.isolate_mirror_main,
         model_choose=args.model_choose,
         model_yesno=args.model_yesno,
         category_mix_eps=frozen_cfg["category_mix_eps"],
@@ -1098,6 +1101,7 @@ def main() -> None:
         "architecture_version": model.policy_arch_version,
         "freeze_candidate_encoder": args.freeze_candidate_encoder,
         "actor_mc_advantage": args.actor_mc_advantage,
+        "isolate_mirror_main": args.isolate_mirror_main,
         "model_choose": args.model_choose,
         "model_yesno": args.model_yesno,
         "actor_checkpoint_sha256": c3_sha,

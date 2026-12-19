@@ -374,6 +374,36 @@ class PPOConfig:
     model_yesno: bool = False
     model_choose: bool = False
     actor_mc_advantage: bool = False
+    isolate_mirror_main: bool = False
+
+
+def _mirror_ids(trajectories, manifest):
+    """Use only the episode table covered by the independent audit."""
+    episodes = manifest.get("episodes")
+    if not isinstance(episodes, list) or len(episodes) != len(trajectories):
+        raise PPOUpdateGateError("missing mirror episode table")
+    seen, mirrors = set(), []
+    for traj, row in zip(trajectories, episodes):
+        meta = traj.meta
+        decks = row.get("decks")
+        if (meta.episode_id in seen or row.get("episode_id") != meta.episode_id
+                or row.get("seed") != meta.seed or row.get("seat") != meta.seat
+                or not isinstance(decks, list) or len(decks) != 2
+                or not all(isinstance(d, str) and d.strip() for d in decks)
+                or row.get("learner_deck") != decks[meta.seat - 1]):
+            raise PPOUpdateGateError("mirror episode identity mismatch")
+        seen.add(meta.episode_id)
+        if decks[0] == decks[1]:
+            mirrors.append(meta.episode_id)
+    if not mirrors or len(mirrors) == len(seen):
+        raise PPOUpdateGateError("mirror isolation requires mixed schedule")
+    return mirrors
+
+
+def _isolate_main(lp, within, mask, rows):
+    """Keep the joint forward distribution, including entropy, with within-only gradients."""
+    safe = within.masked_fill(~mask, 0.)
+    return torch.where(rows[:, None], lp.detach() + (safe - safe.detach()), lp)
 
 
 def _collate_transitions(transitions: list[rlc.RLTransition]) -> dict[str, torch.Tensor | None]:
@@ -797,7 +827,7 @@ class PPOUpdater:
                 tr.decision_type == "yesno" for traj in trajectories for tr in traj.transitions)):
             raise PPOUpdateGateError("yesno decision outside policy scope")
         must_bind = (
-            cfg.model_yesno or cfg.model_choose or require_admission_binding
+            cfg.model_yesno or cfg.model_choose or cfg.isolate_mirror_main or require_admission_binding
             or cfg.require_explicit_gates
             or len(trajectories) >= 64
             or rollout_manifest_path is not None
@@ -807,7 +837,7 @@ class PPOUpdater:
         if must_bind:
             try:
                 actual_traj_digest = gate.trajectories_digest(trajectories)
-                gate.validate_ppo_admission_binding(
+                binding = gate.validate_ppo_admission_binding(
                     manifest_path=rollout_manifest_path,
                     audit_manifest_path=audit_manifest_path,
                     expected_audit_sha256=expected_audit_sha256,
@@ -853,6 +883,8 @@ class PPOUpdater:
                 max_val_err = max(max_val_err, v_err)
         batch_diag["max_behavior_logp_err"] = max_lp_err
         batch_diag["max_old_value_err"] = max_val_err
+        if cfg.isolate_mirror_main:
+            batch_diag["mirror_ids"] = _mirror_ids(trajectories, binding["manifest"])
         return batch_diag
 
     def update(
@@ -950,6 +982,14 @@ class PPOUpdater:
                 ),
             )
             transitions = [t for traj in trajectories for t in traj.transitions]
+            isolate = None
+            if cfg.isolate_mirror_main:
+                mirrors = set(batch_diag.pop("mirror_ids"))
+                isolate = torch.tensor([traj.meta.episode_id in mirrors and t.decision_type == "main_action"
+                                        for traj in trajectories for t in traj.transitions], dtype=torch.bool)
+                if not isolate.any():
+                    raise PPOUpdateGateError("no mirror main decisions")
+                batch_diag.update(mirror_episodes=len(mirrors), isolated_rows=int(isolate.sum()))
             actor_mc = actor_mc_advantages(trajectories) if cfg.actor_mc_advantage else None
             ep_count = len(trajectories)
             tr_count = len(transitions)
@@ -1010,11 +1050,13 @@ class PPOUpdater:
                     else:
                         opt.zero_grad()
 
-                    new_lp_all, cat_lp, _, values = self.model.policy_distribution(
+                    new_lp_all, cat_lp, within_lp, values = self.model.policy_distribution(
                         batch["states"], batch["candidates"], batch["ids"],
                         categories=batch["categories"], mask=batch["mask"], yesno_v1=batch["yesno_v1"],
                         category_mix_eps=cfg.category_mix_eps,
                     )
+                    if isolate is not None:
+                        new_lp_all = _isolate_main(new_lp_all, within_lp, batch["mask"], isolate[idx])
                     new_lp = new_lp_all.gather(1, batch["actions"][:, None]).squeeze(1)
                     action_ent, cat_ent = _policy_entropies(new_lp_all, cat_lp, batch["mask"])
 
