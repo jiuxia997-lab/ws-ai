@@ -125,10 +125,13 @@ def build_c4_1024_schedule(
     deck_names: list[str] | None = None,
     experiment_id: str = "R47-C-4-Data",
     episode_prefix: str = "R47C4",
+    mirror_quarter: bool = False,
 ) -> list[dict[str, Any]]:
     """Exact 16-cell x games_per_cell completely balanced schedule for a 2-deck pair."""
     assert games_per_cell >= 1
     d0, d1 = list(deck_names) if deck_names is not None else ["bd2", "xingta"]
+    if mirror_quarter and (games_per_cell % 4 or d0 == d1):
+        raise ValueError("mirror quarter requires two distinct decks and full blocks of four")
     cells = []
     for opp_mode in ("selfplay", "heuristic"):
         for deck_pair in ([d0, d1], [d1, d0]):
@@ -140,14 +143,17 @@ def build_c4_1024_schedule(
     idx = 0
     for cell_id, (opp_mode, deck_pair, seat, opp_seat, first) in enumerate(cells, start=1):
         learner_deck = deck_pair[seat - 1]
-        for _ in range(games_per_cell):
+        for offset in range(games_per_cell):
+            # Keep the learner, seat, opening order, opponent mode and seed fixed.
+            mirror = mirror_quarter and offset % 4 == 3
+            assignment = f"A_{d0}_{d1}" if deck_pair == [d0, d1] else f"B_{d1}_{d0}"
             idx += 1
             schedule.append({
                 "episode": f"{episode_prefix}-{idx:04d}",
                 "batch": experiment_id,
                 "cell_id": cell_id,
-                "deck_assignment": f"A_{d0}_{d1}" if deck_pair == [d0, d1] else f"B_{d1}_{d0}",
-                "decks": list(deck_pair),
+                "deck_assignment": f"mirror_{learner_deck}" if mirror else assignment,
+                "decks": [learner_deck, learner_deck] if mirror else list(deck_pair),
                 "seat": seat,
                 "opponent_seat": opp_seat,
                 "learner_deck": learner_deck,
@@ -457,6 +463,8 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=12)
     ap.add_argument("--base-seed", type=int, default=4810001)
     ap.add_argument("--games-per-cell", type=int, default=64)
+    ap.add_argument("--mirror-quarter", action="store_true",
+                    help="Replace the opposing deck every fourth game within each cell")
     ap.add_argument("--model-choose", action="store_true", help="Model owns verified single choices only")
     ap.add_argument("--model-yesno", action="store_true", help="Opt in to model-owned binary prompts")
     ap.add_argument("--category-mix-eps", type=float, default=0.0)
@@ -519,6 +527,7 @@ def main() -> None:
         deck_names=deck_names,
         experiment_id=args.experiment_id,
         episode_prefix=args.episode_prefix,
+        mirror_quarter=args.mirror_quarter,
     )
     hist_seeds, hist_sources = collect_all_historical_seeds(temp_root)
     c2c.validate_no_seed_overlap(schedule, hist_seeds)
@@ -863,6 +872,7 @@ def main() -> None:
         "deck_signature": deck_sig,
         "category_mix_eps": args.category_mix_eps,
         "seed_range": [args.base_seed, args.base_seed + expected_episodes - 1],
+        "mirror_quarter": args.mirror_quarter,
         "historical_seeds_checked": len(hist_seeds),
         "historical_seed_overlap": 0,
         "raw_files_on_disk": raw_on_disk,

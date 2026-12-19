@@ -1023,6 +1023,26 @@ class CycleResumeTests(unittest.TestCase):
 class ProductionAdmissionBindingTests(unittest.TestCase):
     """Verify production PPOUpdater call paths enforce admission binding before any parameter update."""
 
+    def test_quarter_mirror_changes_only_opposing_deck(self):
+        from collections import Counter
+        tools_dir = str(Path(__file__).resolve().parents[2] / "tools")
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        from r47_c4_collect import build_c4_1024_schedule as schedule
+        opts = dict(games_per_cell=32, deck_names=["tuizi", "xingta"])
+        a, b = schedule(**opts), schedule(**opts, mirror_quarter=True)
+        mirrors = Counter()
+        for left, right in zip(a, b, strict=True):
+            self.assertNotEqual(*left["decks"])
+            if left != right:
+                deck = left["learner_deck"]
+                self.assertEqual(right, dict(left, decks=[deck, deck], deck_assignment="mirror_" + deck))
+                mirrors[right["cell_id"]] += 1
+        self.assertEqual(mirrors, {cell: 8 for cell in range(1, 17)})
+        for bad in (dict(games_per_cell=5), dict(deck_names=["x", "x"])):
+            with self.assertRaises(ValueError):
+                schedule(**bad, mirror_quarter=True)
+
     def test_require_explicit_gates_rejects_missing_or_legacy_manifest_without_mutating_weights(self):
         import copy
         import hashlib
