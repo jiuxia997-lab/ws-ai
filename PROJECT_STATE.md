@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R87　跨牌组更新干扰诊断
+
+[报告](reports/native-parity-issue30/round87.md)。离线复核 R85/R86。B 的镜像子集出现主阶段类别梯度冲突，未证实为两牌组共同退化原因。暂不扩大普通 PPO、不拆分网络，保留 P 与 R70。无新对局或更新，Gate E HOLD。
+
 ## R86　冻结 P 配对评估
 
 [报告](reports/native-parity-issue30/round86.md)。已修复拒绝 RevealUpTo 后跨回合末张抽牌刷新的审计缺口。冻结 P 对手，512 组全部通过，P/A/B 各胜 264/277/277 局。A、B 增益均未达到预设标准，tuizi 后手无稳定改善。保留 P 和 R70 风险监督，暂不扩大普通 PPO，不晋升候选。未训练，Gate E HOLD。
