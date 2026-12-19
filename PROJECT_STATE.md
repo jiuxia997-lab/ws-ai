@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R84 对阵与风险复核
+
+[报告](reports/native-parity-issue30/round84.md)。只读复算 R83 的 1,920 局留出及 1,024 局采样。B 对固定 Heuristic 时，对方从 tuizi 换为 xingta 后等权平均下降 20.12 个百分点。未证实 tuizi 特异克制。对 xingta 前六回合出场量接近，攻击和库存净流量落后。致命窗口接受倾向随更新漂移，保留 R70、M3、E 和 P，B 不晋升。建议优先固定预算检验镜像训练，历史模型先作评估。未训练，Gate E HOLD。
+
 ## R83 连续 PPO 与镜像评估
 
 [报告](reports/native-parity-issue30/round83.md)。两轮各 512 局。第二轮采样中 A 发生一次真实致命支付，原零事件目标失败。按相同数据和超参完成隔离续训，保留负奖励。交叉对阵 P/A/B 各 249/249/251 胜（512 组），B 对 P 的 tuizi −6 胜，xingta +8 胜。镜像另计。未证实累计提升，不晋升；保留 R70 起点、M3、E，Gate E HOLD。
