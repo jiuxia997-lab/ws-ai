@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R85　25% 镜像训练对照
+
+[报告](reports/native-parity-issue30/round85.md)。P 起点两组各 512 局均通过训练审计。交叉留出 8560511 的 A/B 共同拒收，未补跑。其余 511 组 P/A/B 胜 248/267/264，B−A 为 −0.59 个百分点，tuizi 后手 56 对 54。未证实 25% 镜像收益，不晋升。保留 M3、E、R70 和 P，Gate E HOLD。
+
 ## R84 对阵与风险复核
 
 [报告](reports/native-parity-issue30/round84.md)。只读复算 R83 的 1,920 局留出及 1,024 局采样。B 对固定 Heuristic 时，对方从 tuizi 换为 xingta 后等权平均下降 20.12 个百分点。未证实 tuizi 特异克制。对 xingta 前六回合出场量接近，攻击和库存净流量落后。致命窗口接受倾向随更新漂移，保留 R70、M3、E 和 P，B 不晋升。建议优先固定预算检验镜像训练，历史模型先作评估。未训练，Gate E HOLD。
