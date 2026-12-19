@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R88　镜像主阶段类别梯度隔离
+
+[报告](reports/native-parity-issue30/round88.md)。复用 R85 B 已审计的 512 局，从 P 单次更新 C，隔离 2,495 条镜像主阶段转移的直接类别梯度。对冻结 P 全新留出 B/C 268/265 胜，tuizi 后手 51/49，xingta 173/170。未达到目标，不晋升 C，不启用默认隔离或扩大训练。保留 P 和 R70，Gate E HOLD。
+
 ## R87　跨牌组更新干扰诊断
 
 [报告](reports/native-parity-issue30/round87.md)。离线复核 R85/R86。B 的镜像子集出现主阶段类别梯度冲突，未证实为两牌组共同退化原因。暂不扩大普通 PPO、不拆分网络，保留 P 与 R70。无新对局或更新，Gate E HOLD。
