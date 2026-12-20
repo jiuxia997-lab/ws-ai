@@ -72,6 +72,56 @@ class ObservedState(arena.GameState):
         return result
 
 
+def search_risk(level, clock, deck, minimum, maximum, available):
+    """Public pre-choice assessment. Automatic outcomes have no actor options."""
+    require(all(type(n) is int for n in (level, clock, deck, minimum, maximum, available))
+            and 0 <= minimum <= maximum == 1 and 0 <= available <= deck, "invalid search counts")
+    if (level, clock, deck) != (3, 6, 1):
+        return None
+    if not available:
+        return dict(automatic="no_target", options={})
+    if minimum:
+        return dict(automatic="forced_last", options={})
+    return dict(automatic=None, options={"choose": "take_last", "skip": "skip_last"})
+
+
+def verify_search_risk(tx, rows):
+    """Check observed choices against their own menu and command-local moves."""
+    seen = set()
+    for event in tx.get("search_risk_v1", []):
+        idx = event["window"]
+        require(type(idx) is int and 0 <= idx < len(tx["cmd_windows"]) and idx not in seen,
+                "search window")
+        seen.add(idx)
+        w = tx["cmd_windows"][idx]
+        require(w["pc"] == event["pc"] and tx["body"][w["pc"]].split()[0] == "SearchDeck",
+                "search command")
+        picked = event["selected"]
+        counts = event["counts"]
+        pre = search_risk(*counts)
+        require(pre and pre == event["pre"], "search pre-choice evidence")
+        tag = pre["automatic"] or pre["options"]["choose" if picked else "skip"]
+        require(tag == event["result"] and len(picked) == int(tag in ("take_last", "forced_last")),
+                "search risk")
+        if tag in ("take_last", "skip_last"):
+            seq = event["seq"]
+            require(type(seq) is int and 0 <= seq < len(rows), "search sequence")
+            row = rows[seq]
+            req = row["choose_request"]
+            require(row["parent"] == tx["id"] and row["effect_input"]["pc"] == w["pc"]
+                    and row["seat"] == tx["owner"] and req["meta"] == "SearchDeck"
+                    and req["opt"] is True and len(req["uids"]) == 1 and _choose_receipt(row)
+                    and [a[0] for a in row["menu"]] == list(pre["options"])
+                    and row["picked_uids"] == picked and row["mask"] == [True, True]
+                    and row["state"][:2] == [.75, .75] and abs(row["state"][4] - .02) < 1e-6,
+                    "search choice evidence")
+        else:
+            require(event["seq"] is None, "automatic search cannot carry a decision")
+        moves = tx["moves"][w["start"]:w["end"]]
+        require((moves[:1] == [[picked[0], "deck", "hand"]] if picked else not moves),
+                "search move evidence")
+
+
 class StrictEffects(ec.Observer, effects.EffectRuntime):
     # No generic effect return is a semantic proof. Keep the executed
     # program identity distinct from actual unsupported-command findings.
@@ -145,6 +195,18 @@ class StrictEffects(ec.Observer, effects.EffectRuntime):
             ]
 
         initial_pool = _selectable(options)
+        risk = None
+        if getattr(self.eng, "clock_audit", False) and label == "SearchDeck" and maximum == 1:
+            tx = self.eng.stack[-1] if self.eng.stack else None
+            if tx and tx["path"]:
+                pc = tx["path"][-1]
+                parts = tx["body"][pc].split()
+                if (parts[0] == "SearchDeck" and len(parts)>1
+                        and effects.LOCATIONS.get(parts[1].lower(), "deck") == "deck"):
+                    player = kwargs.get("chooser") or ctx.owner
+                    require(all(c.zone is player.deck for c in initial_pool), "search zone")
+                    counts = (player.level, player.clock.size, player.deck.size, minimum, maximum, len(initial_pool))
+                    risk = search_risk(*counts)
         # amt=1 is also used for each question in a multi-pick loop.
         previous = self.eng.choice_window
         start = len(getattr(self.eng, "rows", ()))
@@ -171,6 +233,13 @@ class StrictEffects(ec.Observer, effects.EffectRuntime):
         unique_valid = len({card.uid for card in picked}) == len(picked)
         if not (valid_min and valid_max and unique_valid and in_pool):
             self.eng.rule_audit[f"unverified target count: {label}"] += 1
+        if risk is not None:
+            tag = risk["automatic"] or risk["options"]["choose" if picked else "skip"]
+            asked = len(self.eng.rows) != start
+            require(asked == bool(risk["options"]), "search prompt mismatch")
+            tx.setdefault("search_risk_v1", []).append(dict(
+                pc=pc, window=len(tx["cmd_windows"])-1, counts=list(counts), seq=start if asked else None,
+                pre=risk, selected=[c.uid for c in picked], result=tag))
         return picked
 
     def cost_plan(self, spec, ctx):
@@ -1573,6 +1642,12 @@ def _job_scope(job):
 
 
 def _check_frozen_eval(job, model, opponent):
+    version = job.get("clock_isolation_version", 0)
+    require(type(version) is int and version == getattr(model, "clock_isolation_version", 0),
+            "clock isolation version mismatch")
+    if version:
+        require(job.get("model_choose") is True and job.get("model_yesno") is True,
+                "clock isolation requires yesno and choose")
     require(job["opponent_mode"] in ("frozen_eval", "selfplay", "heuristic"), "opponent mode")
     if job["opponent_mode"] != "frozen_eval":
         require(opponent is None and "opponent_weights" not in job and "opponent_policy" not in job,
@@ -1623,6 +1698,8 @@ def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mod
     )
     if getattr(model, "attack_risk_version", 0):
         job["attack_risk_version"] = model.attack_risk_version
+    if getattr(model, "clock_isolation_version", 0):
+        job["clock_isolation_version"] = model.clock_isolation_version
     if getattr(model, "yesno_mode", "off") != "off":
         require(model_yesno, "yesno mode requires yesno scope")
         job["yesno_mode"] = model.yesno_mode
@@ -1674,6 +1751,7 @@ def collect_layered_v2(job, db, decks, model, *, capture=False, opponent_model=N
         gs = ObservedState(db, [decks[k] for k in job["decks"]], seed=seed)
         gs.moves = []
         eng = StrictEngine(gs, seed, deck_reorder=True)
+        eng.clock_audit = bool(job.get("clock_isolation_version"))
         eng.rule_audit = rules
         eng.episode, eng.rows = job["episode"], rows
         record["programs"] = eng.programs
@@ -1890,6 +1968,9 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
     if mode != "off":
         require(replay and "yesno" in scope, "yesno_v1 requires replay and scope")
     programs_by_id = {tx["id"]: tx for tx in record["programs"]}
+    if job.get("clock_isolation_version"):
+        for tx in record["programs"]:
+            verify_search_risk(tx, record["rows"])
     # Walk full row chain: L0 + L2
     rows = record["rows"]
     previous = record["initial"]

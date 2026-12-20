@@ -388,7 +388,7 @@ class ArenaNet(nn.Module):
                  policy_arch_version=POLICY_ARCH_FLAT_V1,
                  independent_critic_encoder: bool = False,
                  candidate_residual_version: int = 0, yesno_mode: str = "off",
-                 attack_risk_version: int = 0):
+                 attack_risk_version: int = 0, clock_isolation_version: int = 0):
         super().__init__()
         if feature_schema_version not in (FEATURE_SCHEMA_V1, FEATURE_SCHEMA_V2):
             raise ValueError(f"unsupported feature_schema_version: {feature_schema_version}")
@@ -441,6 +441,13 @@ class ArenaNet(nn.Module):
             self.category_head.register_parameter("yesno_learned_v1", nn.Parameter(torch.zeros(yn.PARAMS)))
         elif yesno_mode == "center_v1":
             self.category_head.register_buffer("yesno_center_v1", torch.zeros(1))
+        if (type(clock_isolation_version) is not int or clock_isolation_version not in (0, 1)
+                or (clock_isolation_version and yesno_mode != "learned_v1")):
+            raise ValueError("invalid clock isolation")
+        self.clock_isolation_version = clock_isolation_version
+        if clock_isolation_version:
+            for name, key in yn.ANCHOR.items():
+                self.register_buffer(name, self.get_parameter(key).detach().clone())
         self.card_embedding = None
         if self.card_vocab:
             self.card_embedding = nn.Embedding(len(self.card_vocab) + 1, 96, padding_idx=0)
@@ -505,6 +512,9 @@ class ArenaNet(nn.Module):
                     cat_logits[:, cid] += signal @ self.category_head.candidate_residual_v1
             cat_logits = yn.adjust(self.category_head, self.yesno_mode, cat_logits, categories, mask,
                                    yesno_v1, CATEGORY_INDEX["yesno_accept"], CATEGORY_INDEX["yesno_decline"])
+            if self.clock_isolation_version and yesno_v1 is not None:
+                cat_logits = yn.isolate(self, states, cat_logits, categories, mask, yesno_v1,
+                                        CATEGORY_INDEX["yesno_accept"], CATEGORY_INDEX["yesno_decline"])
             action_log_probs, cat_log_probs, within_log_probs = hierarchical_log_probs(
                 cat_logits, cand_logits, categories, mask, category_mix_eps=category_mix_eps,
             )
@@ -872,6 +882,7 @@ def load_checkpoint(path, deck_signature=None):
     if any(not isinstance(key, str) or not isinstance(value, torch.Tensor)
            or not torch.isfinite(value).all().item() for key, value in weights.items()):
         raise ValueError("checkpoint model weights must be finite tensors")
+    yn.validate_anchor(data)
     mode = data.get("yesno_mode", "off")
     keys = [k for k in weights if k.startswith("category_head.yesno_")]
     if (mode not in yn.MODES or keys != ([] if mode == "off" else ["category_head.yesno_" + mode])
@@ -958,6 +969,7 @@ def checkpoint_policy_arch(checkpoint):
 
 def build_model_from_checkpoint(checkpoint):
     """Instantiate ArenaNet matching the checkpoint's declared architecture and schema."""
+    yn.validate_anchor(checkpoint)
     indep_critic = bool(
         checkpoint.get("independent_critic_encoder", False)
         or any(k.startswith("critic_encoder.") for k in checkpoint.get("model", ()))
@@ -970,6 +982,7 @@ def build_model_from_checkpoint(checkpoint):
         independent_critic_encoder=indep_critic,
         yesno_mode=checkpoint.get("yesno_mode", "off"),
         attack_risk_version=checkpoint.get("attack_risk_version", 0),
+        clock_isolation_version=checkpoint.get("clock_isolation_version", 0),
         candidate_residual_version=checkpoint.get("candidate_residual_version", 0),
     )
     model.load_state_dict(checkpoint["model"])

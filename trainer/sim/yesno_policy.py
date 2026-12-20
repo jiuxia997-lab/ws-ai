@@ -102,6 +102,66 @@ def adjust(head, mode, logits, categories, mask, vectors, accept, decline):
     return out
 
 
+ANCHOR = {
+    "clock_v1_state_w": "state_encoder.0.weight",
+    "clock_v1_state_b": "state_encoder.0.bias",
+    "clock_v1_head_w": "category_head.weight",
+    "clock_v1_head_b": "category_head.bias",
+}
+
+
+def validate_anchor(checkpoint):
+    version = checkpoint.get("clock_isolation_version", 0)
+    weights = checkpoint["model"]
+    names = {k for k in weights if k.startswith("clock_v1_")}
+    if type(version) is not int or version not in (0, 1) or names != (set(ANCHOR) if version else set()):
+        raise ValueError("clock isolation version or buffers")
+    if not version:
+        return
+    if checkpoint.get("yesno_mode") != "learned_v1":
+        raise ValueError("clock isolation requires learned_v1")
+    for name, src in ANCHOR.items():
+        if (src not in weights or weights[name].shape != weights[src].shape
+                or weights[name].dtype != weights[src].dtype or not torch.isfinite(weights[name]).all()):
+            raise ValueError("invalid clock anchor")
+
+
+def anchor_checkpoint(checkpoint):
+    """Opt-in copy. A continuation must retain its original anchor."""
+    validate_anchor(checkpoint)
+    if checkpoint.get("clock_isolation_version", 0) or checkpoint.get("yesno_mode") != "learned_v1":
+        raise ValueError("requires unanchored learned_v1")
+    w = checkpoint["model"]
+    result = dict(checkpoint, clock_isolation_version=1,
+                  model={**w, **{n: w[k].detach().clone() for n, k in ANCHOR.items()}})
+    validate_anchor(result)
+    return result
+
+
+def isolate(model, states, logits, categories, mask, vectors, accept, decline):
+    """Use the frozen category baseline only on ordinary clock searches."""
+    from types import SimpleNamespace
+    use = (vectors[:, 0] == 1) & (vectors[:, 9] == 1) & (vectors[:, 13] == 1)
+    if not use.any():
+        return logits
+    # features._player_feats: own level /4, clock /8, deck /50.
+    public = states[:, [0, 1, 4]] * states.new_tensor([4, 8, 50])
+    counts = public.round()
+    if (not torch.isfinite(public[use]).all() or (public[use] - counts[use]).abs().max() > 1e-4
+            or not torch.equal(counts[use, :2], vectors[use, 4:6])
+            or ((counts[use, 2] < 0) | (counts[use, 2] > 50)).any()):
+        raise ValueError("clock public counts mismatch")
+    level, clock, deck = counts.unbind(1)
+    use &= ~((level == 3) & ((clock == 6) | ((clock == 5) & (deck == 1))))
+    with torch.no_grad():
+        h = torch.tanh(torch.nn.functional.linear(states, model.clock_v1_state_w, model.clock_v1_state_b))
+        frozen = torch.nn.functional.linear(h, model.clock_v1_head_w, model.clock_v1_head_b)
+    head = SimpleNamespace(bias=model.clock_v1_head_b,
+                           yesno_learned_v1=model.category_head.yesno_learned_v1)
+    frozen = adjust(head, "learned_v1", frozen, categories, mask, vectors, accept, decline)
+    return torch.where(use[:, None], frozen, logits)
+
+
 def initialize(checkpoint, mode):
     """Return a separate initial checkpoint dictionary. Never change the parent."""
     if (mode not in MODES[1:] or checkpoint.get("yesno_mode", "off") != "off"

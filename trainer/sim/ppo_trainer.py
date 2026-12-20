@@ -182,6 +182,8 @@ def build_ppo_checkpoint_payload(
         payload["candidate_residual_version"] = model.candidate_residual_version
     if model.attack_risk_version:
         payload["attack_risk_version"] = model.attack_risk_version
+    if model.clock_isolation_version:
+        payload["clock_isolation_version"] = model.clock_isolation_version
     if model.yesno_mode != "off":
         payload["yesno_mode"] = model.yesno_mode
     if validated_meta is not None:
@@ -820,6 +822,8 @@ class PPOUpdater:
         expected_pver = rlc.policy_version_tag(
             self.model.policy_arch_version, gate.weights(self.model), cfg.category_mix_eps
         )
+        if self.model.clock_isolation_version and not (cfg.model_choose and cfg.model_yesno):
+            raise PPOUpdateGateError("clock isolation requires both decision scopes")
         if type(cfg.model_choose) is not bool or (not cfg.model_choose and any(
                 tr.decision_type == "choose" for traj in trajectories for tr in traj.transitions)):
             raise PPOUpdateGateError("choose decision outside policy scope")
