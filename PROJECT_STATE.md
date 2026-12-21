@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R111　冻结 A 复验
+
+[报告](reports/native-parity-issue30/round111.md)。2304 组新留出全有效。对冻结 P 交叉 tuizi 均为 317/768，A 先手少 15 胜、后手多 15 胜，xingta 后手少 11 胜。不晋升 A。保护版 A2 保留为比较基线，11161419 出现一次直接致命支付，需区分于末牌风险。未训练。Gate E HOLD，#30 开放。
+
 ## R110　等预算连续与单批 PPO
 
 [报告](reports/native-parity-issue30/round110.md)。保护版 A2 对冻结 P 交叉 543/1024，连续 A 为 564，单批 B 为 537。B−A −2.64 个百分点，p=.0773。A 的 tuizi 多赢 31/512，xingta 少赢 10/512。保留基线不晋升。Gate E HOLD，#30 开放。9 个受限增量包已本地汇总校验，待同步。
