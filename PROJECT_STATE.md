@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R106　时计手牌残差收口
+
+[报告](reports/native-parity-issue30/round106.md)。开局保持原值。另 2,816 局历史复核中，保护版 A2 的 tuizi 改善未复现，xingta 后手方向不稳定。停止该路线，不申请 PPO，保留保护版 A2 和原始 Critic。未新增训练，Gate E HOLD，#30 开放。
+
 ## R105　时计分阶段残差
 
 [报告](reports/native-parity-issue30/round105.md)。复用 R104 全部历史帧。分阶段残差保留 tuizi 整体改善，但 R102 镜像开局 MSE 比原始高 .01431，xingta 后手未稳定恢复。暂不申请 PPO，保留保护版 A2。未更新参数，Gate E HOLD，#30 开放。

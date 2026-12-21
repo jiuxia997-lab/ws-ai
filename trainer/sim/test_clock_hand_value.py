@@ -66,6 +66,22 @@ class ClockHandTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 layer(values, hands, bad)
 
+    def test_later_only_keeps_original_opening(self):
+        branch = cv.LaterClockHandValue()
+        hand = cv.hand_vector(**self.frame())
+        hands = torch.stack([hand, hand, hand])
+        values = torch.tensor([0.25, -0.5, 0.0])
+        steps = torch.tensor([0, 0, 8])
+        self.assertTrue(torch.equal(branch(values, hands, steps), values))
+        weight = hand.clone().requires_grad_()
+        result = torch.func.functional_call(branch, {"weight": weight}, (values, hands, steps))
+        self.assertTrue(torch.equal(result[:2], values[:2]))
+        self.assertGreater(result[2].item(), 0)
+        self.assertTrue(torch.equal(torch.autograd.grad(result.sum(), weight)[0], hand))
+        for bad in (steps.bool(), steps.float(), steps[:1], -steps):
+            with self.assertRaises(ValueError):
+                branch(values, hands, bad)
+
     def test_zero_residual_and_no_actor_gradient(self):
         branch = cv.ClockHandValue()
         a = self.frame()

@@ -63,6 +63,21 @@ class ClockHandValue(nn.Module):
         return values + hands @ self.weight
 
 
+def _opening_mask(values, learner_step):
+    if (learner_step.dtype != torch.long or learner_step.shape != values.shape
+            or (learner_step < 0).any()):
+        raise ValueError("invalid learner step")
+    return learner_step == 0
+
+
+class LaterClockHandValue(ClockHandValue):
+    """Offline Clock rows only. Step zero is the learner's first action on either seat."""
+
+    def forward(self, values, hands, learner_step):
+        opening = _opening_mask(values, learner_step)
+        return torch.where(opening, values, super().forward(values, hands))
+
+
 class PhaseClockHandValue(nn.Module):
     """Offline Clock residual split by the learner's action history, not game turn."""
 
@@ -72,8 +87,5 @@ class PhaseClockHandValue(nn.Module):
         self.later = ClockHandValue()
 
     def forward(self, values, hands, learner_step):
-        if (learner_step.dtype != torch.long or learner_step.shape != values.shape
-                or (learner_step < 0).any()):
-            raise ValueError("invalid learner step")
-        return torch.where(learner_step == 0, self.opening(values, hands),
+        return torch.where(_opening_mask(values, learner_step), self.opening(values, hands),
                            self.later(values, hands))
