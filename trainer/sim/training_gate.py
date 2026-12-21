@@ -267,6 +267,21 @@ class StrictEngine(arena.Engine):
         self.programs, self.stack = [], []
         self.choice_window = None
 
+    def clock_phase(self, p):
+        # Witness an actual silent Clock return. Never infer it from Main alone.
+        row = self.rows[-1] if getattr(self, "rows", None) else {}
+        proof = row.get("turn_draw")
+        watch = (proof and proof["turn"] == self.gs.turn_no
+                 and self.gs.phase == "Clock" and not self.stack
+                 and proof["clock"] == snapshot(self.gs))
+        count = len(self.gs.moves) if watch else None
+        yield from super().clock_phase(p)
+        if (watch and self.rows[-1] is row and not self.stack and not self.gs.game_over
+                and len(self.gs.moves) == count and snapshot(self.gs) == proof["clock"]):
+            state = {}
+            snapshot(self.gs, state)
+            proof["silent_clock"] = state["layout"]
+
     def draw_phase(self, p):
         # Audit only. Never expose later card identities to the model.
         row = self.rows[-1] if self.rows else {}
@@ -1334,6 +1349,51 @@ def _last_card_refresh(tx, rows, seq):
             and canonical(nxt["mask"]) == canonical([True] * len(menu)), "refresh clock options")
 
 
+def _silent_clock_main(tx, rows, seq):
+    """Narrow non-refresh Encore decline followed by a lethal Clock skip."""
+    row, nxt = rows[seq:seq + 2]
+    proof, zones = row["turn_draw"], tx["after"]
+    seat = proof["seat"]
+    require(row["phase"] == "Encore" and tx["kind"] == "Auto" and tx["from_auto"] is True
+            and tx["parent"] is None and not tx["moves"] and not tx["paid"] and not tx["payment_moves"]
+            and tx["before"] == zones and tx["owner"] == tx["source_owner"] == row["seat"] == seat
+            and tx["requests"][0]["seq"] == seq and tx["episode"] == row["episode"]
+            and tx["id"] == row["parent"] and "refresh" not in proof, "silent clock origin")
+    level, clock, remaining = len(zones["level"]), len(zones["clock"]), len(zones["deck"]) - 1
+    require(level == rules.MAX_LEVEL and remaining > 0 and (clock == 6 or (clock == 5 and remaining <= 2))
+            and zones["deck"][-1] == proof["top"] and zones["hand"] == proof["before"],
+            "silent clock lethal boundary")
+    # Only withdrawals of own characters and witnessed opposing climax cleanup
+    # may precede the single draw. Do not allow mutations of the checked zones.
+    exited, retired, climax = set(), [], []
+    for uid, src, dst in row["moves"][:-1]:
+        require(type(uid) is int and uid not in exited and dst == "wr", "silent clock cleanup")
+        exited.add(uid)
+        if src == "climax":
+            plays = [w for w in rows[:seq] if w["turn"] == row["turn"]
+                     and w["t"] == "climax_play" and w["seat"] == 3 - seat and w["receipt"] is True
+                     and [uid, "hand", "climax"] in w["moves"]]
+            require(len(plays) == 1 and not climax, "silent clock climax")
+            climax.append(uid)
+        else:
+            require(src in arena.STAGE_ORDER and zones[src] == [uid], "silent clock exit")
+            retired.append(uid)
+    evidence = proof["silent_clock"]
+    layout, turn, number, phase, winner = evidence
+    require(phase == "Clock" and turn == seat - 1 and number == proof["turn"] and winner is None
+            and digest(evidence) == proof["clock"]
+            and digest([layout, turn, number, "Main", winner]) == row["after"]
+            and nxt["phase"] == "Main" and nxt["t"] == "main_action", "silent clock phase")
+    waiting = [[c[0] for c in cards] for name, cards in layout if name == "wr"]
+    require(len(waiting) == 2 and waiting[seat - 1] == zones["wr"] + retired
+            and (not climax or waiting[2 - seat][-1:] == climax), "silent clock cleanup zones")
+    for zone, expected in (("deck", zones["deck"][:-1]), ("hand", proof["after"]),
+                           ("level", zones["level"]), ("clock", zones["clock"])):
+        copies = [cards for name, cards in layout if name == zone]
+        require(len(copies) == 2 and [card[0] for card in copies[seat - 1]] == expected,
+                "silent clock zones")
+
+
 def _decline_draw_suffix(tx, rows, seq):
     """Verify the next Draw phase separately from the declined prompt."""
     row, nxt = rows[seq], rows[seq + 1]
@@ -1347,9 +1407,13 @@ def _decline_draw_suffix(tx, rows, seq):
         require(tx["moves"] == [] and len(tx["requests"]) == 1, "declined reveal boundary")
     require(nxt["episode"] == row["episode"] and nxt["seq"] == seq + 1
             and nxt["turn"] == row["turn"] + 1 == proof["turn"]
-            and nxt["seat"] == proof["seat"] and nxt["phase"] == "Clock" and nxt["t"] == "clock"
-            and row["after"] == proof["clock"] == nxt["before"] and nxt["receipt"] is True,
-            "declined reveal successor")
+            and nxt["seat"] == proof["seat"] and row["after"] == nxt["before"]
+            and nxt["receipt"] is True, "declined reveal successor")
+    if "silent_clock" in proof:
+        _silent_clock_main(tx, rows, seq)
+    else:
+        require(nxt["phase"] == "Clock" and nxt["t"] == "clock" and row["after"] == proof["clock"],
+                "declined reveal successor")
     if "refresh" in proof or (tx.get("after", {}).get("deck") == [proof["top"]]):
         require("refresh" in proof, "missing refresh")
         _last_card_refresh(tx, rows, seq)

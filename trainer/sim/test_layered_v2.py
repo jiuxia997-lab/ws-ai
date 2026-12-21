@@ -607,6 +607,43 @@ class LayeredV2GateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate._decline_draw_suffix(dict(tx, moves=[move]), [row, nxt], 0)
 
+    def test_decline_requires_witnessed_lethal_clock_skip(self):
+        req = dict(t="yesno", p=1, opt=1, meta=gate._REVEAL_PROMPT)
+        actions = arena.enumerate_actions(None, req)
+        zones = dict(level=[1, 2, 3], clock=list(range(4, 10)), deck=[10, 11, 12, 13],
+                     wr=[], hand=[14], right=[15])
+        tx = dict(id=1, episode="e", kind="Auto", from_auto=True, owner=1, source_owner=1,
+                  parent=None, moves=[], children=[], payment_moves=[], paid=[], returned=True,
+                  before=zones, after=zones, requests=[dict(seq=0)])
+        layout = [[name, [[i, 0, True] for i in ids]] for name, ids in
+                  dict(zones, right=[], wr=[15], deck=[10, 11, 12], hand=[14, 13]).items()]
+        layout += [[name, []] for name in zones]
+        proof = [layout, 0, 5, "Clock", None]
+        main = gate.digest([layout, 0, 5, "Main", None])
+        draw = [13, "deck", "hand"]
+        row = dict(phase="Encore", seq=0, turn=4, episode="e", seat=1, parent=1, source="model",
+                   receipt=True, answer=False, index=0, yesno_request=req, after=main,
+                   menu=[list(a.semantic_key) for a in actions], categories=arena.action_categories("yesno", actions),
+                   yesno_return=dict(request=req, answer=False, parent=1),
+                   moves=[[15, "right", "wr"], draw],
+                   turn_draw=dict(seat=1, turn=5, start=1, top=13, moves=[draw], clock=gate.digest(proof),
+                                  before=[14], after=[14, 13], silent_clock=proof))
+        nxt = dict(phase="Main", seq=1, turn=5, episode="e", seat=1, t="main_action",
+                   before=main, receipt=True)
+        gate._decline_draw_suffix(tx, [row, nxt], 0)
+        for key, value in (("clock", [4, 5, 6, 7, 8]), ("level", [1, 2]), ("deck", [13, 12, 11, 10])):
+            bad = dict(zones, **{key: value})
+            with self.assertRaises(ValueError):
+                gate._decline_draw_suffix(dict(tx, before=bad, after=bad), [row, nxt], 0)
+        for change in (dict(t="clock"), dict(seat=2), dict(before="bad"), dict(receipt=False)):
+            with self.assertRaises(ValueError):
+                gate._decline_draw_suffix(tx, [row, dict(nxt, **change)], 0)
+        for change in (dict(moves=[draw, draw]), dict(moves=[[16,"right","wr"],draw]),
+                       dict(turn_draw=dict(row["turn_draw"], clock="bad")),
+                       dict(turn_draw={k:v for k,v in row["turn_draw"].items() if k!="silent_clock"})):
+            with self.assertRaises(ValueError):
+                gate._decline_draw_suffix(tx, [dict(row, **change), nxt], 0)
+
     def test_yesno_rejects_unrepresented_requests(self):
         req = dict(t="yesno", p=1, opt=1, meta="question")
         for bad in (dict(p=2), dict(opt=0), dict(amt=2), dict(uids=[1]), dict(meta=None)):
