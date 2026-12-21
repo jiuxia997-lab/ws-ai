@@ -69,6 +69,25 @@ class PlacementTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "evaluation-only"):
             gate._check_frozen_eval(dict(split_placement_rng=True, opponent_mode="selfplay"), None, None)
 
+    def test_frozen_prior(self):
+        actions = arena.enumerate_actions(self.eng, self.req)
+        state, c = arena.observe(self.eng, self.req, actions, feature_schema_version=2)
+        cats = torch.tensor([arena.action_categories("slot_place", actions)])
+        def logits():
+            return self.model.policy_distribution(state[None], c[None], categories=cats)[0][0]
+        with torch.inference_mode():
+            original = logits()
+            self.model.eval_slot_prior = 1.5
+            changed = logits()
+            self.assertAlmostEqual(float((original[1]-original[0])-(changed[1]-changed[0])), 1.5, places=5)
+            self.assertTrue(torch.isfinite(changed).all())
+        with self.assertRaisesRegex(ValueError, "frozen inference"):
+            logits()
+        for job in ({"eval_slot_prior": 1.5}, {"split_placement_rng": True,
+                    "opponent_mode": "frozen_eval", "eval_slot_prior": 3.0}):
+            with self.assertRaisesRegex(ValueError, "slot prior mismatch"):
+                gate._check_frozen_eval(job, self.model, None)
+
     def test_invalid(self):
         for bad in [dict(uid=True), dict(card='other'), dict(slots=['mid','mid']), dict(empty_slots=[])]:
             with self.assertRaises(ValueError):

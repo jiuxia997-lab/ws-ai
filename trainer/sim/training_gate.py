@@ -1717,6 +1717,11 @@ def _check_frozen_eval(job, model, opponent):
     split = job.get("split_placement_rng", False)
     require(type(split) is bool and (not split or job["opponent_mode"] == "frozen_eval"),
             "split RNG is evaluation-only")
+    strength = getattr(model, "eval_slot_prior", 3.0)
+    require(strength == job.get("eval_slot_prior", 3.0)
+            and (strength == 3.0 or (strength == 1.5 and split and not model.training
+                                     and getattr(model, "placement_mode", 0) == 2)),
+            "frozen slot prior mismatch")
     placement = job.get("placement_mode", 0)
     require(type(placement) is int and placement == getattr(model, "placement_mode", 0)
             and (not placement or (job["model_yesno"] and job["model_choose"]
@@ -1792,6 +1797,8 @@ def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mod
         job.update(opponent_policy=opponent_sha, opponent_weights=weights(opponent_model))
     else:
         require(opponent_sha is None, "unexpected opponent pin")
+    if split_placement_rng is True:
+        job["eval_slot_prior"] = getattr(model, "eval_slot_prior", 3.0)
     if split_placement_rng is not False:
         job["split_placement_rng"] = split_placement_rng
     _check_frozen_eval(job, model, opponent_model)

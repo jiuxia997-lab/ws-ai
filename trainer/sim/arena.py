@@ -520,7 +520,10 @@ class ArenaNet(nn.Module):
         cand_logits = self._scores(s, encoded)
         if mode == 2:
             # Soft start from first-empty teacher. Keep all legal alternatives.
-            cand_logits = cand_logits + 3.0 * (prior == -1)
+            strength = getattr(self, "eval_slot_prior", 3.0)
+            if strength != 3.0 and (strength != 1.5 or self.training or torch.is_grad_enabled()):
+                raise ValueError("alternate slot prior requires frozen inference")
+            cand_logits = cand_logits + strength * (prior == -1)
         if mask is None:
             mask = torch.ones_like(cand_logits, dtype=torch.bool)
         if self.policy_arch_version == POLICY_ARCH_HIERARCHICAL_V1:
