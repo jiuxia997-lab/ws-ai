@@ -745,6 +745,33 @@ class LayeredV2GateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sampling|recomputation"):
             gate.verify_layered_v2(rec, job, model, db, decks, opponent_model=other)
 
+    def test_history_training_keeps_opponent_out_of_ppo(self):
+        import rl_contract
+        db, decks = gate.synthetic_inputs()
+        model, other = [arena.ArenaNet(card_vocab=("SYNTHETIC/UNPLAYABLE",),
+                                      policy_arch_version=arena.POLICY_ARCH_HIERARCHICAL_V1).eval()
+                        for _ in range(2)]
+        job = gate.layered_v2_job("history", decks, ["fixture", "fixture"], seed=42001,
+                                  seat=1, first=1, opponent_mode="history_train", model=model,
+                                  db=db, opponent_model=other, opponent_sha="7"*64, checkpoint_sha="a"*64)
+        rec = gate.collect_layered_v2(job, db, decks, model, opponent_model=other)
+        gate.verify_layered_v2(rec, job, model, db, decks, opponent_model=other)
+        for pin in (None, "8"*64):
+            with self.assertRaises(ValueError):
+                rl_contract.build_learner_trajectory(rec, history_sha=pin)
+        traj = rl_contract.build_learner_trajectory(rec, history_sha="7"*64)
+        self.assertEqual(traj.meta.opponent_id, "history:" + "7"*64)
+        self.assertEqual(len(traj.transitions), len(rec["actor_rows"]))
+        bad = deepcopy(rec)
+        bad["actor_rows"].append(next(w["seq"] for w in rec["rows"]
+                                      if w["source"] == "model" and w["seat"] == 2))
+        bad.pop("seal")
+        bad["seal"] = gate.digest(bad)
+        with self.assertRaisesRegex(ValueError, "contaminated"):
+            rl_contract.build_learner_trajectory(bad, history_sha="7"*64)
+        with self.assertRaises(ValueError):
+            gate.verify_layered_v2(rec, job, model, db, decks, opponent_model=model)
+
     def test_layered_v2_end_to_end_and_tamper_rejection(self):
         db, decks = gate.synthetic_inputs()
         model = arena.ArenaNet(card_vocab=("SYNTHETIC/UNPLAYABLE",)).eval()

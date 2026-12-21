@@ -1810,8 +1810,8 @@ def _check_frozen_eval(job, model, opponent):
     if version:
         require(job.get("model_choose") is True and job.get("model_yesno") is True,
                 "clock isolation requires yesno and choose")
-    require(job["opponent_mode"] in ("frozen_eval", "selfplay", "heuristic"), "opponent mode")
-    if job["opponent_mode"] != "frozen_eval":
+    require(job["opponent_mode"] in ("frozen_eval", "history_train", "selfplay", "heuristic"), "opponent mode")
+    if job["opponent_mode"] not in ("frozen_eval", "history_train"):
         require(opponent is None and "opponent_weights" not in job and "opponent_policy" not in job,
                 "unexpected frozen opponent")
         return
@@ -1829,7 +1829,7 @@ def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mod
                    checkpoint_sha=None, category_mix_eps: float = 0.0, model_yesno=False, model_choose=False,
                    opponent_model=None, opponent_sha=None, split_placement_rng=False):
     """Build a frozen, self-describing Layered-v2 job specification."""
-    require(opponent_mode in ("selfplay", "heuristic", "frozen_eval"), "invalid opponent_mode")
+    require(opponent_mode in ("selfplay", "heuristic", "frozen_eval", "history_train"), "invalid opponent_mode")
     require(seat in (1, 2) and first in (1, 2), "invalid seat or first")
     require(0.0 <= float(category_mix_eps) <= 1.0, "invalid category_mix_eps")
     job = dict(
@@ -1870,7 +1870,7 @@ def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mod
     if getattr(model, "yesno_mode", "off") != "off":
         require(model_yesno, "yesno mode requires yesno scope")
         job["yesno_mode"] = model.yesno_mode
-    if opponent_mode == "frozen_eval":
+    if opponent_mode in ("frozen_eval", "history_train"):
         require(opponent_model is not None, "missing frozen opponent")
         job.update(opponent_policy=opponent_sha, opponent_weights=weights(opponent_model))
     else:
@@ -1904,7 +1904,7 @@ def collect_layered_v2(job, db, decks, model, *, capture=False, opponent_model=N
     )
     try:
         require(job.get("gate_version") == LAYERED_V2_VERSION, "gate version")
-        require(opponent_mode in ("selfplay", "heuristic", "frozen_eval"), "opponent mode")
+        require(opponent_mode in ("selfplay", "heuristic", "frozen_eval", "history_train"), "opponent mode")
         _check_frozen_eval(job, model, opponent_model)
         require(weights(model) == job["weights"] and not model.training
                 and digest(model.card_vocab) == job["vocab"], "model identity")
@@ -1946,7 +1946,7 @@ def collect_layered_v2(job, db, decks, model, *, capture=False, opponent_model=N
             eng, model, rng_learn, record=True, model_decisions=scope,
             category_mix_eps=mix_eps,
         )
-        if opponent_mode in ("selfplay", "frozen_eval"):
+        if opponent_mode in ("selfplay", "frozen_eval", "history_train"):
             rng_opp = streams["opponent"] if split else torch.Generator().manual_seed(seed + 1_000_003)
             opp_driver = arena.ArenaDriver(
                 eng, model if opponent_model is None else opponent_model, rng_opp, record=True, model_decisions=scope,
@@ -1978,7 +1978,7 @@ def collect_layered_v2(job, db, decks, model, *, capture=False, opponent_model=N
             if t == "choose" and t in scope and not is_opponent:
                 r["choose_teacher_reason"] = choose_teacher_reason(eng, req)
             if t == "slot_place" and t in scope and not is_opponent:
-                r["slot_fallback"] = ("frozen_teacher" if opponent_mode == "frozen_eval"
+                r["slot_fallback"] = ("frozen_teacher" if opponent_mode in ("frozen_eval", "history_train")
                                       and seat != job["seat"] else placement_fallback(eng, req))
             if is_opponent:
                 pre_snap = snapshot(gs)

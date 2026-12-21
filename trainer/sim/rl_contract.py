@@ -467,10 +467,20 @@ def build_learner_trajectory(
     gamma: float = 0.99,
     lam: float = 0.95,
     use_env_step_discount: bool = False,
+    history_sha: str | None = None,
 ) -> RLTrajectory:
     """Convert an admitted Layered-v2 episode record into a validated standalone RLTrajectory."""
     job_info = record.get("job") or {}
-    if job_info.get("opponent_mode") == "frozen_eval" or "opponent_weights" in job_info:
+    if job_info.get("opponent_mode") == "history_train":
+        import training_gate as gate
+        if not (gate._is_hex64(history_sha) and job_info.get("opponent_policy") == history_sha
+                and gate._is_hex64(job_info.get("opponent_weights"))
+                and history_sha != job_info.get("policy")
+                and job_info.get("plan") == gate.digest({k:v for k,v in job_info.items() if k != "plan"})
+                and record.get("seal") == gate.digest({k:v for k,v in record.items() if k != "seal"})):
+            raise ValueError("unbound historical opponent")
+    elif (history_sha is not None or job_info.get("opponent_mode") == "frozen_eval"
+          or "opponent_weights" in job_info or "opponent_policy" in job_info):
         raise ValueError("frozen opponent evaluation is not training data")
     lv2 = record.get("layered_v2") or {}
     if not lv2.get("admitted"):
@@ -503,6 +513,7 @@ def build_learner_trajectory(
 
     mix_eps = float(job.get("category_mix_eps", 0.0))
     opponent_id = (
+        f"history:{history_sha}" if history_sha is not None else
         f"selfplay:{job.get('weights', '')[:12]}"
         if job.get("opponent_mode") == "selfplay"
         else f"heuristic:{job.get('opponent_mode', 'unknown')}"

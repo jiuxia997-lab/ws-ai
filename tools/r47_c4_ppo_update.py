@@ -702,6 +702,8 @@ def main() -> None:
     )
     data_man = binding["manifest"]
     audit_man = binding["audit_manifest"]
+    if data_man.get("history_sha") != audit_man.get("history_sha"):
+        raise ValueError("historical opponent audit mismatch")
     data_man_sha = binding["manifest_sha256"]
     assert data_man["historical_seed_overlap"] == 0
     assert data_man["policy_version"] == pver_before
@@ -1124,7 +1126,8 @@ def main() -> None:
         "transition_count": len(all_transitions),
         "deck_pool": list(deck_names),
         "deck_signature": deck_sig,
-        "opponent_pool": ["selfplay", "heuristic"],
+        "opponent_pool": ["selfplay", "heuristic"] + (
+            ["history:" + data_man["history_sha"]] if data_man.get("history_sha") else []),
         "training_data_split": f"{data_man.get('stage', args.experiment_id)}-{d0}-{d1}-on-policy-{len(trajectories)}-eps{eps:g}",
         "rollout_source": str(data_man_p),
         "parent_checkpoint_sha256": c3_sha,

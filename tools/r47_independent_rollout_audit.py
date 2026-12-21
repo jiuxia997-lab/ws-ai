@@ -96,6 +96,7 @@ def audit_rollout_directory(
     replay: bool = True,
     model_yesno: bool = False,
     model_choose: bool = False,
+    history_path: Path | None = None, history_sha: str | None = None,
     allow_overwrite: bool = False,
     db: Any = None,
     decks: Any = None,
@@ -123,6 +124,11 @@ def audit_rollout_directory(
     if model is None:
         model, _ = c2e.strict_load_model(checkpoint_path, deck_sig)
     model.eval()
+    history = None
+    if history_path is not None or history_sha is not None:
+        if not history_path or sha256_file(history_path) != history_sha or history_sha == ckpt_sha:
+            raise ValueError("historical opponent pin mismatch")
+        history = c2e.strict_load_model(history_path, deck_sig)[0].eval().requires_grad_(False)
     expected_pver = rlc.policy_version_tag(
         model.policy_arch_version, gate.weights(model), float(category_mix_eps),
     )
@@ -145,6 +151,8 @@ def audit_rollout_directory(
         fail("manifest", "manifest root is not a JSON object")
         manifest = {}
 
+    if manifest.get("history_sha") != history_sha:
+        fail("manifest", "historical opponent pin mismatch")
     if type(model_choose) is not bool or manifest.get("model_choose", False) is not model_choose:
         fail("manifest", "choose scope mismatch")
     if type(model_yesno) is not bool or manifest.get("model_yesno", False) is not model_yesno:
@@ -192,6 +200,9 @@ def audit_rollout_directory(
     ep_hash_records: list[list[str]] = []
     verified_trajs: list[rlc.RLTrajectory] = []
 
+    if history is not None and (len(entries) % 4 or not entries or
+            sum(e.get("opponent_mode") == "history_train" for e in entries) != len(entries) // 4):
+        fail("manifest", "historical opponent count mismatch")
     for idx, entry in enumerate(entries):
         ep_id = str(entry.get("episode_id", f"index:{idx}"))
         ep_errs: list[str] = []
@@ -259,10 +270,19 @@ def audit_rollout_directory(
             ep_errs.append("L1 violations: " + ", ".join(sorted(l1_bad)))
 
         # 2. Full independent L0/L1/L2 verification + deterministic replay + strict identity binding
+        expected_history = history_sha if entry.get("opponent_mode") == "history_train" else None
         job = raw_rec.get("job")
         if not isinstance(job, dict):
             ep_errs.append("missing raw job")
         else:
+            if history is not None:
+                expected_mode = ("selfplay" if idx < len(entries) // 2 else
+                                 "history_train" if idx % 2 else "heuristic")
+                if job.get("opponent_mode") != expected_mode:
+                    ep_errs.append("historical opponent schedule mismatch")
+            if (job.get("opponent_mode") != entry.get("opponent_mode", job.get("opponent_mode"))
+                    or job.get("opponent_policy") != expected_history):
+                ep_errs.append("opponent identity mismatch")
             if job.get("model_choose", False) is not model_choose:
                 ep_errs.append("choose job scope mismatch")
             if job.get("model_yesno", False) is not model_yesno:
@@ -278,7 +298,8 @@ def audit_rollout_directory(
             if job.get("policy") not in (ckpt_sha, gate.weights(model)):
                 ep_errs.append("raw job policy checkpoint mismatch")
             try:
-                ver = gate.verify_layered_v2(raw_rec, job, model, db, decks, replay=replay)
+                ver = gate.verify_layered_v2(raw_rec, job, model, db, decks, replay=replay,
+                                              opponent_model=history if expected_history else None)
                 max_replay_logp_err = max(max_replay_logp_err, float(ver["max_logp_err"]))
             except Exception as exc:
                 ep_errs.append(f"verify_layered_v2 failed: {exc}")
@@ -287,7 +308,7 @@ def audit_rollout_directory(
         ds_traj = None
         try:
             expected_traj = rlc.build_learner_trajectory(
-                raw_rec, gamma=0.99, lam=0.95, use_env_step_discount=False,
+                raw_rec, history_sha=expected_history, gamma=0.99, lam=0.95, use_env_step_discount=False,
             )
             em = ds_obj.get("meta") or {}
             ds_meta = rlc.RLEpisodeMeta(
@@ -384,7 +405,7 @@ def audit_rollout_directory(
     elapsed_sec = round(time.perf_counter() - t0, 2)
 
     audit_manifest = {
-        "model_choose": model_choose,
+        "model_choose": model_choose, "history_sha": history_sha,
         "model_yesno": model_yesno,
         "schema_version": "independent_audit_manifest_v1",
         "admitted": admitted,
@@ -472,6 +493,8 @@ def main() -> None:
     ap.add_argument("--checkpoint", required=True)
     ap.add_argument("--decks", default="bd2,xingta", help="Comma-separated 2-deck pair, e.g. bd2,xingta or tuizi,xingta")
     ap.add_argument("--game-root", default=os.environ.get("WS_GAME_ROOT", r"D:\CyberWS CH-0.7"))
+    ap.add_argument("--history-path", type=Path)
+    ap.add_argument("--history-sha")
     ap.add_argument("--model-choose", action="store_true", help="Model owns verified single choices only")
     ap.add_argument("--model-yesno", action="store_true", help="Opt in to model-owned binary prompts")
     ap.add_argument("--category-mix-eps", type=float, default=0.0)
@@ -485,6 +508,7 @@ def main() -> None:
         game_root=Path(args.game_root),
         deck_names=cdi.parse_deck_pair(args.decks),
         category_mix_eps=args.category_mix_eps,
+        history_path=args.history_path, history_sha=args.history_sha,
         replay=not args.no_replay, model_yesno=args.model_yesno, model_choose=args.model_choose,
     )
     print(json.dumps(res, indent=2))

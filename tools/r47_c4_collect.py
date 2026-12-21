@@ -126,10 +126,13 @@ def build_c4_1024_schedule(
     experiment_id: str = "R47-C-4-Data",
     episode_prefix: str = "R47C4",
     mirror_quarter: bool = False,
+    history_quarter: bool = False,
 ) -> list[dict[str, Any]]:
     """Exact 16-cell x games_per_cell completely balanced schedule for a 2-deck pair."""
     assert games_per_cell >= 1
     d0, d1 = list(deck_names) if deck_names is not None else ["bd2", "xingta"]
+    if history_quarter and (mirror_quarter or games_per_cell % 2):
+        raise ValueError("history requires even cross-deck cells")
     if mirror_quarter and (games_per_cell % 4 or d0 == d1):
         raise ValueError("mirror quarter requires two distinct decks and full blocks of four")
     cells = []
@@ -159,7 +162,7 @@ def build_c4_1024_schedule(
                 "learner_deck": learner_deck,
                 "first": first,
                 "turn_order": "first" if first == seat else "second",
-                "opponent_mode": opp_mode,
+                "opponent_mode": "history_train" if history_quarter and opp_mode == "heuristic" and offset % 2 else opp_mode,
                 "seed": base_seed + idx - 1,
             })
     assert len(schedule) == 16 * games_per_cell
@@ -248,6 +251,8 @@ def verify_r47_0003_identity(
 _W_DB = None
 _W_DECKS = None
 _W_MODEL = None
+_W_HISTORY = None
+_W_HISTORY_SHA = None
 _W_CKPT_SHA = None
 _W_POLICY_VER = None
 _W_OUT_DIR = None
@@ -264,7 +269,9 @@ def _init_worker(
     deck_names: list[str],
     model_yesno: bool = False,
     model_choose: bool = False,
+    history_path=None, history_sha=None,
 ) -> None:
+    global _W_HISTORY, _W_HISTORY_SHA
     global _W_MODEL_CHOOSE
     global _W_MODEL_YESNO
     _W_MODEL_CHOOSE = model_choose
@@ -280,6 +287,12 @@ def _init_worker(
     _W_CKPT_SHA = sha256_file(Path(ckpt_path_str))
     _W_MODEL, _ = c2e.strict_load_model(Path(ckpt_path_str), deck_sig)
     _W_MODEL.eval()
+    _W_HISTORY = _W_HISTORY_SHA = None
+    if history_path:
+        if sha256_file(Path(history_path)) != history_sha:
+            raise ValueError("historical checkpoint mismatch")
+        _W_HISTORY = c2e.strict_load_model(Path(history_path), deck_sig)[0].eval().requires_grad_(False)
+        _W_HISTORY_SHA = history_sha
     _W_POLICY_VER = rlc.policy_version_tag(_W_MODEL.policy_arch_version, gate.weights(_W_MODEL), _W_MIX_EPS)
 
 
@@ -292,20 +305,28 @@ def _collect_one_episode(spec: dict[str, Any]) -> dict[str, Any]:
     t_ep0 = time.perf_counter()
     ep_id = spec["episode"]
     seat = int(spec["seat"])
+    historical = spec["opponent_mode"] == "history_train"
+    other = _W_HISTORY if historical else None
+    pin = _W_HISTORY_SHA if historical else None
     job = gate.layered_v2_job(
         ep_id, _W_DECKS, spec["decks"],
         seed=int(spec["seed"]), seat=seat, first=int(spec["first"]),
+        opponent_model=other, opponent_sha=pin,
         opponent_mode=spec["opponent_mode"], model=_W_MODEL, db=_W_DB,
         checkpoint_sha=_W_CKPT_SHA, category_mix_eps=_W_MIX_EPS, model_yesno=_W_MODEL_YESNO, model_choose=_W_MODEL_CHOOSE,
     )
-    rec = gate.collect_layered_v2(job, _W_DB, _W_DECKS, _W_MODEL, capture=False)
+    rec = gate.collect_layered_v2(job, _W_DB, _W_DECKS, _W_MODEL, capture=False, opponent_model=other)
     raw_bytes = json.dumps(rec, separators=(",", ":")).encode("utf-8")
     raw_path = _W_OUT_DIR / "raw" / f"{ep_id}.json"
     raw_path.write_bytes(raw_bytes)
     raw_sha = hashlib.sha256(raw_bytes).hexdigest()
 
     # 1. Deterministic replay verification
-    ver = r47c.verify_episode_replay(rec, job, _W_MODEL, _W_DB, _W_DECKS)
+    from functools import partial
+    ver = r47c.verify_episode_replay(rec, job, _W_MODEL, _W_DB, _W_DECKS,
+                                    verifier_fn=partial(gate.verify_layered_v2, opponent_model=other))
+    if not ver["replay_success"]:
+        raise ValueError(f"{ep_id} replay failed: {ver}")
     rows = rec["rows"]
     chain_ok = (
         len(rows) > 0
@@ -340,7 +361,7 @@ def _collect_one_episode(spec: dict[str, Any]) -> dict[str, Any]:
 
     # 3. Extract RLTrajectory + Independent Old LogP / Old Value / Pure-Python GAE / MC Return audit
     traj = rlc.build_learner_trajectory(
-        rec, gamma=0.99, lam=0.95, use_env_step_discount=False,
+        rec, history_sha=pin, gamma=0.99, lam=0.95, use_env_step_discount=False,
     )
     n_tr = len(traj.transitions)
     assert n_tr > 0
@@ -465,6 +486,8 @@ def main() -> None:
     ap.add_argument("--games-per-cell", type=int, default=64)
     ap.add_argument("--mirror-quarter", action="store_true",
                     help="Replace the opposing deck every fourth game within each cell")
+    ap.add_argument("--history-path", type=Path)
+    ap.add_argument("--history-sha")
     ap.add_argument("--model-choose", action="store_true", help="Model owns verified single choices only")
     ap.add_argument("--model-yesno", action="store_true", help="Opt in to model-owned binary prompts")
     ap.add_argument("--category-mix-eps", type=float, default=0.0)
@@ -520,6 +543,9 @@ def main() -> None:
         )
 
     # 2. Schedule & historical seed zero-overlap check
+    if bool(args.history_path) != bool(args.history_sha) or (args.history_path and
+            (sha256_file(args.history_path) != args.history_sha or ckpt_sha == args.history_sha)):
+        raise ValueError("invalid historical opponent pin")
     expected_episodes = 16 * args.games_per_cell
     schedule = build_c4_1024_schedule(
         base_seed=args.base_seed,
@@ -527,7 +553,7 @@ def main() -> None:
         deck_names=deck_names,
         experiment_id=args.experiment_id,
         episode_prefix=args.episode_prefix,
-        mirror_quarter=args.mirror_quarter,
+        mirror_quarter=args.mirror_quarter, history_quarter=bool(args.history_path),
     )
     hist_seeds, hist_sources = collect_all_historical_seeds(temp_root)
     c2c.validate_no_seed_overlap(schedule, hist_seeds)
@@ -566,7 +592,7 @@ def main() -> None:
     with ProcessPoolExecutor(
         max_workers=args.workers,
         initializer=_init_worker,
-        initargs=(str(game_root), str(ckpt_path), str(out_dir), args.category_mix_eps, deck_names, args.model_yesno, args.model_choose),
+        initargs=(str(game_root), str(ckpt_path), str(out_dir), args.category_mix_eps, deck_names, args.model_yesno, args.model_choose, args.history_path, args.history_sha),
     ) as ex:
         list(ex.map(_ping, range(args.workers * 2)))
         steady_t0 = time.perf_counter()
@@ -578,7 +604,7 @@ def main() -> None:
             done += 1
             if done % 128 == 0 or not (r["replay_success"] and r["admitted"] and r["rl_ok"]):
                 print(
-                    f"[{done:04d}/1024 {r['episode_id']} c={r['cell_id']:02d} {r['opponent_mode']}:{r['learner_deck']}] "
+                    f"[{done:04d}/{expected_episodes} {r['episode_id']} c={r['cell_id']:02d} {r['opponent_mode']}:{r['learner_deck']}] "
                     f"res={r['game_result']:+d} tr={r['transitions']} rep={r['replay_success']} "
                     f"lp={r['max_lp_err']:.1e} v={r['max_val_err']:.1e} gae={r['max_gae_adv_err']:.1e} "
                     f"wall={time.perf_counter()-t0:.1f}s",
@@ -688,6 +714,7 @@ def main() -> None:
         ("seat:P2", lambda r: r["seat"] == 2),
         ("turn:first", lambda r: r["turn_order"] == "first"),
         ("turn:second", lambda r: r["turn_order"] == "second"),
+        *([("opp:history_train", lambda r: r["opponent_mode"] == "history_train")] if args.history_path else []),
         ("opp:selfplay", lambda r: r["opponent_mode"] == "selfplay"),
         ("opp:heuristic", lambda r: r["opponent_mode"] == "heuristic"),
         (f"heuristic:{d0}", lambda r, _d=d0: r["opponent_mode"] == "heuristic" and r["learner_deck"] == _d),
@@ -744,10 +771,10 @@ def main() -> None:
     )
     (out_dir / "reports" / "replay-audit.md").write_text(
         f"# R47-C-4-Data Deterministic Replay & Execution Integrity Audit\n\n"
-        f"- **Replay Passed**: `{agg['replay_passed']} / 1024`\n"
+        f"- **Replay Passed**: `{agg['replay_passed']} / {expected_episodes}`\n"
         f"- **Max Replay LogP Err**: `{agg['max_replay_logp_err']}`\n"
         f"- **Terminated / Truncated / Exceptions**: `{agg['terminated']}` / `{agg['truncated']}` / `{agg['exceptions']}`\n"
-        f"- **State Hash Chain OK**: `{agg['chain_ok']} / 1024`\n"
+        f"- **State Hash Chain OK**: `{agg['chain_ok']} / {expected_episodes}`\n"
         f"- **Illegal / Unknown Effects / Receipt Errors / Ownership Errors**: `{agg['illegal_actions']}/{agg['unknown_effects']}/{agg['receipt_errors']}/{agg['ownership_errors']}`\n"
         f"- **Main Actions (Total / Receipt OK)**: `{agg['main_actions']}` / `{agg['main_actions_receipt_ok']}`\n",
         encoding="utf-8",
@@ -858,7 +885,7 @@ def main() -> None:
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     manifest = {
-        "model_choose": args.model_choose,
+        "model_choose": args.model_choose, "history_sha": args.history_sha,
         "model_yesno": args.model_yesno,
         "stage": args.experiment_id,
         "generated_at_utc": now_utc,
