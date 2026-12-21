@@ -85,7 +85,46 @@ def search_risk(level, clock, deck, minimum, maximum, available):
     return dict(automatic=None, options={"choose": "take_last", "skip": "skip_last"})
 
 
-def verify_search_risk(tx, rows):
+def _heuristic_search_receipt(tx, event, row, window, seat):
+    """A replayed heuristic answer is bound to the engine request, not a policy tensor."""
+    seq = event["seq"]
+    require(type(seat) is int and seat in (1, 2) and row["source"] == "opponent"
+            and row["receipt"] is True and row["t"] == "choose"
+            and row["episode"] == tx["episode"] and row["seq"] == seq
+            and row["seat"] == tx["owner"] == seat and row["parent"] == tx["id"]
+            and not any(k in row for k in ("choose_request", "categories", "mask", "menu", "log_prob")),
+            "heuristic search ownership")
+    windows = _validate_cmd_windows(tx)
+    deck, shuffled = _deck_before_at(tx, windows, window["start"])
+    require(not shuffled and len(deck) == 1 and event["counts"] == [3, 6, 1, 0, 1, 1],
+            "heuristic search deck")
+    # Reconstruct the public counts after any earlier payment, before the search.
+    zones = {k: list(tx["before"][k]) for k in ("clock", "level")}
+    for uid, src, dst in tx["moves"][:window["start"]]:
+        if src in zones:
+            require(uid in zones[src], "search prefix source")
+            zones[src].remove(uid)
+        if dst in zones:
+            require(uid not in zones[dst], "search prefix duplicate")
+            zones[dst].append(uid)
+    require(len(zones["level"]) == 3 and len(zones["clock"]) == 6, "search prefix counts")
+    answer = [0] if event["selected"] else []
+    inp = dict(t="choose", meta="SearchDeck", uids=deck, amt=1, opt=True, pc=window["pc"],
+               source=None, seat=seat)
+    req = dict(inp, episode=tx["episode"], seq=seq, tx=tx["id"], answer=answer)
+    matches = [q for q in tx["requests"] if q["seq"] == seq]
+    require(canonical(matches) == canonical([req])
+            and canonical(row["effect_input"]) == canonical(dict(inp, parent=tx["id"], source_uid=tx["source"]))
+            and canonical(row["answer"]) == canonical(answer)
+            and canonical(event["selected"]) == canonical(deck if answer else []),
+            "heuristic search identity")
+    moves = tx["moves"][window["start"]:window["end"]]
+    require(canonical(row["moves"][:len(moves)]) == canonical(moves)
+            and canonical([m for m in row["moves"] if m[1:] == ["deck", "hand"]])
+            == canonical([[deck[0], "deck", "hand"]] if answer else []), "heuristic search moves")
+
+
+def verify_search_risk(tx, rows, *, heuristic_seat=None):
     """Check observed choices against their own menu and command-local moves."""
     seen = set()
     for event in tx.get("search_risk_v1", []):
@@ -107,14 +146,18 @@ def verify_search_risk(tx, rows):
             seq = event["seq"]
             require(type(seq) is int and 0 <= seq < len(rows), "search sequence")
             row = rows[seq]
-            req = row["choose_request"]
-            require(row["parent"] == tx["id"] and row["effect_input"]["pc"] == w["pc"]
-                    and row["seat"] == tx["owner"] and req["meta"] == "SearchDeck"
-                    and req["opt"] is True and len(req["uids"]) == 1 and _choose_receipt(row)
-                    and [a[0] for a in row["menu"]] == list(pre["options"])
-                    and row["picked_uids"] == picked and row["mask"] == [True, True]
-                    and row["state"][:2] == [.75, .75] and abs(row["state"][4] - .02) < 1e-6,
-                    "search choice evidence")
+            if row.get("source") == "opponent":
+                _heuristic_search_receipt(tx, event, row, w, heuristic_seat)
+            else:
+                require("choose_request" in row, "missing model search request")
+                req = row["choose_request"]
+                require(row["parent"] == tx["id"] and row["effect_input"]["pc"] == w["pc"]
+                        and row["seat"] == tx["owner"] and req["meta"] == "SearchDeck"
+                        and req["opt"] is True and len(req["uids"]) == 1 and _choose_receipt(row)
+                        and [a[0] for a in row["menu"]] == list(pre["options"])
+                        and row["picked_uids"] == picked and row["mask"] == [True, True]
+                        and row["state"][:2] == [.75, .75] and abs(row["state"][4] - .02) < 1e-6,
+                        "search choice evidence")
         else:
             require(event["seq"] is None, "automatic search cannot carry a decision")
         moves = tx["moves"][w["start"]:w["end"]]
@@ -1471,21 +1514,33 @@ def _cross_seat_draw(tx, rows, seq):
             and tx["requests"][0]["seat"] == owner, "cross reveal answer")
     pool = before["wr"] + [last]
     require(len(pool) > 1 and len(before["clock"]) < 6
-            and len(set(pool)) == len(pool) and not before["hand"]
+            and len(set(pool)) == len(pool)
             and all(type(i) is int for i in pool), "cross refresh pool")
     penalty = after["clock"][-1]
     expected = [[last, "deck", "effect"], [last, "effect", "wr"]]
     expected += [[i, None, "deck"] for i in pool] + [[penalty, "deck", "clock"]]
+    discarded = before["hand"]
+    if discarded:
+        # A singleton mandatory discard has no intervening prompt. Bind both windows.
+        windows = _validate_cmd_windows(tx)
+        require(len(discarded) == 1 and type(discarded[0]) is int and discarded[0] not in pool
+                and len(windows) >= 2 and tx["body"][windows[-2]["pc"]] == "PutTheRestIntoTheWaitingRoom"
+                and windows[-2]["start"] == 1 and windows[-2]["end"] == len(expected)
+                and tx["body"][windows[-1]["pc"]] == "Discard 1 Any"
+                and windows[-1]["pc"] == windows[-2]["pc"] + 1
+                and windows[-1]["end"] == len(expected) + 1, "cross forced discard")
+        expected.append([discarded[0], "hand", "wr"])
     require(canonical(tx["moves"]) == canonical(expected)
             and sorted(after["deck"] + [penalty]) == sorted(pool)
-            and canonical(after) == canonical(dict(before, deck=after["deck"], wr=[],
-                                                   clock=before["clock"] + [penalty])), "cross refresh")
+            and canonical(after) == canonical(dict(before, deck=after["deck"], wr=discarded,
+                                                   hand=[], clock=before["clock"] + [penalty])), "cross refresh")
     turn = row["turn"] + 1
     top = proof["top"]
     draw = [[top, "deck", "hand"]]
     require(type(top) is int and type(proof["start"]) is int and proof["start"] == len(expected)
             and top not in pool and len(proof["prior_deck"]) > 1 and "refresh" not in proof
-            and proof["before"] == [] and proof["after"] == [top]
+            and isinstance(proof["before"], list)
+            and canonical(proof["after"]) == canonical(proof["before"] + [top])
             and canonical(proof["moves"]) == canonical(draw)
             and canonical(row["moves"]) == canonical(expected + draw), "cross draw moves")
     layout = proof["draw_layout"]
@@ -1502,11 +1557,11 @@ def _cross_seat_draw(tx, rows, seq):
         if zone == "deck":
             require(copies[seat - 1] + [top] == proof["prior_deck"], "cross draw deck")
         if zone == "hand":
-            require(copies[seat - 1] == [top], "cross draw hand")
-    menu = [["clock", None, None, None, None, None, top, 1],
-            ["skip", None, None, None, None, None, None, 0]]
+            require(canonical(copies[seat - 1]) == canonical(proof["after"]), "cross draw hand")
+    menu = [["clock", None, None, None, None, None, uid, 1] for uid in proof["after"]]
+    menu.append(["skip", None, None, None, None, None, None, 0])
     require(canonical(nxt["menu"]) == canonical(menu)
-            and canonical(nxt["mask"]) == canonical([True, True]), "cross draw menu")
+            and canonical(nxt["mask"]) == canonical([True] * len(menu)), "cross draw menu")
 
 
 def _encore_draw_suffix(tx, rows, seq):
@@ -2246,7 +2301,8 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
     guarded = set()
     if job.get("clock_isolation_version") or protected:
         for tx in record["programs"]:
-            verify_search_risk(tx, record["rows"])
+            heuristic = 3 - job["seat"] if replay and job["opponent_mode"] == "heuristic" else None
+            verify_search_risk(tx, record["rows"], heuristic_seat=heuristic)
             for event in tx.get("search_risk_v1", []):
                 if event["seq"] is not None and tx["owner"] in protected:
                     guarded.add(event["seq"])

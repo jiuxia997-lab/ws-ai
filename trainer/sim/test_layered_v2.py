@@ -713,6 +713,72 @@ class LayeredV2GateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gate._cross_seat_draw(dict(tx, **wrong), [row, nxt], 0)
 
+        # R114: one mandatory discard after refresh; the next seat already holds 99.
+        before["hand"] = [4]
+        after.update(hand=[], wr=[4])
+        moves.append([4, "hand", "wr"])
+        tx.update(body=["RevealUpTo Deck 3", "PutTheRestIntoTheWaitingRoom", "Discard 1 Any"],
+                  path=[0, 1, 2], cmd_windows=[dict(pc=0, start=0, end=1), dict(pc=1, start=1, end=6),
+                                              dict(pc=2, start=6, end=7)])
+        next(zone for name, zone in layout if name == "wr").append([4, "Stand", False])
+        for name, zone in layout:
+            if name == "memory":
+                zone[:] = [c for c in zone if c[0] != 4]
+            if name == "deck" and zone[-1][0] == 99:
+                zone.pop()
+            if name == "hand" and zone:
+                zone.insert(0, [99, "Stand", False])
+        clock = gate.digest([layout, 1, 5, "Clock", None])
+        proof.update(before=[99], after=[99, 100], prior_deck=list(range(51, 99))+[100],
+                     clock=clock, start=7)
+        row.update(after=clock, moves=moves+draw)
+        nxt.update(before=clock, mask=[True]*3)
+        nxt["menu"].insert(0, ["clock", None, None, None, None, None, 99, 1])
+        gate._cross_seat_draw(tx, [row, nxt], 0)
+        for wrong in (dict(body=tx["body"][:2]+["Discard 1 IsCharacter"]),
+                      dict(moves=moves[:-1]+[[5, "hand", "wr"]]),
+                      dict(after=dict(after, wr=[])), dict(before=dict(before, hand=[4, 5])),
+                      dict(cmd_windows=tx["cmd_windows"][:-1])):
+            with self.assertRaises(ValueError):
+                gate._cross_seat_draw(dict(tx, **wrong), [row, nxt], 0)
+        for wrong in (dict(before=[]), dict(after=[100, 99]), dict(start=6)):
+            with self.assertRaises(ValueError):
+                gate._cross_seat_draw(tx, [dict(row, turn_draw=dict(proof, **wrong)), nxt], 0)
+        with self.assertRaises(ValueError):
+            gate._cross_seat_draw(tx, [row, dict(nxt, menu=nxt["menu"][1:])], 0)
+
+    def test_heuristic_search_receipt(self):
+        for answer, picked, tag in [([0], [27], "take_last"), ([], [], "skip_last")]:
+            counts = [3, 6, 1, 0, 1, 1]
+            event = dict(seq=0, pc=1, window=1, counts=counts, pre=gate.search_risk(*counts),
+                         result=tag, selected=picked)
+            req = dict(t="choose", meta="SearchDeck", pc=1, seat=1, uids=[27],
+                       source=None, amt=1, opt=True)
+            moves = [[27, "deck", "hand"]] if picked else []
+            tx = dict(id=57, owner=1, episode="e", source=3, search_risk_v1=[event],
+                      before=dict(deck=[27], level=[1,2,3], clock=[4,5,6,7,8]),
+                      moves=[[30, "wr", "clock"]]+moves, path=[0,1],
+                      body=["PayCost SendFromWaitingRoomToBottom 1 Clock HasTrait X", "SearchDeck Any"],
+                      cmd_windows=[dict(pc=0, start=0, end=1), dict(pc=1, start=1, end=1+len(moves))],
+                      requests=[dict(req, tx=57, episode="e", seq=0, answer=answer)])
+            row = dict(source="opponent", receipt=True, episode="e", t="choose", seat=1,
+                       seq=0, parent=57, answer=answer, moves=moves,
+                       effect_input=dict(req, parent=57, source_uid=3))
+            gate.verify_search_risk(tx, [row], heuristic_seat=1)
+            for seat in (None, 2):
+                with self.assertRaises(ValueError):
+                    gate.verify_search_risk(tx, [row], heuristic_seat=seat)
+            for wrong in (dict(answer=[False]), dict(source="model"), dict(receipt=False),
+                          dict(mask=[True]), dict(parent=3), dict(moves=[[99, "deck", "hand"]]),
+                          dict(effect_input=dict(row["effect_input"], uids=[28]))):
+                with self.assertRaises(ValueError):
+                    gate.verify_search_risk(tx, [dict(row, **wrong)], heuristic_seat=1)
+            for wrong in (dict(requests=[]), dict(requests=tx["requests"]*2),
+                          dict(before=dict(tx["before"], deck=[28])),
+                          dict(before=dict(tx["before"], clock=[]))):
+                with self.assertRaises(ValueError):
+                    gate.verify_search_risk(dict(tx, **wrong), [row], heuristic_seat=1)
+
     def test_last_card_refresh_order_and_receipt(self):
         import random
         rng = random.Random(86)
