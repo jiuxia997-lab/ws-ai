@@ -1,0 +1,62 @@
+{
+  "code": "70d54237cde44e8221c423127e623c3e5443d6d6",
+  "plan": "e82abfb964ce015a77ad99b5b5c1ae437e6f49fa2b83070470cd0f77a70bc557",
+  "stages": {
+    "plan": {
+      "zip": "WS-AI-R113-plan.zip",
+      "bytes": 563457,
+      "files": 21,
+      "sha256": "640e3e859254b918aa11c7bf6b41048f82773d5ade106c583c7b292feddb9e71",
+      "manifest": "6555c84ccecf2e65cce084eff74006e093c86b69645d3f2e638258ef67817e00"
+    },
+    "data": {
+      "zip": "WS-AI-R113-data.zip",
+      "bytes": 86689362,
+      "files": 1046,
+      "sha256": "62ed9b6b12274cd0de137e065f9f25ae04f2244bafc48e77f57e0409286371f9",
+      "manifest": "ea19405cf68093a4187129e1f91102ab9ad9ef5e2447a5d53f30b6613d0cd96e"
+    },
+    "models": {
+      "zip": "WS-AI-R113-models.zip",
+      "bytes": 4478922,
+      "files": 54,
+      "sha256": "4b6feff08de40a0b7e58b6f3c953684722a357e7ea6ad923cd6b40b1bc6e9845",
+      "manifest": "894e6a1c372a486bb2055be4fdf9601f1b95a86599244d7b09ec628db80f1f49"
+    },
+    "stop": {
+      "zip": "WS-AI-R113-stop.zip",
+      "bytes": 754167407,
+      "files": 5280,
+      "sha256": "79472d01c21e5e3b5778d9407818a5a284662a93f9a4708b29d2fd6ceade2c1b",
+      "manifest": "c7a38cf3ee47c33be4db8476eea0054cd828474d08706a293f925d027630ea71"
+    },
+    "supplement": {
+      "zip": "WS-AI-R113-supplement.zip",
+      "bytes": 53720042,
+      "files": 370,
+      "sha256": "a24202e889449efb0a66c0531569a15327a3395b4dd7a7a7ce749f5d15700a44",
+      "manifest": "e79640056ec3fe36110f3c8e2e53023ea692a2878f2b33bbf399fdb8b6e08810"
+    },
+    "eval": {
+      "zip": "WS-AI-R113-eval.zip",
+      "bytes": 179807258,
+      "files": 1291,
+      "sha256": "dbb86e6e23e4d0afc59c80bcc3c7fc515f8d1cc6ed4d976d147b1d38499392c0",
+      "manifest": "44e3ad3a2dd5451943614a2212c125e98a992feec6117541edd68e4001a95110"
+    },
+    "final": {
+      "zip": "WS-AI-R113-final.zip",
+      "bytes": 69007,
+      "files": 3,
+      "sha256": "63c9c569adc9915951f98b34713c7d065ed83cdacf7f4de640936a85984caaeb",
+      "manifest": "9980ff22113aa17549db90273cf41a35c1fa7cad1e28dbc7a29c6cea39259091"
+    }
+  },
+  "entry": "r113/REPRODUCE.md",
+  "missing_new_files": [],
+  "failed_conditions": [
+    11370195,
+    11380060
+  ],
+  "sync": "local only"
+}
