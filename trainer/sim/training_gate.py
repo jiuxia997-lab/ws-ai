@@ -285,7 +285,9 @@ class StrictEngine(arena.Engine):
     def draw_phase(self, p):
         # Audit only. Never expose later card identities to the model.
         row = self.rows[-1] if self.rows else {}
-        watch = (hasattr(self, "row_move_start") and row.get("yesno_return", {}).get("answer") is False
+        answer = row.get("yesno_return", {}).get("answer")
+        cross = (answer is True and row.get("phase") == "Encore" and row["seat"] != p.idx + 1)
+        watch = (hasattr(self, "row_move_start") and (answer is False or cross)
                  and row["yesno_request"].get("meta") == _REVEAL_PROMPT
                  and self.gs.phase == "Draw" and not self.stack and p.deck.size > 0)
         refresh = watch and p.deck.size == 1
@@ -294,6 +296,8 @@ class StrictEngine(arena.Engine):
             rng = [version, list(state), gauss]
         if watch:
             start = len(self.gs.moves)
+            if cross:
+                prior_deck = [c.uid for c in p.deck.cards]
             top = p.deck.top.uid
             hand = [c.uid for c in p.hand.cards]
         yield from super().draw_phase(p)
@@ -306,6 +310,8 @@ class StrictEngine(arena.Engine):
                 start=start - self.row_move_start, seat=p.idx + 1, turn=number, top=top, before=hand,
                 after=[c.uid for c in p.hand.cards], moves=self.gs.moves[start:],
                 clock=digest([layout, turn, number, "Clock", winner]))
+            if cross:
+                row["turn_draw"].update(prior_deck=prior_deck, draw_layout=layout)
             if refresh:
                 row["turn_draw"]["refresh"] = dict(
                     rng=rng, deck=[c.uid for c in p.deck.cards],
@@ -1442,6 +1448,64 @@ def _decline_draw_suffix(tx, rows, seq):
             "declined reveal draw")
 
 
+def _cross_seat_draw(tx, rows, seq):
+    """Accepted last reveal refreshes its owner. Only the other player draws."""
+    row, nxt = rows[seq:seq + 2]
+    proof = row["turn_draw"]
+    owner, seat = tx["owner"], proof["seat"]
+    require(type(owner) is int and owner in (1, 2) and type(seat) is int and seat == 3 - owner
+            and row["phase"] == "Encore" and row["seat"] == owner == tx["source_owner"]
+            and tx["kind"] == "Auto" and tx["from_auto"] is True and tx["parent"] is None
+            and tx["returned"] is True and not tx["children"] and not tx["paid"] and not tx["payment_moves"]
+            and row["episode"] == tx["episode"] == nxt["episode"] and row["parent"] == tx["id"]
+            and len(tx["requests"]) == 1 and tx["requests"][0]["seq"] == seq
+            and row["answer"] is True and row["receipt"] is True and _yesno_receipt(row),
+            "cross draw origin")
+    before, after = tx["before"], tx["after"]
+    last, = before["deck"]
+    require(row["yesno_request"]["meta"] == _REVEAL_PROMPT
+            and tx["requests"][0]["answer"] is True and row["seq"] == seq
+            and tx["requests"][0]["seat"] == owner, "cross reveal answer")
+    pool = before["wr"] + [last]
+    require(len(pool) > 1 and len(before["clock"]) < 6
+            and len(set(pool)) == len(pool) and not before["hand"]
+            and all(type(i) is int for i in pool), "cross refresh pool")
+    penalty = after["clock"][-1]
+    expected = [[last, "deck", "effect"], [last, "effect", "wr"]]
+    expected += [[i, None, "deck"] for i in pool] + [[penalty, "deck", "clock"]]
+    require(canonical(tx["moves"]) == canonical(expected)
+            and sorted(after["deck"] + [penalty]) == sorted(pool)
+            and canonical(after) == canonical(dict(before, deck=after["deck"], wr=[],
+                                                   clock=before["clock"] + [penalty])), "cross refresh")
+    turn = row["turn"] + 1
+    top = proof["top"]
+    draw = [[top, "deck", "hand"]]
+    require(type(top) is int and type(proof["start"]) is int and proof["start"] == len(expected)
+            and top not in pool and len(proof["prior_deck"]) > 1 and "refresh" not in proof
+            and proof["before"] == [] and proof["after"] == [top]
+            and canonical(proof["moves"]) == canonical(draw)
+            and canonical(row["moves"]) == canonical(expected + draw), "cross draw moves")
+    layout = proof["draw_layout"]
+    require(proof["turn"] == turn == nxt["turn"] and nxt["seat"] == seat and nxt["seq"] == seq + 1
+            and nxt["t"] == "clock" and nxt["phase"] == "Clock" and nxt["receipt"] is True
+            and digest([layout, seat - 1, turn, "Clock", None]) == proof["clock"] == row["after"] == nxt["before"],
+            "cross draw successor")
+    cards = [c[0] for _, zone in layout for c in zone]
+    require(len(cards) == len(set(cards)) == 100 and all(type(i) is int for i in cards),
+            "cross draw identity")
+    for zone in ("deck", "hand", "wr", "clock", "level", "stock"):
+        copies = [[c[0] for c in items] for name, items in layout if name == zone]
+        require(len(copies) == 2 and copies[owner - 1] == after[zone], "cross owner zones")
+        if zone == "deck":
+            require(copies[seat - 1] + [top] == proof["prior_deck"], "cross draw deck")
+        if zone == "hand":
+            require(copies[seat - 1] == [top], "cross draw hand")
+    menu = [["clock", None, None, None, None, None, top, 1],
+            ["skip", None, None, None, None, None, None, 0]]
+    require(canonical(nxt["menu"]) == canonical(menu)
+            and canonical(nxt["mask"]) == canonical([True, True]), "cross draw menu")
+
+
 def _encore_draw_suffix(tx, rows, seq):
     """Verify a full root transaction followed by end cleanup and next-turn draw.
 
@@ -1653,7 +1717,10 @@ def _reveal_boundary(tx, rows, next_tx=None):
                     require(not post_draws, "decision move")
                 else:
                     allowed_draws = _verified_post_reveal_draws(tx, windows, w_idx, next_reveal_start, seq)
-                    if post_draws and not allowed_draws and "turn_draw" in row:
+                    if answer and "turn_draw" in row:
+                        require(not allowed_draws, "unexpected cross draw")
+                        _cross_seat_draw(tx, rows, seq)
+                    elif post_draws and not allowed_draws and "turn_draw" in row:
                         _decline_draw_suffix(tx, rows, seq)
                     elif post_draws and not allowed_draws and row.get("phase") == "Encore":
                         _encore_draw_suffix(tx, rows, seq)

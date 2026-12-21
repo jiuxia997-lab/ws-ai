@@ -671,6 +671,48 @@ class LayeredV2GateTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     gate.validate_aux_teacher(bad_req, bad_ans)
 
+    def test_cross_seat_refresh_then_draw(self):
+        # An accepted reveal consumes the attacking player's last card.
+        # The next draw belongs to the defending player on the new turn.
+        before = dict(deck=[1], hand=[], wr=[2, 3], clock=[], level=[], stock=[])
+        after = dict(before, deck=[3, 1], wr=[], clock=[2])
+        moves = [[1, "deck", "effect"], [1, "effect", "wr"]]
+        moves += [[uid, None, "deck"] for uid in [2, 3, 1]] + [[2, "deck", "clock"]]
+        tx = dict(id=8, owner=1, source_owner=1, kind="Auto", from_auto=True, episode="e",
+                  returned=True, parent=None, children=[], paid=[], payment_moves=[], moves=moves,
+                  requests=[dict(seq=0, seat=1, answer=True)], before=before, after=after)
+        layout = []
+        for zones in (dict(after, memory=range(4, 51)),
+                      dict(before, deck=range(51, 100), hand=[100], wr=[])):
+            layout.extend([[name, [[uid, "Stand", False] for uid in uids]] for name, uids in zones.items()])
+        clock = gate.digest([layout, 1, 5, "Clock", None])
+        draw = [[100, "deck", "hand"]]
+        proof = dict(top=100, seat=2, start=len(moves), turn=5, prior_deck=list(range(51, 101)),
+                     before=[], after=[100], moves=draw, draw_layout=layout, clock=clock)
+        req = dict(t="yesno", p=1, opt=1, meta=gate._REVEAL_PROMPT)
+        actions = arena.enumerate_actions(None, req)
+        row = dict(seq=0, episode="e", phase="Encore", turn=4, seat=1, parent=8,
+                   moves=moves+draw, answer=True, after=clock, receipt=True, source="model",
+                   yesno_request=req, yesno_return=dict(request=req, answer=True, parent=8),
+                   index=1, turn_draw=proof, menu=[list(a.semantic_key) for a in actions],
+                   categories=arena.action_categories("yesno", actions))
+        nxt = dict(seq=1, episode="e", seat=2, turn=5, phase="Clock", t="clock", receipt=True,
+                   before=clock, mask=[True, True], menu=[["clock",None,None,None,None,None,100,1],
+                                                         ["skip",None,None,None,None,None,None,0]])
+        gate._cross_seat_draw(tx, [row, nxt], 0)
+        for wrong in (dict(seat=1), dict(top=1), dict(start=5), dict(prior_deck=[51,100]),
+                      dict(after=[51]), dict(clock="fake"), dict(moves=[])):
+            with self.assertRaises(ValueError):
+                gate._cross_seat_draw(tx, [dict(row, turn_draw=dict(proof, **wrong)), nxt], 0)
+        for wrong in (dict(receipt=False), dict(seat=1), dict(mask=[True,False]),
+                      dict(menu=[]), dict(turn=4), dict(episode="other")):
+            with self.assertRaises(ValueError):
+                gate._cross_seat_draw(tx, [row, dict(nxt, **wrong)], 0)
+        for wrong in (dict(moves=moves[:-1]), dict(after=dict(after, deck=[1,3])),
+                      dict(paid=[True]), dict(returned=False)):
+            with self.assertRaises(ValueError):
+                gate._cross_seat_draw(dict(tx, **wrong), [row, nxt], 0)
+
     def test_last_card_refresh_order_and_receipt(self):
         import random
         rng = random.Random(86)
