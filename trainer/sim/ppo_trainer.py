@@ -182,6 +182,8 @@ def build_ppo_checkpoint_payload(
         payload["candidate_residual_version"] = model.candidate_residual_version
     if model.attack_risk_version:
         payload["attack_risk_version"] = model.attack_risk_version
+    if getattr(model, "placement_mode", 0):
+        payload["placement_mode"] = model.placement_mode
     if model.clock_isolation_version:
         payload["clock_isolation_version"] = model.clock_isolation_version
     if model.yesno_mode != "off":
@@ -375,6 +377,7 @@ class PPOConfig:
     param_whitelist: tuple[str, ...] | None = None
     model_yesno: bool = False
     model_choose: bool = False
+    placement_mode: int = 0
     actor_mc_advantage: bool = False
     isolate_mirror_main: bool = False
 
@@ -822,6 +825,12 @@ class PPOUpdater:
         expected_pver = rlc.policy_version_tag(
             self.model.policy_arch_version, gate.weights(self.model), cfg.category_mix_eps
         )
+        if (type(cfg.placement_mode) is not int
+                or cfg.placement_mode != getattr(self.model, "placement_mode", 0)
+                or (cfg.placement_mode and not (cfg.model_choose and cfg.model_yesno))
+                or (cfg.placement_mode != 2 and any(t.decision_type == "slot_place"
+                                                     for tr in trajectories for t in tr.transitions))):
+            raise PPOUpdateGateError("placement scope mismatch")
         if self.model.clock_isolation_version and not (cfg.model_choose and cfg.model_yesno):
             raise PPOUpdateGateError("clock isolation requires both decision scopes")
         if type(cfg.model_choose) is not bool or (not cfg.model_choose and any(

@@ -210,10 +210,13 @@ class StrictEffects(ec.Observer, effects.EffectRuntime):
         # amt=1 is also used for each question in a multi-pick loop.
         previous = self.eng.choice_window
         start = len(getattr(self.eng, "rows", ()))
+        self.eng.optional_last = bool(risk and risk["options"] and
+                                      player.idx + 1 in getattr(self.eng, "protected_seats", ()))
         self.eng.choice_window = (minimum, maximum, initial_pool)
         try:
             picked = yield from super()._choose(ctx, options, minimum, maximum, label, **kwargs)
         finally:
+            self.eng.optional_last = False
             self.eng.choice_window = previous
         if start < len(getattr(self.eng, "rows", ())) and "choose_request" in self.eng.rows[start]:
             require(len(self.eng.rows) == start + 1, "choose retried after sampling")
@@ -593,6 +596,8 @@ def choose(driver, req, r, reasons):
     elif t == "choose" and t in (getattr(driver, "model_decisions", None) or ()):
         require(choose_teacher_reason(driver.eng, req) is None, "choose outside single contract")
         r["choose_request"] = dict(req)
+    elif t == "slot_place" and t in driver.model_decisions:
+        r["placement"] = dict(req)
     elif t not in arena.LIVE_DECISIONS:
         r["source"] = "fallback"
         if t not in ("mulligan","end_discard"):
@@ -679,6 +684,15 @@ def expected(eng, r):
             moves.extend([c.uid,"deck","hand"] for c in reversed(p.deck.cards[len(p.deck.cards)-len(a):]))
         return moves
     kind, uid, _, slot, dst, _, target, _ = r["selected"]
+    if t == "slot_place":
+        require(kind == t and slot == dst == a and uid == r["placement"]["uid"], "slot answer")
+        other = p.stage[a].top
+        moves = []
+        if other:
+            if other.markers:
+                moves.extend([m.uid, "marker", "wr"] for m in reversed(other.markers.cards))
+            moves.append([other.uid, a, "wr"])
+        return moves + [[uid, eng.gs.cards_by_uid[uid].zone.name, a]]
     if t == "choose":
         require(type(a) is list and canonical(a) == canonical([] if kind == "skip" else [r["index"]]),
                 "choose answer")
@@ -715,6 +729,8 @@ def receipt(r, eng, next_req, planned):
         return False
     if r["moves"][:len(planned)] != planned:
         return False
+    if r["t"] == "slot_place":
+        return bool(planned and r.get("parent") and planned[-1][2] == r["answer"])
     if r["t"] == "choose":
         return _choose_receipt(r)
     if r["t"] == "yesno":
@@ -1631,17 +1647,63 @@ def model_scope(model_yesno, model_choose=False):
     return arena.LIVE_DECISIONS.union({"yesno"} if model_yesno else (), {"choose"} if model_choose else ())
 
 
+def placement_fallback(eng, req):
+    """Restrict placement to identified own-hand or waiting-room entries."""
+    if "uid" not in req:
+        return "open_move"
+    p = eng.gs.players[req["p"] - 1]
+    uid = req["uid"]
+    c = eng.gs.cards_by_uid.get(uid)
+    require(type(uid) is int and c is not None and c.id == req["card"], "slot identity")
+    if not eng.stack or c.owner != p.idx or not (c.zone is p.hand or c.zone is p.wr):
+        return "outside_entry"
+    slots = req["slots"]
+    require(len(slots) >= 2 and slots == [s for s in arena.STAGE_ORDER if s in slots]
+            and req["empty_slots"] == [s for s in slots if not p.stage[s].size], "slot menu")
+    return None
+
+
+def verify_placement(row, tx):
+    req = row["placement"]
+    slots = req["slots"]
+    uid = req["uid"]
+    src = row["selected"][2]
+    require(src in ("hand", "wr") and type(uid) is int and req["p"] == row["seat"]
+            and slots == [s for s in arena.STAGE_ORDER if s in slots] and len(slots) >= 2
+            and row["menu"] == [["slot_place", uid, src, s, s, None, None, 1] for s in slots]
+            and row["answer"] == slots[row["index"]], "placement identity")
+    require(req["empty_slots"] == [s for s, v in zip(slots, row["candidates"], strict=True)
+                                   if not v[arena.features.CARD_DIM + 6]], "slot occupancy")
+    first = (req["empty_slots"] or slots)[0]
+    for slot, vector in zip(slots, row["candidates"], strict=True):
+        require(vector[arena.PRIOR_COLUMN] == (-1 if slot == first else -3), "slot prior")
+    linked = [q for q in tx["requests"] if q["seq"] == row["seq"]]
+    require(len(linked) == 1 and linked[0]["t"] == "slot_place"
+            and linked[0]["tx"] == tx["id"] == row["parent"]
+            and linked[0]["episode"] == row["episode"] and linked[0]["seat"] == row["seat"]
+            and linked[0]["answer"] == row["answer"], "placement parent")
+    move = [uid, src, row["answer"]]
+    require(next((m for m in row["moves"] if m[0] == uid), None) == move
+            and move in tx["moves"], "placement move")
+
+
 def _job_scope(job):
     scope = model_scope(job.get("model_yesno", False), job.get("model_choose", False))
+    if job.get("placement_mode") == 2:
+        scope = scope.union({"slot_place"})
     require(scope == arena.LIVE_DECISIONS or job["policy_arch_version"] == arena.POLICY_ARCH_HIERARCHICAL_V1,
             "extended decisions require hierarchical policy")
     require(job["decisions"] == sorted(scope)
-            and job["aux_teacher"] == sorted(AUX_TEACHER_DECISIONS - (scope - {"choose"}))
+            and job["aux_teacher"] == sorted(AUX_TEACHER_DECISIONS - (scope - {"choose", "slot_place"}))
             and job["plan"] == digest({k: v for k, v in job.items() if k != "plan"}), "job decision scope")
     return scope
 
 
 def _check_frozen_eval(job, model, opponent):
+    placement = job.get("placement_mode", 0)
+    require(type(placement) is int and placement == getattr(model, "placement_mode", 0)
+            and (not placement or (job["model_yesno"] and job["model_choose"]
+                                    and job["category_mix_eps"] == 0)), "placement mode")
     version = job.get("clock_isolation_version", 0)
     require(type(version) is int and version == getattr(model, "clock_isolation_version", 0),
             "clock isolation version mismatch")
@@ -1653,6 +1715,7 @@ def _check_frozen_eval(job, model, opponent):
         require(opponent is None and "opponent_weights" not in job and "opponent_policy" not in job,
                 "unexpected frozen opponent")
         return
+    require(getattr(opponent, "placement_mode", 0) in (0, 1), "frozen opponent slot control unsupported")
     require(opponent is not None and not opponent.training and job["category_mix_eps"] == 0
             and _is_hex64(job["opponent_policy"]) and weights(opponent) == job["opponent_weights"]
             and digest(opponent.card_vocab) == job["vocab"]
@@ -1696,6 +1759,10 @@ def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mod
         effects=arena.effect_fingerprint(db, decks),
         decks_sha=digest(decks),
     )
+    if getattr(model, "placement_mode", 0):
+        job["placement_mode"] = model.placement_mode
+        if model.placement_mode == 2:
+            job["decisions"] = sorted(job["decisions"] + ["slot_place"])
     if getattr(model, "attack_risk_version", 0):
         job["attack_risk_version"] = model.attack_risk_version
     if getattr(model, "clock_isolation_version", 0):
@@ -1751,7 +1818,12 @@ def collect_layered_v2(job, db, decks, model, *, capture=False, opponent_model=N
         gs = ObservedState(db, [decks[k] for k in job["decks"]], seed=seed)
         gs.moves = []
         eng = StrictEngine(gs, seed, deck_reorder=True)
-        eng.clock_audit = bool(job.get("clock_isolation_version"))
+        eng.clock_audit = bool(job.get("clock_isolation_version") or job.get("placement_mode")
+                               or getattr(opponent_model, "placement_mode", 0))
+        eng.slot_enabled = "slot_place" in scope
+        eng.protected_seats = {job["seat"]} if job.get("placement_mode") else set()
+        if (opponent_mode == "selfplay" and eng.protected_seats) or getattr(opponent_model, "placement_mode", 0):
+            eng.protected_seats.add(3 - job["seat"])
         eng.rule_audit = rules
         eng.episode, eng.rows = job["episode"], rows
         record["programs"] = eng.programs
@@ -1796,13 +1868,16 @@ def collect_layered_v2(job, db, decks, model, *, capture=False, opponent_model=N
             is_opponent = seat != job["seat"] and opponent_mode == "heuristic"
             if t == "choose" and t in scope and not is_opponent:
                 r["choose_teacher_reason"] = choose_teacher_reason(eng, req)
+            if t == "slot_place" and t in scope and not is_opponent:
+                r["slot_fallback"] = ("frozen_teacher" if opponent_mode == "frozen_eval"
+                                      and seat != job["seat"] else placement_fallback(eng, req))
             if is_opponent:
                 pre_snap = snapshot(gs)
                 ans = opp_driver.answer(req)
                 require(snapshot(gs) == pre_snap, "opponent direct state mutation")
                 _validate_opponent_answer(eng, req, ans)
                 r.update(source="opponent", answer=ans)
-            elif t not in scope or r.get("choose_teacher_reason"):
+            elif t not in scope or r.get("choose_teacher_reason") or r.get("slot_fallback"):
                 pre_snap = snapshot(gs)
                 ans = aux_driver.answer(req)
                 require(snapshot(gs) == pre_snap, "aux teacher direct state mutation")
@@ -1968,9 +2043,18 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
     if mode != "off":
         require(replay and "yesno" in scope, "yesno_v1 requires replay and scope")
     programs_by_id = {tx["id"]: tx for tx in record["programs"]}
-    if job.get("clock_isolation_version"):
+    if job.get("placement_mode"):
+        require(replay, "placement requires replay")
+    protected = {job["seat"]} if job.get("placement_mode") else set()
+    if (job["opponent_mode"] == "selfplay" and protected) or getattr(opponent_model, "placement_mode", 0):
+        protected.add(3 - job["seat"])
+    guarded = set()
+    if job.get("clock_isolation_version") or protected:
         for tx in record["programs"]:
             verify_search_risk(tx, record["rows"])
+            for event in tx.get("search_risk_v1", []):
+                if event["seq"] is not None and tx["owner"] in protected:
+                    guarded.add(event["seq"])
     # Walk full row chain: L0 + L2
     rows = record["rows"]
     previous = record["initial"]
@@ -1988,6 +2072,18 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
                     "yesno_v1 evidence mismatch")
         else:
             require("yesno_v1" not in r, "unexpected yesno_v1 evidence")
+        if protected and src == "model" and r["t"] == "choose":
+            tags = [v[arena.PRIOR_COLUMN] for v in r["candidates"]]
+            require(tags == ([0, -2] if i in guarded else [0] * len(tags)), "search prior mismatch")
+        if r["t"] == "slot_place" and "slot_place" in scope:
+            if r["seat"] != job["seat"] and job["opponent_mode"] == "heuristic":
+                require(src == "opponent", "slot opponent")
+            elif r["slot_fallback"] is not None:
+                require(src == "aux_teacher" and r["slot_fallback"] in
+                        ("open_move", "outside_entry", "frozen_teacher"), "slot fallback")
+            else:
+                require(src == "model", "slot ownership")
+                verify_placement(r, programs_by_id[r["parent"]])
         if r["t"] == "choose" and "choose" in scope:
             opponent = r["seat"] != job["seat"] and job["opponent_mode"] == "heuristic"
             if opponent:

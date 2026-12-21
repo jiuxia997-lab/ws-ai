@@ -1,0 +1,74 @@
+"""R96: effect-entry menus and public risk priors, no optimizer."""
+import unittest
+import torch
+import arena
+import cards
+import ppo_trainer as ppo
+import training_gate as gate
+
+
+class PlacementTests(unittest.TestCase):
+    def setUp(self):
+        db = {'C': cards.Card(id='C', name='C', cat='Character', level=0, power=1000,
+                              traits=(), blocks=[])}
+        gs = gate.ObservedState(db, [['C']*50]*2, seed=42)
+        gs.moves = []
+        eng = self.eng = gate.StrictEngine(gs, 42)
+        eng.slot_enabled = True
+        eng.stack.append({'id': 1})
+        p = gs.players[0]
+        gs.move(p.deck.top, p.hand)
+        gs.move(p.deck.top, p.stage['left'])
+        self.req = dict(t='slot_place', p=1, uid=p.hand.top.uid, card='C', opt=0,
+                        slots=list(arena.STAGE_ORDER), empty_slots=list(arena.STAGE_ORDER[1:]))
+        self.old = arena.ArenaNet(feature_schema_version=arena.FEATURE_SCHEMA_V2,
+                                  policy_arch_version=arena.POLICY_ARCH_HIERARCHICAL_V1)
+        self.ck = ppo.build_ppo_checkpoint_payload(self.old, deck_signature='test')
+        self.ck.update(placement_mode=2)
+        self.ck['model']['placement_pin'] = torch.tensor([2])
+        self.model = arena.build_model_from_checkpoint(self.ck).eval()
+
+    def test_placement(self):
+        r = self.req
+        self.assertIsNone(gate.placement_fallback(self.eng, r))
+        actions = arena.enumerate_actions(self.eng, r)
+        self.assertEqual([a.answer for a in actions], r['slots'])
+        self.assertEqual(len(set(a.semantic_key for a in actions)), 5)
+        def observe():
+            return arena.observe(self.eng, r, actions, feature_schema_version=2)
+        s, c = observe()
+        self.assertEqual(c[:, arena.PRIOR_COLUMN].tolist(), [-3,-1,-3,-3,-3])
+        self.eng.gs.players[1].deck.cards.reverse()
+        self.assertTrue(all(torch.equal(a,b) for a,b in zip((s,c),observe())))
+        cats = torch.tensor([arena.action_categories('slot_place', actions)])
+        def probs(features):
+            return self.model.policy_distribution(s[None], features[None], categories=cats)[0]
+        lp = probs(c)
+        self.assertTrue(torch.isfinite(lp).all())
+        torch.testing.assert_close(lp.flip(1), probs(c.flip(0)))
+
+    def test_invalid(self):
+        for bad in [dict(uid=True), dict(card='other'), dict(slots=['mid','mid']), dict(empty_slots=[])]:
+            with self.assertRaises(ValueError):
+                gate.placement_fallback(self.eng, dict(self.req, **bad))
+        del self.req['uid']
+        self.assertEqual(gate.placement_fallback(self.eng, self.req), 'open_move')
+        self.ck['placement_mode'] = 1
+        with self.assertRaises(ValueError):
+            arena.build_model_from_checkpoint(self.ck)
+
+    def test_risk_and_legacy(self):
+        s = torch.zeros(1, arena.STATE_DIM_V2)
+        c = torch.zeros(1,2,arena.ACTION_DIM_V2)
+        cats = torch.tensor([[arena.CATEGORY_INDEX[k] for k in ('choose_select','choose_skip')]])
+        def logits(m):
+            return m.policy_distribution(s,c,categories=cats)[0][0]
+        base = logits(self.old)
+        self.assertTrue(torch.equal(logits(self.model), base))
+        c[0,1,arena.PRIOR_COLUMN] = -2
+        after = logits(self.model)
+        self.assertTrue(torch.isfinite(after).all())
+        self.assertAlmostEqual(float((after.diff()-base.diff()).detach()), 12., places=4)
+        clone = arena.build_model_from_checkpoint(ppo.build_ppo_checkpoint_payload(
+            self.model, deck_signature='test'))
+        self.assertTrue(torch.equal(logits(clone), after))

@@ -154,6 +154,10 @@ def enumerate_actions(eng, req):
         return [Action(mode, card, req["slot"], kind=mode, source=req["slot"],
                        instance=attacker.uid if attacker else None)
                 for mode, card in zip(req["modes"], req["cards"], strict=True)]
+    if kind == "slot_place" and getattr(eng, "slot_enabled", False) and "uid" in req:
+        card = eng.gs.cards_by_uid[req["uid"]]
+        return [Action(slot, encode.card_json(card), slot, kind=kind, instance=card.uid,
+                       source=card.zone.name, destination=slot) for slot in req["slots"]]
     if kind == "yesno":
         return [Action(False, skip=True, kind="decline", amount=0), Action(True, kind="accept")]
     if kind == "choose" and req.get("amt", 1) != 1:
@@ -216,6 +220,9 @@ def action_category(decision_type: str, action: Action) -> int:
         return CATEGORY_INDEX["end_discard_select"]
     if decision_type == "yesno":
         return CATEGORY_INDEX["yesno_decline" if action.skip else "yesno_accept"]
+    if decision_type == "slot_place":
+        # One legal category. Only the shared within-category scorer selects the slot.
+        return CATEGORY_INDEX["choose_select"]
     if decision_type == "choose":
         return CATEGORY_INDEX["choose_skip" if action.skip else "choose_select"]
     raise ValueError(f"unsupported decision_type: {decision_type!r}")
@@ -306,7 +313,7 @@ def observe(eng, req, actions, *, action_encoding=ACTION_ENCODING_VERSION,
         is_reverse_of_last_move(action, last_move, eng.gs.turn_no, seat, stage_uids)
         for action in actions
     ] if feature_schema_version >= FEATURE_SCHEMA_V2 else None
-    return encode_decision(req, actions, me, op, own_turn=eng.gs.turn == seat,
+    state, choices = encode_decision(req, actions, me, op, own_turn=eng.gs.turn == seat,
                            first_turn=eng.gs.turn_no == 1, known=(known_me, known_op),
                            colors=colors, facing=[(c.level(), c.power()) if c else None for c in facing],
                            action_encoding=action_encoding,
@@ -314,6 +321,21 @@ def observe(eng, req, actions, *, action_encoding=ACTION_ENCODING_VERSION,
                            main_actions_this_turn=getattr(eng, "main_actions_this_turn", 0),
                            stage_moves_this_turn=getattr(eng, "stage_moves_this_turn", 0),
                            reverse_flags=reverse_flags)
+    # v2 ability code is otherwise non-negative. Transport the prior through
+    # sampling, the audited transition and PPO without changing tensor widths.
+    if req["t"] == "slot_place":
+        preferred = (req["empty_slots"] or req["slots"])[0]
+        for j, action in enumerate(actions):
+            choices[j, PRIOR_COLUMN] = -1 if action.slot == preferred else -3
+    elif (req["t"] == "choose" and req.get("meta") == "SearchDeck"
+          and getattr(eng, "optional_last", False)):
+        if len(actions) != 2 or not actions[1].skip:
+            raise ValueError("last-card menu mismatch")
+        choices[1, PRIOR_COLUMN] = -2
+    return state, choices
+
+
+PRIOR_COLUMN = ACTION_DIM - 3
 
 
 def encode_decision(req, actions, me, op, *, own_turn, first_turn, known, colors, facing,
@@ -489,8 +511,16 @@ class ArenaNet(nn.Module):
         """
         s = self.state_encoder(states)
         values = self.critic(self.encode_critic_state(states)).squeeze(-1)
+        mode = getattr(self, "placement_mode", 0)
+        if mode:
+            prior = candidates[:, :, PRIOR_COLUMN]
+            candidates = candidates.clone()
+            candidates[:, :, PRIOR_COLUMN] = prior.clamp_min(0)
         encoded = self.encode_candidates(candidates, card_ids)
         cand_logits = self._scores(s, encoded)
+        if mode == 2:
+            # Soft start from first-empty teacher. Keep all legal alternatives.
+            cand_logits = cand_logits + 3.0 * (prior == -1)
         if mask is None:
             mask = torch.ones_like(cand_logits, dtype=torch.bool)
         if self.policy_arch_version == POLICY_ARCH_HIERARCHICAL_V1:
@@ -515,6 +545,10 @@ class ArenaNet(nn.Module):
             if self.clock_isolation_version and yesno_v1 is not None:
                 cat_logits = yn.isolate(self, states, cat_logits, categories, mask, yesno_v1,
                                         CATEGORY_INDEX["yesno_accept"], CATEGORY_INDEX["yesno_decline"])
+            if mode:
+                # Conditional skip prior only for optional last-card retrieval.
+                danger = ((prior == -2) & mask & (categories == CATEGORY_INDEX["choose_skip"])).any(1)
+                cat_logits[:, CATEGORY_INDEX["choose_skip"]] += 12.0 * danger
             action_log_probs, cat_log_probs, within_log_probs = hierarchical_log_probs(
                 cat_logits, cand_logits, categories, mask, category_mix_eps=category_mix_eps,
             )
@@ -985,6 +1019,16 @@ def build_model_from_checkpoint(checkpoint):
         clock_isolation_version=checkpoint.get("clock_isolation_version", 0),
         candidate_residual_version=checkpoint.get("candidate_residual_version", 0),
     )
+    mode = checkpoint.get("placement_mode", 0)
+    if type(mode) is not int or mode not in (0, 1, 2):
+        raise ValueError("invalid placement mode")
+    if mode:
+        pin = checkpoint["model"].get("placement_pin")
+        if (model.policy_arch_version != POLICY_ARCH_HIERARCHICAL_V1
+                or pin is None or pin.dtype != torch.int64 or pin.shape != (1,) or pin.item() != mode):
+            raise ValueError("placement identity mismatch")
+        model.placement_mode = mode  # 1 safety only, 2 safety + placement
+        model.register_buffer("placement_pin", torch.tensor([mode]))
     model.load_state_dict(checkpoint["model"])
     return model
 

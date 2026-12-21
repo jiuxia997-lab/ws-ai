@@ -18,6 +18,7 @@ class ClockTests(unittest.TestCase):
         gs.moves = []
         eng = gate.StrictEngine(gs, 42)
         eng.episode, eng.rows, eng.clock_audit = 'R94', [], True
+        eng.protected_seats = {1}
         p = gs.players[0]
         gs.move(p.deck.top, p.hand)
         for _ in range(3):
@@ -35,6 +36,8 @@ class ClockTests(unittest.TestCase):
             req = next(gen)
             actions = arena.enumerate_actions(eng, req)
             self.assertEqual([a.kind for a in actions], ['choose','skip'])
+            tags = arena.observe(eng, req, actions)[1][:, arena.PRIOR_COLUMN].tolist()
+            self.assertEqual(tags, [0, -2 if clock == 6 else 0])
             i = 0 if answer else 1
             row = dict(seq=0, episode='R94', t='choose', seat=1, answer=answer,
                        index=i, choose_request=req, menu=[list(a.semantic_key) for a in actions],
