@@ -1699,7 +1699,24 @@ def _job_scope(job):
     return scope
 
 
+def _eval_rngs(seed):
+    # Preserve the historical learner and opponent streams.
+    return {name: torch.Generator().manual_seed(seed + offset)
+            for name, offset in (("learner", 0), ("opponent", 1_000_003), ("placement", 2_000_006))}
+
+
+def _check_eval_rng(row, streams, learner):
+    stream = ("opponent" if row["seat"] != learner else
+              "placement" if row["t"] == "slot_place" else "learner")
+    require(stream == row.get("rng_stream") and row["before_rng"] == streams[stream],
+            "broken evaluation RNG stream")
+    streams[stream] = row["after_rng"]
+
+
 def _check_frozen_eval(job, model, opponent):
+    split = job.get("split_placement_rng", False)
+    require(type(split) is bool and (not split or job["opponent_mode"] == "frozen_eval"),
+            "split RNG is evaluation-only")
     placement = job.get("placement_mode", 0)
     require(type(placement) is int and placement == getattr(model, "placement_mode", 0)
             and (not placement or (job["model_yesno"] and job["model_choose"]
@@ -1727,7 +1744,7 @@ def _check_frozen_eval(job, model, opponent):
 
 def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mode, model, db,
                    checkpoint_sha=None, category_mix_eps: float = 0.0, model_yesno=False, model_choose=False,
-                   opponent_model=None, opponent_sha=None):
+                   opponent_model=None, opponent_sha=None, split_placement_rng=False):
     """Build a frozen, self-describing Layered-v2 job specification."""
     require(opponent_mode in ("selfplay", "heuristic", "frozen_eval"), "invalid opponent_mode")
     require(seat in (1, 2) and first in (1, 2), "invalid seat or first")
@@ -1775,6 +1792,8 @@ def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mod
         job.update(opponent_policy=opponent_sha, opponent_weights=weights(opponent_model))
     else:
         require(opponent_sha is None, "unexpected opponent pin")
+    if split_placement_rng is not False:
+        job["split_placement_rng"] = split_placement_rng
     _check_frozen_eval(job, model, opponent_model)
     return dict(job, plan=digest(job))
 
@@ -1832,13 +1851,18 @@ def collect_layered_v2(job, db, decks, model, *, capture=False, opponent_model=N
         eng.attack_observer = lambda *row: modes.append(list(row))
 
         mix_eps = float(job.get("category_mix_eps", 0.0))
-        rng_learn = torch.Generator().manual_seed(seed)
+        split = job.get("split_placement_rng", False)
+        streams = _eval_rngs(seed) if split else None
+        if split:
+            slot_driver = arena.ArenaDriver(eng, model, streams["placement"], record=True,
+                                            model_decisions=scope, category_mix_eps=mix_eps)
+        rng_learn = streams["learner"] if split else torch.Generator().manual_seed(seed)
         learner_driver = arena.ArenaDriver(
             eng, model, rng_learn, record=True, model_decisions=scope,
             category_mix_eps=mix_eps,
         )
         if opponent_mode in ("selfplay", "frozen_eval"):
-            rng_opp = torch.Generator().manual_seed(seed + 1_000_003)
+            rng_opp = streams["opponent"] if split else torch.Generator().manual_seed(seed + 1_000_003)
             opp_driver = arena.ArenaDriver(
                 eng, model if opponent_model is None else opponent_model, rng_opp, record=True, model_decisions=scope,
                 category_mix_eps=mix_eps,
@@ -1892,7 +1916,11 @@ def collect_layered_v2(job, db, decks, model, *, capture=False, opponent_model=N
                     r.update(uids=list(req["uids"]), amt=req.get("amt"))
             else:
                 active_driver = learner_driver if seat == job["seat"] else opp_driver
+                if split and seat == job["seat"] and t == "slot_place":
+                    active_driver = slot_driver
                 ans = choose(active_driver, req, r, reasons)
+                if split and r["source"] == "model":
+                    r["rng_stream"] = next(key for key, rng in streams.items() if rng is active_driver.rng)
                 r["answer"] = ans
                 if seat != job["seat"]:
                     r["seat_role"] = "opponent_model"
@@ -2062,7 +2090,12 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
     decisions = []
     max_prob_err = 0.0
     max_logp_err = 0.0
+    split = job.get("split_placement_rng", False)
+    if split:
+        stream_hashes = {key: rng_hash(rng) for key, rng in _eval_rngs(job["seed"]).items()}
     for i, r in enumerate(rows):
+        if split and r["source"] == "model":
+            _check_eval_rng(r, stream_hashes, job["seat"])
         require(r["episode"] == job["episode"] and r["seq"] == i, "L0 episode identity")
         require(r["before"] == previous and r.get("after") and r.get("receipt") is True, "L0 state chain")
         previous = r["after"]

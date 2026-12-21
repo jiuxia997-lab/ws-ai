@@ -47,6 +47,28 @@ class PlacementTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(lp).all())
         torch.testing.assert_close(lp.flip(1), probs(c.flip(0)))
 
+    def test_eval_stream_isolation(self):
+        streams = gate._eval_rngs(71)
+        hashes = {key: gate.rng_hash(gen) for key, gen in streams.items()}
+        self.assertEqual(len(set(hashes.values())), 3)
+        for tag in ("placement", "learner", "placement", "opponent"):
+            gen = streams[tag]
+            before = gate.rng_hash(gen)
+            torch.multinomial(torch.ones(5), 1, generator=gen)
+            row = dict(seat=2 if tag == "opponent" else 1, rng_stream=tag,
+                       t="slot_place" if tag == "placement" else "choose",
+                       before_rng=before, after_rng=gate.rng_hash(gen))
+            with self.assertRaises(ValueError):
+                gate._check_eval_rng(dict(row, rng_stream="bad"), hashes, 1)
+            gate._check_eval_rng(row, hashes, 1)
+            with self.assertRaises(ValueError):
+                gate._check_eval_rng(row, hashes, 1)
+        ref = torch.Generator().manual_seed(71)
+        torch.multinomial(torch.ones(5), 1, generator=ref)
+        self.assertEqual(hashes["learner"], gate.rng_hash(ref))
+        with self.assertRaisesRegex(ValueError, "evaluation-only"):
+            gate._check_frozen_eval(dict(split_placement_rng=True, opponent_mode="selfplay"), None, None)
+
     def test_invalid(self):
         for bad in [dict(uid=True), dict(card='other'), dict(slots=['mid','mid']), dict(empty_slots=[])]:
             with self.assertRaises(ValueError):
