@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R107　Actor 与策略变化
+
+[报告](reports/native-parity-issue30/round107.md)。复用 2,815 组历史配对条件，229,947 个 A2 多选项帧。两轮 PPO 已明显改变采样行为，净胜率差区间均跨零。tuizi 同槽角色相对排序跨局变化很少，建议只验证已有后继能否支持局面相关排序。保留保护版 A2 与原始 Critic，未新增训练，Gate E HOLD，#30 开放。
+
 ## R106　时计手牌残差收口
 
 [报告](reports/native-parity-issue30/round106.md)。开局保持原值。另 2,816 局历史复核中，保护版 A2 的 tuizi 改善未复现，xingta 后手方向不稳定。停止该路线，不申请 PPO，保留保护版 A2 和原始 Critic。未新增训练，Gate E HOLD，#30 开放。
