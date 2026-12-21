@@ -382,6 +382,7 @@ class PPOConfig:
     placement_mode: int = 0
     actor_mc_advantage: bool = False
     isolate_mirror_main: bool = False
+    early_main_coef: float = 1.0
 
 
 def _mirror_ids(trajectories, manifest):
@@ -482,6 +483,17 @@ def compute_mc_returns(
         for t_idx in range(t_len):
             mc_targets.append((gamma ** (t_len - 1 - t_idx)) * r_t)
     return mc_targets
+
+
+def _early_main_weights(trajectories, coefficient):
+    """Index within each audited learner trajectory before minibatch shuffling."""
+    if type(coefficient) not in (float, int) or coefficient not in (1.0, 1.5):
+        raise PPOUpdateGateError("invalid early main coefficient")
+    if coefficient == 1.0:
+        return None
+    return torch.tensor([coefficient if i < 20 and t.decision_type == "main_action" else 1.0
+                         for traj in trajectories for i, t in enumerate(traj.transitions)],
+                        dtype=torch.float32)
 
 
 def actor_mc_advantages(trajectories: list[rlc.RLTrajectory]) -> torch.Tensor:
@@ -1006,6 +1018,10 @@ class PPOUpdater:
                     raise PPOUpdateGateError("no mirror main decisions")
                 batch_diag.update(mirror_episodes=len(mirrors), isolated_rows=int(isolate.sum()))
             actor_mc = actor_mc_advantages(trajectories) if cfg.actor_mc_advantage else None
+            early = _early_main_weights(trajectories, cfg.early_main_coef)
+            if early is not None:
+                batch_diag.update(early_main_coef=cfg.early_main_coef,
+                                  early_main_rows=int((early != 1).sum()))
             ep_count = len(trajectories)
             tr_count = len(transitions)
 
@@ -1057,6 +1073,11 @@ class PPOUpdater:
                     adv = batch["advantages"] if actor_mc is None else actor_mc[idx]
                     if cfg.normalize_advantages and adv.numel() > 1:
                         adv = (adv - adv.mean()) / (adv.std(unbiased=False) + 1e-8)
+
+                    if early is not None:
+                        # Positive scale commutes with min(clipped, unclipped).
+                        # Never renormalize or change the critic targets.
+                        adv = adv * early[idx]
 
                     self.model.train()
                     if use_dual:

@@ -626,6 +626,7 @@ def main() -> None:
     ap.add_argument("--actor-mc-advantage", action="store_true")
     ap.add_argument("--placement-mode", type=int, choices=(0, 1, 2), default=0)
     ap.add_argument("--isolate-mirror-main", action="store_true")
+    ap.add_argument("--early-main-coef", type=float, choices=(1.0, 1.5), default=1.0)
     ap.add_argument("--continue-dual-adam", action="store_true",
                     help="Restore named dual Adam and scheduler states from the pinned preceding cycle")
     ap.add_argument("--freeze-candidate-encoder", action="store_true")
@@ -775,6 +776,7 @@ def main() -> None:
     frozen_cfg["model_choose"] = args.model_choose
     frozen_cfg["actor_mc_advantage"] = args.actor_mc_advantage
     frozen_cfg["isolate_mirror_main"] = args.isolate_mirror_main
+    frozen_cfg["early_main_coef"] = args.early_main_coef
     frozen_cfg["model_yesno"] = args.model_yesno
     if args.continue_dual_adam:
         if not args.expected_checkpoint_sha or args.update_index != parent_prov["parent_update_index"] + 1:
@@ -866,6 +868,7 @@ def main() -> None:
         param_whitelist=whitelist,
         actor_mc_advantage=args.actor_mc_advantage,
         isolate_mirror_main=args.isolate_mirror_main,
+        early_main_coef=args.early_main_coef,
         placement_mode=args.placement_mode,
         model_choose=args.model_choose,
         model_yesno=args.model_yesno,
@@ -1110,6 +1113,7 @@ def main() -> None:
         "freeze_candidate_encoder": args.freeze_candidate_encoder,
         "actor_mc_advantage": args.actor_mc_advantage,
         "isolate_mirror_main": args.isolate_mirror_main,
+        "early_main_coef": args.early_main_coef,
         "model_choose": args.model_choose,
         "model_yesno": args.model_yesno,
         "actor_checkpoint_sha256": c3_sha,
