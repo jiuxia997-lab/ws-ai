@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R98　隔离选位随机流后独立复验
+
+[报告](reports/native-parity-issue30/round98.md)。冻结 A2/A/B 对 P，1024 组胜 523/545/547。B−A +0.20 pp，未确认收益。tuizi 后手 +3.91 pp，xingta 后手 +1.95 pp，均未显著。B 选位偏离教师 35/3462 次。未训练、不晋升。建议先固定 B 对照 +3 与 +1.5。Gate E HOLD，#30 开放。
+
 ## R97　效果选位受控 PPO
 
 [报告](reports/native-parity-issue30/round97.md)。A2 同起点各 512 局，冻结 P 全新 512 组配对，教师 A 266 胜、模型 B 271 胜。主比较 +0.98 pp，95% 区间 [−4.30,6.25]，未通过。tuizi 后手净增 18 胜，xingta 后手减少 10 胜。B 仅 27/1677 次偏离教师。保留 P 与 A2，建议先冻结复验，不晋升。Gate E HOLD，#30 开放。
