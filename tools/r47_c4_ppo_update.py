@@ -377,6 +377,7 @@ def verify_isolated_rollback_on_clone(
     asched = torch.optim.lr_scheduler.StepLR(ao, step_size=1, gamma=1.0)
     csched = torch.optim.lr_scheduler.StepLR(co, step_size=1, gamma=1.0)
     pcfg = ppo.PPOConfig(
+        placement_mode=cfg.get("placement_mode", 0),
         model_choose=cfg.get("model_choose", False),
         model_yesno=cfg.get("model_yesno", False),
         category_mix_eps=cfg["category_mix_eps"],
@@ -623,6 +624,7 @@ def main() -> None:
     ap.add_argument("--model-choose", action="store_true", help="Model owns verified single choices only")
     ap.add_argument("--model-yesno", action="store_true", help="Opt in to model-owned binary prompts")
     ap.add_argument("--actor-mc-advantage", action="store_true")
+    ap.add_argument("--placement-mode", type=int, choices=(0, 1, 2), default=0)
     ap.add_argument("--isolate-mirror-main", action="store_true")
     ap.add_argument("--continue-dual-adam", action="store_true",
                     help="Restore named dual Adam and scheduler states from the pinned preceding cycle")
@@ -765,6 +767,9 @@ def main() -> None:
         source_label=c3_ckpt_path.stem,
         category_mix_eps=eps,
     )
+    if args.placement_mode != getattr(model, "placement_mode", 0):
+        raise ValueError("placement mode mismatch")
+    frozen_cfg["placement_mode"] = args.placement_mode
     frozen_cfg["model_choose"] = args.model_choose
     frozen_cfg["actor_mc_advantage"] = args.actor_mc_advantage
     frozen_cfg["isolate_mirror_main"] = args.isolate_mirror_main
@@ -859,6 +864,7 @@ def main() -> None:
         param_whitelist=whitelist,
         actor_mc_advantage=args.actor_mc_advantage,
         isolate_mirror_main=args.isolate_mirror_main,
+        placement_mode=args.placement_mode,
         model_choose=args.model_choose,
         model_yesno=args.model_yesno,
         category_mix_eps=frozen_cfg["category_mix_eps"],
