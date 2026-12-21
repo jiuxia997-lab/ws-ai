@@ -61,3 +61,19 @@ class ClockHandValue(nn.Module):
         if hands.shape != (*values.shape, WIDTH):
             raise ValueError("unaligned value batch")
         return values + hands @ self.weight
+
+
+class PhaseClockHandValue(nn.Module):
+    """Offline Clock residual split by the learner's action history, not game turn."""
+
+    def __init__(self):
+        super().__init__()
+        self.opening = ClockHandValue()
+        self.later = ClockHandValue()
+
+    def forward(self, values, hands, learner_step):
+        if (learner_step.dtype != torch.long or learner_step.shape != values.shape
+                or (learner_step < 0).any()):
+            raise ValueError("invalid learner step")
+        return torch.where(learner_step == 0, self.opening(values, hands),
+                           self.later(values, hands))

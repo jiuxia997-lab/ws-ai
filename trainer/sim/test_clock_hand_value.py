@@ -51,6 +51,21 @@ class ClockHandTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             cv.hand_vector(**a)
 
+    def test_phase_selection_and_gradient_isolation(self):
+        layer = cv.PhaseClockHandValue()
+        hand = cv.hand_vector(**self.frame())
+        hands = torch.stack([hand, hand, hand])
+        values = torch.tensor([0.25, 0.0, -0.5])
+        steps = torch.tensor([0, 1, 19])
+        result = layer(values, hands, steps)
+        self.assertTrue(torch.equal(values, result))
+        grad = torch.autograd.grad(result.sum(), (layer.opening.weight, layer.later.weight))
+        self.assertTrue(torch.equal(grad[0], hand))
+        self.assertTrue(torch.equal(grad[1], 2 * hand))
+        for bad in (steps.bool(), steps.float(), steps[:1], -steps):
+            with self.assertRaises(ValueError):
+                layer(values, hands, bad)
+
     def test_zero_residual_and_no_actor_gradient(self):
         branch = cv.ClockHandValue()
         a = self.frame()

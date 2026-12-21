@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R105　时计分阶段残差
+
+[报告](reports/native-parity-issue30/round105.md)。复用 R104 全部历史帧。分阶段残差保留 tuizi 整体改善，但 R102 镜像开局 MSE 比原始高 .01431，xingta 后手未稳定恢复。暂不申请 PPO，保留保护版 A2。未更新参数，Gate E HOLD，#30 开放。
+
 ## R104　时计手牌价值分支
 
 [报告](reports/native-parity-issue30/round104.md)。45 参数独立离线分支，复用 24,684 帧。R102 冻结 P 交叉 MSE 降 .00282，启发式未改善，镜像开局不稳定。暂不申请 PPO，不接生产，保留保护版 A2。Gate E HOLD，#30 开放。
