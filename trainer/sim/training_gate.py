@@ -1301,7 +1301,7 @@ def _settled_reveal_cleanup(tx, rows, seq):
 
 
 def _last_card_refresh(tx, rows, seq):
-    """Only a declined root Auto, opponent climax cleanup, draw and one refresh."""
+    """Declined root Auto, own Encore exits, opponent climax cleanup, draw and one refresh."""
     row, nxt = rows[seq], rows[seq + 1]
     proof = row["turn_draw"]
     refresh = proof["refresh"]
@@ -1335,12 +1335,26 @@ def _last_card_refresh(tx, rows, seq):
             and all(type(i) is int and 0 <= i < 2**32 for i in state)
             and state[-1] <= 624, "refresh rng")
     rng.setstate((version, tuple(state), gauss))
+    # Encore withdraws reversed characters in stage order before End clears
+    # the opposing climax. Bind each instance to our stage and the refresh
+    # input. Full replay additionally verifies the reverse state and triggers.
+    start = proof["start"]
+    require(type(start) is int and 1 <= start <= 1 + len(arena.STAGE_ORDER), "refresh prefix")
+    exits = row["moves"][:start - 1]
+    retired, previous = [], -1
+    for card, slot, dst in exits:
+        require(type(card) is int and card not in ids and card not in retired and card != uid
+                and slot in arena.STAGE_ORDER and arena.STAGE_ORDER.index(slot) > previous
+                and before.get(slot) == [card] and dst == "wr", "refresh encore exit")
+        previous = arena.STAGE_ORDER.index(slot)
+        retired.append(card)
+    wr = wr + retired
     shuffled = wr.copy()
     rng.shuffle(shuffled)
     penalty = shuffled.pop()
     moves = [[top, "deck", "hand"]] + [[i, None, "deck"] for i in wr] + [[penalty, "deck", "clock"]]
-    require(proof["start"] == 1 and canonical(proof["moves"]) == canonical(moves)
-            and canonical(row["moves"]) == canonical([[uid, "climax", "wr"]] + moves)
+    require(len(exits) == start - 1 and canonical(proof["moves"]) == canonical(moves)
+            and canonical(row["moves"]) == canonical(exits + [[uid, "climax", "wr"]] + moves)
             and canonical(refresh["deck"]) == canonical(shuffled) and refresh["wr"] == []
             and canonical(refresh["clock"]) == canonical(clock + [penalty]), "refresh result")
     menu = [["clock", None, None, None, None, None, i, 1] for i in hand + [top]]

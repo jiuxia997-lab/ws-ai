@@ -699,6 +699,28 @@ class LayeredV2GateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gate._last_card_refresh(tx, bad, 1)
 
+        # R101 seed 10110489: both exits join the learner's shuffle, not the climax.
+        zones.update(mid=[6], right=[7])
+        rng.setstate(state)
+        pool = wr + [6, 7]
+        deck = pool.copy()
+        rng.shuffle(deck)
+        penalty = deck.pop()
+        moves = [[5, "deck", "hand"]] + [[i, None, "deck"] for i in pool] + [[penalty, "deck", "clock"]]
+        draw.update(start=3, moves=moves, refresh=dict(rng=state, deck=deck, clock=[penalty], wr=[]))
+        rows[1]["moves"] = [[6, "mid", "wr"], [7, "right", "wr"], [51, "climax", "wr"]] + moves
+        gate._last_card_refresh(tx, rows, 1)
+        for index, move in ((0, [7,"mid","wr"]), (0, [6,"mid","hand"]), (1, [6,"mid","wr"]),
+                            (2, [52,"climax","wr"]), (7, [51,None,"deck"])):
+            bad = deepcopy(rows)
+            bad[1]["moves"][index] = move
+            with self.assertRaises(ValueError):
+                gate._last_card_refresh(tx, bad, 1)
+        bad = deepcopy(rows)
+        bad[1]["moves"][:2] = reversed(bad[1]["moves"][:2])
+        with self.assertRaises(ValueError):
+            gate._last_card_refresh(tx, bad, 1)
+
     def test_frozen_opponent_is_bound_and_eval_only(self):
         import rl_contract
         db, decks = gate.synthetic_inputs()
