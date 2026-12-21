@@ -184,6 +184,8 @@ def build_ppo_checkpoint_payload(
         payload["attack_risk_version"] = model.attack_risk_version
     if getattr(model, "placement_mode", 0):
         payload["placement_mode"] = model.placement_mode
+    if getattr(model, "direct_clock_version", 0):
+        payload["direct_clock_version"] = model.direct_clock_version
     if model.clock_isolation_version:
         payload["clock_isolation_version"] = model.clock_isolation_version
     if model.yesno_mode != "off":
@@ -450,7 +452,7 @@ def _collate_transitions(transitions: list[rlc.RLTransition]) -> dict[str, torch
 def _policy_entropies(action_log_probs: torch.Tensor, cat_log_probs: torch.Tensor, mask: torch.Tensor):
     """Explicitly separate full action entropy H(P_mix(a|s)) and category entropy H(P_mix(c|s))."""
     a_probs = torch.where(mask, action_log_probs.exp(), torch.zeros_like(action_log_probs))
-    a_safe_lp = torch.where(mask, action_log_probs, torch.zeros_like(action_log_probs))
+    a_safe_lp = torch.where(mask & ~torch.isneginf(action_log_probs), action_log_probs, 0.)
     action_entropy = -(a_probs * a_safe_lp).sum(dim=-1)
 
     c_mask = torch.isfinite(cat_log_probs)

@@ -110,6 +110,41 @@ ANCHOR = {
 }
 
 
+def protect_direct_clock(checkpoint):
+    """Opt in on a copy. The pin participates in state_dict/rollout identity."""
+    if (checkpoint.get("yesno_mode") != "learned_v1" or not checkpoint.get("placement_mode")
+            or "direct_clock_version" in checkpoint or "direct_clock_pin" in checkpoint["model"]):
+        raise ValueError("requires unmodified protected yesno checkpoint")
+    return dict(checkpoint, direct_clock_version=1,
+                model=dict(checkpoint["model"], direct_clock_pin=torch.tensor([1], dtype=torch.int64)))
+
+
+def direct_clock(values):
+    v = validate(values)
+    return v[0] == 1 and v[4:6] == (3, 6) and v[9] == 1
+
+
+def guard_distribution(states, vectors, categories, mask, action_lp, category_lp, accept, decline):
+    # adjust() has already checked the complete binary menu. Never change legality.
+    if vectors is None:
+        return action_lp, category_lp
+    active = vectors[:, 0] == 1
+    if not torch.equal(states[active, :2], vectors[active, 4:6] / vectors.new_tensor([4, 8])):
+        raise ValueError("payment level/clock mismatch")
+    blocked = active & (vectors[:, 4] == 3) & (vectors[:, 5] == 6) & (vectors[:, 9] == 1)
+    if not blocked.any():
+        return action_lp, category_lp
+    if not torch.isfinite(action_lp[blocked[:, None] & mask]).all():
+        raise ValueError("invalid unguarded payment distribution")
+    # Applied after mixing. A singleton support has zero actor gradient and entropy.
+    actions = action_lp.masked_fill(blocked[:, None] & mask & (categories == accept), -torch.inf)
+    actions = actions.masked_fill(blocked[:, None] & mask & (categories == decline), 0.)
+    cats = category_lp.clone()
+    cats[blocked, accept] = -torch.inf
+    cats[blocked, decline] = 0.
+    return actions, cats
+
+
 def validate_anchor(checkpoint):
     version = checkpoint.get("clock_isolation_version", 0)
     weights = checkpoint["model"]

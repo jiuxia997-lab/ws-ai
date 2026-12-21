@@ -664,6 +664,9 @@ def choose(driver, req, r, reasons):
                 categories=cats_t, mask=mask_t, category_mix_eps=mix_eps,
                 yesno_v1=yn.batch([r.get("yesno_v1")]),
             )
+            if (getattr(driver.model, "direct_clock_version", 0) and t == "yesno"
+                    and yn.direct_clock(r["yesno_v1"])):
+                r["direct_clock_v1"] = "decline_level3_clock6_cost1"
             probs = logp[0].exp()
             replay = torch.Generator().set_state(saved)
             i = int(torch.multinomial(probs, 1, generator=replay))
@@ -1858,7 +1861,17 @@ def _check_eval_rng(row, streams, learner):
     streams[stream] = row["after_rng"]
 
 
+def _check_payment_support(lp, mask, cats, rows):
+    guarded = torch.tensor(["direct_clock_v1" in row for row in rows], device=lp.device)
+    excluded = mask & guarded[:, None] & (cats == arena.CATEGORY_INDEX["yesno_accept"])
+    require(torch.equal(excluded.sum(1), guarded.long()) and torch.isneginf(lp[excluded]).all().item()
+            and torch.isfinite(lp[mask & ~excluded]).all().item(), "L0 payment policy support")
+
+
 def _check_frozen_eval(job, model, opponent):
+    guard = job.get("direct_clock_version", 0)
+    require(type(guard) is int and guard == getattr(model, "direct_clock_version", 0),
+            "direct clock version mismatch")
     split = job.get("split_placement_rng", False)
     require(type(split) is bool and (not split or job["opponent_mode"] == "frozen_eval"),
             "split RNG is evaluation-only")
@@ -1928,6 +1941,8 @@ def layered_v2_job(episode, decks, deck_pair, *, seed, seat, first, opponent_mod
     )
     if getattr(model, "placement_mode", 0):
         job["placement_mode"] = model.placement_mode
+        if getattr(model, "direct_clock_version", 0):
+            job["direct_clock_version"] = model.direct_clock_version
         if model.placement_mode == 2:
             job["decisions"] = sorted(job["decisions"] + ["slot_place"])
     if getattr(model, "attack_risk_version", 0):
@@ -2257,6 +2272,17 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
                     "yesno_v1 evidence mismatch")
         else:
             require("yesno_v1" not in r, "unexpected yesno_v1 evidence")
+        owner = model if r["seat"] == job["seat"] or job["opponent_mode"] == "selfplay" else opponent_model
+        if (src == "model" and r["t"] == "yesno" and getattr(owner, "direct_clock_version", 0)
+                and yn.direct_clock(r["yesno_v1"])):
+            require(r.get("direct_clock_v1") == "decline_level3_clock6_cost1"
+                    and r["answer"] is False and r["prob"] == 1 and r["log_prob"] == 0,
+                    "direct clock refusal evidence")
+            tx = programs_by_id[r["parent"]]
+            require(len(tx["paid"]) == 1 and tx["paid"][0] is False and not tx["moves"],
+                    "direct clock payment after refusal")
+        else:
+            require("direct_clock_v1" not in r, "unexpected direct clock refusal")
         if protected and src == "model" and r["t"] == "choose":
             tags = [v[arena.PRIOR_COLUMN] for v in r["candidates"]]
             require(tags == ([0, -2] if i in guarded else [0] * len(tags)), "search prior mismatch")
@@ -2318,7 +2344,7 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
                         s[None], c[None], ids[None], categories=cats_t, mask=mask_t,
                         category_mix_eps=mix_eps, yesno_v1=yn.batch([r.get("yesno_v1")]),
                     )
-                    require(torch.isfinite(logp[0, mask_t[0]]).all().item(), "L0 nonfinite log_probs")
+                    _check_payment_support(logp, mask_t, cats_t, [r])
                     probs = logp[0].exp()
                     require(abs(float(probs[mask_t[0]].sum()) - 1.0) <= 1e-5, "L0 probability sum")
                     cat_id = r["categories"][idx]
@@ -2366,12 +2392,13 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
             yesno_v1=yn.batch([rows[i].get("yesno_v1") for i in actor]),
             category_mix_eps=mix_eps,
         )
-        require(torch.isfinite(logp_batch[mask]).all().item() and torch.isfinite(values).all().item(), "L0 batch nonfinite")
+        _check_payment_support(logp_batch, mask, cats_pad, [rows[i] for i in actor])
+        require(torch.isfinite(values).all().item(), "L0 batch nonfinite")
         batch_lp = logp_batch.gather(1, actions[:, None]).squeeze(1)
         batch_lp_err = float((batch_lp - logged_lp).abs().max().item())
         require(batch_lp_err <= 1e-5, f"L0 batch log_prob error: {batch_lp_err}")
         probs_batch = torch.where(mask, logp_batch.exp(), torch.zeros_like(logp_batch))
-        safe_lp = torch.where(mask, logp_batch, torch.zeros_like(logp_batch))
+        safe_lp = torch.where(mask & ~torch.isneginf(logp_batch), logp_batch, 0.)
         entropy = -(probs_batch * safe_lp).sum(1).mean()
         advantage = (returns - values.detach()).clamp(-2, 2)
         diag_loss = float((-(advantage * batch_lp).mean() - entropy_coef * entropy

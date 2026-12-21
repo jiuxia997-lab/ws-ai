@@ -555,6 +555,10 @@ class ArenaNet(nn.Module):
             action_log_probs, cat_log_probs, within_log_probs = hierarchical_log_probs(
                 cat_logits, cand_logits, categories, mask, category_mix_eps=category_mix_eps,
             )
+            if getattr(self, "direct_clock_version", 0):
+                action_log_probs, cat_log_probs = yn.guard_distribution(
+                    states, yesno_v1, categories, mask, action_log_probs, cat_log_probs,
+                    CATEGORY_INDEX["yesno_accept"], CATEGORY_INDEX["yesno_decline"])
             return action_log_probs, cat_log_probs, within_log_probs, values
         if category_mix_eps != 0.0:
             raise ValueError("category_mix_eps is only supported for hierarchical_v1")
@@ -1032,6 +1036,16 @@ def build_model_from_checkpoint(checkpoint):
             raise ValueError("placement identity mismatch")
         model.placement_mode = mode  # 1 safety only, 2 safety + placement
         model.register_buffer("placement_pin", torch.tensor([mode]))
+    version = checkpoint.get("direct_clock_version", 0)
+    if type(version) is not int or version not in (0, 1):
+        raise ValueError("invalid direct clock version")
+    if version:
+        pin = checkpoint["model"].get("direct_clock_pin")
+        if (not mode or model.yesno_mode != "learned_v1" or pin is None
+                or pin.dtype != torch.int64 or pin.shape != (1,) or pin.item() != version):
+            raise ValueError("direct clock identity mismatch")
+        model.direct_clock_version = version
+        model.register_buffer("direct_clock_pin", torch.tensor([version]))
     model.load_state_dict(checkpoint["model"])
     return model
 
