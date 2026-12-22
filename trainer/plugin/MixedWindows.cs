@@ -126,7 +126,8 @@ namespace WsTrain
         private static void Payment(Player __instance, EffectCost cost, DeckCard effectOwner, ref IEnumerator __result)
         {
             MixedTransactions.Payment(__instance, cost, effectOwner, ref __result);
-            if (Plugin.ControlsSeat(__instance.isPlayer2 ? 2 : 1) && cost != null && cost.costType == CostType.Discard
+            // Sync uses the active PayCost iterator, never a global window across yields.
+            if (!NativeSync.Enabled && Plugin.ControlsSeat(__instance.isPlayer2 ? 2 : 1) && cost != null && cost.costType == CostType.Discard
                 && cost.and == null && cost.orOptions.Count == 0)
                 __result = WatchPayment(__result, __instance, cost);
         }

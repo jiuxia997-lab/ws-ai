@@ -726,6 +726,13 @@ namespace WsTrain
             var caller = new System.Diagnostics.StackTrace().GetFrames()
                 .Select(f => f.GetMethod().DeclaringType).FirstOrDefault(t => t != null && t.DeclaringType == typeof(Player));
             bool valid = caller != null && caller.Name.StartsWith("<" + method + ">");
+            if (NativeSync.Enabled && MixedTransactions.InTransaction)
+            {
+                if (opening || kind != "discard" || caller == null || !caller.Name.StartsWith("<PayCost>"))
+                    throw NativeSync.Fail("unsupported_caller");
+                MixedTransactions.BindDiscard(p, seat, amount, options, selected);
+                return selected;
+            }
             if (!opening && caller != null && caller.Name.StartsWith("<PayCost>") &&
                 MixedWindows.ObserveDiscard(p, amount, options, selected)) return selected;
             episode = Plugin.GameCount + 1;
