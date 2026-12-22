@@ -114,7 +114,7 @@ class PaymentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit_discard_payments(*multi_fixture(False), require_send_choice=True)
         for mutate in (
-            lambda t, r, f: r[0]["nodes"].append({"ref": 99, "type": "Resonate", "amount": 1, "and": 0, "or": []}),
+            lambda t, r, f: r[0]["nodes"].append({"ref": 99, "type": "UnknownCost", "amount": 1, "and": 0, "or": []}),
             lambda t, r, f: r[-1].update(uids=[999]),
             lambda t, r, f: t[-3].update(located=False),
             lambda t, r, f: t[-2].update(paid=[6]),

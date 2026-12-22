@@ -8,6 +8,8 @@ SUPPORTED_COST_TYPES = frozenset((
     "SendSelf",
     "RestSelf",
     "SendFromWaitingRoomToBottom",
+    "Resonate",
+    "SendClimax",
 ))
 
 EMPTY_TARGET_COMMANDS = frozenset((
@@ -40,7 +42,7 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
         if r["kind"] != "payment":
             continue
         node_types = [n["type"] for n in r["nodes"]]
-        if not any(t in ("Discard", "Send") for t in node_types):
+        if not any(t in ("Discard", "Send", "Resonate", "SendClimax") for t in node_types):
             continue
         pid, cid = r["call"], r["payment"]
         root, pay = event(pid, "begin"), event(cid, "begin")
@@ -172,28 +174,47 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
                 else:
                     exp_sel = [(None, None)] * amt
                 for exp_tok, exp_uid in exp_sel:
-                    require(move_idx < len(moves), "missing send move")
-                    m = moves[move_idx]
-                    move_idx += 1
-                    back = event(m["id"], "return")
-                    tok = m["source"]
-                    if exp_tok is not None:
-                        require(tok == exp_tok and m["uid"] == exp_uid, "send identity")
-                    require(last_tx_seq < m["seq"] < back["seq"] < done["seq"] and m["kind"] == "move"
-                            and m["to"] in ("waiting", "memory", "clock")
-                            and all(m[k] == back[k] for k in ("source", "uid", "template", "parent", "kind"))
-                            and back["located"] is True and back["final_zone"] == m["to"], "send move")
-                    if cur_stage is not None:
-                        require(tok in cur_stage, "send source not on stage")
-                        cur_stage = [x for x in cur_stage if x != tok]
-                    if m["to"] == "waiting":
-                        require(tok in back["state"]["waiting"], "send waiting")
-                        cur_waiting = cur_waiting + [tok]
-                    elif m["to"] == "clock" and cur_clock is not None:
-                        cur_clock = cur_clock + [tok]
-                    last_tx_seq = back["seq"]
-                    related.extend([m, back])
-                    expected_paid.append(tok)
+                    # Consume any marker-to-waiting departure moves preceding a stage Send
+                    while move_idx < len(moves) and exp_tok is not None and moves[move_idx]["source"] != exp_tok:
+                        mm = moves[move_idx]
+                        mback = event(mm["id"], "return")
+                        require(last_tx_seq < mm["seq"] < mback["seq"] < done["seq"] and mm["kind"] == "move"
+                                and mm["to"] == "waiting" and mback["located"] is True
+                                and (cur_stage is None or mm["source"] not in cur_stage), "marker move")
+                        cur_waiting = cur_waiting + [mm["source"]]
+                        last_tx_seq = mback["seq"]
+                        related.extend([mm, mback])
+                        move_idx += 1
+                    if move_idx < len(moves) and (exp_tok is None or moves[move_idx]["source"] == exp_tok):
+                        m = moves[move_idx]
+                        move_idx += 1
+                        back = event(m["id"], "return")
+                        tok = m["source"]
+                        if exp_tok is not None:
+                            require(tok == exp_tok and m["uid"] == exp_uid, "send identity")
+                        require(last_tx_seq < m["seq"] < back["seq"] < done["seq"] and m["kind"] == "move"
+                                and m["to"] in ("waiting", "memory", "clock")
+                                and all(m[k] == back[k] for k in ("source", "uid", "template", "parent", "kind"))
+                                and back["located"] is True and back["final_zone"] == m["to"], "send move")
+                        if cur_stage is not None:
+                            require(tok in cur_stage, "send source not on stage")
+                            cur_stage = [x for x in cur_stage if x != tok]
+                        if m["to"] == "waiting":
+                            require(tok in back["state"]["waiting"], "send waiting")
+                            cur_waiting = cur_waiting + [tok]
+                        elif m["to"] == "clock" and cur_clock is not None:
+                            cur_clock = cur_clock + [tok]
+                        last_tx_seq = back["seq"]
+                        related.extend([m, back])
+                        expected_paid.append(tok)
+                    else:
+                        # Marker-carrying character departed via MoveAllCards: verify departed stage + arrived waiting/memory
+                        require(exp_tok is not None and cur_stage is not None and exp_tok in cur_stage
+                                and exp_tok not in done["state"].get("stage", []), "send departure")
+                        cur_stage = [x for x in cur_stage if x != exp_tok]
+                        if exp_tok in done["state"]["waiting"]:
+                            cur_waiting = cur_waiting + [exp_tok]
+                        expected_paid.append(exp_tok)
             elif ntype == "SendSelf":
                 require(move_idx < len(moves), "missing sendself move")
                 m = moves[move_idx]
@@ -230,6 +251,40 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
                     cur_waiting = [x for x in cur_waiting if x != tok]
                     if cur_clock is not None:
                         cur_clock = cur_clock + [tok]
+                    last_tx_seq = back["seq"]
+                    related.extend([m, back])
+                    expected_paid.append(tok)
+            elif ntype == "Resonate":
+                require(amt > 0, "resonate amount")
+                for _ in range(amt):
+                    require(move_idx + 1 < len(moves), "missing resonate moves")
+                    m_out = moves[move_idx]
+                    m_in = moves[move_idx + 1]
+                    move_idx += 2
+                    b_out, b_in = event(m_out["id"], "return"), event(m_in["id"], "return")
+                    tok = m_out["source"]
+                    require(last_tx_seq < m_out["seq"] < b_out["seq"] < m_in["seq"] < b_in["seq"] < done["seq"]
+                            and m_out["kind"] == "move" and m_in["kind"] == "move"
+                            and m_out["from"] == "hand" and m_out["to"] == "flipped"
+                            and m_in["from"] == "flipped" and m_in["to"] == "hand"
+                            and m_in["source"] == tok and tok in cur_hand
+                            and b_out["located"] is True and b_out["final_zone"] == "flipped"
+                            and b_in["located"] is True and b_in["final_zone"] == "hand", "resonate move")
+                    cur_hand = [x for x in cur_hand if x != tok] + [tok]
+                    last_tx_seq = b_in["seq"]
+                    related.extend([m_out, b_out, m_in, b_in])
+            elif ntype == "SendClimax":
+                require(amt > 0, "sendclimax amount")
+                for _ in range(amt):
+                    require(move_idx < len(moves), "missing sendclimax move")
+                    m = moves[move_idx]
+                    move_idx += 1
+                    back = event(m["id"], "return")
+                    tok = m["source"]
+                    require(last_tx_seq < m["seq"] < back["seq"] < done["seq"] and m["kind"] == "move"
+                            and m["to"] == "waiting" and back["located"] is True and back["final_zone"] == "waiting"
+                            and tok in back["state"]["waiting"], "sendclimax move")
+                    cur_waiting = cur_waiting + [tok]
                     last_tx_seq = back["seq"]
                     related.extend([m, back])
                     expected_paid.append(tok)

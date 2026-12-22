@@ -982,7 +982,7 @@ namespace WsTrain
         {
             try
             {
-                if (NativeSync.Enabled && UsesArena && amount == 1 && effectOwner != null)
+                if (NativeSync.Enabled && UsesArena && amount == 1 && effectOwner != null && MixedTransactions.InEffectBody)
                 {
                     SyncTarget(effectOwner, new List<DeckCard>(options), optional);
                     return;

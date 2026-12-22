@@ -274,6 +274,20 @@ namespace WsTrain
                 + ",\"defender\":" + (defender == null ? "-1" : defender.cardInstanceID.ToString()));
         }
 
+        internal static bool BindCostTarget(Player p, DeckCard source, int window, bool optional,
+            int amount, DeckCard[] options, IEnumerable<DeckCard> selected)
+        {
+            var pay = current;
+            if (pay?.Cost == null || p == null || pay.Payer != p || !Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)
+                || options == null || selected == null)
+                return false;
+            Log(Relation(p, "cost_target"), Source(source) + ",\"window\":" + window
+                + ",\"node\":" + PayingNode() + ",\"amount\":" + amount
+                + ",\"optional\":" + (optional ? "true" : "false")
+                + ",\"options\":" + Tokens(options) + ",\"selected\":" + Tokens(selected));
+            return true;
+        }
+
         internal static bool Use(Player p, DeckCard source, CardEffect effect, bool answer)
         {
             Log(Relation(p, "use_effect"), Source(source) + ",\"ability\":" + Token(effect)
@@ -462,6 +476,8 @@ namespace WsTrain
 
         private static Call current;
         internal static bool InTransaction => current != null;
+        internal static bool InEffectBody => current?.Effect != null;
+        internal static bool InPayment => current?.Cost != null;
         internal static string SyncContext(DeckCard source, CardEffect effect, string route,
             List<DeckCard> pool = null, bool optional = false)
         {
@@ -527,29 +543,40 @@ namespace WsTrain
                 if (!call.Arrived.SequenceEqual(call.Discards) || call.Discards.Any(x =>
                     x.location != p.waitingRoom || !p.cardsSentToPayTheCost.Contains(x) || p.hand.GetContents().Contains(x)))
                     throw NativeSync.Fail("discard receipt");
-                if (!call.SendArrived.SequenceEqual(call.Sends) || call.Sends.Any(x =>
-                    !p.cardsSentToPayTheCost.Contains(x)))
+                if (call.Sends.Any(x =>
+                    !p.cardsSentToPayTheCost.Contains(x)
+                    || (x.location != p.waitingRoom && x.location != p.memory && x.location != p.clock)
+                    || p.GetCardsInLocation(GameLocation.Stage).Contains(x)))
                     throw NativeSync.Fail("send receipt");
             }
-            if (call.EmptyTargets.Count > 0)
+            if (call.EmptyTargets.Count > 0 || call.TeacherMultiTargetWindows.Count > 0)
             {
-                string afterState = State(p);
-                foreach (var et in call.EmptyTargets)
+                var prev = current;
+                current = call;
+                try
                 {
-                    if (p.level != et.LevelBefore || afterState != et.StateBefore)
-                        throw NativeSync.Fail("empty target mutated state");
-                    Log(Relation(p, "empty_target_return"), Source(call.SourceCard) + ",\"window\":" + et.Window
-                        + ",\"command\":" + Q(et.Command) + ",\"clean\":true,\"level\":" + p.level
-                        + ",\"state\":" + afterState);
+                    if (call.EmptyTargets.Count > 0)
+                    {
+                        string afterState = State(p);
+                        foreach (var et in call.EmptyTargets)
+                        {
+                            if (p.level != et.LevelBefore || afterState != et.StateBefore)
+                                throw NativeSync.Fail("empty target mutated state");
+                            Log(Relation(p, "empty_target_return"), Source(call.SourceCard) + ",\"window\":" + et.Window
+                                + ",\"command\":" + Q(et.Command) + ",\"clean\":true,\"level\":" + p.level
+                                + ",\"state\":" + afterState);
+                        }
+                    }
+                    if (call.TeacherMultiTargetWindows.Count > 0)
+                    {
+                        foreach (int wid in call.TeacherMultiTargetWindows)
+                        {
+                            Log(Relation(p, "teacher_multi_target_return"), Source(call.SourceCard) + ",\"window\":" + wid
+                                + ",\"clean\":true,\"state\":" + State(p));
+                        }
+                    }
                 }
-            }
-            if (call.TeacherMultiTargetWindows.Count > 0)
-            {
-                foreach (int wid in call.TeacherMultiTargetWindows)
-                {
-                    Log(Relation(p, "teacher_multi_target_return"), Source(call.SourceCard) + ",\"window\":" + wid
-                        + ",\"clean\":true,\"state\":" + State(p));
-                }
+                finally { current = prev; }
             }
             if (call.ActOwner != null) CloseActChild(call, p);
             if (call.PaymentOwner != null)

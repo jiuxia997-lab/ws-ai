@@ -191,6 +191,9 @@ namespace WsTrain
             if (NativeSync.Enabled && valid && original.Length == 0 && amount == 0 && p.selectedCards.Count == 0
                 && MixedTransactions.BindEmptyTarget(p, source, window, optional))
                 return;
+            if (NativeSync.Enabled && valid && MixedTransactions.InPayment
+                && MixedTransactions.BindCostTarget(p, source, window, optional, amount, original, p.selectedCards))
+                return;
             if (NativeSync.Enabled && valid && amount > 1 && original.Length > 0
                 && MixedTransactions.BindTeacherMultiTarget(p, source, window, optional, amount, original, p.selectedCards))
                 return;
