@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R119　冻结 choose 隔离验证
+
+[报告](reports/native-parity-issue30/round119.md) · [受限资料索引](reports/native-parity-issue30/round119-index.json)。2304 组 6912 局均通过。B 仅将 A 的 choose 恢复为保护版 A2，主项 tuizi 对 P 320/768，A 324/768，差 −0.52 点，p=.699。xingta 对启发式 −4.69 点预警。不采用 B，不限制 choose 更新。保留 R112 保护版 A2、R70、末牌保护与原始 Critic。无训练，无晋升，Gate E HOLD。
+
 ## R118　公共审计修复和战术收益复核
 
 [报告及受限资料哈希](reports/native-parity-issue30/round118.md)。11760454 的相邻 Auto 查看前缀已核实，回归 3/3，R117 原判保留。R113 与 R117 同模型历史复核 4605 组，对 P 交叉普通 A 相对 A2 +0.85 点，tuizi +0.65 点，均未证实稳定收益。建议隔离 choose 策略漂移验证。保留 R112 保护版 A2、R70、末牌保护与原始 Critic，未训练，Gate E HOLD。

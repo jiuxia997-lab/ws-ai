@@ -1,0 +1,31 @@
+{
+  "code": "39a9465c040a687a8c1099afa4966c0f0f5d2556",
+  "plan": "ecc07c43632bd384e0de2da9c93498e807adb70584f4a57a585b4a1ff2b1f67f",
+  "stages": {
+    "plan": {
+      "zip": "WS-AI-R119-plan.zip",
+      "bytes": 34812,
+      "files": 18,
+      "sha256": "297491ff771d6f83e8c3d5e67ef6fb6b3e319779d56f546cfd9cad697f3aace0",
+      "manifest": "04e6fa27be7d4572e82ae703c695f46e54701fd256845b51c20a737f3cf4017c"
+    },
+    "eval": {
+      "zip": "WS-AI-R119-eval.zip",
+      "bytes": 982747891,
+      "files": 6925,
+      "sha256": "9de6d83c5aebde1c4a43306de42b3cafdd73ba28e9472086d1dcc95c8511f380",
+      "manifest": "e887c108ba5b75097d1b50519ac402a0f72b6e70970fd819e42b3e877eac14d3"
+    },
+    "final": {
+      "zip": "WS-AI-R119-final.zip",
+      "bytes": 351836,
+      "files": 5,
+      "sha256": "f7ddad8d5f2ba9140d90fabcaa9afea865d1df687899cab63970ad9a10066695",
+      "manifest": "2f7048288023e176df2a5a1897555a5fbfcc2e4aa481386a4afb763f56a1fc1a"
+    }
+  },
+  "entry": "r119/REPRODUCE.md",
+  "missing_new_files": [],
+  "failed_conditions": [],
+  "sync": "local only"
+}
