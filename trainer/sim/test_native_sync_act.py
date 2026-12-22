@@ -41,6 +41,16 @@ class SyncActTests(unittest.TestCase):
                     wire._checked_projection(f)
                 obj[key] = old
 
+    def test_optional_choose_card(self):
+        _, _, f = fixture("choose")
+        e = f["sync"]["effect"]
+        e.update(command="ChooseCard", lines=["ChooseCard add"], pc=0, zone="other")
+        wire._checked_projection(f)
+        e["min"] = 1
+        f["opt"] = 0
+        with self.assertRaisesRegex(ValueError, "optional"):
+            wire.sync.effect(f)
+
     def test_receipts(self):
         proof = dict(identity="ref", dispatch=1, payment=2, effect=4, before=2,
                      after=1, rest=True, zone="stage", discard=0, done=True, queue=True)

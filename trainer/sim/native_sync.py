@@ -175,7 +175,10 @@ def effect(frame):
         risk = search_risk(me["lv"], me["clk"], me["dk"], minimum, 1, len(e["pool"]))
         return None, bool(risk and risk["options"])
     require(e["zone"] == "other", "zone")
-    if cmd[0] in ("ChooseCardsFromTargets", "ChooseCharactersFromTargets", "SearchLocationForTargets"):
+    if cmd[0] == "ChooseCard":
+        # effects._exec: a single 0..1 choice over the current target pool.
+        require(minimum == 0, "ChooseCard must be optional")
+    elif cmd[0] in ("ChooseCardsFromTargets", "ChooseCharactersFromTargets", "SearchLocationForTargets"):
         i = 2 if cmd[0] == "SearchLocationForTargets" else 1
         require(cmd[i:i+2] == [str(minimum), "1"], "bounds disagree")
     else:
