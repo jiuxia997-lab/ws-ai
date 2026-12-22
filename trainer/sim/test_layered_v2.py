@@ -251,6 +251,26 @@ class P0SafetyTests(unittest.TestCase):
                 rows = [altered if r is item else r for r in (play, row, nxt)]
                 gate._encore_draw_suffix(altered if item is tx else tx, rows, 1)
 
+        # No playable climax: Main pass goes directly to Attack. Prior entries
+        # must be balanced, even if the current turn contains no climax move.
+        skip = ["pass", None, None, None, None, None, None, 1]
+        prev = dict(play, seq=0, turn=6, after="a", moves=[[1, "hand", "climax"], [1, "climax", "wr"]])
+        main = dict(play, seq=1, before="a", after="b", t="main_action", phase="Main",
+                    index=0, menu=[skip], mask=[True], selected=skip, moves=[])
+        attack = dict(main, seq=2, before="b", after="c", phase="Attack", t="attack_choice")
+        reveal = dict(row, seq=3, before="c", moves=tx["moves"] + [[4, "deck", "hand"]])
+        clean = [prev, main, attack, reveal, dict(nxt, seq=4)]
+        gate._encore_draw_suffix(tx, clean, 3)
+        for pos, key, bad in ((0, "moves", prev["moves"][:1]), (0, "moves", prev["moves"][1:]),
+                              (1, "mask", [False]), (1, "selected", ["play_char"]),
+                              (2, "phase", "Climax"), (2, "seat", 2), (2, "before", "bad"),
+                              (2, "receipt", False), (2, "seq", 5), (2, "episode", "other"),
+                              (3, "moves", row["moves"]), (3, "moves", tx["moves"] + [[3, "deck", "hand"]])):
+            with self.subTest(pos=pos, key=key), self.assertRaises(ValueError):
+                altered = clean.copy()
+                altered[pos] = dict(clean[pos], **{key: bad})
+                gate._encore_draw_suffix(tx, altered, 3)
+
     def test_reveal_gate_accepts_pre_draw_and_multiple_reveal_stages(self):
         db = {"C/1": _make_card("C/1")}
         gs, eng = self._engine_with_cards(db, ["C/1"] * 12, ["C/1"] * 5)

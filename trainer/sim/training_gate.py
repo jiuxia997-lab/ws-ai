@@ -1564,12 +1564,52 @@ def _cross_seat_draw(tx, rows, seq):
             and canonical(nxt["mask"]) == canonical([True] * len(menu)), "cross draw menu")
 
 
+def _empty_climax_before_encore(rows, seq):
+    """Prove an empty zone across a main pass -> attack without a Climax prompt."""
+    row = rows[seq]
+    turn, active = row["turn"], 3 - row["seat"]
+    pending = set()
+    for i, prior in enumerate(rows[:seq]):
+        require(type(prior.get("seq")) is int and prior["seq"] == i
+                and prior["episode"] == row["episode"]
+                and prior["receipt"] is True and prior["after"]
+                and prior["after"] == rows[i + 1]["before"]
+                and type(prior["turn"]) is int and prior["turn"] <= turn
+                and (not i or rows[i - 1]["turn"] <= prior["turn"]),
+                "decision cleanup history")
+        for uid, src, dst in prior["moves"]:
+            if "climax" not in (src, dst):
+                continue
+            require(type(uid) is int and src != dst and prior["turn"] < turn,
+                    "decision cleanup history")
+            if dst == "climax":
+                require(uid not in pending, "duplicate climax entry")
+                pending.add(uid)
+            else:
+                require(uid in pending, "unmatched climax exit")
+                pending.remove(uid)
+    require(not pending and row["seq"] == seq, "unclosed climax")
+    current = [r for r in rows[:seq] if r["turn"] == turn]
+    main = [r for r in current if r["phase"] == "Main" and r["t"] == "main_action"]
+    require(main and not any(r["phase"] == "Climax" or r["t"] == "climax_play"
+                             for r in current), "decision cleanup count")
+    last = main[-1]
+    i = last["index"]
+    attack = rows[last["seq"] + 1]
+    require(last["seat"] == active and type(i) is int and 0 <= i < len(last["menu"])
+            and last["mask"][i] is True and last["selected"][0] == "pass"
+            and canonical(last["selected"]) == canonical(last["menu"][i])
+            and attack["turn"] == turn and attack["seat"] == active
+            and attack["phase"] == "Attack" and attack["t"] == "attack_choice",
+            "decision cleanup transition")
+
+
 def _encore_draw_suffix(tx, rows, seq):
     """Verify a full root transaction followed by end cleanup and next-turn draw.
 
-    A decision row spans game.send() until the next question. This narrow case
-    requires the entire returned transaction, a witnessed Climax play, and an
-    empty hand becoming the singleton Clock choice of the new turn player.
+    A row spans game.send() until the next question. Require the returned
+    transaction, a witnessed Climax play or proven empty zone, and an empty
+    hand becoming the singleton Clock choice of the new turn player.
     """
     row, nxt = rows[seq], rows[seq + 1]
     seat, turn = row["seat"], row["turn"]
@@ -1594,6 +1634,11 @@ def _encore_draw_suffix(tx, rows, seq):
             "decision draw menu")
     climax = [(prior, move) for prior in rows[:seq] if prior["turn"] == turn
               for move in prior["moves"] if "climax" in move[1:]]
+    if not climax:
+        _empty_climax_before_encore(rows, seq)
+        require(canonical(row["moves"]) == canonical(tx["moves"] + [draw]),
+                "decision draw move")
+        return
     require(len(climax) == 1, "decision cleanup count")
     play, move = climax[0]
     uid = move[0]
