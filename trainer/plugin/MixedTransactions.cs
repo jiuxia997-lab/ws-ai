@@ -31,6 +31,7 @@ namespace WsTrain
             public readonly List<DeckCard> Arrived = new List<DeckCard>();
             public readonly List<DeckCard> SendArrived = new List<DeckCard>();
             public readonly List<EmptyTargetCheck> EmptyTargets = new List<EmptyTargetCheck>();
+            public readonly List<int> TeacherMultiTargetWindows = new List<int>();
             public Func<bool> Done;
             public readonly List<NativeDecision> Answers = new List<NativeDecision>();
             public CardZone Destination;
@@ -235,6 +236,37 @@ namespace WsTrain
                 + ",\"command\":" + Q(cmd) + ",\"optional\":" + (optional ? "true" : "false")
                 + ",\"level\":" + p.level + ",\"state\":" + snap);
             return true;
+        }
+
+        internal static bool BindTeacherMultiTarget(Player p, DeckCard source, int window, bool optional,
+            int amount, DeckCard[] options, IEnumerable<DeckCard> selected)
+        {
+            var call = current;
+            if (call?.Effect == null || p == null || source == null || call.SourceCard != source ||
+                call.Payer != p || !Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1) || amount <= 1 ||
+                options == null || options.Length == 0 || selected == null)
+                return false;
+            int pc = call.Line();
+            var lines = call.Effect.lines;
+            if (lines == null || pc < 0 || pc >= lines.Count) return false;
+            string cmd = (lines[pc] ?? "").Split(' ')[0];
+            if (cmd != "SearchLocationForTargets" && cmd != "SearchDeck" && cmd != "SearchWaitingRoom"
+                && !cmd.StartsWith("Choose"))
+                return false;
+            call.TeacherMultiTargetWindows.Add(window);
+            Log(Relation(p, "teacher_multi_target"), Source(source) + ",\"window\":" + window
+                + ",\"command\":" + Q(cmd) + ",\"amount\":" + amount
+                + ",\"optional\":" + (optional ? "true" : "false")
+                + ",\"options\":" + Tokens(options) + ",\"selected\":" + Tokens(selected));
+            return true;
+        }
+
+        internal static void LogTeacherCounter(Player p, string callItem, DeckCard attacker, DeckCard defender)
+        {
+            if (p == null || !Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) return;
+            Log(Relation(p, "teacher_counter"), ",\"action\":" + callItem
+                + ",\"attacker\":" + (attacker == null ? "-1" : attacker.cardInstanceID.ToString())
+                + ",\"defender\":" + (defender == null ? "-1" : defender.cardInstanceID.ToString()));
         }
 
         internal static bool Use(Player p, DeckCard source, CardEffect effect, bool answer)
@@ -504,6 +536,14 @@ namespace WsTrain
                     Log(Relation(p, "empty_target_return"), Source(call.SourceCard) + ",\"window\":" + et.Window
                         + ",\"command\":" + Q(et.Command) + ",\"clean\":true,\"level\":" + p.level
                         + ",\"state\":" + afterState);
+                }
+            }
+            if (call.TeacherMultiTargetWindows.Count > 0)
+            {
+                foreach (int wid in call.TeacherMultiTargetWindows)
+                {
+                    Log(Relation(p, "teacher_multi_target_return"), Source(call.SourceCard) + ",\"window\":" + wid
+                        + ",\"clean\":true,\"state\":" + State(p));
                 }
             }
             if (call.ActOwner != null) CloseActChild(call, p);

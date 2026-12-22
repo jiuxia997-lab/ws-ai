@@ -305,3 +305,38 @@ def audit_empty_targets(tx, rel, windows, trace):
                     and et_ret["state"] == end["state"] and et["seq"] < et_ret["seq"], "empty rel closure")
         verified.append(wid)
     return verified
+
+
+def audit_teacher_multi_targets(tx, rel, windows):
+    """Verify authorized teacher multi-select targets (amount > 1) closed cleanly under parent effect."""
+    def one(items, why):
+        rows = list(items)
+        require(len(rows) == 1, why)
+        return rows[0]
+
+    def event(i, stage):
+        return one((x for x in tx if x["id"] == i and x["event"] == stage), stage)
+
+    verified = []
+    enters = [w for w in windows if w.get("kind") == "target" and w.get("phase") == "enter" and w.get("amount", 0) > 1]
+    for ent in enters:
+        wid = ent["window"]
+        ret = one((w for w in windows if w.get("kind") == "target" and w.get("phase") == "return" and w.get("window") == wid), "multi window return")
+        require(ret["valid"] is True and len(ret["selected"]) <= ent["amount"]
+                and (ent["optional"] or len(ret["selected"]) == ent["amount"])
+                and ent["session"] == ret["session"] and ent["episode"] == ret["episode"] and ent["seat"] == ret["seat"],
+                "multi window contract")
+        choice = one((x for x in tx if x["event"] == "choice" and x["kind"] == "target" and x["window"] == wid), "multi tx choice")
+        pid = choice["id"]
+        root, end = event(pid, "begin"), event(pid, "return")
+        require(root["kind"] == "effect" and root["seq"] < choice["seq"] < end["seq"]
+                and end["unchanged"] is True and all(root[k] == end[k] for k in ("source", "template", "uid", "session", "episode", "seat")),
+                "multi parent closure")
+        mt_rels = [x for x in rel if x["kind"] == "teacher_multi_target" and x.get("window") == wid]
+        if mt_rels:
+            mt = one(mt_rels, "multi rel")
+            mt_ret = one((x for x in rel if x["kind"] == "teacher_multi_target_return" and x.get("window") == wid), "multi rel return")
+            require(mt["call"] == pid and mt_ret["call"] == pid and mt_ret["clean"] is True
+                    and mt["seq"] < mt_ret["seq"], "multi rel closure")
+        verified.append(wid)
+    return verified

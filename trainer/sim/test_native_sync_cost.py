@@ -1,5 +1,5 @@
 import unittest
-from native_sync_cost import audit_discard_payments, audit_empty_targets
+from native_sync_cost import audit_discard_payments, audit_empty_targets, audit_teacher_multi_targets
 
 
 def fixture(amount):
@@ -159,3 +159,22 @@ class PaymentTests(unittest.TestCase):
             mutate(*data)
             with self.assertRaises(ValueError):
                 audit_empty_targets(*data)
+
+    def test_teacher_multi_target_contract(self):
+        context = dict(session="s", episode=1, seat=2, turn=4, phase="Main")
+        source = dict(source=41, uid=99, template="STS/W140-035")
+        lines = ["{", "Peek Deck 2", "Message x", "ChooseCardsFromTargets 0 2 Any", "MoveCard Deck", "Reorder", "PutTheRestIntoTheWaitingRoom", "}"]
+        root = dict(context, **source, id=15, kind="effect", seq=29, event="begin", parent=0, at=-1, lines=lines)
+        choice = dict(context, **source, id=15, event="choice", kind="target", seq=34, at=3, window=2,
+                      options=[40, 39], selected=[40, 39], amount=2, optional=True)
+        end = dict(root, event="return", seq=39, unchanged=True)
+        rel = [dict(context, **source, kind="teacher_multi_target", seq=137, call=15, window=2, command="ChooseCardsFromTargets", amount=2, optional=True, options=[40, 39], selected=[40, 39]),
+               dict(context, **source, kind="teacher_multi_target_return", seq=138, call=15, window=2, clean=True)]
+        windows = [
+            dict(session="s", episode=1, seat=2, window=2, kind="target", phase="enter", options=[100, 101], amount=2, optional=True, source=99),
+            dict(session="s", episode=1, seat=2, window=2, kind="target", phase="return", selected=[100, 101], indices=[0, 1], valid=True),
+        ]
+        self.assertEqual(audit_teacher_multi_targets([root, choice, end], rel, windows), [2])
+        bad_win = [windows[0], dict(windows[1], valid=False)]
+        with self.assertRaises(ValueError):
+            audit_teacher_multi_targets([root, choice, end], rel, bad_win)

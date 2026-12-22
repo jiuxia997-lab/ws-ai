@@ -191,6 +191,9 @@ namespace WsTrain
             if (NativeSync.Enabled && valid && original.Length == 0 && amount == 0 && p.selectedCards.Count == 0
                 && MixedTransactions.BindEmptyTarget(p, source, window, optional))
                 return;
+            if (NativeSync.Enabled && valid && amount > 1 && original.Length > 0
+                && MixedTransactions.BindTeacherMultiTarget(p, source, window, optional, amount, original, p.selectedCards))
+                return;
             Plugin.Log("MIXED_REJECT target_effect_unverified");
         }
 
@@ -340,6 +343,11 @@ namespace WsTrain
             var after = Options(p);
             Record(key, "dispatch", ",\"calls\":[" + string.Join(",", calls) + "]");
             Record(key, "return", ",\"options\":[" + string.Join(",", after) + "]" + Detail());
+            if (NativeSync.Enabled && calls.Count == 1 && opts.Contains(calls[0]) && turn == p.game.turnCounter)
+            {
+                MixedTransactions.LogTeacherCounter(p, calls[0], attacker, defender);
+                yield break;
+            }
             if (calls.Count != 0 || !opts.SequenceEqual(after) || before != Board(p) || turn != p.game.turnCounter)
                 Plugin.Log("MIXED_REJECT nonempty_or_changed_counter");
         }
