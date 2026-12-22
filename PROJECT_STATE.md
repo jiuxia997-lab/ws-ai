@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R118　公共审计修复和战术收益复核
+
+[报告及受限资料哈希](reports/native-parity-issue30/round118.md)。11760454 的相邻 Auto 查看前缀已核实，回归 3/3，R117 原判保留。R113 与 R117 同模型历史复核 4605 组，对 P 交叉普通 A 相对 A2 +0.85 点，tuizi +0.65 点，均未证实稳定收益。建议隔离 choose 策略漂移验证。保留 R112 保护版 A2、R70、末牌保护与原始 Critic，未训练，Gate E HOLD。
+
 ## R117　Actor λ 单变量实战对照
 
 [报告](reports/native-parity-issue30/round117.md) · [受限资料索引](reports/native-parity-issue30/round117-index.json)。复用 R113 512 局与 A，当前审计重放 42795 条转移一致。仅 B 使用 Actor λ=.97。2303/2304 组完整，冻结 P 交叉 B−A +0.46 个百分点，区间 [−0.78,+1.69]，p=.543。保留 R112 保护版 A2、默认 .95 和原始 Critic，未晋升。11760454 的 B 跨事务移区归属待核。Gate E HOLD。
