@@ -38,15 +38,23 @@ def _act_blocks(root, template):
     cards.expand_card(card, cards.parse_macros(base/"CommonEffects.txt"))
     cards.extract_nested_blocks(card)
     cards.link_detached_grants(card)
-    return [(i, b) for i, b in enumerate(card.blocks) if b.label == "Act" and not b.granted]
+    return [(i, b) for i, b in enumerate(card.blocks) if b.label == "Act"]
 
 
 def resolve_act(template, ref, *, card_instance):
+    inst = integer(card_instance)
+    self_granted = (
+        ref["granted"] is True
+        and isinstance(ref["origin"], dict)
+        and ref["origin"].get("id") == template
+        and integer(ref["origin"].get("instance")) == inst
+    )
     require(ref["kind"] == "act" and ref["map"] == arena.ACT_MAP_VERSION and
-            integer(ref["schema"]) == 1 and not ref["granted"] and ref["origin"] is None and
-            ref["card"] == {"template": template, "instance": integer(card_instance)}, "ACT identity")
-    blocks = _act_blocks(os.environ.get("WS_GAME_ROOT", ""), template)
-    # No inference of dynamic ordinals or alternate origins.
+            integer(ref["schema"]) == 1 and ((not ref["granted"] and ref["origin"] is None) or self_granted) and
+            ref["card"] == {"template": template, "instance": inst}, "ACT identity")
+    blocks = [(i, b) for i, b in _act_blocks(os.environ.get("WS_GAME_ROOT", ""), template)
+              if bool(getattr(b, "granted", False)) == bool(ref["granted"])]
+    # No inference of dynamic ordinals or foreign grants.
     require(len(blocks) == 1 and integer(ref["ordinal"], 1) == 1, "ACT ordinal")
     index, block = blocks[0]
     cost = " ".join(block.arg.split())
@@ -54,8 +62,9 @@ def resolve_act(template, ref, *, card_instance):
     require(ref["semantic"]["cost"] == cost and
             sha256("\n".join(lines).encode()).hexdigest() == ref["semantic"]["lines_sha256"],
             "ACT signature")
-    require(re.fullmatch(r"(?:[1-9]\d* )?(?:Discard 1 Any (?:&&& )?)?(?:RestSelf|SendSelf (?:Memory|WaitingRoom))", cost),
-            "ACT payment unsupported")
+    std_ok = re.fullmatch(r"(?:[1-9]\d* )?(?:Discard 1 Any (?:&&& )?)?(?:RestSelf|SendSelf (?:Memory|WaitingRoom))", cost)
+    send_ok = re.fullmatch(r"(?:[1-9]\d* )?Send 1 (?:Memory|WaitingRoom) Other(?: && [^&]+)?(?: &&& SendSelf (?:Memory|WaitingRoom))?", cost)
+    require(bool(std_ok or send_ok), "ACT payment unsupported")
     return index
 
 
