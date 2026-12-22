@@ -1,0 +1,102 @@
+{
+  "base": "895651748737af810f9b55ee8bcad4ca33c2665d",
+  "code": "816dbacfa26d3731a84a7e58d20672066428e80a",
+  "gate1": "pass",
+  "gate2": "stopped at smoke1",
+  "gate3": "not run",
+  "protected": {
+    "verified": 62,
+    "a2": "cc75b2c3bb790f13db5039518be48cb75371855205a084720a77dfe71cbef525",
+    "old": "9c2050ff4ceee0b9a24ec1b101a73e4fd9904d33d2959dc9eca6c8599d828893",
+    "dll": "37f86bdb31017a8c039795a231b6329088c0c9af316ae6cacd5ab658f2e52370",
+    "r122": "fb9b6951073da64ad2d2af99e7b7b65b291932377207e367a7683de715a4807a",
+    "offline": "dae1eac6ae0d3b2548ec2ab36a9b54beaf705db01368ae0b1d0db993f0e845af"
+  },
+  "pins_match": true,
+  "smoke": {
+    "seed": 1823123501,
+    "sample": 1823123601,
+    "model_seat": 1,
+    "first": false,
+    "deck": "tuizi",
+    "opponent": "xingta",
+    "status": "sync_fault",
+    "terminated": false,
+    "truncated": true,
+    "logp_max_error": 0.0,
+    "decisions": 13,
+    "receipts": 12,
+    "counts": {
+      "model": {
+        "clock": 2,
+        "main_action": 4,
+        "attack_choice": 1,
+        "yesno": 2
+      },
+      "forced": {
+        "climax_play": 1,
+        "attack_mode": 1,
+        "attack_choice": 1
+      },
+      "fallback": {
+        "mulligan": 1,
+        "effect_order": 1
+      }
+    },
+    "sync_returns": 2,
+    "paid_discard": 0,
+    "direct": 0,
+    "last": 0,
+    "stop": "no_online_act_contract",
+    "menu": {
+      "move": 8,
+      "use_act": 1,
+      "pass": 1
+    }
+  },
+  "private_zip": "WS-AI-R123-private.zip",
+  "private_sha256": "3b01f64d74d355342b1f2c6c0b41f8408b2fcedba19159881ef1357f16b011b7",
+  "manifest_sha256": "829b73769c992285a7e179dac0fe34aa008c3d18e3f4dee4f81f92ca224df071",
+  "files": {
+    "build/WsTrainPlugin.deps.json": "6ab72745548e074e9ca1f4f0cf943f036fb6f27c79fea2418f9c68f4886f4980",
+    "build/WsTrainPlugin.dll": "37f86bdb31017a8c039795a231b6329088c0c9af316ae6cacd5ab658f2e52370",
+    "online/after.json": "c207e81c7ef1f823a2c1310dc1283985ce42180ea1ba8eea578b90e070fcc463",
+    "online/before.json": "c207e81c7ef1f823a2c1310dc1283985ce42180ea1ba8eea578b90e070fcc463",
+    "online/freeze.py": "301530dbc697f81c046d826205aa550b6044eb3c3f973efa7272db7126501819",
+    "online/historical.json": "8384d4a66b5744eca8094ce838f202ea0b06b31a3a12542b3392c3e9d484885e",
+    "online/launch.ps1": "9431e365ebfd414d4929bff68eceaacb7ff9a69fa94d60a8e872dc8ffc5145d0",
+    "online/launch1.log": "69a0649ead8c47baf3b59e017457f3f293229b23f2768db3a1a543cc562705e1",
+    "online/pins.py": "451cc5606fbe292935236957c580a8dcfa458e8d5585b7c62f5bb9873f3adcac",
+    "online/plan.json": "5e359a2a29c2ca7f51632281317a522ed6d794465d8d0700d4c5d0f9e7bbefaa",
+    "online/result.json": "85fccde84365ec10624da17372c88b079bf76b041700ee0250d9583332595603",
+    "online/review.py": "be09ab0cebadccd835a2b827a0815340202474b91d498f36e79095c68a178c76",
+    "online/run.ps1": "5531aa7f038cb428f010049b69e0e4c2b43aa10e1b0a7ccc46acc0162faa1564",
+    "smoke1/com.ws.train.cfg": "4cc722e2fc02ef05e2fe53fbf77c4e090849033d6258609869b918608c13cc1c",
+    "smoke1/fingerprints.json": "e26b3fd07f4c52966d4bc6e08297e09c8f3e78e596d1b1818a834074b7d6292e",
+    "smoke1/lifecycle.jsonl": "81d47c5ea799fa8ff9a5b8b1d1d2bb75885a4d516666e6cbc57ee89abc3c6bce",
+    "smoke1/LogOutput.log": "45454358953a1bb851042725265f19e8e641fd3a7a1ea144f4128302aed0c36c",
+    "smoke1/native_policy.jsonl": "e4dd2a95b6015173a65302d12cef45f6a178bd0250804ee536b15ead15af1867",
+    "smoke1/predictions.jsonl": "f5eda15d575a0761d2ac7833cd211de07a2b552a281e05db752ea91f323e1c9d",
+    "smoke1/server.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "smoke1/server.log": "3a8f7c6ea2ab9ff679a88c4122f9b0db1b4b4ccdfcb579449dc70bee26a9c969",
+    "smoke1/summary.json": "f523f090d4ca06f2cbd9998c6877c1b0321c905aefab960cbc68ccd0acd10383",
+    "smoke1/unity-player.log": "faf246a19063182341951a9b262cba0c32cb75051ccd4ed03bf8fff6a3a96fce",
+    "smoke1/ws_train.log": "7fed522aea641950d43fcde489c9b4251f3cac359dfa4d390a5e6dd2a9712535",
+    "build.log": "8566b0dc015bdb88b5fe6167de7a71ddfc8d316a76d1599c941d4a136ca8dffb",
+    "compiled.log": "8f7340c67fa6e88a86476f456f35cbf469b9e1860ae965925d7734808b480f90",
+    "compiled.ps1": "4b9ba960599923aea244050a5812ae5c83e2e54df445bb7b676e9ec7e9d94e27",
+    "copy.log": "0cd2a14c9e76c5c1312e6e5845eeb67465d44133b48bea17dfddf10577c66382",
+    "engine.log": "0741cc21ce14fc8d5564a26311d6a0ca48065a95939027c2a604770a2b54a139",
+    "extra.log": "83b4e45b2614b04806dbf3ab9aa746a05e80ff9010a70e4d216bd4b9811358b8",
+    "extras.py": "9060bc09117daeddaf9c55bbc273d87794399eb6e4ca1c1ed1935fa3de0368c4",
+    "historical.log": "bfbe5921967410c879d59834ce39d6e4f6956e9d2761795e916ee9d21362d83a",
+    "historical_checked.py": "bdabb6e06cdc6028c5ffe79e8c82660fa05584028edda9f9c170839d3fb9c4d7",
+    "initial.json": "7d27ee2bc4563c18a5b6828fef40d3e3297ed4a7edf80b49c9ed072f25f1e7d1",
+    "paths.log": "464e3ef9c1ea1f87a25d71898be3fe28333559fd4a6dae7d0bc4477f5e9d8292",
+    "prefix.log": "686911b9e1b56306517f11bf75f370ef3d982b53c7d3c3d997e9607672d3e63d",
+    "prefix.py": "7871a0ffd9c3192db7a439fefce1a88b0e8f554bd11b6c304b94ddc40331db2a",
+    "REPRODUCE.md": "e083e3e52d0279ef37a065b11f387963a24f2313321406e764618e66fe4f4bcf",
+    "safe.log": "78524a52128b9eb1fecbe22787e4e1ca2ed99ac679a3e7d06c3ad3db420bf823",
+    "safe.py": "1ef68eec5e1a158fc0b009aaac7a6c17ea9aaf49b28799f3b69cf80c827cd578"
+  }
+}
