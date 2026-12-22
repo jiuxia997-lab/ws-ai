@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R116　跨回合审计与学习信号核验
+
+[报告及受限资料哈希](reports/native-parity-issue30/round116.md)。11580104 四份原件 L1 通过，回归 4/4，R115 原判保留。2048 局 171130 条离线转移显示 γ=1 对 tuizi 早期胜局正信号无改善。建议仅测试 Actor λ=.97，尚无胜率证据。保留 R112 保护版 A2、R70、末牌保护和原始 Critic，未更新参数，Gate E HOLD。
+
 ## R115　跨训练种子策略融合验证
 
 [报告](reports/native-parity-issue30/round115.md) · [本地增量索引](reports/native-parity-issue30/round115-index.json)。2304 组中 2303 组有效，镜像 11580104 保留拒收。对冻结 P 交叉，融合 805/1536，相对 X1 与 Y1 平均 +0.16 个百分点，95% 区间 [−1.27, +1.63]。tuizi 先手未改善，后手持平。保留 R112 保护版 A2，无训练、无晋升，Gate E HOLD。
