@@ -383,6 +383,7 @@ class PPOConfig:
     actor_mc_advantage: bool = False
     isolate_mirror_main: bool = False
     early_main_coef: float = 1.0
+    actor_gae_lambda: float = 0.95
 
 
 def _mirror_ids(trajectories, manifest):
@@ -494,6 +495,37 @@ def _early_main_weights(trajectories, coefficient):
     return torch.tensor([coefficient if i < 20 and t.decision_type == "main_action" else 1.0
                          for traj in trajectories for i, t in enumerate(traj.transitions)],
                         dtype=torch.float32)
+
+
+def _actor_advantage_override(trajectories, cfg):
+    """Optional policy-only credit reassignment before shuffle; keep audited targets."""
+    lam = cfg.actor_gae_lambda
+    if type(lam) is not float or lam not in (0.95, 0.97):
+        raise PPOUpdateGateError("unsupported actor GAE lambda")
+    if lam == 0.95:
+        return actor_mc_advantages(trajectories) if cfg.actor_mc_advantage else None
+    if cfg.actor_mc_advantage or cfg.early_main_coef != 1.0 or cfg.isolate_mirror_main:
+        raise PPOUpdateGateError("actor GAE experiment requires an isolated override")
+    out = []
+    for traj in trajectories:
+        ts = traj.transitions
+        if (traj.gamma != 0.99 or traj.lam != 0.95 or traj.use_env_step_discount
+                or not ts or traj.meta.game_result not in (-1, 1)):
+            raise PPOUpdateGateError("unexpected actor GAE trajectory")
+        for i, t in enumerate(ts):
+            end = i == len(ts) - 1
+            if (t.truncated or t.terminated != end or not math.isfinite(t.value)
+                    or t.reward != (traj.meta.game_result if end else 0)):
+                raise PPOUpdateGateError("actor GAE requires complete terminal-only rewards")
+        policy, _ = rlc.compute_gae(
+            [t.reward for t in ts], [t.value for t in ts],
+            [t.terminated for t in ts], [t.truncated for t in ts],
+            gamma=traj.gamma, lam=lam)
+        out.extend(policy)
+    result = torch.tensor(out, dtype=torch.float32)
+    if not torch.isfinite(result).all():
+        raise PPOUpdateGateError("non-finite actor advantage")
+    return result
 
 
 def actor_mc_advantages(trajectories: list[rlc.RLTrajectory]) -> torch.Tensor:
@@ -855,6 +887,7 @@ class PPOUpdater:
             raise PPOUpdateGateError("yesno decision outside policy scope")
         must_bind = (
             cfg.model_yesno or cfg.model_choose or cfg.isolate_mirror_main or require_admission_binding
+            or cfg.actor_gae_lambda != 0.95
             or cfg.require_explicit_gates
             or len(trajectories) >= 64
             or rollout_manifest_path is not None
@@ -1017,7 +1050,7 @@ class PPOUpdater:
                 if not isolate.any():
                     raise PPOUpdateGateError("no mirror main decisions")
                 batch_diag.update(mirror_episodes=len(mirrors), isolated_rows=int(isolate.sum()))
-            actor_mc = actor_mc_advantages(trajectories) if cfg.actor_mc_advantage else None
+            policy_adv = _actor_advantage_override(trajectories, cfg)
             early = _early_main_weights(trajectories, cfg.early_main_coef)
             if early is not None:
                 batch_diag.update(early_main_coef=cfg.early_main_coef,
@@ -1070,7 +1103,7 @@ class PPOUpdater:
                         raise PPOUpdateGateError(f"update budget exceeded: max_updates={cfg.max_updates}")
                     idx = order[start : start + cfg.batch_size]
                     batch = _collate_transitions([transitions[i] for i in idx])
-                    adv = batch["advantages"] if actor_mc is None else actor_mc[idx]
+                    adv = batch["advantages"] if policy_adv is None else policy_adv[idx]
                     if cfg.normalize_advantages and adv.numel() > 1:
                         adv = (adv - adv.mean()) / (adv.std(unbiased=False) + 1e-8)
 

@@ -623,6 +623,7 @@ def main() -> None:
     ap.add_argument("--preflight-only", action="store_true", help="Run all admission & rollback pre-checks with ZERO real parameter updates")
     ap.add_argument("--model-choose", action="store_true", help="Model owns verified single choices only")
     ap.add_argument("--model-yesno", action="store_true", help="Opt in to model-owned binary prompts")
+    ap.add_argument("--actor-gae-lambda", type=float, choices=(0.95, 0.97), default=0.95)
     ap.add_argument("--actor-mc-advantage", action="store_true")
     ap.add_argument("--placement-mode", type=int, choices=(0, 1, 2), default=0)
     ap.add_argument("--isolate-mirror-main", action="store_true")
@@ -774,6 +775,7 @@ def main() -> None:
         raise ValueError("placement mode mismatch")
     frozen_cfg["placement_mode"] = args.placement_mode
     frozen_cfg["model_choose"] = args.model_choose
+    frozen_cfg["actor_gae_lambda"] = args.actor_gae_lambda
     frozen_cfg["actor_mc_advantage"] = args.actor_mc_advantage
     frozen_cfg["isolate_mirror_main"] = args.isolate_mirror_main
     frozen_cfg["early_main_coef"] = args.early_main_coef
@@ -867,6 +869,7 @@ def main() -> None:
     ppo_cfg = ppo.PPOConfig(
         param_whitelist=whitelist,
         actor_mc_advantage=args.actor_mc_advantage,
+        actor_gae_lambda=args.actor_gae_lambda,
         isolate_mirror_main=args.isolate_mirror_main,
         early_main_coef=args.early_main_coef,
         placement_mode=args.placement_mode,
@@ -1112,6 +1115,7 @@ def main() -> None:
         "architecture_version": model.policy_arch_version,
         "freeze_candidate_encoder": args.freeze_candidate_encoder,
         "actor_mc_advantage": args.actor_mc_advantage,
+        "actor_gae_lambda": args.actor_gae_lambda,
         "isolate_mirror_main": args.isolate_mirror_main,
         "early_main_coef": args.early_main_coef,
         "model_choose": args.model_choose,
