@@ -1,0 +1,389 @@
+{
+  "round": "R125",
+  "branch": "feat/issue30-r125-empty-target-multicost-v6-probe",
+  "baseline_commit": "419daf685eb1a03e21132648d58c08b38dd8f3c1",
+  "code_commit": "65b4e7f23221beca7c4842c85e42be8a19711c66",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "training_or_param_updates": false,
+  "r125_dll_sha256": "4281b39ded4c67b0db80c91e43b079e41c43b1bf2940894028fdef8194c71ff4",
+  "a2_checkpoint_sha256": "cc75b2c3bb790f13db5039518be48cb75371855205a084720a77dfe71cbef525",
+  "historical_62_checkpoints_verified": 62,
+  "prior_plugins_unchanged": {
+    "r22_frozen": "9c2050ff4ceee0b9a24ec1b101a73e4fd9904d33d2959dc9eca6c8599d828893",
+    "r122": "fb9b6951073da64ad2d2af99e7b7b65b291932377207e367a7683de715a4807a",
+    "r123": "37f86bdb31017a8c039795a231b6329088c0c9af316ae6cacd5ab658f2e52370",
+    "r124": "90498ced726613164ac0e1ab7bb6d9375be076f02cdf8fc4cebc4ae6cd5fdfc8"
+  },
+  "gate1_non_update_checks": {
+    "python_safe_unit_tests": "378/378",
+    "python_extra_tests": "26/26",
+    "waived_historical_update_tests": 16,
+    "formal_engine_rules": "98/98",
+    "plugin_preflight_and_default_off": "16/16 + default-off",
+    "isolation_paths": "13/13",
+    "a2_fixed_windows": "8/8 (max_err=0.0)",
+    "historical_comparable_predictions": "426/426",
+    "r124_smoke2_retrospective_audit": {
+      "payments": [
+        2,
+        13,
+        20,
+        27,
+        36,
+        39
+      ],
+      "empty_targets": [
+        3,
+        4
+      ]
+    }
+  },
+  "gate2_final_smoke": {
+    "smoke9_tuizi_p1": {
+      "ok": true,
+      "win": false,
+      "decisions": 103,
+      "max_logp_err": 0.0,
+      "payments": [
+        15,
+        58,
+        66
+      ]
+    },
+    "smoke10_xingta_p2": {
+      "ok": true,
+      "win": true,
+      "decisions": 94,
+      "max_logp_err": 0.0,
+      "payments": [
+        18,
+        35
+      ],
+      "act_frames": 20
+    }
+  },
+  "gate3_probe32_summary": {
+    "completed_at_utc": "2026-12-22T14:40:29.730485+00:00",
+    "elapsed_sec": 989.28,
+    "dll_sha256": "4281b39ded4c67b0db80c91e43b079e41c43b1bf2940894028fdef8194c71ff4",
+    "a2_sha256": "cc75b2c3bb790f13db5039518be48cb75371855205a084720a77dfe71cbef525",
+    "planned_games": 32,
+    "valid_games": 15,
+    "invalid_games": 17,
+    "invalid_details": [
+      {
+        "name": "p32_g03_tuizi_p1",
+        "status": "process_exit",
+        "rejects": [
+          "22:25:33.883 SYNC_ABORT effect parent"
+        ],
+        "pred_errors": [],
+        "audit_error": null
+      },
+      {
+        "name": "p32_g14_tuizi_p2",
+        "status": "process_exit",
+        "rejects": [
+          "22:32:17.280 SYNC_ABORT effect parent"
+        ],
+        "pred_errors": [],
+        "audit_error": null
+      },
+      {
+        "name": "p32_g15_tuizi_p2",
+        "status": "requested_terminals",
+        "rejects": [],
+        "pred_errors": [],
+        "audit_error": "ValueError: transaction: other costs"
+      },
+      {
+        "name": "p32_g18_xingta_p1",
+        "status": "requested_terminals",
+        "rejects": [],
+        "pred_errors": [],
+        "audit_error": "ValueError: transaction: multi rel closure"
+      },
+      {
+        "name": "p32_g19_xingta_p1",
+        "status": "process_exit",
+        "rejects": [
+          "22:35:16.558 SYNC_ABORT send receipt"
+        ],
+        "pred_errors": [],
+        "audit_error": "ValueError: transaction: return"
+      },
+      {
+        "name": "p32_g20_xingta_p1",
+        "status": "process_exit",
+        "rejects": [
+          "22:35:48.459 SYNC_ABORT counter invalid_counter_participants"
+        ],
+        "pred_errors": [],
+        "audit_error": "ValueError: transaction: multi rel closure"
+      },
+      {
+        "name": "p32_g21_xingta_p1",
+        "status": "process_exit",
+        "rejects": [
+          "22:36:03.189 SYNC_ABORT effect parent"
+        ],
+        "pred_errors": [],
+        "audit_error": null
+      },
+      {
+        "name": "p32_g22_xingta_p1",
+        "status": "process_exit",
+        "rejects": [
+          "22:36:21.098 SYNC_ABORT counter invalid_counter_participants"
+        ],
+        "pred_errors": [],
+        "audit_error": "ValueError: transaction: empty rel closure"
+      },
+      {
+        "name": "p32_g23_xingta_p1",
+        "status": "sync_fault",
+        "rejects": [
+          "22:36:35.199 SYNC_ABORT effect parent"
+        ],
+        "pred_errors": [],
+        "audit_error": null
+      },
+      {
+        "name": "p32_g24_xingta_p1",
+        "status": "process_exit",
+        "rejects": [
+          "22:36:52.843 SYNC_ABORT counter invalid_counter_participants"
+        ],
+        "pred_errors": [],
+        "audit_error": null
+      },
+      {
+        "name": "p32_g25_xingta_p2",
+        "status": "requested_terminals",
+        "rejects": [],
+        "pred_errors": [],
+        "audit_error": "ValueError: transaction: multi rel closure"
+      },
+      {
+        "name": "p32_g26_xingta_p2",
+        "status": "process_exit",
+        "rejects": [
+          "22:37:48.854 SYNC_ABORT effect parent"
+        ],
+        "pred_errors": [],
+        "audit_error": null
+      },
+      {
+        "name": "p32_g27_xingta_p2",
+        "status": "sync_fault",
+        "rejects": [
+          "22:38:05.559 SYNC_ABORT counter invalid_counter_participants"
+        ],
+        "pred_errors": [],
+        "audit_error": "ValueError: transaction: multi rel closure"
+      },
+      {
+        "name": "p32_g28_xingta_p2",
+        "status": "process_exit",
+        "rejects": [
+          "22:38:24.042 SYNC_ABORT counter invalid_counter_participants"
+        ],
+        "pred_errors": [],
+        "audit_error": "ValueError: transaction: multi rel closure"
+      },
+      {
+        "name": "p32_g29_xingta_p2",
+        "status": "sync_fault",
+        "rejects": [
+          "22:38:54.093 SYNC_ABORT counter invalid_counter_participants"
+        ],
+        "pred_errors": [],
+        "audit_error": null
+      },
+      {
+        "name": "p32_g30_xingta_p2",
+        "status": "process_exit",
+        "rejects": [
+          "22:39:11.976 SYNC_ABORT counter invalid_counter_participants"
+        ],
+        "pred_errors": [],
+        "audit_error": "ValueError: transaction: multi rel closure"
+      },
+      {
+        "name": "p32_g31_xingta_p2",
+        "status": "process_exit",
+        "rejects": [
+          "22:39:57.666 SYNC_ABORT scry null_scry_argument"
+        ],
+        "pred_errors": [],
+        "audit_error": "ValueError: transaction: multi rel closure"
+      }
+    ],
+    "overall_valid": {
+      "n": 15,
+      "wins": 7,
+      "win_rate": 0.4667,
+      "wilson_ci95": [
+        0.2481,
+        0.6988
+      ],
+      "exact_binom_p": 1.0
+    },
+    "strata": {
+      "deck:tuizi": {
+        "n": 13,
+        "wins": 7,
+        "win_rate": 0.5385,
+        "wilson_ci95": [
+          0.2914,
+          0.7679
+        ],
+        "exact_binom_p": 1.0
+      },
+      "deck:xingta": {
+        "n": 2,
+        "wins": 0,
+        "win_rate": 0.0,
+        "wilson_ci95": [
+          0.0,
+          0.6576
+        ],
+        "exact_binom_p": 0.5
+      },
+      "seat:P1": {
+        "n": 8,
+        "wins": 3,
+        "win_rate": 0.375,
+        "wilson_ci95": [
+          0.1368,
+          0.6943
+        ],
+        "exact_binom_p": 0.726562
+      },
+      "seat:P2": {
+        "n": 7,
+        "wins": 4,
+        "win_rate": 0.5714,
+        "wilson_ci95": [
+          0.2505,
+          0.8418
+        ],
+        "exact_binom_p": 1.0
+      },
+      "turn:first": {
+        "n": 6,
+        "wins": 3,
+        "win_rate": 0.5,
+        "wilson_ci95": [
+          0.1876,
+          0.8124
+        ],
+        "exact_binom_p": 1.0
+      },
+      "turn:second": {
+        "n": 9,
+        "wins": 4,
+        "win_rate": 0.4444,
+        "wilson_ci95": [
+          0.1888,
+          0.7333
+        ],
+        "exact_binom_p": 1.0
+      },
+      "tuizi:first": {
+        "n": 6,
+        "wins": 3,
+        "win_rate": 0.5,
+        "wilson_ci95": [
+          0.1876,
+          0.8124
+        ],
+        "exact_binom_p": 1.0
+      },
+      "tuizi:second": {
+        "n": 7,
+        "wins": 4,
+        "win_rate": 0.5714,
+        "wilson_ci95": [
+          0.2505,
+          0.8418
+        ],
+        "exact_binom_p": 1.0
+      },
+      "xingta:first": {
+        "n": 0,
+        "wins": 0,
+        "win_rate": 0.0,
+        "wilson_ci95": [
+          0.0,
+          0.0
+        ],
+        "exact_binom_p": 1.0
+      },
+      "xingta:second": {
+        "n": 2,
+        "wins": 0,
+        "win_rate": 0.0,
+        "wilson_ci95": [
+          0.0,
+          0.6576
+        ],
+        "exact_binom_p": 0.5
+      }
+    },
+    "decision_breakdown": {
+      "total_logged": 1574,
+      "model_decisions": 1117,
+      "model_ratio": 0.7097,
+      "forced_decisions": 210,
+      "forced_ratio": 0.1334,
+      "teacher_fallback_marks": 247,
+      "teacher_ratio": 0.1569,
+      "model_by_type": {
+        "attack_choice": 221,
+        "attack_mode": 139,
+        "choose": 150,
+        "climax_play": 53,
+        "clock": 91,
+        "level": 45,
+        "main_action": 292,
+        "yesno": 126
+      },
+      "forced_by_type": {
+        "attack_choice": 83,
+        "attack_mode": 82,
+        "choose": 2,
+        "climax_play": 43
+      },
+      "teacher_by_type": {
+        "counter": 6,
+        "discard": 30,
+        "effect_order": 52,
+        "mulligan": 15,
+        "multi": 9,
+        "scry": 55,
+        "slot_place": 80
+      }
+    },
+    "telemetry": {
+      "max_logp_err_across_valid": 0.0,
+      "total_act_frames": 79,
+      "total_act_used": 0,
+      "total_direct_lethal_triggers": 0,
+      "total_last_card_triggers": 0,
+      "total_audited_payments": 51,
+      "total_audited_empty_targets": 0,
+      "total_audited_multi_targets": 0,
+      "total_teacher_counters": 0
+    }
+  },
+  "restricted_archive": {
+    "filename": "WS-AI-R125-private.zip",
+    "size_bytes": 5119957,
+    "file_count": 552,
+    "sha256": "8d52f7c2e7ece2a840c4b72226d9592ae1e9ef0fb53a371e39d846fac135c816",
+    "manifest_sha256": "c470b32b164919b644661cc82c61b78668b52429c84504a9276cf46cc84acd84",
+    "access": "local_restricted_only_not_committed_to_git"
+  }
+}
