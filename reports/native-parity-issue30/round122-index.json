@@ -1,9 +1,9 @@
 {
   "base": "8ae2d0cc88255d8956b18a0d20cfd5a8cd976ff5",
   "protocol": "a2_sync_v1",
-  "gate": "HOLD_FULL_REGRESSION_PENDING",
+  "gate": "GATE_2_STOPPED",
   "raw_updates": 0,
-  "smoke": 0,
+  "smoke": 1,
   "probe": 0,
   "weights": 62,
   "protected_weights_unchanged": true,
@@ -73,5 +73,126 @@
   },
   "private_zip": "WS-AI-R122-private.zip",
   "private_sha256": "dae1eac6ae0d3b2548ec2ab36a9b54beaf705db01368ae0b1d0db993f0e845af",
-  "manifest_sha256": "e2009bf4c5f89e1c2f2528aa8330c70afc1a6390e530dcac49eb52532044db47"
+  "manifest_sha256": "e2009bf4c5f89e1c2f2528aa8330c70afc1a6390e530dcac49eb52532044db47",
+  "gate1": "passed by owner with listed 16 zero-update exclusions",
+  "continuation": {
+    "base": "fe250de260ea0b4bbad68de9d2778c233b7ab53a",
+    "plan_sha256": "0e4e155ce8b65446ec7924f26b6f8567165f60bc7edec33dbd6ce1e8f5086c0e",
+    "started": 1,
+    "normal_terminals": 0,
+    "second": "not_started",
+    "summary": {
+      "game": "smoke1",
+      "winner": null,
+      "completed": false,
+      "truncated": true,
+      "seat": 1,
+      "first": 2,
+      "reason": "MIXED_REJECT unsupported_caller",
+      "first_reject_line": 132,
+      "counts": {
+        "model": {
+          "clock": 1,
+          "main_action": 4,
+          "attack_choice": 3,
+          "attack_mode": 1,
+          "yesno": 3,
+          "choose": 2
+        },
+        "forced": {
+          "choose": 1,
+          "climax_play": 1,
+          "attack_mode": 2,
+          "attack_choice": 1
+        },
+        "fallback": {
+          "mulligan": 1,
+          "slot_place": 1,
+          "effect_order": 1,
+          "discard": 1
+        }
+      },
+      "max_logp_error": 0.0,
+      "direct": 0,
+      "last_card": 0,
+      "payment_vectors": [
+        13,
+        18
+      ],
+      "main": 3,
+      "swaps": 0,
+      "receipts": 19,
+      "closed": [
+        5,
+        10,
+        13,
+        16
+      ],
+      "open_sync": [
+        18,
+        19
+      ],
+      "post_reject": [
+        19
+      ]
+    },
+    "fingerprints": {
+      "assembly": "AD39BF8EA8C4C05FAE8708B22F35247B1C741E77076945F9FA0DB7A1276F6BD7",
+      "plugin": "FB9B6951073DA64AD2D2AF99E7B7B65B291932377207E367A7683DE715A4807A",
+      "p1": "3784F3E49F47D7DC9258E811D9BA77087E5561B782D68E689D731B6072F6F63D",
+      "p2": "C5BC565C3114FEE58CBEF701FC970FEEDDA45A39A1266EE80E2BB22716DD1098",
+      "config": "4CC722E2FC02EF05E2FE53FBF77C4E090849033D6258609869B918608C13CC1C",
+      "weights": "CC75B2C3BB790F13DB5039518BE48CB75371855205A084720A77DFE71CBEF525"
+    },
+    "raw": {
+      "smoke1/com.ws.train.cfg": {
+        "size": 731,
+        "sha256": "4cc722e2fc02ef05e2fe53fbf77c4e090849033d6258609869b918608c13cc1c"
+      },
+      "smoke1/fingerprints.json": {
+        "size": 486,
+        "sha256": "da5ad30ee3c772fa305582d108865552f65c724f64b6ffa88870b986e8aae8ea"
+      },
+      "smoke1/lifecycle.jsonl": {
+        "size": 67,
+        "sha256": "0873cce7846c840e9802ff84d10902a9f95fa6f05954fe751ac36892260b31ca"
+      },
+      "smoke1/LogOutput.log": {
+        "size": 808,
+        "sha256": "45454358953a1bb851042725265f19e8e641fd3a7a1ea144f4128302aed0c36c"
+      },
+      "smoke1/native_policy.jsonl": {
+        "size": 47171,
+        "sha256": "828be2a008f955751ff89fcfe50f6dd48cf83a18a0bcd1f461959dce97cbd312"
+      },
+      "smoke1/predictions.jsonl": {
+        "size": 100158,
+        "sha256": "9e3dff2387f53b301fcf7ba84bced2e54d4c46931e47231c2ec07b9d46e94185"
+      },
+      "smoke1/server.err": {
+        "size": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "smoke1/server.log": {
+        "size": 254,
+        "sha256": "464018ad601db319b5ff002c89f6b3a6a7674911e7ba5bda8471a9e5214c77f4"
+      },
+      "smoke1/summary.json": {
+        "size": 308,
+        "sha256": "fbe0c631b48985b44645b5e839d3a75b2b2dc005466b80d2f97b1c1252f43b3a"
+      },
+      "smoke1/unity-player.log": {
+        "size": 205372,
+        "sha256": "1e8fe7d71952453846ce47ac76801f356eff5a3fe6a43de08f52ba4a0836bc06"
+      },
+      "smoke1/ws_train.log": {
+        "size": 38549,
+        "sha256": "ec7132e9eb2ab7cd2f1b26574f2c109dad3bc5cf7ad5a29c915271adf79ef6b6"
+      }
+    },
+    "protection_before_after": "7d27ee2bc4563c18a5b6828fef40d3e3297ed4a7edf80b49c9ed072f25f1e7d1",
+    "increment": "WS-AI-R122-smoke1-private.zip",
+    "sha256": "1cf8e827b35333fb5aa9d915e3b02c1c833e2809458e18124f91d51b0db1d816",
+    "manifest_sha256": "be7e041037772cb4ca957f06268ea9a63b5df85b2e8296aeba951c431b683bde"
+  }
 }
