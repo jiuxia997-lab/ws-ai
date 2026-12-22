@@ -249,7 +249,6 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
         seen.add(pid)
         verified.append(cid)
 
-    require(sorted(verified) >= sorted(set(x["call"] for x in rel if x["kind"] == "discard")), "orphan discard")
     discard_calls = sorted(set(x["call"] for x in rel if x["kind"] == "discard"))
     discard_choices = sorted(set(x["id"] for x in tx if x["event"] == "choice" and x["kind"] == "discard"))
     require(discard_calls == discard_choices and set(discard_calls) <= set(verified), "orphan discard")
