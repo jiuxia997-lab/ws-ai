@@ -1,0 +1,77 @@
+{
+  "base": "8ae2d0cc88255d8956b18a0d20cfd5a8cd976ff5",
+  "protocol": "a2_sync_v1",
+  "gate": "HOLD_FULL_REGRESSION_PENDING",
+  "raw_updates": 0,
+  "smoke": 0,
+  "probe": 0,
+  "weights": 62,
+  "protected_weights_unchanged": true,
+  "reference": "cc75b2c3bb790f13db5039518be48cb75371855205a084720a77dfe71cbef525",
+  "originals": {
+    "source/Weiss Schwarz.exe": "d5c5252e807f146180b364236ee4066928af63d320bbc0a9a3f30301d7a6ec6f",
+    "source/Weiss Schwarz_Data/Managed/Assembly-CSharp.dll": "ad39bf8ea8c4c05fae8708b22f35247b1c741e77076945f9fa0db7a1276f6bd7",
+    "source/BepInEx/plugins/WsTrainPlugin.dll": "05c9e2dd4f0be36c734debc1705bc61c73ab263e7a6c6bf35debeacf2dfc64e9",
+    "source/UnityPlayer.dll": "9e20b951e3f60a42f21b8f1277c19248beaa1e8063493239c67d2532dcea4612",
+    "host/Weiss Schwarz.exe": "d5c5252e807f146180b364236ee4066928af63d320bbc0a9a3f30301d7a6ec6f",
+    "host/Weiss Schwarz_Data/Managed/Assembly-CSharp.dll": "ad39bf8ea8c4c05fae8708b22f35247b1c741e77076945f9fa0db7a1276f6bd7",
+    "host/BepInEx/plugins/WsTrainPlugin.dll": "9c2050ff4ceee0b9a24ec1b101a73e4fd9904d33d2959dc9eca6c8599d828893",
+    "host/UnityPlayer.dll": "9e20b951e3f60a42f21b8f1277c19248beaa1e8063493239c67d2532dcea4612"
+  },
+  "release": "fb9b6951073da64ad2d2af99e7b7b65b291932377207e367a7683de715a4807a",
+  "source_sha256": {
+    "trainer/plugin/MixedTransactions.cs": "340d023a96ad125a747149c46f822bed99fae0f8b71832274feb7dd81bf25d78",
+    "trainer/plugin/NativeArena.cs": "c78a2fd64c41a252f16f0286028da5925cf13135de1e218cb2e47bfeaea1daf4",
+    "trainer/plugin/NativeSync.cs": "4fdc2474d072aa840ca17817aef2043773a4ed02559445f4e0e696b0b25db26a",
+    "trainer/plugin/Plugin.cs": "9db0c3f888fde4c7e3c923ffeaa52057153c615236682ef360dd923d5d69e03c",
+    "trainer/plugin/RemoteAI.cs": "95d103daa866bc21ff3ba049f3702aeb32a4689b349f59a0487f6a18ea540c2d",
+    "trainer/sim/native_active.py": "8df18cec5bb86e8eb02c14a3ab51235aa33e8742d6f6b9ba06038c957aa41984",
+    "trainer/sim/native_arena.py": "0b1e430b96f45c8ee87e6833996c709f16f12c88e6acde9ab746dd8fc6310109",
+    "trainer/sim/native_sync.py": "c4e2a14d6b06f9dfc05ea2ac0acc15bedc4e905d9b4b2ce61ad2f2ddbc8d8bea",
+    "trainer/sim/test_native_sync.py": "9b462340ab94bf6b057528f21f093a6e1a6016df8ef0d2cd4d29830b7f849730"
+  },
+  "offline": {
+    "unit": 394,
+    "rules": 98,
+    "plugin": 16,
+    "paths": 13,
+    "windows": 8,
+    "max_abs_p": 0,
+    "max_abs_finite_logp": 0,
+    "legacy": {
+      "comparable": 426,
+      "teacher": 1,
+      "missing": 52,
+      "max_abs_logits": 0
+    }
+  },
+  "not_run": {
+    "test_deep_risks.py": [
+      "test_split_resume_matches_uninterrupted_training"
+    ],
+    "test_r47_c_prep.py": [
+      "test_02_dual_scheduler_and_optimizer_full_rollback",
+      "test_03_independent_dual_grad_clipping_and_monitoring",
+      "test_07_all_auto_stop_gates_halt_and_rollback"
+    ],
+    "test_r47_c2_ppo_update.py": [
+      "test_07_auto_stop_gates_active",
+      "test_08_base_exception_rollback_integrity"
+    ],
+    "test_r46_ppo_pipeline.py": [
+      "test_03_p1b_critic_warmup_preserves_actor_identically",
+      "test_04_ppo_updater_synthetic_update_whitelist_checkpoint_and_rollback",
+      "test_06_p1b_full_rollback_restores_torch_rng_optimizer_and_update_count",
+      "test_07_p1c_old_value_and_critic_warmup_version_consistency",
+      "test_08_kl_early_stop_triggers_and_preserves_valid_updates",
+      "test_09_p1d_critic_warmup_transactional_rollback_all_failure_paths",
+      "test_11_r46_fix3_keyboard_interrupt_grads_and_submodule_modes",
+      "test_12_r46_fix4_ppo_keyboard_interrupt_full_transaction_rollback",
+      "test_13_r46_fix5_checkpoint_atomic_write_failure_rollback",
+      "test_full_optimizer_tensor_param_group_scheduler_and_counter_rollback"
+    ]
+  },
+  "private_zip": "WS-AI-R122-private.zip",
+  "private_sha256": "dae1eac6ae0d3b2548ec2ab36a9b54beaf705db01368ae0b1d0db993f0e845af",
+  "manifest_sha256": "e2009bf4c5f89e1c2f2528aa8330c70afc1a6390e530dcac49eb52532044db47"
+}

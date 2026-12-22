@@ -976,6 +976,11 @@ namespace WsTrain
         {
             try
             {
+                if (NativeSync.Enabled && UsesArena && amount == 1 && effectOwner != null)
+                {
+                    SyncTarget(effectOwner, new List<DeckCard>(options), optional);
+                    return;
+                }
                 if (ChooseRevokeFixtureTarget(effectOwner, options)
                     || NativeActSettlement.ChooseBrdFixtureTarget(effectOwner, options, player)
                     || NativeActSettlement.ChooseStsFixtureTarget(effectOwner, options, player, amount)) return;
@@ -1025,6 +1030,7 @@ namespace WsTrain
 
         public override bool AnswerYesNoQuestion(DeckCard card, AIChoiceSettings choiceSettings, List<DeckCard> targets, CardEffect effect)
         {
+            if (NativeSync.Enabled && UsesArena) return SyncBinary(card, effect, "question");
             bool teach = Teach();
             if (!teach && TeacherOnly("yesno")) return base.AnswerYesNoQuestion(card, choiceSettings, targets, effect);
             bool teacher = teach && base.AnswerYesNoQuestion(card, choiceSettings, targets, effect);
@@ -1070,6 +1076,7 @@ namespace WsTrain
 
         public override bool ShouldUseAutoEffect(DeckCard card, CardEffect effect, AIChoiceSettings choiceSettings, DeckCard otherCard = null)
         {
+            if (NativeSync.Enabled && UsesArena) return SyncBinary(card, effect, "auto");
             if (UsesArena && Plugin.NativeProtocol.Value && Plugin.MixedProbe.Value && Plugin.IsolatedEpisode.Value)
             {
                 NativeSession.Fallback(Plugin.GameCount + 1, Seat, "use_effect", "teacher_unsupported");

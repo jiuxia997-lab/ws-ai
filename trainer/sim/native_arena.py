@@ -16,6 +16,7 @@ from time import perf_counter
 import torch
 
 import act_map
+import native_sync as sync
 import arena
 from state import STAGE_ORDER
 
@@ -73,7 +74,8 @@ def project(frame, *, resolve_act=act_map.resolve, resolve_hand=None):
             or frame["scope"] != "native_rule_candidates"):
         raise ValueError("native decision protocol, action encoding or scope is incompatible")
     kind = frame["t"]
-    if (type(frame["p"]) is not int or frame["p"] not in (1, 2) or kind not in DECISION_TYPES
+    if (type(frame["p"]) is not int or frame["p"] not in (1, 2) or (kind not in DECISION_TYPES
+            and not ("sync" in frame and kind in ("choose", "yesno")))
             or not isinstance(frame["session"], str) or not frame["session"]
             or any(type(frame[key]) is not int or frame[key] <= 0 for key in ("episode", "decision"))):
         raise ValueError("invalid seat or decision type")
@@ -82,11 +84,28 @@ def project(frame, *, resolve_act=act_map.resolve, resolve_hand=None):
         if frame["amt"] != 1 or bool(frame["opt"]) != (kind != "level"):
             raise ValueError("unsupported choice cardinality")
         req.update(amt=1, opt=int(frame["opt"]))
+    extra = "sync" in frame and kind in ("yesno", "choose")
+    if extra:
+        req.update(sync.request_features(frame))
     actions = []
     for index, (item, card) in enumerate(zip(frame["actions"], frame["cards"], strict=True)):
         name = item["kind"]
+        if extra:
+            binary = kind == "yesno"
+            skip = name in ("skip", "decline")
+            if (item["skip"] is not skip or item["amount"] != int(not skip)
+                    or any(item[k] is not None for k in ("instance", "source", "ability"))
+                    or item["slot"] != -1 or item["destination"] != -1
+                    or (binary and name not in ("decline", "accept"))
+                    or (not binary and name not in ("choose", "skip"))
+                    or (card is None) != (binary or skip)
+                    or (item["target"] is None) != (binary or skip)):
+                raise ValueError("invalid synchronous candidate")
+            if binary:
+                actions.append(arena.Action(not skip, skip=skip, kind=name, amount=int(not skip)))
+                continue
         skip = name in ("pass", "skip")
-        if ((name not in KINDS[kind] and not (hand and name == "hand_action"))
+        if not extra and ((name not in KINDS[kind] and not (hand and name == "hand_action"))
                 or item["skip"] is not skip
                 or item["amount"] != (0 if skip else 1)
                 or (card is None) != skip):
@@ -158,7 +177,7 @@ def project(frame, *, resolve_act=act_map.resolve, resolve_hand=None):
                          a.ability_index, a.target, a.amount) for a in actions]
     if len(set(encoded_identity)) != len(encoded_identity):
         raise ValueError("multiple native abilities share one Python ability index")
-    if kind != "attack_mode" and sum(a.skip for a in actions) != (kind != "level"):
+    if not extra and kind != "attack_mode" and sum(a.skip for a in actions) != (kind != "level"):
         raise ValueError("unexpected pass/skip legality")
     public = frame["arena"]
     colors = [{color for i, color in enumerate("YGRB") if public[key] & (1 << i)}
@@ -167,7 +186,10 @@ def project(frame, *, resolve_act=act_map.resolve, resolve_hand=None):
                                               own_turn=public["ownTurn"], first_turn=public["firstTurn"],
                                               known=(public["meKnown"], public["opKnown"]),
                                               colors=colors, facing=public["facing"],
-                                              action_encoding=frame["encoding"])
+                                              action_encoding=frame["encoding"],
+                                              **(sync.features(frame, actions) if "sync" in frame else {}))
+    if "sync" in frame:
+        sync.menu(frame, actions, candidates)
     return state, candidates, actions
 
 
@@ -175,12 +197,16 @@ def identity(event):
     return event["session"], event["episode"], event["decision"]
 
 
-def load_policy(checkpoint):
+def load_policy(checkpoint, *, sync_a2=False):
     data = arena.load_checkpoint(checkpoint)
     if arena.checkpoint_action_encoding(data) != arena.ACTION_ENCODING_VERSION:
         raise ValueError("native protocol v1 requires encoding v2; use the separate legacy evaluator")
-    model = arena.ArenaNet(data.get("card_vocab", [])).eval()
-    model.load_state_dict(data["model"])
+    if sync_a2:
+        sync.validate_checkpoint(Path(checkpoint), data)
+    elif arena.checkpoint_feature_schema(data) != 1 or arena.checkpoint_policy_arch(data) != arena.POLICY_ARCH_FLAT_V1:
+        raise ValueError("explicit sync negotiation required")
+    model = arena.build_model_from_checkpoint(data).eval().requires_grad_(False)
+    model.native_sync = sync_a2
     return model
 
 
@@ -193,11 +219,19 @@ def wire_mask(actions, width):
 
 @torch.inference_mode()
 def infer(model, frame):
-    state, candidates, actions = project(frame)
+    active = getattr(model, "native_sync", False)
+    if active != ("sync" in frame):
+        raise ValueError("native protocol mismatch")
+    state, candidates, actions = _checked_projection(frame) if active else project(frame)
     ids = None
     if model.card_lookup:
         ids = torch.tensor([[model.card_lookup.get((a.card or {}).get("id"), 0) for a in actions]])
     mask = wire_mask(actions, len(actions))
+    if active:
+        return dict(identity=list(identity(frame)), seat=frame["p"], kind=frame["t"],
+                    state=state.tolist(), candidates=candidates.tolist(), mask=mask.tolist(),
+                    card_ids=ids[0].tolist(), order=frame["actions"],
+                    **sync.distribution(model, frame, state, candidates, actions, ids, mask))
     logits, _ = model(state[None], candidates[None], ids)
     if not torch.isfinite(logits).all():
         raise ValueError("non-finite policy score")
@@ -507,7 +541,7 @@ def _checked_projection(frame):
     kind = frame["t"]
     if not isinstance(frame["actions"], list) or not isinstance(frame["cards"], list):
         raise ValueError("invalid action or card list")
-    expected_amount = int(kind in ("clock", "level", "climax_play"))
+    expected_amount = int(kind in ("clock", "level", "climax_play", "yesno", "choose"))
     if (type(frame["amt"]) is not int or frame["amt"] != expected_amount
             or type(frame["opt"]) is not int or frame["opt"] not in (0, 1)):
         raise ValueError("invalid choice cardinality fields")

@@ -29,6 +29,8 @@ class NativeEpisode:
         self.require_isolation = False
         self.teacher = None
         self.rejected = False
+        self.sync_a2 = False
+        self.settlements = {}
 
     def next_episode(self):
         """Advance a persistent bridge only across a confirmed native boundary."""
@@ -64,8 +66,13 @@ class NativeEpisode:
         key = wire.identity(frame)
         source = "forced" if len(frame["actions"]) == 1 else "model"
         self.pending[key] = (index, frame["actions"][index] if index is not None else None, source, frame["t"])
+        if self.sync_a2 and index is not None and frame["t"] in ("yesno", "choose"):
+            ctx = frame["sync"]["effect"]
+            self.settlements[key] = (index, ctx["parent"], bool(index) if ctx["route"] == "payment" else None)
         reply = "reject {} {} {}".format(*key) if index is None else "pick {} {} {} {}".format(*key, index)
         try:
+            if self.sync_a2 and index is not None:
+                reply = reply.replace("pick ", "pick_a2_sync_v1 ", 1)
             self.channel.sendall((reply + "\n").encode("ascii"))
         except OSError:
             self._stop("send_error")
@@ -114,17 +121,34 @@ class NativeEpisode:
                     if self.require_isolation or "isolated_probe" in row or self.expected_game is not None:
                         if row.get("isolated_probe") is not True or row.get("controlled_seat") != self.seat:
                             return self._stop("missing_isolation")
+                        if (self.sync_a2 and row.get("sync") != wire.sync.VERSION) or (not self.sync_a2 and "sync" in row):
+                            return self._stop("sync_handshake")
                         self.teacher = wire.TeacherLedger(row["controlled_seat"])
                     self.game = game
                 elif game != self.game:
                     return self._stop("session_changed")
                 elif event == "terminal":
+                    if self.settlements:
+                        return self._stop("missing_sync_return")
                     if self.pending or self.offered is not None or row["winner"] not in ("p1", "p2", "draw"):
                         return self._stop("missing_receipt_or_winner")
                     self.terminated = True
                     self.reward = 0 if row["winner"] == "draw" else (1 if row["winner"] == f"p{self.seat}" else -1)
                     return
+                elif event == "sync_return" and self.sync_a2:
+                    key = wire.identity(row)
+                    expected = self.settlements.pop(key, None)
+                    if (not expected or key in self.pending or type(row["episode"]) is not int
+                            or type(row["seat"]) is not int
+                            or row["seat"] != self.seat or type(row["index"]) is not int
+                            or type(row["decision"]) is not int or type(row["parent"]) is not int
+                            or expected[:2] != (row["index"], row["parent"]) or row["paid"] is not expected[2]
+                            or not isinstance(row["state"], list) or len(row["state"]) != 6
+                            or any(type(v) is not int or v < 0 for v in row["state"])):
+                        return self._stop("sync_return_mismatch")
                 elif event == "fallback" and row["decision"] == 0:
+                    if self.sync_a2 and row["kind"] in (*wire.DECISION_TYPES, "yesno", "use_effect"):
+                        return self._stop("unexpected_model_delegation")
                     if not isinstance(row["kind"], str) or not row["kind"]:
                         return self._stop("invalid_handoff")
                     if (self.teacher and row["kind"] == "main_action" and row["reason"] == "counter_fixture_setup"
@@ -191,9 +215,13 @@ class NativeEpisode:
                 self.offered = None
                 self.last, self.frame = key[2], frame
                 try:
+                    if ("sync" in frame) != self.sync_a2:
+                        return self._stop("protocol_negotiation")
                     state, candidates, actions = wire._checked_projection(frame)
                     self.observation = state, candidates, wire.wire_mask(actions, len(actions))
-                except wire.VALIDATION_ERRORS:
+                except wire.VALIDATION_ERRORS as exc:
+                    if self.sync_a2:
+                        self.projection_error = str(exc)
                     self.observation = None  # caller may only reject the complete frame
                 return self.observe()
             self._stop("timeout")
@@ -207,6 +235,43 @@ def requires_teacher(frame):
         a["kind"] in ("use_act", "hand_action") for a in frame["actions"])
 
 
+def verify_sync_predictions(model, frames, rows, seed, checkpoint_sha):
+    """Recompute the sampled path from the original requests, never reuse stored logits."""
+    if checkpoint_sha != wire.sync.PIN or type(seed) is not int or seed <= 0:
+        raise ValueError("invalid frozen probe")
+    rng = torch.Generator().manual_seed(seed)
+    maximum = 0.
+    previous = 0
+    session = None
+    for frame, row in zip(frames, rows, strict=True):
+        key = wire.identity(frame)
+        if session is None:
+            session = key[:2]
+        if (key[:2] != session or key[2] <= previous or row["policy_sha256"] != checkpoint_sha
+                or row["version"] != wire.sync.VERSION or row["sample_seed"] != seed):
+            raise ValueError("prediction identity mismatch")
+        previous = key[2]
+        expected = wire.infer(model, frame)
+        for k in ("identity", "seat", "kind", "state", "candidates", "card_ids", "mask",
+                  "categories", "order", "direct", "last", "probabilities", "log_probs"):
+            if not wire._same_wire_value(expected[k], row[k]):
+                raise ValueError("prediction mismatch: " + k)
+        index = sample_sync(expected, rng)
+        if (type(row["index"]) is not int or index != row["index"]
+                or not wire._same_wire_value(frame["actions"][index], row["action"])
+                or type(row["logp"]) not in (float, int) or not abs(row["logp"] - expected["log_probs"][index]) <= 1e-5):
+            raise ValueError("sample mismatch")
+        maximum = max(maximum, abs(row["logp"] - expected["log_probs"][index]))
+    if not previous:
+        raise ValueError("empty predictions")
+    return maximum
+
+
+def sample_sync(result, rng):
+    probabilities = torch.tensor(result["probabilities"])
+    return int(torch.multinomial(probabilities, 1, generator=rng)) if len(probabilities) > 1 else 0
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", type=Path, required=True)
@@ -218,15 +283,22 @@ def main():
     parser.add_argument("--reject-first-main", action="store_true")
     parser.add_argument("--counter-fixture", action="store_true")
     parser.add_argument("--sample-seed", type=int)
+    parser.add_argument("--sync-a2", action="store_true")
     args = parser.parse_args()
     sampler = None
-    if args.sample_seed is not None:
+    rng = None
+    if args.sync_a2:
+        if (args.games != 1 or args.sample_seed is None or args.sample_seed <= 0
+                or args.counter_fixture or args.reject_first_main):
+            parser.error("sync_a2 requires one frozen isolated episode with an explicit seed")
+        rng = torch.Generator().manual_seed(args.sample_seed)
+    elif args.sample_seed is not None:
         from native_sampling import Sampler
         if args.games != 1 or args.reject_first_main or args.counter_fixture:
             parser.error("sampling requires one ordinary isolated game")
         sampler = Sampler(args.sample_seed)
     torch.set_num_threads(1)
-    model = wire.load_policy(args.checkpoint)
+    model = wire.load_policy(args.checkpoint, sync_a2=args.sync_a2)
     digest = sha256(args.checkpoint.read_bytes()).hexdigest()
     with socket.create_server(("127.0.0.1", args.port)) as server, args.output.open("x", encoding="utf8") as log:
         print("READY active", flush=True)
@@ -234,6 +306,7 @@ def main():
         with conn:
             env = NativeEpisode(conn, args.trace, args.seat)
             env.require_isolation = True
+            env.sync_a2 = args.sync_a2
             env.counter_fixture = args.counter_fixture
             reject = args.reject_first_main
             for i in range(args.games):
@@ -242,27 +315,42 @@ def main():
                 env.reset()
                 while env.frame is not None:
                     frame = env.frame
-                    if sampler is not None and requires_teacher(frame):
+                    if args.sync_a2 and requires_teacher(frame):
+                        result = dict(identity=list(wire.identity(frame)), error="no_online_act_contract",
+                                      candidate_order=frame["actions"], policy_sha256=digest)
+                    elif sampler is not None and requires_teacher(frame):
                         result = dict(identity=list(wire.identity(frame)), error="teacher_before_sampling",
                                       candidate_order=frame["actions"], policy_sha256=digest,
                                       rng_unchanged=sampler.state())
                     elif not env.legal_actions() or (reject and frame["t"] == "main_action"):
                         result = dict(identity=list(wire.identity(frame)), error="preflight_rejected")
+                        if args.sync_a2:
+                            result["reason"] = getattr(env, "projection_error", "empty menu")
                         if frame["t"] == "main_action":
                             reject = False
                     else:
                         start = monotonic()
                         result = wire.infer(model, frame)
-                        if sampler is not None:
+                        if args.sync_a2:
+                            idx = sample_sync(result, rng)
+                            result.update(index=idx, logp=result["log_probs"][idx], action=frame["actions"][idx],
+                                          sample_seed=args.sample_seed, version=wire.sync.VERSION)
+                        elif sampler is not None:
                             result = sampler.sample(frame, result)
                         result.update(policy_sha256=digest, policy_ms=(monotonic() - start) * 1000)
                     result["isolated_probe"] = True
                     print(json.dumps(result), file=log, flush=True)
                     env.step(result.get("index"))
+                    if args.sync_a2 and "error" in result:
+                        env._stop(result["error"])
                 print(json.dumps(dict(terminated=env.terminated, truncated=env.truncated,
                                       episode=env.game, reward=env.reward, training_eligible=False,
                                       counter_passes=env.teacher.counter_passes if env.teacher else 0,
                                       teachers=env.teacher.completed if env.teacher else 0, rejected=env.rejected, reason=env.reason, last=env.last)), flush=True)
+                if args.sync_a2 and env.terminated and not env.truncated:
+                    frames = [f for f in wire.records(args.trace) if f["event"] == "decision"]
+                    error = verify_sync_predictions(model, frames, wire.records(args.output), args.sample_seed, digest)
+                    print(json.dumps(dict(sync_recomputed=len(frames), max_logp_error=error)), flush=True)
                 if env.truncated or not env.teacher or env.game[1] != i + 1:
                     raise SystemExit(1)
 

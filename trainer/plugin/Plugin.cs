@@ -51,6 +51,7 @@ namespace WsTrain
         public static ConfigEntry<bool> MacroAttackHeuristic;
         public static ConfigEntry<int> ArenaSeat;
         public static ConfigEntry<bool> NativeProtocol;
+        internal static ConfigEntry<bool> SyncA2;
         public static ConfigEntry<bool> CounterDepartureFixture;
         public static ConfigEntry<bool> MixedProbe;
         public static ConfigEntry<bool> IsolatedEpisode;
@@ -113,6 +114,7 @@ namespace WsTrain
             MacroAttackP1 = Config.Bind("General", "MacroAttackP1", false, "Let the external policy choose the attack order/attacker for player 1");
             MacroAttackHeuristic = Config.Bind("General", "MacroAttackHeuristic", false, "When MacroAttackP1 is on, use the local heuristic attacker instead of asking the external policy");
             ArenaSeat = Config.Bind("General", "ArenaSeat", 1, "Arena seat (0 for stock V6 on both sides)");
+            SyncA2 = Config.Bind("General", "SyncA2", false, "a2_sync_v1 isolated bridge only");
             NativeProtocol = Config.Bind("General", "NativeProtocol", false, "Use versioned Arena frames (seat 3 controls both seats)");
             CounterDepartureFixture = Config.Bind("General", "CounterDepartureFixture", false,
                 "Isolated single-game probe only: remove a defender through the native zone API.");
@@ -133,8 +135,16 @@ namespace WsTrain
 
             var h = new Harmony("com.ws.train");
             h.PatchAll(typeof(Patches));
+            if (NativeSync.Enabled && !NativeProtocol.Value) throw NativeSync.Fail("protocol missing");
             if (NativeProtocol.Value)
             {
+                if (NativeSync.Enabled)
+                {
+                    if (!MixedProbe.Value || !IsolatedEpisode.Value || ArenaSeat.Value < 1 || ArenaSeat.Value > 2
+                        || StopAfterGames.Value != 1 || ExperimentalActEnabled)
+                        throw NativeSync.Fail("isolation required");
+                    h.PatchAll(typeof(NativeSync));
+                }
                 h.PatchAll(typeof(NativeExecution));
                 if (MixedProbe.Value && IsolatedEpisode.Value)
                 {

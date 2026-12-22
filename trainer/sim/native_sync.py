@@ -1,0 +1,157 @@
+"""Opt-in CH-0.7 sync/1 sideband. Never interpret missing context as a safe offer."""
+from hashlib import sha256
+import torch
+import arena
+import yesno_policy as yn
+from conditional_yesno import Resources, describe
+from training_gate import search_risk
+
+PIN = "cc75b2c3bb790f13db5039518be48cb75371855205a084720a77dfe71cbef525"
+VERSION = "a2_sync_v1"
+
+
+def require(ok, why):
+    if not ok:
+        raise ValueError("sync: " + why)
+
+
+def integer(x, minimum=0):
+    require(type(x) is int and x >= minimum, "integer")
+    return x
+
+
+def validate_checkpoint(path, data):
+    require(sha256(path.read_bytes()).hexdigest() == PIN, "not frozen A2")
+    require(data["feature_schema_version"] == 2 and data["action_encoding_version"] == 2
+            and data["policy_arch_version"] == "hierarchical_v1"
+            and data["independent_critic_encoder"] is True and data["yesno_mode"] == "learned_v1"
+            and data["placement_mode"] == 1 and data["direct_clock_version"] == 1, "architecture")
+    vocab = data["card_vocab"]
+    require(len(vocab) == len(set(vocab)) == 79 and all(isinstance(v, str) and v for v in vocab), "vocab")
+
+
+def context(frame):
+    sync = frame["sync"]
+    require(sync["version"] == VERSION and integer(frame["turn"], 1) == sync["turn"]
+            and type(sync["turn"]) is int, "version or turn")
+    main, moves = integer(sync["main"]), integer(sync["moves"])
+    require(moves <= main, "action counts")
+    stage = sync["stage"]
+    require(isinstance(stage, list) and len(stage) == 5, "stage")
+    ids = [integer(x) for x in stage if x is not None]
+    require(len(ids) == len(set(ids)) and all(bool(card) == (uid is not None)
+            for uid, card in zip(stage, frame["me"]["stage"], strict=True)), "stage identity")
+    slots = dict(zip(arena.STAGE_ORDER, stage, strict=True))
+    prior = sync["last"]
+    last = None
+    if prior is not None:
+        a, b = integer(prior["from"]), integer(prior["to"])
+        pair = prior["pair"]
+        require(moves and a != b and max(a, b) < 5 and 1 <= len(pair) <= 2
+                and len(set(pair)) == len(pair) and all(integer(v) >= 0 for v in pair), "swap")
+        last = (frame["turn"], frame["p"]-1, arena.STAGE_ORDER[a], arena.STAGE_ORDER[b], frozenset(pair))
+    return slots, last
+
+
+def features(frame, actions):
+    slots, last = context(frame)
+    for a in actions:
+        if a.kind == "move":
+            require(slots[a.slot] == integer(a.instance), "moving instance")
+    return dict(feature_schema_version=2, main_actions_this_turn=frame["sync"]["main"],
+                stage_moves_this_turn=frame["sync"]["moves"],
+                reverse_flags=[arena.is_reverse_of_last_move(a, last, frame["turn"], frame["p"]-1, slots)
+                               for a in actions])
+
+
+def request_features(frame):
+    e = frame["sync"]["effect"]
+    cmd = e["command"]
+    line = e["lines"][integer(e["pc"])]
+    if frame["t"] == "choose":
+        return dict(amt=1, opt=frame["opt"], meta=cmd)
+    if cmd == "PayCost":
+        return dict(opt=1, meta="Pay " + line.removeprefix("PayCost ") + "?")
+    if cmd == "RevealUpTo":
+        return dict(opt=1, meta="Reveal one more card from the deck?")
+    require(cmd in ("Question", "Question_Obvious"), "no Python binary contract")
+    return dict(amt=1, opt=1, meta=line.partition(" ")[2])
+
+
+def effect(frame):
+    e = frame["sync"]["effect"]
+    if frame["t"] not in ("yesno", "choose"):
+        require(e is None, "foreign effect")
+        return None, False
+    require(frame["protocol"] == 1 and frame["amt"] == 1 and integer(e["parent"], 1)
+            and integer(e["uid"]) >= 0 and isinstance(e["source"], str) and e["source"], "parent")
+    lines = e["lines"]
+    pc = integer(e["pc"])
+    require(isinstance(lines, list) and pc < len(lines) and all(type(l) is str for l in lines), "program")
+    cmd = lines[pc].split()
+    require(cmd and e["command"] == cmd[0], "instruction")
+    require(lines[0] != "{" or (lines[-1] == "}" and 0 < pc < len(lines)-1), "program boundary")
+    me = frame["me"]
+    if frame["t"] == "yesno":
+        require(frame["opt"] == 1 and e["route"] in ("question", "auto", "payment")
+                and (cmd[0] == "PayCost") == (e["route"] == "payment"), "yesno origin")
+        body = lines[1:-1] if lines[0] == "{" and lines[-1] == "}" else lines
+        offer = None
+        if e["route"] == "payment" and pc == int(body is not lines):
+            offer = describe(body, Resources(me["stk"], me["hnd"], sum(map(bool, me["stage"])),
+                                             me["lv"], me["clk"]))
+        return yn.encode(offer), False
+    minimum = integer(e["min"])
+    require(e["route"] == "target" and integer(e["max"]) == 1 and minimum in (0, 1)
+            and frame["opt"] == 1-minimum and e["pool"] and len(e["pool"]) == len(set(e["pool"])),
+            "not a single choice")
+    require([integer(v) for v in e["pool"]] == [a["target"] for a in frame["actions"] if not a["skip"]]
+            and e["ids"] == [c["id"] for c in frame["cards"] if c is not None], "pool order")
+    if cmd[0] == "SearchDeck":
+        from effects import LOCATIONS
+        args = cmd[1:]
+        if args and args[0].lower() in LOCATIONS:
+            require(LOCATIONS[args.pop(0).lower()] == "deck", "search command zone")
+        limits = []
+        while args and args[0].isdigit() and len(limits) < 2:
+            limits.append(int(args.pop(0)))
+        bounds = (limits[0], limits[-1]) if limits else (0, 1)
+        require(e["zone"] == "deck" and bounds == (minimum, 1), "search location")
+        risk = search_risk(me["lv"], me["clk"], me["dk"], minimum, 1, len(e["pool"]))
+        return None, bool(risk and risk["options"])
+    require(e["zone"] == "other", "zone")
+    if cmd[0] in ("ChooseCardsFromTargets", "ChooseCharactersFromTargets", "SearchLocationForTargets"):
+        i = 2 if cmd[0] == "SearchLocationForTargets" else 1
+        require(cmd[i:i+2] == [str(minimum), "1"], "bounds disagree")
+    else:
+        require(cmd[0] in ("ChooseCharacter", "ChooseCharacterOptional", "ChooseCharacterFromTargets",
+                            "ChooseCharacterFromTargets_Optional")
+                and minimum == int("Optional" not in cmd[0]), "unproven single")
+    return None, False
+
+
+def menu(frame, actions, encoded):
+    _, danger = effect(frame)
+    if frame["t"] == "yesno":
+        require([a.kind for a in actions] == ["decline", "accept"], "binary menu")
+    if frame["t"] == "choose":
+        require([a.skip for a in actions] == [False]*len(frame["sync"]["effect"]["pool"])
+                + [True]*frame["opt"], "choice skip")
+        if danger:
+            require(len(actions) == 2 and actions[-1].skip, "last card")
+            encoded[-1, arena.PRIOR_COLUMN] = -2
+
+
+def distribution(model, frame, state, candidates, actions, ids, mask):
+    vector, danger = effect(frame)
+    cats = arena.action_categories(frame["t"], actions)
+    lp, _, _, value = model.policy_distribution(
+        state[None], candidates[None], ids, categories=torch.tensor([cats]), mask=mask[None],
+        yesno_v1=yn.batch([vector]) if vector is not None else None)
+    blocked = vector is not None and yn.direct_clock(vector)
+    require(bool(torch.isfinite(value).all()) and torch.isfinite(lp).tolist() == [
+        [not (blocked and a.kind == "accept") for a in actions]]
+        and abs(lp.exp().sum().item()-1) <= 1e-6, "policy")
+    return dict(categories=cats, log_probs=[v if torch.isfinite(x) else None for v, x in zip(lp[0].tolist(), lp[0])],
+                probabilities=lp[0].exp().tolist(), direct=blocked, last=danger, value=value.item(),
+                yesno_v1=vector)

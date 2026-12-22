@@ -15,6 +15,14 @@ namespace WsTrain
         {
             public int Id;
             public DeckCard Moving;
+            public DeckCard SourceCard;
+            public CardEffect Effect;
+            public string Route;
+            public NativeDecision Charge;
+            public bool Paid;
+            public Call PaymentOwner;
+            public Func<bool> Done;
+            public readonly List<NativeDecision> Answers = new List<NativeDecision>();
             public CardZone Destination;
             public string Key;
             public IEnumerator Inner;
@@ -299,6 +307,65 @@ namespace WsTrain
         }
 
         private static Call current;
+        internal static bool InTransaction => current != null;
+        internal static string SyncContext(DeckCard source, CardEffect effect, string route,
+            List<DeckCard> pool = null, bool optional = false)
+        {
+            var call = current;
+            if (call?.Effect == null || source == null || call.SourceCard != source ||
+                (effect != null && effect != call.Effect)) throw NativeSync.Fail("effect parent");
+            int pc = call.Line();
+            var lines = call.Effect.lines.ToArray();
+            if (pc < 0 || pc >= lines.Length) throw NativeSync.Fail("effect pc");
+            string command = lines[pc].Split(' ')[0];
+            if (route == "auto" && command == "PayCost") route = "payment";
+            if (route == "payment" && effect == null) throw NativeSync.Fail("unknown payment");
+            if (route == "payment" && call.Charge != null) throw NativeSync.Fail("duplicate payment");
+            var data = "{\"parent\":" + call.Id + ",\"uid\":" + source.cardInstanceID
+                + ",\"source\":" + Q(source.id) + ",\"route\":" + Q(route)
+                + ",\"pc\":" + pc + ",\"command\":" + Q(command)
+                + ",\"lines\":[" + string.Join(",", lines.Select(Q)) + "]";
+            if (pool != null)
+            {
+                bool search = command == "SearchDeck";
+                if (search && pool.Any(c => c.location != source.owner.deck)) throw NativeSync.Fail("search zone");
+                data += ",\"min\":" + (optional ? 0 : 1) + ",\"max\":1,\"zone\":" + Q(search ? "deck" : "other")
+                    + ",\"pool\":[" + string.Join(",", pool.Select(c => c.cardInstanceID)) + "]"
+                    + ",\"ids\":[" + string.Join(",", pool.Select(c => Q(c.id))) + "]";
+            }
+            call.Route = route;
+            return data + "}";
+        }
+
+        internal static void Bind(NativeDecision decision)
+        {
+            if (current == null) throw NativeSync.Fail("lost parent");
+            current.Answers.Add(decision);
+            if (current.Route == "payment") current.Charge = decision;
+        }
+
+        private static void CloseSync(Call call, Player p)
+        {
+            if (call.PaymentOwner != null)
+            {
+                if (call.PaymentOwner.Paid || call.PaymentOwner.Charge.Index != 1)
+                    throw NativeSync.Fail("unexpected payment");
+                if (call.Done == null || !call.Done()) throw NativeSync.Fail("payment unconfirmed");
+                call.PaymentOwner.Paid = true;
+            }
+            foreach (var d in call.Answers)
+            {
+                bool payment = call.Charge == d;
+                if (payment && call.Paid != (d.Index == 1)) throw NativeSync.Fail("payment mismatch");
+                NativeSession.Write("{\"event\":\"sync_return\",\"session\":\"" + NativeSession.Id
+                    + "\",\"episode\":" + d.Episode + ",\"decision\":" + d.Id + ",\"seat\":" + d.Seat
+                    + ",\"index\":" + d.Index + ",\"parent\":" + call.Id
+                    + ",\"paid\":" + (payment ? (call.Paid ? "true" : "false") : "null")
+                    + ",\"state\":[" + p.level + "," + p.clock.size + "," + p.hand.size + ","
+                    + p.stock.size + "," + p.deck.size + "," + p.waitingRoom.size + "]}");
+            }
+        }
+
         private static int serial, sequence, pending, arrivals;
         private static readonly List<object> refs = new List<object>();
         private static int Token(object value)
@@ -357,10 +424,12 @@ namespace WsTrain
             + ",\"uid\":" + (c == null ? "-1" : c.cardInstanceID.ToString());
 
         private static IEnumerator Track(IEnumerator inner, Player p, DeckCard source, string kind,
-                                         string data, Func<int> line, Func<string> end, CardZone destination = null)
+                                         string data, Func<int> line, Func<string> end, CardZone destination = null, CardEffect program = null, Func<bool> paymentDone = null)
         {
             var parent = current;
             var call = new Call { Id = ++serial, Inner = inner, Line = line, End = end,
+                SourceCard = source, Effect = program, Done = paymentDone,
+                PaymentOwner = kind == "pay" && parent?.Charge != null ? parent : null,
                 Moving = destination == null ? null : source, Destination = destination };
             call.Key = Header(p) + ",\"id\":" + call.Id + ",\"parent\":" + (parent?.Id ?? 0)
                 + ",\"at\":" + (parent?.Line() ?? -1) + ",\"kind\":" + Q(kind) + Source(source);
@@ -390,6 +459,7 @@ namespace WsTrain
                     yield return yielded;
                 }
                 Emit(call.Key, "return", ",\"line\":" + call.Line() + call.End() + ",\"state\":" + State(p));
+                if (NativeSync.Enabled) CloseSync(call, p);
                 returned = true;
             }
             finally
@@ -417,7 +487,7 @@ namespace WsTrain
             __result = Track(inner, p, __instance, "effect", ",\"ability\":" + Token(effect)
                 + ",\"ordinal\":" + effectNumber + ",\"category\":" + Q(cardEffectCategory.ToString())
                 + ",\"hash\":" + Q(hash) + ",\"lines\":" + lines, () => (int)field.GetValue(inner),
-                () => ",\"unchanged\":" + (lines == "[" + string.Join(",", effect.lines.Select(Q)) + "]" ? "true" : "false"));
+                () => ",\"unchanged\":" + (lines == "[" + string.Join(",", effect.lines.Select(Q)) + "]" ? "true" : "false"), program: effect);
         }
 
         // Wrap the raw PayCost iterator before the existing discard observation wraps it.
@@ -430,7 +500,8 @@ namespace WsTrain
             inner = Track(raw, p, source, "pay", ",\"cost\":" + Q(cost.costType.ToString())
                 + ",\"amount\":" + cost.value1 + ",\"simple\":" + (cost.and == null && cost.orOptions.Count == 0 ? "true" : "false"),
                 () => -1, () => ",\"paid\":" + Tokens(p.cardsSentToPayTheCost)
-                + ",\"done\":" + (done != null && (bool)done.GetValue(raw) ? "true" : "false"));
+                + ",\"done\":" + (done != null && (bool)done.GetValue(raw) ? "true" : "false"),
+                paymentDone: () => done != null && (bool)done.GetValue(raw));
         }
 
 #if R24_REFRESH_PROBE

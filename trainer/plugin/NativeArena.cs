@@ -29,6 +29,7 @@ namespace WsTrain
 
         public static void Reset(int episode) => Write(Event("reset", episode)
             + (Plugin.IsolatedEpisode.Value ? ",\"isolated_probe\":true,\"controlled_seat\":" + Plugin.ArenaSeat.Value : "")
+            + (NativeSync.Enabled ? ",\"sync\":\"a2_sync_v1\"" : "")
             + (Plugin.ExperimentalActEnabled ? ",\"act_experiment\":true" : "") + "}");
 
         public static void Teacher(int episode, int seat, int turn, string phase)
@@ -84,9 +85,14 @@ namespace WsTrain
         public static void Finish(int episode, string winner) =>
             Write(Event("terminal", episode) + ",\"winner\":\"" + winner + "\"}");
 
-        public static void Fallback(int episode, int seat, string kind, string reason, int decision = 0) =>
+        public static void Fallback(int episode, int seat, string kind, string reason, int decision = 0)
+        {
+            if (NativeSync.Enabled && (decision != 0 || reason != "teacher_unsupported" ||
+                kind == "yesno" || kind == "use_effect" || kind == "main_action"))
+                throw NativeSync.Fail(kind + " " + reason);
             Write(Event("fallback", episode) + ",\"seat\":" + seat + ",\"kind\":\"" +
                 kind + "\",\"reason\":\"" + reason + "\",\"decision\":" + decision + "}");
+        }
 
         public static void LegacyFallback(int episode, string json)
         {
@@ -165,7 +171,7 @@ namespace WsTrain
         private const string ActMapSha256 = "a231a0ceed0e3d220c9df42bbc2ce11cd16854321508cf5f9e988ed98ba13bde";
         private int Seat => player.isPlayer2 ? 2 : 1;
 
-        private NativeDecision Decide(string kind, List<NativeAction> actions, bool optional, int amount)
+        private NativeDecision Decide(string kind, List<NativeAction> actions, bool optional, int amount, string context = "null")
         {
             var decision = new NativeDecision { Episode = Plugin.GameCount + 1, Seat = Seat,
                 Id = NativeSession.NextDecision(), Index = -1 };
@@ -214,20 +220,25 @@ namespace WsTrain
             ZonesJson(player);
             _sb.Append(',');
             ArenaJson(null, null);
+            if (NativeSync.Enabled) _sb.Append(NativeSync.Snapshot(player, context));
             _sb.Append('}');
             var frame = _sb.ToString();
             NativeSession.Write(frame);
-            var reply = Bridge.Ask(frame);
+            string reply;
+            try { reply = Bridge.Ask(frame); }
+            catch (Exception) when (NativeSync.Enabled) { throw NativeSync.Fail("bridge transport"); }
             if (Plugin.IsolatedEpisode.Value && reply == "reject " + NativeSession.Id + " " + decision.Episode + " " + decision.Id)
             {
+                if (NativeSync.Enabled) throw NativeSync.Fail("policy rejected");
                 NativeSession.Fallback(decision.Episode, Seat, kind, "policy_rejected", decision.Id);
                 return null;
             }
-            var expected = "pick " + NativeSession.Id + " " + decision.Episode + " " + decision.Id + " ";
+            var expected = (NativeSync.Enabled ? "pick_a2_sync_v1 " : "pick ") + NativeSession.Id + " " + decision.Episode + " " + decision.Id + " ";
             if (reply == null || !reply.StartsWith(expected, StringComparison.Ordinal)
                 || !int.TryParse(reply.Substring(expected.Length), out var index)
                 || index < 0 || index >= actions.Count || (actions.Count == 1 && index != 0))
             {
+                if (NativeSync.Enabled) throw NativeSync.Fail("invalid bridge response");
                 NativeSession.Fallback(decision.Episode, Seat, kind, "bridge_or_reply", decision.Id);
                 return null;
             }
@@ -426,6 +437,7 @@ namespace WsTrain
 
         private IEnumerator TeacherMain()
         {
+            if (NativeSync.Enabled) throw NativeSync.Fail("unrepresented main");
             int episode = Plugin.GameCount + 1;
             string tag = " episode=" + episode + " seat=" + Seat + " turn=" + player.game.turnCounter;
             NativeSession.Teacher(episode, Seat, player.game.turnCounter, "enter");
