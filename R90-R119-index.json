@@ -1,0 +1,765 @@
+{
+  "base": "986cab1748d6eb69eadc0fd124c03a372f5c5158",
+  "restricted_file": "WS-AI-R90-R119-private.zip",
+  "bytes": 11074347397,
+  "sha256": "815af228c75ad59e54332ac6b5bf56476089dff5dcaa484f1aedcc4aa77a3e87",
+  "access": "Local verified. Restricted transfer pending. Request access from project owner. R110/R111 duplicate Handoff wrappers omitted.",
+  "rounds": {
+    "90": {
+      "report": "reports/native-parity-issue30/round90.md",
+      "commit": "fa0dddf766eff05178edd22a61d3dafa86bc8fba",
+      "sha256": "1a59b86fcf35fb47ff6f5b41cc6faeb5445b26e5d1f89be57dac74bd2e31db23",
+      "archives": [
+        {
+          "name": "WS-AI-R90-data.zip",
+          "sha256": "b045b24a28f158ddda5645a474e520c6efa35ed23daa6a72228188b7f3cc0cea",
+          "size": 53479591,
+          "count": 1064,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R90-eval.zip",
+          "sha256": "8cee252523440e976e2ea17adfe6161f0a4ed78f6ba5f8655e5a925f86fad20a",
+          "size": 224568348,
+          "count": 1545,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R90-update.zip",
+          "sha256": "196c7071de99eda4e86da4e9cbebe0e23079ed78d8b2654bee804ec8eb493a7c",
+          "size": 2203772,
+          "count": 31,
+          "weights": 2
+        }
+      ]
+    },
+    "91": {
+      "report": "reports/native-parity-issue30/round91.md",
+      "commit": "4f22b30cc57a0a8159f8c69560eec0e482bf6b64",
+      "sha256": "7f236f81ecb058b8b3a7def4e8895d780ba81b24f286dab3a5131aa71f1090ac",
+      "archives": [
+        {
+          "name": "WS-AI-R91-logs.zip",
+          "sha256": "3d13e8bb74872de079b9913a30cd7f3ec2ea54128948040812b9f1801aed46eb",
+          "size": 457837261,
+          "count": 3081,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R91-review.zip",
+          "sha256": "d287359c451bef94184382ad7b081bc5bb40429ae690e880c7cda5a5bf886fce",
+          "size": 577916,
+          "count": 30,
+          "weights": 0
+        }
+      ]
+    },
+    "92": {
+      "report": "reports/native-parity-issue30/round92.md",
+      "commit": "c8599c1b7174d1eb28a0f0f956a42235a5a6f86d",
+      "sha256": "d3bbb00c195eee18fcc860fd892a997d15247fece45ef210772ec5fcf630993c",
+      "archives": [
+        {
+          "name": "WS-AI-R92-review.zip",
+          "sha256": "ef57dcca37411b7d6d3f2257ecb9f87e93cd2c36c462f6949d5c64ed3316bf37",
+          "size": 1383794,
+          "count": 11,
+          "weights": 0
+        }
+      ]
+    },
+    "93": {
+      "report": "reports/native-parity-issue30/round93.md",
+      "commit": "c832e793cd7682d7d47c7b7d07e4731bfbe0e372",
+      "sha256": "910810815e1ade977b65ab11f8ea87167abb68edf7587fae540e67b08041e120",
+      "archives": [
+        {
+          "name": "WS-AI-R93-review.zip",
+          "sha256": "0f2010b136141d5f0ae0d96a7e3d23b7a00b9f8a2c7eedd13e97c5c58afd1fa7",
+          "size": 10674,
+          "count": 8,
+          "weights": 0
+        }
+      ]
+    },
+    "94": {
+      "report": "reports/native-parity-issue30/round94.md",
+      "commit": "cc05f53e4d105ed8d3f0e253f67bcf6c106d95ab",
+      "sha256": "00fad7b48fb5bf676ac0a4eae9c888f38b10a2392267a6cfa8273709244d4967",
+      "archives": [
+        {
+          "name": "WS-AI-R94-review.zip",
+          "sha256": "dfc59310fe95d862d2a6695ac7c0f3a753c69002380dc4a9a656053b43a0ffc9",
+          "size": 5437346,
+          "count": 132,
+          "weights": 2
+        }
+      ]
+    },
+    "95": {
+      "report": "reports/native-parity-issue30/round95.md",
+      "commit": "aed69dbee3f2c4d93c6dc1032fc707c9e450159d",
+      "sha256": "acf67b4bedeb6a6988b654ccef02843dc1e420e9e10c1bdc73fc7892c5e19a03",
+      "archives": [
+        {
+          "name": "WS-AI-R95-data.zip",
+          "sha256": "79d3b22f425a55e77ffeb7e7f86ea4801e2f96d2fd8f154e5a3ebe9566262292",
+          "size": 174689082,
+          "count": 2097,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R95-eval.zip",
+          "sha256": "1a5d519b6dd4df84a16852cdd1612a06189dd8019726b6c3d058f4aea7fc0468",
+          "size": 229342901,
+          "count": 1553,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R95-update.zip",
+          "sha256": "ac3d49482821b6e9ff0b7a91d2066b93633aab6ed845821b8971d1b3d9d50b02",
+          "size": 4695209,
+          "count": 61,
+          "weights": 4
+        }
+      ]
+    },
+    "96": {
+      "report": "reports/native-parity-issue30/round96.md",
+      "commit": "b2465c61798dcaf3ef02716d15972d186cc39565",
+      "sha256": "0bb408e3921215b29e269ef254d64c1876d605d3adf8012f069dbcc0601046d6",
+      "archives": [
+        {
+          "name": "WS-AI-R96.zip",
+          "sha256": "ca968206ba3d3c6a9d505cbd4557b5a1577cbca64463a2e577b63d30f1889ae2",
+          "size": 4428271,
+          "count": 120,
+          "weights": 1
+        }
+      ]
+    },
+    "97": {
+      "report": "reports/native-parity-issue30/round97.md",
+      "commit": "72f8566882d95d991bdc7315348343969aa25664",
+      "sha256": "09224f0efb52655d89b89c2e03c2e22e1efd9f719ac3aedb73bd02f39c19b8b3",
+      "archives": [
+        {
+          "name": "WS-AI-R97-data.zip",
+          "sha256": "78378e524836856e9f975c4c79c6c2223f59532073fa3d992b3828a7b2335e1a",
+          "size": 176463667,
+          "count": 2101,
+          "weights": 2
+        },
+        {
+          "name": "WS-AI-R97-eval.zip",
+          "sha256": "5df26d6e699b98935d8326e282a3c91c2670233d597d843f4f9ba5c267ba0363",
+          "size": 227835543,
+          "count": 1558,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R97-update.zip",
+          "sha256": "486d76be3a2547da6954a86f16f56ee20dec842b4bb848c479e05c6b2ce55797",
+          "size": 4492865,
+          "count": 61,
+          "weights": 4
+        }
+      ]
+    },
+    "98": {
+      "report": "reports/native-parity-issue30/round98.md",
+      "commit": "81dc09b7dcdd15afb3d9ba566c74b07297065aba",
+      "sha256": "013921d9d5640dff83aa99beefa57c0b72e71fd36d196a8e65a7deaeb75f09f1",
+      "archives": [
+        {
+          "name": "WS-AI-R98-eval.zip",
+          "sha256": "c1ae99591ed738d9861d4041f28de27b7228ce900a33c67320a7829af4a88d5d",
+          "size": 456600281,
+          "count": 3117,
+          "weights": 0
+        }
+      ]
+    },
+    "99": {
+      "report": "reports/native-parity-issue30/round99.md",
+      "commit": "b8f56b37c9290f1e2f217789c2c85e48a94ebeec",
+      "sha256": "7b2410b27f62380ed7b63ce65594ab682574ec7af4ec1015e07da4fa46727536",
+      "archives": [
+        {
+          "name": "WS-AI-R99-eval.zip",
+          "sha256": "b391e114991d4fd3edd35119807957f17fe6bebc4cf3b0c278eb48d7881d6cfe",
+          "size": 151969622,
+          "count": 1064,
+          "weights": 0
+        }
+      ]
+    },
+    "100": {
+      "report": "reports/native-parity-issue30/round100.md",
+      "commit": "94b1626e9d45e941976fffe015352d69c7c40c13",
+      "sha256": "d69bdcca81247ac35a80ab46ff259546627756177c9d0b9fc1180b22e2a623c1",
+      "archives": [
+        {
+          "name": "WS-AI-R100.zip",
+          "sha256": "7834bb64d15d8c7be178dac8f173d79167c7617afb8794050cb186afe5682aae",
+          "size": 716786,
+          "count": 18,
+          "weights": 0
+        }
+      ]
+    },
+    "101": {
+      "report": "reports/native-parity-issue30/round101.md",
+      "commit": "873b3f2d6e580b2f53dbed9a165f503caf83c295",
+      "sha256": "4a95b3292ededce4670700337932c07aeb939ad58f1130f6139b1f8b2b9055c2",
+      "archives": [
+        {
+          "name": "WS-AI-R101-data1.zip",
+          "sha256": "ec3afea2b8d39109c5e74223eaf743fdd5272af9c185e965de3d8494a30fd3b0",
+          "size": 173999045,
+          "count": 2105,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R101-data2.zip",
+          "sha256": "1740d2982414818d486e521fa91b21199f7a1cde3fb61d791493b84cf86897d5",
+          "size": 171777401,
+          "count": 2085,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R101-eval.zip",
+          "sha256": "2ccbb7f28c7435c24c63d35f031cbd4d7689bc6d7222419721017fc93acce079",
+          "size": 989054105,
+          "count": 7043,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R101-final.zip",
+          "sha256": "bb63fabd4c906884bc9b30cb9ac05cdcb4e9b57f69a29a1101bfc53a89df64e7",
+          "size": 214018,
+          "count": 9,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R101-models1.zip",
+          "sha256": "988a748050a5fd7603161c7d8ea2ca0791fb4a4f23cb7740a21f3732f9e3f365",
+          "size": 4475371,
+          "count": 49,
+          "weights": 4
+        },
+        {
+          "name": "WS-AI-R101-models2.zip",
+          "sha256": "01d57ac2946dd69fcf03495877e08b1b6f4df7d647424d2bcf7316264d6d0510",
+          "size": 4468423,
+          "count": 49,
+          "weights": 4
+        },
+        {
+          "name": "WS-AI-R101-original.zip",
+          "sha256": "2d0ea3165476a172767848c9bc39eb14f5c146d880f7ed05541111aef7320545",
+          "size": 173787615,
+          "count": 2082,
+          "weights": 0
+        }
+      ]
+    },
+    "102": {
+      "report": "reports/native-parity-issue30/round102.md",
+      "commit": "e029194c638d12dfb6cec4f179524c82528ea6b1",
+      "sha256": "4651b06e0dd09b2a83e8437790911d01bfacec60264472180bc9bfea152777c4",
+      "archives": [
+        {
+          "name": "WS-AI-R102-data1.zip",
+          "sha256": "cddf2688321284961d8439e271c5285f314d6bbcbf1510dff1850ff6cdd25021",
+          "size": 175655044,
+          "count": 2086,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R102-data2.zip",
+          "sha256": "68eca619d079be40f98edb944474f6b8e274e1a498e81b9e686d93fb7f52ebf7",
+          "size": 176905770,
+          "count": 2085,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R102-eval.zip",
+          "sha256": "67399b421c11be48b8b9d826338580a07548e945f9e879a175f03203e6361ebf",
+          "size": 992784467,
+          "count": 7043,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R102-final.zip",
+          "sha256": "ff822e370cf38fda1eb55eb53f91625adecd73914dd6ac819c665992aa76022c",
+          "size": 224471,
+          "count": 10,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R102-models1.zip",
+          "sha256": "3a8e0342a6aac699cd7f12bff71d0c9882fa8175d24dfacd88d7f9da47e00458",
+          "size": 4466514,
+          "count": 49,
+          "weights": 4
+        },
+        {
+          "name": "WS-AI-R102-models2.zip",
+          "sha256": "ff6ca0fffc88e56effd9acf83eb7e747b6e181f18178f351b1aae0bac926b156",
+          "size": 4468466,
+          "count": 51,
+          "weights": 4
+        },
+        {
+          "name": "WS-AI-R102-pilot.zip",
+          "sha256": "bb2fddd840337ae121c07579c5b9c33648979e4545228ff2e657b7541e8e3170",
+          "size": 5479819,
+          "count": 103,
+          "weights": 0
+        }
+      ]
+    },
+    "103": {
+      "report": "reports/native-parity-issue30/round103.md",
+      "commit": "5fa6f53f128f46fab57547841375657f7c84be9b",
+      "sha256": "a1d5639f5221a5d758f7d15bf8ef297324ace5765483a5540a21d01b13f86ec0",
+      "archives": [
+        {
+          "name": "WS-AI-R103-analysis.zip",
+          "sha256": "3ae4c12ca9935ac13ba38958fc1986a5f38967265af193e8cf9e934088f03cc0",
+          "size": 1963707,
+          "count": 36,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R103-final.zip",
+          "sha256": "e3febe9d8dac441b9e592fe24de18a2cf2cde6b3771e143e9bc83d911832b08b",
+          "size": 16449,
+          "count": 7,
+          "weights": 0
+        }
+      ]
+    },
+    "104": {
+      "report": "reports/native-parity-issue30/round104.md",
+      "commit": "b06ba3673c7244d0f67f61a8c3d148f7b4cb355f",
+      "sha256": "ffb98f4e227a118e6a4445fb2b0c2573afc43383c392a4c6967aab325bc91a9f",
+      "archives": [
+        {
+          "name": "WS-AI-R104-offline.zip",
+          "sha256": "5b04fc336c5cdf8d3849c90e2336e184a305af4f05b2fcae0b4ae2cefe84c9b9",
+          "size": 7280449,
+          "count": 16,
+          "weights": 0
+        }
+      ]
+    },
+    "105": {
+      "report": "reports/native-parity-issue30/round105.md",
+      "commit": "e55593a5d44208abe868bad0a02f1109125e0be3",
+      "sha256": "33bc35cc1d5df644dd5f15bc87d9b0eb32770350bda13a1558f13f47f49dd616",
+      "archives": [
+        {
+          "name": "WS-AI-R105-offline.zip",
+          "sha256": "4db310637c7e901a1153aa9f3a6b54a5486874f491089b2dc9f9ee406422a024",
+          "size": 43820,
+          "count": 15,
+          "weights": 0
+        }
+      ]
+    },
+    "106": {
+      "report": "reports/native-parity-issue30/round106.md",
+      "commit": "68073a8feed7eff1248af173e7a7ee6916a9dff4",
+      "sha256": "7afb6c37e8e01b20da51334e572b355f8d87c55b58db6398f18316e4954b0416",
+      "archives": [
+        {
+          "name": "WS-AI-R106-offline.zip",
+          "sha256": "4008373695b2c4e3b7dd572af9a671633457593387e349442039b5eabaa911ec",
+          "size": 5425573,
+          "count": 16,
+          "weights": 0
+        }
+      ]
+    },
+    "107": {
+      "report": "reports/native-parity-issue30/round107.md",
+      "commit": "8f185474d1d450fa4a9e29dd78f6136bd2ba26a5",
+      "sha256": "b940180a00206dfe482771a71d1c7e4895e727554bb90113e3374d90abde4c66",
+      "archives": [
+        {
+          "name": "WS-AI-R107-offline.zip",
+          "sha256": "9a0a0f510127246ffe1617bb26c75db249945abb74b4854967432dfbbd8e6b6f",
+          "size": 18238672,
+          "count": 26,
+          "weights": 0
+        }
+      ]
+    },
+    "108": {
+      "report": "reports/native-parity-issue30/round108.md",
+      "commit": "60b4fbab687143fb266cd9e7eaf027331ff60848",
+      "sha256": "615fe1f3e1b8a64b1846a1a2f7610aa2ea059a83b10f81a64505418c7cb19a89",
+      "archives": [
+        {
+          "name": "WS-AI-R108-offline.zip",
+          "sha256": "269cb5a261badcad1bc1f0eed9025d8466fb92e1e6711df71046ada700ad178e",
+          "size": 32850,
+          "count": 17,
+          "weights": 0
+        }
+      ]
+    },
+    "109": {
+      "report": "reports/native-parity-issue30/round109.md",
+      "commit": "dda4fa151ebe51a469f153d7f3b774b6988ffd6d",
+      "sha256": "ecbdc7d70e9bbe24d39bb1e539c9193829bcfe84870b2f7eb2396e22d8314915",
+      "archives": [
+        {
+          "name": "WS-AI-R109-offline.zip",
+          "sha256": "41f2ec7987e094dabac2e557c40e885257e9c867d8fad299e90ee64d0c07f4af",
+          "size": 7797960,
+          "count": 25,
+          "weights": 0
+        }
+      ]
+    },
+    "110": {
+      "report": "reports/native-parity-issue30/round110.md",
+      "commit": "98bc8acef3ef420278b744fdb65322b0f1efc0f7",
+      "sha256": "b631472839794e210905378cdc4cd095bc94891e6dbb7ccf50f7d2342927d273",
+      "archives": [
+        {
+          "name": "WS-AI-R110-eval.zip",
+          "sha256": "73b4de8e5506c42b48c2b48e3226e3025b0930fadd04700a2db41047fe243b6a",
+          "size": 592174121,
+          "count": 4237,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R110-final.zip",
+          "sha256": "21c78cfe86fff21341df66c2bfde63779670caa8a4ffeb8c559412e99941fad2",
+          "size": 141167,
+          "count": 10,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R110-Handoff.zip",
+          "sha256": "7d8eba5188a648bf19a8d2a7233acdf359d3cb9a029a0f446046878f409d7081",
+          "size": 943332631,
+          "count": 10,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R110-plan.zip",
+          "sha256": "f3f2f71b865027ae7b071a240c5bed6aa7ced69902e52e2bd48d2e4cc01725dd",
+          "size": 28645,
+          "count": 18,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R110-X1-data.zip",
+          "sha256": "3c4a52040da624f399880c37bfb3b29f826e3aab5cde57039cef1002d21ae536",
+          "size": 86534219,
+          "count": 1037,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R110-X1.zip",
+          "sha256": "112b4d876bb9dabf0a57a8d0e4e097f113143d3a1d862888fc049ae4db591b92",
+          "size": 2260259,
+          "count": 36,
+          "weights": 2
+        },
+        {
+          "name": "WS-AI-R110-X2-data.zip",
+          "sha256": "7ef17d6fe70c2e1881fec3a3932d6ccbef8b6f4f25330e48b4d55366e5bdb0af",
+          "size": 85556142,
+          "count": 1037,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R110-X2.zip",
+          "sha256": "f939aa79bbfd9e6921d7d89e5a00fb59980e7ed4bc1d957143fcf3e7f8c785d7",
+          "size": 2253651,
+          "count": 31,
+          "weights": 2
+        },
+        {
+          "name": "WS-AI-R110-Y1-data.zip",
+          "sha256": "c90eb8d10704d3ce91ec9b11ce34fad0c0aabee0eb290f9f97ca25f0725081b6",
+          "size": 171931813,
+          "count": 2061,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R110-Y1.zip",
+          "sha256": "63fd3fc2c1bda3776792200519a1fea0e43aabe98670dcc72a17dc88b972747d",
+          "size": 2448827,
+          "count": 33,
+          "weights": 2
+        }
+      ]
+    },
+    "111": {
+      "report": "reports/native-parity-issue30/round111.md",
+      "commit": "a606cc3e9af26e5ea3411a0618b4fe57792d0af0",
+      "sha256": "e5a0cb42c3a49bc08ccb8d6d6263a43c773da6d724f4960e2ebad398bb5f7173",
+      "archives": [
+        {
+          "name": "WS-AI-R111-eval.zip",
+          "sha256": "4a3705580b80186ff5c4397129643d06de124560a883b9705daf73c4ecc0e8cb",
+          "size": 656181758,
+          "count": 4613,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R111-final.zip",
+          "sha256": "e0249ffc9467027ddaa27b65cd819c21107dad7d13e94dce7387933aa767e65e",
+          "size": 169353,
+          "count": 10,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R111-Handoff.zip",
+          "sha256": "de5b61617883fb7458e4adfd5eb594cf1c60fc978f3bfc218b9f2bdb0af99fca",
+          "size": 656382491,
+          "count": 4,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R111-plan.zip",
+          "sha256": "539bf6fe1dbe6ed464193b850699d886228f92eeb6ce6dcec0773c5709a25634",
+          "size": 30093,
+          "count": 14,
+          "weights": 0
+        }
+      ]
+    },
+    "112": {
+      "report": "reports/native-parity-issue30/round112.md",
+      "commit": "ba4fb2adb8dd9dd0c9ffec41a71ae24143bec757",
+      "sha256": "da63025975aaa5c4b2b2e781c2f4bf95178e126afb056fea6536c8ccce669ae2",
+      "archives": [
+        {
+          "name": "WS-AI-R112-offline.zip",
+          "sha256": "6d5428545f723029b025e0eb57dd564c30a7f21d6c194f8c73bda7ac6d024679",
+          "size": 220884,
+          "count": 22,
+          "weights": 0
+        }
+      ]
+    },
+    "113": {
+      "report": "reports/native-parity-issue30/round113.md",
+      "commit": "e71bd1ab8975cba1e48174baee22862e5c4a63e7",
+      "sha256": "7301d986f7c1f19d6c96639a09a39ca91a325252431fdd29df48ef34b18cf39c",
+      "archives": [
+        {
+          "name": "WS-AI-R113-data.zip",
+          "sha256": "62ed9b6b12274cd0de137e065f9f25ae04f2244bafc48e77f57e0409286371f9",
+          "size": 86689362,
+          "count": 1047,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R113-eval.zip",
+          "sha256": "dbb86e6e23e4d0afc59c80bcc3c7fc515f8d1cc6ed4d976d147b1d38499392c0",
+          "size": 179807258,
+          "count": 1292,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R113-final.zip",
+          "sha256": "63c9c569adc9915951f98b34713c7d065ed83cdacf7f4de640936a85984caaeb",
+          "size": 69007,
+          "count": 4,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R113-models.zip",
+          "sha256": "4b6feff08de40a0b7e58b6f3c953684722a357e7ea6ad923cd6b40b1bc6e9845",
+          "size": 4478922,
+          "count": 55,
+          "weights": 4
+        },
+        {
+          "name": "WS-AI-R113-plan.zip",
+          "sha256": "640e3e859254b918aa11c7bf6b41048f82773d5ade106c583c7b292feddb9e71",
+          "size": 563457,
+          "count": 22,
+          "weights": 1
+        },
+        {
+          "name": "WS-AI-R113-stop.zip",
+          "sha256": "79472d01c21e5e3b5778d9407818a5a284662a93f9a4708b29d2fd6ceade2c1b",
+          "size": 754167407,
+          "count": 5281,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R113-supplement.zip",
+          "sha256": "a24202e889449efb0a66c0531569a15327a3395b4dd7a7a7ce749f5d15700a44",
+          "size": 53720042,
+          "count": 371,
+          "weights": 0
+        }
+      ]
+    },
+    "114": {
+      "report": "reports/native-parity-issue30/round114.md",
+      "commit": "7f4ca9759268065f02d6d30d271270fe7da5f1cc",
+      "sha256": "0664bd03bdf02920eee9b785ee3bb69b8d7722d3e7022ec59d13e268276ffa3b",
+      "archives": [
+        {
+          "name": "WS-AI-R114-offline.zip",
+          "sha256": "a358c3ea4063da7ec481ff967cc34c6ee25251fddc8dc6860ca2c353ff2ec7d7",
+          "size": 157663,
+          "count": 30,
+          "weights": 0
+        }
+      ]
+    },
+    "115": {
+      "report": "reports/native-parity-issue30/round115.md",
+      "commit": "53f956108583a8185cc5e3b1ec28dd0827e36742",
+      "sha256": "06f04ad9aaf7baeeacda5c84e52dc51445040c18da62551a8439abc5f489c0b2",
+      "archives": [
+        {
+          "name": "WS-AI-R115-eval.zip",
+          "sha256": "721253b7b66750a0bac766abf77a5c834e3e2b982b25482c2bc4f6ea4e6e904b",
+          "size": 1309364854,
+          "count": 9226,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R115-final.zip",
+          "sha256": "2529182a1e868b3f9c9aa21d9ff5cb879a5a98bab2f67f8257e92b08dfbc74a5",
+          "size": 79598,
+          "count": 9,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R115-plan.zip",
+          "sha256": "8b7db707a91029253b74e8965c8e48b6a8dec9d155e735d6ece173344ffe51d5",
+          "size": 1042927,
+          "count": 20,
+          "weights": 2
+        }
+      ]
+    },
+    "116": {
+      "report": "reports/native-parity-issue30/round116.md",
+      "commit": "0b36925775e2755fc01a84025f05cb76cb3ae52d",
+      "sha256": "f28d8751d98fbc0db52b4290130298e9c9a60c31abdc8350ba2a08116f4da020",
+      "archives": [
+        {
+          "name": "WS-AI-R116-audit.zip",
+          "sha256": "dfede636ee05590595e1540cf75c920f16798a5bc5e4425737bc4408ffe9ee34",
+          "size": 373686,
+          "count": 24,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R116-offline.zip",
+          "sha256": "80b0af924c1fb2e2ca4c465f956021adbb612b9388da178e3ff9fb3e30066cb9",
+          "size": 7507802,
+          "count": 15,
+          "weights": 0
+        }
+      ]
+    },
+    "117": {
+      "report": "reports/native-parity-issue30/round117.md",
+      "commit": "254f3f8cc399bd4a0208c22ed46da40145624768",
+      "sha256": "f1ad395c2c71c94a8a5c05167be34edc0643cf1363f4c3f735d91715cd99508f",
+      "archives": [
+        {
+          "name": "WS-AI-R117-data.zip",
+          "sha256": "ca54da3be51c4ea4551f919e5b7411f2f8d32d5c3bf19f0df5899d92c8b69622",
+          "size": 149891,
+          "count": 25,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R117-eval.zip",
+          "sha256": "46c334728ef57a9530afae7bb5d29be1f887074e7c7232dd6f848ba87fccf300",
+          "size": 983794638,
+          "count": 6919,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R117-final.zip",
+          "sha256": "c443a7536d433b646e476de68167ea673d3fb9a600390f353c6ce65393540941",
+          "size": 406426,
+          "count": 7,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R117-models.zip",
+          "sha256": "07a3857b06fdf823018b27485fca46fb2d36ae086793abcde38653a7df020d72",
+          "size": 2239314,
+          "count": 28,
+          "weights": 2
+        },
+        {
+          "name": "WS-AI-R117-plan.zip",
+          "sha256": "d0aef72afb0b237ba27a5d503ddcb4e6dd6d682dc1e13e2d98619a91e1cb5a18",
+          "size": 36598,
+          "count": 19,
+          "weights": 0
+        }
+      ]
+    },
+    "118": {
+      "report": "reports/native-parity-issue30/round118.md",
+      "commit": "56bec5bf31c7d392d6b7b7f48bfa0d87478fe31f",
+      "sha256": "5da07d35a8b11e7b751e9e436a01eacb9ffce21d6e23592c9b4ed4201e3664db",
+      "archives": [
+        {
+          "name": "WS-AI-R118-audit.zip",
+          "sha256": "c59a72d86032a8ca7ad81e7f27c7dacb2e2e1647b790eaaf0ecb84835d2cb921",
+          "size": 554015,
+          "count": 24,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R118-offline.zip",
+          "sha256": "5eca7f6ae1bd710194bd68f5892307b11068e2424137d933857a5a46e3a8ab59",
+          "size": 65658,
+          "count": 10,
+          "weights": 0
+        }
+      ]
+    },
+    "119": {
+      "report": "reports/native-parity-issue30/round119.md",
+      "commit": "986cab1748d6eb69eadc0fd124c03a372f5c5158",
+      "sha256": "6229d7c37033c2676469090820f98b0b9c5014cfb9aea22480073d714efb638f",
+      "archives": [
+        {
+          "name": "WS-AI-R119-eval.zip",
+          "sha256": "9de6d83c5aebde1c4a43306de42b3cafdd73ba28e9472086d1dcc95c8511f380",
+          "size": 982747891,
+          "count": 6926,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R119-final.zip",
+          "sha256": "f7ddad8d5f2ba9140d90fabcaa9afea865d1df687899cab63970ad9a10066695",
+          "size": 351836,
+          "count": 6,
+          "weights": 0
+        },
+        {
+          "name": "WS-AI-R119-plan.zip",
+          "sha256": "297491ff771d6f83e8c3d5e67ef6fb6b3e319779d56f546cfd9cad697f3aace0",
+          "size": 34812,
+          "count": 19,
+          "weights": 0
+        }
+      ]
+    }
+  }
+}
