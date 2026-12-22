@@ -89,6 +89,53 @@ class P0SafetyTests(unittest.TestCase):
                     gate._reveal_boundary(txs[0], rows, tx)
                 self.assertTrue(gate.l1_violations({}, txs, rows))
 
+    def test_accepted_last_reveal_then_auto_peek(self):
+        for bottom in (False, True):
+            blocks = [cards.Block("Auto", "OnPlay", body) for body in (
+                ["RevealUpTo Deck 3", "PutTheRestIntoTheWaitingRoom", "Discard 1 Any"],
+                ["PeekTop Deck", "AIChoice Scry", "Question bottom?", "If Yes", "{",
+                 "MoveCardToBottom Deck", "}", "If No", "{", "EndPeek Deck", "}"])]
+            db = {"C": _make_card("C", blocks=blocks)}
+            gs, eng = self._engine_with_cards(db, ["C"] * 10, ["C"] * 10)
+            p = gs.players[0]
+            gs.move(p.deck.top, p.hand)
+            while p.deck.size > 1:
+                gs.move(p.deck.top, p.wr)
+
+            def queued():
+                for block in blocks:
+                    yield from eng.fx.run(block.body, p.wr.top, p, from_auto=True)
+
+            gen = queued()
+            req = next(gen)
+            for i, answer in enumerate((True, bottom)):
+                row = dict(seq=i, episode=eng.episode, t=req["t"], seat=1, answer=answer,
+                           turn=2, phase="Main", before=str(i), after=str(i + 1), receipt=True)
+                eng.rows.append(row)
+                start = len(gs.moves)
+                if i == 0:
+                    req = gen.send(answer)
+                else:
+                    with self.assertRaises(StopIteration):
+                        gen.send(answer)
+                row["moves"] = gs.moves[start:]
+            self.assertEqual(len(eng.programs), 2)
+            self.assertEqual(eng.rows[0]["moves"], eng.programs[0]["moves"] + eng.programs[1]["moves"][:1])
+            self.assertEqual(gate.l1_violations({}, eng.programs, eng.rows), {})
+            for key in ("missing", "discard", "receipt", "pool", "window", "owner", "boundary"):
+                with self.subTest(bottom=bottom, key=key):
+                    ts, rows = deepcopy((eng.programs, eng.rows))
+                    if key == "missing": rows[0]["moves"].pop()
+                    if key == "receipt": rows[1]["receipt"] = False
+                    if key == "owner": ts[1]["owner"] = 2
+                    if key == "window": ts[0]["body"][-1] = "DrawCard 1"
+                    if key == "boundary": rows[1]["before"] = "other"
+                    if key in ("pool", "discard"):
+                        pos = 2 if key == "pool" else len(ts[0]["moves"]) - 1
+                        ts[0]["moves"][pos][0] = rows[0]["moves"][pos][0] = 999
+                    with self.assertRaises(ValueError):
+                        gate._reveal_boundary(ts[0], rows, ts[1])
+
     def _engine_with_cards(self, db, deck_a, deck_b, *, deck_reorder=True):
         gs = gate.ObservedState(db, [deck_a, deck_b], seed=42)
         gs.moves = []

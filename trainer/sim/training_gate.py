@@ -1651,8 +1651,42 @@ def _encore_draw_suffix(tx, rows, seq):
             "decision draw move")
 
 
+def _settled_peek_prefix(tx, row):
+    """Last reveal, forced refresh and singleton discard before another Auto.
+    Check membership here; deterministic replay verifies the shuffled order.
+    """
+    before, after = tx["before"], tx["after"]
+    deck, hand, wr = before["deck"], before["hand"], before["wr"]
+    ids = [uid for zone in before.values() for uid in zone]
+    require(len(deck) == len(hand) == 1 and wr and len(before["clock"]) < 6
+            and all(type(uid) is int for uid in ids) and len(ids) == len(set(ids))
+            and len(tx["requests"]) == 1 and not tx["paid"] and row["receipt"] is True,
+            "peek refresh context")
+    uid, discard = deck[0], hand[0]
+    pool = wr + [uid]
+    penalty = after["clock"][-1]
+    shuffled = after["deck"] + [penalty]
+    require(all(type(x) is int for x in shuffled) and sorted(shuffled) == sorted(pool)
+            and canonical(after) == canonical(dict(before, deck=after["deck"], hand=[],
+                wr=[discard], clock=before["clock"] + [penalty])), "peek refresh zones")
+    reveal = [[uid, "deck", "effect"]]
+    cleanup = ([[uid, "effect", "wr"]] + [[x, None, "deck"] for x in pool]
+               + [[penalty, "deck", "clock"]])
+    tail = [[discard, "hand", "wr"]]
+    windows = _validate_cmd_windows(tx)
+    moved = [(w["pc"], tx["moves"][w["start"]:w["end"]]) for w in windows
+             if w["start"] != w["end"]]
+    require(len(moved) == 3 and moved[0][0] == tx["requests"][0]["pc"]
+            and all(i < j for i, j in zip(tx["path"], tx["path"][1:]))
+            and [tx["body"][pc].strip() for pc, _ in moved[1:]]
+            == ["PutTheRestIntoTheWaitingRoom", "Discard 1 Any"]
+            and canonical([moves for _, moves in moved]) == canonical([reveal, cleanup, tail]),
+            "peek refresh windows")
+    return reveal + cleanup + tail
+
+
 def _verify_adjacent_peek(tx, nxt, rows, seq):
-    """A declined reveal may resume the Auto queue before the next decision."""
+    """Bind a completed reveal and the next Auto peek to their shared decision row."""
     require(seq + 1 < len(rows), "missing peek request")
     row, ask = rows[seq], rows[seq + 1]
     for t in (tx, nxt):
@@ -1660,11 +1694,17 @@ def _verify_adjacent_peek(tx, nxt, rows, seq):
                 and t["parent"] is None and t["children"] == [] and t["payment_moves"] == []
                 and t["episode"] == tx["episode"] and t["owner"] == t["source_owner"] == tx["owner"]
                 and type(t["id"]) is int and type(t["source"]) is int, "peek transaction")
-    require(tx["moves"] == [] and tx["requests"][-1]["seq"] == seq
-            and tx["requests"][-1]["answer"] is False
-            and tx["before"] == tx["after"] == nxt["before"]
+    require(tx["requests"][-1]["seq"] == seq
+            and canonical(tx["after"]) == canonical(nxt["before"])
             and tx["end_stats"] == nxt["stats"] and nxt["id"] == tx["id"] + 1,
             "peek continuity")
+    if tx["requests"][-1]["answer"] is True:
+        require(ask["receipt"] is True and row["after"], "peek receipt")
+        prefix = _settled_peek_prefix(tx, row)
+    else:
+        require(tx["requests"][-1]["answer"] is False and tx["moves"] == []
+                and tx["before"] == tx["after"], "peek decline")
+        prefix = []
     windows = _validate_cmd_windows(nxt)
     q, = nxt["requests"]
     inp = ask["effect_input"]
@@ -1686,7 +1726,7 @@ def _verify_adjacent_peek(tx, nxt, rows, seq):
     uid = deck[-1]
     moves = [[uid, "deck", "effect"], [uid, "effect", "deck"]]
     require(len(set(deck)) == len(deck)
-            and canonical(row["moves"]) == canonical(moves[:1])
+            and canonical(row["moves"]) == canonical(prefix + moves[:1])
             and canonical(ask["moves"]) == canonical(moves[1:])
             and canonical(nxt["moves"]) == canonical(moves), "peek receipts")
     commands = [nxt["body"][w["pc"]].strip() for w in windows]
@@ -1808,12 +1848,12 @@ def _reveal_boundary(tx, rows, next_tx=None):
                 if answer:
                     require(canonical(row["moves"][:1]) == canonical(expected[-1:]), "decision move")
                 # Check both directions: a recorded sibling peek also needs its row receipt.
-                adjacent_peek = (not answer and next_tx is not None and not tx_moves
+                adjacent_peek = (next_tx is not None
                                  and next_tx.get("requests") and next_tx["requests"][0].get("seq") == seq + 1
                                  and next_tx.get("moves") and next_tx["moves"][0][1:] == ["deck", "effect"]
                                  and "PeekTop Deck" in next_tx.get("body", []))
                 if adjacent_peek or any(m[1:] == ["deck", "effect"] for m in post_moves):
-                    require(not answer and next_tx is not None, "decision move")
+                    require(next_tx is not None, "decision move")
                     _verify_adjacent_peek(tx, next_tx, rows, seq)
                 post_draws = [m for m in post_moves if m[1:] == ["deck", "hand"]]
                 if index < len(win_questions) - 1:
