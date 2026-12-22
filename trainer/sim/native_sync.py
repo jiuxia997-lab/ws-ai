@@ -162,16 +162,20 @@ def effect(frame):
             "not a single choice")
     require([integer(v) for v in e["pool"]] == [a["target"] for a in frame["actions"] if not a["skip"]]
             and e["ids"] == [c["id"] for c in frame["cards"] if c is not None], "pool order")
-    if cmd[0] == "SearchDeck":
+    if cmd[0] in ("SearchDeck", "SearchWaitingRoom"):
+        deck = cmd[0] == "SearchDeck"
         from effects import LOCATIONS
         args = cmd[1:]
         if args and args[0].lower() in LOCATIONS:
-            require(LOCATIONS[args.pop(0).lower()] == "deck", "search command zone")
+            require(LOCATIONS[args.pop(0).lower()] == ("deck" if deck else "wr"), "search command zone")
         limits = []
         while args and args[0].isdigit() and len(limits) < 2:
             limits.append(int(args.pop(0)))
         bounds = (limits[0], limits[-1]) if limits else (0, 1)
-        require(e["zone"] == "deck" and bounds == (minimum, 1), "search location")
+        require(e["zone"] == ("deck" if deck else "other") and bounds == (minimum, 1), "search location")
+        if not deck:
+            require(len(e["pool"]) <= me["wr"], "waiting pool")
+            return None, False
         risk = search_risk(me["lv"], me["clk"], me["dk"], minimum, 1, len(e["pool"]))
         return None, bool(risk and risk["options"])
     require(e["zone"] == "other", "zone")

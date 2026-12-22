@@ -23,6 +23,7 @@ class NativeEpisode:
         self.terminated = self.truncated = self.started = False
         self.reason = None
         self.pending = {}
+        self.act_after = None
         self.offered = None
         self.offset = 0
         self.expected_game = None
@@ -150,6 +151,7 @@ class NativeEpisode:
                         return self._stop("sync_return_mismatch")
                     if len(expected) == 5:
                         wire.sync.validate_act_return(row, expected[3], expected[4])
+                        self.act_after = row["state"]
                     elif "act" in row:
                         return self._stop("unexpected_act_return")
                 elif event == "fallback" and row["decision"] == 0:
@@ -182,6 +184,11 @@ class NativeEpisode:
                 elif event == "decision" and self.offered is None:
                     if row["t"] == "main_action" and any(len(x) == 5 for x in self.settlements.values()):
                         return self._stop("missing_act_return")
+                    if self.act_after is not None:
+                        if row["t"] != "main_action" or self.act_after != [
+                                row["me"][k] for k in ("lv", "clk", "hnd", "stk", "dk", "wr")]:
+                            return self._stop("ACT successor mismatch")
+                        self.act_after = None
                     self.offered = row
                 else:
                     return self._stop("invalid_event")

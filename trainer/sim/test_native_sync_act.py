@@ -51,6 +51,16 @@ class SyncActTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "optional"):
             wire.sync.effect(f)
 
+    def test_waiting_room_single(self):
+        _, _, f = fixture("choose")
+        e = f["sync"]["effect"]
+        e.update(command="SearchWaitingRoom", lines=["SearchWaitingRoom Any"], pc=0, zone="other")
+        f["me"]["wr"] = len(e["pool"])
+        wire.sync.effect(f)
+        f["me"]["wr"] = 0
+        with self.assertRaisesRegex(ValueError, "waiting pool"):
+            wire.sync.effect(f)
+
     def test_receipts(self):
         proof = dict(identity="ref", dispatch=1, payment=2, effect=4, before=2,
                      after=1, rest=True, zone="stage", discard=0, done=True, queue=True)
