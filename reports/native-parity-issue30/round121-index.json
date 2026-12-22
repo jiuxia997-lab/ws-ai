@@ -1,0 +1,137 @@
+{
+  "base": "cf54f688bc164f731e7fc462151e08b31a68164f",
+  "plugin": "9c2050ff4ceee0b9a24ec1b101a73e4fd9904d33d2959dc9eca6c8599d828893",
+  "assembly": "ad39bf8ea8c4c05fae8708b22f35247b1c741e77076945f9fa0db7a1276f6bd7",
+  "source_base": "d6bfd7574ee6ac612abb7f034bdca3521aa8904c",
+  "source_tree": "ae342e041e2bf6bfa5e25936277a10d36d4827e8",
+  "historical": {
+    "r21run2": {
+      "policy_sha256": "d6f08258d779c4d3ed1d3a23084374f3b7bfe17cd1fab8edd65f535c2fc862c0",
+      "fingerprints_sha256": "37519d7e6b87e50545633b6fd6d3c2b98d7f253af37efe97876dadc6238c1f23",
+      "decisions": {
+        "clock": 6,
+        "main_action": 125,
+        "climax_play": 6,
+        "attack_choice": 8,
+        "level": 3,
+        "attack_mode": 2
+      },
+      "fallback": {
+        "mulligan": 1,
+        "target": 3,
+        "effect_order": 1
+      }
+    },
+    "r21run3": {
+      "policy_sha256": "ed032ee023f03c235ad604a2c0cfc35c976f16478f5733281221303968d7a672",
+      "fingerprints_sha256": "1b7f277b6963948cddc0ad1ee1af94a619e0d3655075a6f917f78cbf2a2dc01d",
+      "decisions": {
+        "clock": 5,
+        "main_action": 84,
+        "climax_play": 5,
+        "attack_choice": 6,
+        "level": 3,
+        "attack_mode": 1
+      },
+      "fallback": {
+        "mulligan": 1,
+        "scry": 3,
+        "use_effect": 2,
+        "sacrifice": 1,
+        "effect_order": 1,
+        "discard": 1,
+        "target": 3
+      }
+    },
+    "r22run1": {
+      "policy_sha256": "6e8979fce699a23f9f8cff0c856b8c4a1c6143f6a87a72d363069e5e0e7f2010",
+      "fingerprints_sha256": "43017e404f1bb628d12924c598f2ecc888cfbc33704a3616107ebf531e561e70",
+      "decisions": {
+        "clock": 7,
+        "main_action": 98,
+        "climax_play": 7,
+        "attack_choice": 11,
+        "attack_mode": 5,
+        "level": 3
+      },
+      "fallback": {
+        "mulligan": 1,
+        "use_effect": 3,
+        "discard": 2,
+        "target": 7,
+        "slot_place": 1,
+        "effect_order": 4,
+        "counter": 2,
+        "add_hand": 1,
+        "scry": 1,
+        "yesno": 1
+      }
+    },
+    "r22run2": {
+      "policy_sha256": "8cab60e4d82637357d3e6fe1dd4edd04557a1805cff8ab9f5fb2ca8756fa2045",
+      "fingerprints_sha256": "f8ce5e3366e052eeff92fcb404d16b62bb29c0c8a734ddd560e5984d6d9981ae",
+      "decisions": {
+        "clock": 8,
+        "main_action": 27,
+        "climax_play": 8,
+        "attack_choice": 9,
+        "attack_mode": 2,
+        "level": 3
+      },
+      "fallback": {
+        "mulligan": 1,
+        "effect_order": 5,
+        "use_effect": 11,
+        "discard": 6,
+        "target": 21,
+        "main_action": 7,
+        "yesno": 1,
+        "clock": 5,
+        "climax_play": 5,
+        "attack_choice": 5,
+        "level": 2,
+        "add_hand": 2,
+        "counter": 1,
+        "scry": 1,
+        "sacrifice": 3
+      }
+    },
+    "r41run1": {
+      "policy_sha256": "31c4200282aaf3f56409532b73bceda7eed52625ebfc3debc4c924cb13dd4c67",
+      "fingerprints_sha256": "a8ba120fd4edbf5266b5b65f95813a704be4759de0ac43edbd37d3ee762b74d6",
+      "decisions": {
+        "clock": 7,
+        "main_action": 11,
+        "climax_play": 8,
+        "attack_choice": 8,
+        "level": 3
+      },
+      "fallback": {
+        "mulligan": 1,
+        "target": 4,
+        "effect_order": 1,
+        "discard": 2,
+        "main_action": 8,
+        "level": 3,
+        "clock": 6,
+        "climax_play": 7,
+        "attack_choice": 7,
+        "use_effect": 2,
+        "sacrifice": 2,
+        "scry": 1
+      }
+    }
+  },
+  "protected": 62,
+  "status": "BLOCKED_GATE_0",
+  "smoke": 0,
+  "probe": 0,
+  "updates": 0,
+  "r22_train_sha256": "e78286162c0b6f1827593f57c304e6c2654390dc414bc4e716a440ba1b2513a6",
+  "private_zip": "WS-AI-R121-private.zip",
+  "private_sha256": "17c32ba38ca5dc1d9752fb64b49ed74cebfc98e324d5e63e378b5a463116a48d",
+  "manifest_sha256": "dea70186558fe0b5c29599160bbddda8516ad96360ee4c0958e46bae55d3c24a",
+  "il_summary_sha256": "781ca558ceb1accd771265e9f17c725cefde6e3f3ceaba656da4b7442bbf2986",
+  "historical_decision_rows": 479,
+  "protected_before_after_equal": true
+}

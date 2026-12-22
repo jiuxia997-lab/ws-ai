@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R121　冻结插件闸门 0 拒绝
+
+[报告](reports/native-parity-issue30/round121.md) · [索引](reports/native-parity-issue30/round121-index.json)。9c2050ff 冻结插件未在教师回答前提供 A2 所需的同步费用与目标选择通道。62 份权重哈希匹配。未改桥、未替换 DLL、未开局或训练。等待独立协议构建授权，R112 保护版 A2 保留，Gate E HOLD，#30 开放。
+
 ## R120　原生同权重预检暂停
 
 [报告](reports/native-parity-issue30/round120.md) · [索引](reports/native-parity-issue30/round120-index.json)。R112 保护版 A2 在 Python 严格加载成功，原生桥接默认构造器出现 7 个未识别键和两处维度冲突。62 份受保护权重前后匹配。未启动对局或训练。先对齐加载、投影、模型决策及保护，再测冻结 V6。Gate E HOLD，#30 开放。
