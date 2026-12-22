@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R120　原生同权重预检暂停
+
+[报告](reports/native-parity-issue30/round120.md) · [索引](reports/native-parity-issue30/round120-index.json)。R112 保护版 A2 在 Python 严格加载成功，原生桥接默认构造器出现 7 个未识别键和两处维度冲突。62 份受保护权重前后匹配。未启动对局或训练。先对齐加载、投影、模型决策及保护，再测冻结 V6。Gate E HOLD，#30 开放。
+
 ## R119　冻结 choose 隔离验证
 
 [报告](reports/native-parity-issue30/round119.md) · [受限资料索引](reports/native-parity-issue30/round119-index.json)。2304 组 6912 局均通过。B 仅将 A 的 choose 恢复为保护版 A2，主项 tuizi 对 P 320/768，A 324/768，差 −0.52 点，p=.699。xingta 对启发式 −4.69 点预警。不采用 B，不限制 choose 更新。保留 R112 保护版 A2、R70、末牌保护与原始 Critic。无训练，无晋升，Gate E HOLD。

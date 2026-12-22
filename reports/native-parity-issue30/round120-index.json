@@ -1,0 +1,68 @@
+{
+  "base": "79a9dc9fe9bee1ab78f94a141b146b50a32e471a",
+  "status": "BLOCKED_STRICT_LOAD",
+  "smoke_games": 0,
+  "probe_games": 0,
+  "updates": 0,
+  "gate_e": "HOLD",
+  "checkpoint_sha256": "cc75b2c3bb790f13db5039518be48cb75371855205a084720a77dfe71cbef525",
+  "protected_files": 62,
+  "private_zip": "WS-AI-R120-private.zip",
+  "private_zip_sha256": "03981f247eab8f06ba2210f8da31a7757fc37efa05bf82063471dbefe2dfd2d3",
+  "private_manifest_sha256": "38bf45ff3a52cf1ac7b1235b41396725f948885cd7e17a00b78f2e67a6c07c60",
+  "environment": [
+    "3.11.9",
+    "2.15.0+cpu",
+    "2.4.6"
+  ],
+  "files": {
+    "source/Weiss Schwarz.exe": "d5c5252e807f146180b364236ee4066928af63d320bbc0a9a3f30301d7a6ec6f",
+    "source/Weiss Schwarz_Data/Managed/Assembly-CSharp.dll": "ad39bf8ea8c4c05fae8708b22f35247b1c741e77076945f9fa0db7a1276f6bd7",
+    "source/BepInEx/plugins/WsTrainPlugin.dll": "05c9e2dd4f0be36c734debc1705bc61c73ab263e7a6c6bf35debeacf2dfc64e9",
+    "source/UnityPlayer.dll": "9e20b951e3f60a42f21b8f1277c19248beaa1e8063493239c67d2532dcea4612",
+    "host/Weiss Schwarz.exe": "d5c5252e807f146180b364236ee4066928af63d320bbc0a9a3f30301d7a6ec6f",
+    "host/Weiss Schwarz_Data/Managed/Assembly-CSharp.dll": "ad39bf8ea8c4c05fae8708b22f35247b1c741e77076945f9fa0db7a1276f6bd7",
+    "host/BepInEx/plugins/WsTrainPlugin.dll": "9c2050ff4ceee0b9a24ec1b101a73e4fd9904d33d2959dc9eca6c8599d828893",
+    "host/UnityPlayer.dll": "9e20b951e3f60a42f21b8f1277c19248beaa1e8063493239c67d2532dcea4612",
+    "trainer/plugin/bin/Release/WsTrainPlugin.dll": "bc9f3b99de9010164a52b96e5fd7d3f5fd1b32971109d7d8bb0adf1528e5c433",
+    "decks/ch07/tuizi.txt": "3784f3e49f47d7dc9258e811d9ba77087e5561b782d68e689d731b6072f6f63d",
+    "decks/ch07/xingta.txt": "c5bc565c3114fee58cbef701fc970feedda45a39a1266ee80e2bb22716dd1098",
+    "trainer/sim/arena.py": "a1e55998eb4c08f2e7239c2ebf2e15248452278dccde550060c89596cd2c057d",
+    "trainer/sim/native_arena.py": "552a07c57c793f4d2b4859078cefa5c0365462c77ee2606cc1bd05cf36e87fc0",
+    "trainer/sim/native_active.py": "4bfb1ec5423b6cd173d2c58674f0fe0f9ca177d40e3515394744559e7ead41e5",
+    "trainer/plugin/RemoteAI.cs": "9ac3c31b8bcab85974315dee49744465e1208ffcb293dd1e1c0fbd2597d81322",
+    "tools/Run-NativeArenaProbe.ps1": "1797085bac731a6b9f6f3e5f13402d884e1ea5f9a7a209fd20d3b5ad48156ca9",
+    "r22/build/WsTrainPlugin.dll": "9c2050ff4ceee0b9a24ec1b101a73e4fd9904d33d2959dc9eca6c8599d828893"
+  },
+  "counts": {
+    "backup": 46,
+    "r119": 21,
+    "r118": 19,
+    "core": 9
+  },
+  "metadata": {
+    "arena_version": 4,
+    "decision_protocol_version": 1,
+    "action_encoding_version": 2,
+    "feature_schema_version": 2,
+    "policy_arch_version": "hierarchical_v1",
+    "independent_critic_encoder": true,
+    "yesno_mode": "learned_v1",
+    "placement_mode": 1,
+    "direct_clock_version": 1
+  },
+  "keys": 18,
+  "vocab": 79,
+  "python_strict": true,
+  "wire_kinds": [
+    "attack_choice",
+    "attack_mode",
+    "climax_play",
+    "clock",
+    "level",
+    "main_action"
+  ],
+  "native_strict": false,
+  "error": "Error(s) in loading state_dict for ArenaNet:\n\tUnexpected key(s) in state_dict: \"critic_encoder.0.weight\", \"critic_encoder.0.bias\", \"category_head.weight\", \"category_head.bias\", \"category_head.yesno_learned_v1\", \"placement_pin\", \"direct_clock_pin\". \n\tsize mismatch for state_encoder.0.weight: copying a param with shape torch.Size([96, 122]) from checkpoint, the shape in current model is torch.Size([96, 120]).\n\tsize mismatch for action_encoder.0.weight: copying a param with shape torch.Size([96, 114]) from checkpoint, the shape in current model is torch.Size([96, 113]).",
+  "after_identical": true
+}
