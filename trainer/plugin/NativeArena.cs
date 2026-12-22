@@ -87,7 +87,8 @@ namespace WsTrain
 
         public static void Fallback(int episode, int seat, string kind, string reason, int decision = 0)
         {
-            if (NativeSync.Enabled && (decision != 0 || reason != "teacher_unsupported" ||
+            bool allowedReason = reason == "teacher_unsupported" || (kind == "counter" && reason == "isolated_counter_pass");
+            if (NativeSync.Enabled && (decision != 0 || !allowedReason ||
                 kind == "yesno" || kind == "use_effect" || kind == "main_action"))
                 throw NativeSync.Fail(kind + " " + reason);
             Write(Event("fallback", episode) + ",\"seat\":" + seat + ",\"kind\":\"" +
