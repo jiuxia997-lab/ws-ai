@@ -178,3 +178,13 @@ class PaymentTests(unittest.TestCase):
         bad_win = [windows[0], dict(windows[1], valid=False)]
         with self.assertRaises(ValueError):
             audit_teacher_multi_targets([root, choice, end], rel, bad_win)
+
+    def test_mandatory_effect_body_discard(self):
+        tx, rel, _ = fixture(0)
+        tx[0]["lines"] = ["Discard 1 Any"]
+        rel[0]["nodes"] = [{"ref": 66, "type": "Discard", "amount": 1, "and": 0, "or": []}]
+        tx[1].update(cost="Discard", amount=1)
+        self.assertEqual(audit_discard_payments(tx, rel, []), [7])
+        tx[0]["lines"] = ["GainPower 1000"]
+        with self.assertRaises(ValueError):
+            audit_discard_payments(tx, rel, [])

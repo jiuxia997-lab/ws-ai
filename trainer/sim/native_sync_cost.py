@@ -50,27 +50,29 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
                 and done["done"] is True and end["unchanged"] is True, "parent closure")
         require(all(x[k] == root[k] for x in (r, pay, end, done)
                     for k in ("source", "template", "uid")), "payment source")
-        require(pay["at"] == r["line"] and 0 <= pay["at"] < len(root["lines"])
-                and root["lines"][pay["at"]].split()[0] == "PayCost", "payment pc")
+        require(pay["at"] == r["line"] and 0 <= pay["at"] < len(root["lines"]), "payment pc")
+        line_cmd = root["lines"][pay["at"]].split()[0]
+        require(line_cmd in ("PayCost", "Discard", "Send"), "payment pc")
         for a, b in ((root, end), (pay, done)):
             require(all(a[k] == b[k] for k in ("kind", "parent", "at")), "return identity")
-        decision = one((x for x in trace if x["event"] == "decision" and x["t"] == "yesno"
-                        and x["sync"]["effect"]["parent"] == pid
-                        and x["sync"]["effect"]["route"] == "payment"), "offer")
-        ctx = decision["sync"]["effect"]
-        require(ctx["pc"] == r["line"] and ctx["source"] == root["template"]
-                and ctx["uid"] == root["uid"] and ctx["lines"] == root["lines"], "offer context")
-        receipt = one((x for x in trace if x["event"] == "sync_return"
-                       and x["decision"] == decision["decision"]), "sync_return")
-        executed = one((x for x in trace if x["event"] == "execution"
-                        and x["decision"] == decision["decision"]), "execution")
-        require(receipt["parent"] == pid and receipt["paid"] is True
-                and receipt["index"] == executed["index"] == 1
-                and trace.index(decision) < trace.index(executed) < trace.index(receipt)
-                and decision["p"] == root["seat"] and decision["turn"] == root["turn"]
-                and decision["session"] == root["session"] and decision["episode"] == root["episode"]
-                and all(x[k] == root[k] for x in (receipt, executed)
-                        for k in ("session", "episode", "seat")), "sync identity")
+        if line_cmd == "PayCost":
+            decision = one((x for x in trace if x["event"] == "decision" and x["t"] == "yesno"
+                            and x["sync"]["effect"]["parent"] == pid
+                            and x["sync"]["effect"]["route"] == "payment"), "offer")
+            ctx = decision["sync"]["effect"]
+            require(ctx["pc"] == r["line"] and ctx["source"] == root["template"]
+                    and ctx["uid"] == root["uid"] and ctx["lines"] == root["lines"], "offer context")
+            receipt = one((x for x in trace if x["event"] == "sync_return"
+                           and x["decision"] == decision["decision"]), "sync_return")
+            executed = one((x for x in trace if x["event"] == "execution"
+                            and x["decision"] == decision["decision"]), "execution")
+            require(receipt["parent"] == pid and receipt["paid"] is True
+                    and receipt["index"] == executed["index"] == 1
+                    and trace.index(decision) < trace.index(executed) < trace.index(receipt)
+                    and decision["p"] == root["seat"] and decision["turn"] == root["turn"]
+                    and decision["session"] == root["session"] and decision["episode"] == root["episode"]
+                    and all(x[k] == root[k] for x in (receipt, executed)
+                            for k in ("session", "episode", "seat")), "sync identity")
         nodes = r["nodes"]
         require(len({n["ref"] for n in nodes}) == len(nodes)
                 and all(n["ref"] > 0 and not n["or"] and n["and"] == nxt

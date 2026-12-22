@@ -21,6 +21,7 @@ namespace WsTrain
             public NativeDecision Charge;
             public bool Paid;
             public Call PaymentOwner;
+            public Call MandatoryEffectOwner;
             public Call ActOwner;
             public EffectCost Cost;
             public Player Payer;
@@ -154,10 +155,12 @@ namespace WsTrain
             var pay = current;
             int node = PayingNode();
             var owner = pay?.PaymentOwner;
-            if (pay?.Cost == null || pay.Payer != p || (pay.ActOwner == null && (owner?.Effect == null ||
-                owner.SourceCard != pay.SourceCard || owner.Charge.Index != 1 ||
-                owner.Charge.Seat != seat || seat != (p.isPlayer2 ? 2 : 1) ||
-                owner.Charge.Episode != Plugin.GameCount + 1)) || seat != (p.isPlayer2 ? 2 : 1) || node == 0)
+            var mandatory = pay?.MandatoryEffectOwner;
+            bool validOwner = pay?.ActOwner != null
+                || (owner?.Effect != null && owner.SourceCard == pay.SourceCard && owner.Charge.Index == 1
+                    && owner.Charge.Seat == seat && owner.Charge.Episode == Plugin.GameCount + 1)
+                || (mandatory?.Effect != null && mandatory.SourceCard == pay.SourceCard && mandatory.Payer == p);
+            if (pay?.Cost == null || pay.Payer != p || !validOwner || seat != (p.isPlayer2 ? 2 : 1) || node == 0)
                 throw NativeSync.Fail("discard parent");
             var visited = new HashSet<int>();
             EffectCost match = null;
@@ -184,10 +187,12 @@ namespace WsTrain
             var pay = current;
             int node = PayingNode();
             var owner = pay?.PaymentOwner;
-            if (pay?.Cost == null || pay.Payer != p || (pay.ActOwner == null && (owner?.Effect == null ||
-                owner.SourceCard != pay.SourceCard || owner.Charge.Index != 1 ||
-                owner.Charge.Seat != seat || seat != (p.isPlayer2 ? 2 : 1) ||
-                owner.Charge.Episode != Plugin.GameCount + 1)) || seat != (p.isPlayer2 ? 2 : 1) || node == 0)
+            var mandatory = pay?.MandatoryEffectOwner;
+            bool validOwner = pay?.ActOwner != null
+                || (owner?.Effect != null && owner.SourceCard == pay.SourceCard && owner.Charge.Index == 1
+                    && owner.Charge.Seat == seat && owner.Charge.Episode == Plugin.GameCount + 1)
+                || (mandatory?.Effect != null && mandatory.SourceCard == pay.SourceCard && mandatory.Payer == p);
+            if (pay?.Cost == null || pay.Payer != p || !validOwner || seat != (p.isPlayer2 ? 2 : 1) || node == 0)
                 throw NativeSync.Fail("send parent");
             var visited = new HashSet<int>();
             EffectCost match = null;
@@ -628,11 +633,22 @@ namespace WsTrain
                                          string data, Func<int> line, Func<string> end, CardZone destination = null, CardEffect program = null, Func<bool> paymentDone = null, EffectCost costRoot = null)
         {
             var parent = current;
+            Call mandatoryOwner = null;
+            if (kind == "pay" && parent?.Effect != null && parent.Charge == null)
+            {
+                int pc = parent.Line();
+                if (pc >= 0 && pc < parent.Effect.lines.Count)
+                {
+                    string pcmd = (parent.Effect.lines[pc] ?? "").Split(' ')[0];
+                    if (pcmd == "Discard" || pcmd == "Send") mandatoryOwner = parent;
+                }
+            }
             var call = new Call { Id = ++serial, Inner = inner, Line = line, End = end,
                 SourceCard = source, Effect = program, Done = paymentDone,
                 Cost = costRoot, Payer = p,
                 Debit = kind == "move" && parent?.Cost != null ? parent : null,
                 PaymentOwner = kind == "pay" && parent?.Charge != null ? parent : null,
+                MandatoryEffectOwner = mandatoryOwner,
                 Moving = destination == null ? null : source, Destination = destination };
             if (NativeSync.Enabled) BindAct(call, parent, kind, p);
             call.Key = Header(p) + ",\"id\":" + call.Id + ",\"parent\":" + (parent?.Id ?? 0)
