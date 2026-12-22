@@ -105,6 +105,15 @@ class NativeEpisode:
                 if row.get("directed", False) is not False or row.get("act_experiment", False) is not False:
                     return self._stop("unexpected_experiment")
                 game = wire._log_identity(row["session"], row["episode"])
+                # Frozen opponent's no-participant counter window, never a reply
+                # to a model request. The original fallback remains in the trace.
+                if (self.sync_a2 and self.game == game and event == "fallback"
+                        and type(row["decision"]) is int and row["decision"] == 0
+                        and type(row["seat"]) is int and row["seat"] == 3 - self.seat
+                        and row["kind"] == "counter" and row["reason"] == "invalid_counter_participants"):
+                    if self.teacher is not None and (self.teacher.counter or self.teacher.expected):
+                        return self._stop("overlapping_counter")
+                    continue
                 if self.teacher is not None:
                     if game != self.game:
                         return self._stop("session_changed")
