@@ -66,6 +66,8 @@ class NativeEpisode:
         key = wire.identity(frame)
         source = "forced" if len(frame["actions"]) == 1 else "model"
         self.pending[key] = (index, frame["actions"][index] if index is not None else None, source, frame["t"])
+        if self.sync_a2 and index is not None and frame["actions"][index]["kind"] == "use_act":
+            self.settlements[key] = (index, frame["decision"], True, frame["actions"][index], frame["me"]["stk"])
         if self.sync_a2 and index is not None and frame["t"] in ("yesno", "choose"):
             ctx = frame["sync"]["effect"]
             self.settlements[key] = (index, ctx["parent"], bool(index) if ctx["route"] == "payment" else None)
@@ -146,6 +148,10 @@ class NativeEpisode:
                             or not isinstance(row["state"], list) or len(row["state"]) != 6
                             or any(type(v) is not int or v < 0 for v in row["state"])):
                         return self._stop("sync_return_mismatch")
+                    if len(expected) == 5:
+                        wire.sync.validate_act_return(row, expected[3], expected[4])
+                    elif "act" in row:
+                        return self._stop("unexpected_act_return")
                 elif event == "fallback" and row["decision"] == 0:
                     if self.sync_a2 and row["kind"] in (*wire.DECISION_TYPES, "yesno", "use_effect"):
                         return self._stop("unexpected_model_delegation")
@@ -169,11 +175,13 @@ class NativeEpisode:
                                 or row["kind"] != kind or self.teacher is None):
                             return self._stop("unverified_execution")
                         self.rejected = True
-                    elif (index is None or row["source"] != source or action.get("kind") == "use_act"
+                    elif (index is None or row["source"] != source or (action.get("kind") == "use_act" and not self.sync_a2)
                           or type(row["index"]) is not int or row["index"] != index
                           or not wire._same_wire_value(action, row["action"])):
                         return self._stop("receipt_mismatch")
                 elif event == "decision" and self.offered is None:
+                    if row["t"] == "main_action" and any(len(x) == 5 for x in self.settlements.values()):
+                        return self._stop("missing_act_return")
                     self.offered = row
                 else:
                     return self._stop("invalid_event")
@@ -315,10 +323,10 @@ def main():
                 env.reset()
                 while env.frame is not None:
                     frame = env.frame
-                    if args.sync_a2 and requires_teacher(frame):
+                    if args.sync_a2 and any(a["kind"] == "hand_action" for a in frame["actions"]):
                         result = dict(identity=list(wire.identity(frame)), error="no_online_act_contract",
                                       candidate_order=frame["actions"], policy_sha256=digest)
-                    elif sampler is not None and requires_teacher(frame):
+                    elif not args.sync_a2 and sampler is not None and requires_teacher(frame):
                         result = dict(identity=list(wire.identity(frame)), error="teacher_before_sampling",
                                       candidate_order=frame["actions"], policy_sha256=digest,
                                       rng_unchanged=sampler.state())

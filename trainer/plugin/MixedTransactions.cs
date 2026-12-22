@@ -9,7 +9,7 @@ using HarmonyLib;
 namespace WsTrain
 {
     // Scope exists only while the original iterator is running, never across a yield.
-    internal static class MixedTransactions
+    internal static partial class MixedTransactions
     {
         private sealed class Call
         {
@@ -21,6 +21,7 @@ namespace WsTrain
             public NativeDecision Charge;
             public bool Paid;
             public Call PaymentOwner;
+            public Call ActOwner;
             public EffectCost Cost;
             public Player Payer;
             public Call Debit;
@@ -40,10 +41,13 @@ namespace WsTrain
         private static void Dispatch(Player p, DeckCard card, CardEffect effect, CardActionType action,
                                      CardZone slot, ref IEnumerator inner)
         {
-            if (!InMain || card == null || p == null || !Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) return;
+            if ((!InMain && issuing == null) || card == null || p == null || !Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) return;
+            if (issuing != null && (action != CardActionType.UseAct || effect != issuing.Request.Action.Effect))
+                throw NativeSync.Fail("ACT dispatch identity");
             var options = card.GetActionList(false, p).ToArray();
             int[] matches = options.Select((a, i) => a.actionType == action &&
                 (effect == null || ReferenceEquals(a.actEffect, effect)) ? i : -1).Where(i => i >= 0).ToArray();
+            if (issuing != null && matches.Length != 1) throw NativeSync.Fail("ACT dispatch menu");
             bool slotOk = slot == null || p.GetStageSlots(false, true, true, false).Contains(slot);
             string menu = "[" + string.Join(",", options.Select(a => Q(a.actionType + ":" + Token(a.actEffect)))) + "]";
             inner = Track(inner, p, card, "dispatch", ",\"action\":" + Q(action.ToString()) + ",\"ability\":" + Token(effect)
@@ -135,10 +139,10 @@ namespace WsTrain
             var pay = current;
             int node = PayingNode();
             var owner = pay?.PaymentOwner;
-            if (pay?.Cost == null || pay.Payer != p || owner?.Effect == null ||
+            if (pay?.Cost == null || pay.Payer != p || (pay.ActOwner == null && (owner?.Effect == null ||
                 owner.SourceCard != pay.SourceCard || owner.Charge.Index != 1 ||
                 owner.Charge.Seat != seat || seat != (p.isPlayer2 ? 2 : 1) ||
-                owner.Charge.Episode != Plugin.GameCount + 1 || node == 0)
+                owner.Charge.Episode != Plugin.GameCount + 1)) || seat != (p.isPlayer2 ? 2 : 1) || node == 0)
                 throw NativeSync.Fail("discard parent");
             var visited = new HashSet<int>();
             EffectCost match = null;
@@ -222,15 +226,17 @@ namespace WsTrain
         [HarmonyPostfix, HarmonyPatch(typeof(GameManager), nameof(GameManager.CheckQueue))]
         private static void Drain(GameManager __instance, ref IEnumerator __result)
         {
-            __result = AfterQueue(__result, __instance);
+            __result = AfterQueue(__result, __instance, current);
         }
 
-        private static IEnumerator AfterQueue(IEnumerator inner, GameManager game)
+        private static IEnumerator AfterQueue(IEnumerator inner, GameManager game, Call caller)
         {
             yield return inner;
             var p = game.turnPlayer;
             if (p == null) yield break;
             if (!Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) p = p.opponent;
+            if (activeAct != null && caller == activeAct.Root && activeAct.EffectDone && !activeAct.Returned &&
+                game == activeAct.Player.game) activeAct.Queue = true;
             if (p != null) Log(Relation(p, "after_queue"), ",\"pool\":" + Pool(p));
         }
 
@@ -399,6 +405,7 @@ namespace WsTrain
                     x.location != p.waitingRoom || !p.cardsSentToPayTheCost.Contains(x) || p.hand.GetContents().Contains(x)))
                     throw NativeSync.Fail("discard receipt");
             }
+            if (call.ActOwner != null) CloseActChild(call, p);
             if (call.PaymentOwner != null)
             {
                 if (call.PaymentOwner.Paid || call.PaymentOwner.Charge.Index != 1)
@@ -486,6 +493,7 @@ namespace WsTrain
                 Debit = kind == "move" && parent?.Cost != null ? parent : null,
                 PaymentOwner = kind == "pay" && parent?.Charge != null ? parent : null,
                 Moving = destination == null ? null : source, Destination = destination };
+            if (NativeSync.Enabled) BindAct(call, parent, kind, p);
             call.Key = Header(p) + ",\"id\":" + call.Id + ",\"parent\":" + (parent?.Id ?? 0)
                 + ",\"at\":" + (parent?.Line() ?? -1) + ",\"kind\":" + Q(kind) + Source(source);
             pending++;
@@ -514,7 +522,11 @@ namespace WsTrain
                     yield return yielded;
                 }
                 Emit(call.Key, "return", ",\"line\":" + call.Line() + call.End() + ",\"state\":" + State(p));
-                if (NativeSync.Enabled) CloseSync(call, p);
+                if (NativeSync.Enabled)
+                {
+                    CloseSync(call, p);
+                    if (activeAct?.Root == call) activeAct.Returned = true;
+                }
                 returned = true;
             }
             finally

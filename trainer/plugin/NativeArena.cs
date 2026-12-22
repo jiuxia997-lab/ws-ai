@@ -176,7 +176,7 @@ namespace WsTrain
             var decision = new NativeDecision { Episode = Plugin.GameCount + 1, Seat = Seat,
                 Id = NativeSession.NextDecision(), Index = -1 };
             NativeActOffer[] actOffers = null;
-            if (Plugin.ExperimentalActEnabled)
+            if (Plugin.ExperimentalActEnabled || NativeSync.Enabled)
             {
                 try
                 {
@@ -185,6 +185,7 @@ namespace WsTrain
                 }
                 catch (Exception error)
                 {
+                    if (NativeSync.Enabled) throw NativeSync.Fail("ACT offer");
                     NativeSession.ActObservation(decision, "offer_" + error.GetType().Name);
                     return null;
                 }
@@ -516,6 +517,12 @@ namespace WsTrain
                 }
                 if (action.Kind == "use_act")
                 {
+                    if (NativeSync.Enabled)
+                    {
+                        yield return StartCoroutine(MixedTransactions.SyncAct(player, decision));
+                        if (!decision.Confirmed) throw NativeSync.Fail("missing ACT return");
+                        continue;
+                    }
                     if (!Plugin.ExperimentalActEnabled)
                     {
                         NativeSession.Fallback(decision.Episode, Seat, "main_action",

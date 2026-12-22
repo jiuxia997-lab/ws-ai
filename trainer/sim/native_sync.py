@@ -1,5 +1,10 @@
 """Opt-in CH-0.7 sync/1 sideband. Never interpret missing context as a safe offer."""
 from hashlib import sha256
+import os
+import re
+from functools import lru_cache
+from pathlib import Path
+import cards
 import torch
 import arena
 import yesno_policy as yn
@@ -18,6 +23,53 @@ def require(ok, why):
 def integer(x, minimum=0):
     require(type(x) is int and x >= minimum, "integer")
     return x
+
+
+@lru_cache(maxsize=128)
+def _act_blocks(root, template):
+    # Only the requested print's box. Reject aliases and ambiguous definitions.
+    box = template.split("/")[-1].split("-")[0]
+    require(re.fullmatch(r"[A-Za-z0-9]+", box), "ACT box")
+    base = Path(root) / "Weiss Schwarz_Data/StreamingAssets"
+    definitions = [card for f in (base/"Cards").glob(f"*/{box}/CardData.txt")
+                   for card in cards.parse_carddata(f) if card.id == template]
+    require(len(definitions) == 1, "ACT definition")
+    card = definitions[0]
+    cards.expand_card(card, cards.parse_macros(base/"CommonEffects.txt"))
+    cards.extract_nested_blocks(card)
+    cards.link_detached_grants(card)
+    return [(i, b) for i, b in enumerate(card.blocks) if b.label == "Act" and not b.granted]
+
+
+def resolve_act(template, ref, *, card_instance):
+    require(ref["kind"] == "act" and ref["map"] == arena.ACT_MAP_VERSION and
+            integer(ref["schema"]) == 1 and not ref["granted"] and ref["origin"] is None and
+            ref["card"] == {"template": template, "instance": integer(card_instance)}, "ACT identity")
+    blocks = _act_blocks(os.environ.get("WS_GAME_ROOT", ""), template)
+    # No inference of dynamic ordinals or alternate origins.
+    require(len(blocks) == 1 and integer(ref["ordinal"], 1) == 1, "ACT ordinal")
+    index, block = blocks[0]
+    cost = " ".join(block.arg.split())
+    lines = ["{"] + [" ".join(l.split()) for l in block.body if l.strip()] + ["}"]
+    require(ref["semantic"]["cost"] == cost and
+            sha256("\n".join(lines).encode()).hexdigest() == ref["semantic"]["lines_sha256"],
+            "ACT signature")
+    require(re.fullmatch(r"(?:[1-9]\d* )?(?:Discard 1 Any (?:&&& )?)?(?:RestSelf|SendSelf (?:Memory|WaitingRoom))", cost),
+            "ACT payment unsupported")
+    return index
+
+
+def validate_act_return(row, action, before):
+    proof = row["act"]
+    cost = action["ability"]["semantic"]["cost"].split()
+    stock = int(cost[0]) if cost[0].isdigit() else 0
+    require(proof["identity"] == action["ability"]["id"] and
+            integer(proof["dispatch"], 1) < integer(proof["payment"], 1) < integer(proof["effect"], 1)
+            and proof["done"] is True and proof["queue"] is True and
+            integer(proof["before"]) == before and integer(proof["after"]) == before-stock and
+            proof["rest"] is ("RestSelf" in cost) and
+            proof["zone"] == (cost[-1] if "SendSelf" in cost else "stage") and
+            integer(proof["discard"]) == int("Discard" in cost), "ACT receipt")
 
 
 def validate_checkpoint(path, data):
@@ -56,6 +108,9 @@ def context(frame):
 def features(frame, actions):
     slots, last = context(frame)
     for a in actions:
+        if a.kind == "use_act":
+            require(a.slot in slots and slots[a.slot] == integer(a.instance) and
+                    frame["me"]["stage"][arena.STAGE_ORDER.index(a.slot)] == a.card["id"], "ACT slot")
         if a.kind == "move":
             require(slots[a.slot] == integer(a.instance), "moving instance")
     return dict(feature_schema_version=2, main_actions_this_turn=frame["sync"]["main"],
