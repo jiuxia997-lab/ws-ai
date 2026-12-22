@@ -188,6 +188,9 @@ namespace WsTrain
             Record(key, "return", ",\"selected\":" + Ids(p.selectedCards)
                 + ",\"indices\":[" + string.Join(",", indices) + "],\"valid\":" + (valid ? "true" : "false"));
             if (!valid) Plugin.Log("MIXED_REJECT invalid_target_selection");
+            if (NativeSync.Enabled && valid && original.Length == 0 && amount == 0 && p.selectedCards.Count == 0
+                && MixedTransactions.BindEmptyTarget(p, source, window, optional))
+                return;
             Plugin.Log("MIXED_REJECT target_effect_unverified");
         }
 

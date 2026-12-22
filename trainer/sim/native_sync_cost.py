@@ -1,105 +1,307 @@
-"""Independent R123 payment receipts. No effect semantics or training admission."""
+"""Independent R123/R125 payment & empty-target receipts. No full effect semantics or training admission."""
 from native_transactions import require
 
+SUPPORTED_COST_TYPES = frozenset((
+    "Stock",
+    "Discard",
+    "Send",
+    "SendSelf",
+    "RestSelf",
+    "SendFromWaitingRoomToBottom",
+))
 
-def audit_discard_payments(tx, rel, trace):
+EMPTY_TARGET_COMMANDS = frozenset((
+    "SearchLocationForTargets",
+    "SearchDeck",
+    "SearchWaitingRoom",
+    "ChooseCard",
+    "ChooseCardsFromTargets",
+    "ChooseCharactersFromTargets",
+    "ChooseCharacter",
+    "ChooseCharacterOptional",
+    "ChooseCharacterFromTargets",
+    "ChooseCharacterFromTargets_Optional",
+))
+
+
+def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
+    """Verify multi-node compound payments (Stock / Discard / Send / SendSelf / RestSelf / SendFromWaitingRoomToBottom)."""
     def one(items, why):
         rows = list(items)
         require(len(rows) == 1, why)
         return rows[0]
 
     def event(i, stage):
-        return one((x for x in tx if x['id'] == i and x['event'] == stage), stage)
+        return one((x for x in tx if x["id"] == i and x["event"] == stage), stage)
 
     verified = []
     seen = set()
     for r in rel:
-        if r['kind'] != 'payment' or not any(n['type'] == 'Discard' for n in r['nodes']):
+        if r["kind"] != "payment":
             continue
-        pid, cid = r['call'], r['payment']
-        root, pay = event(pid, 'begin'), event(cid, 'begin')
-        end, done = event(pid, 'return'), event(cid, 'return')
-        require(root['kind'] == 'effect' and pay['kind'] == 'pay' and pay['parent'] == pid
-                and root['seq'] < pay['seq'] < done['seq'] < end['seq']
-                and done['done'] is True and end['unchanged'] is True, 'parent closure')
+        node_types = [n["type"] for n in r["nodes"]]
+        if not any(t in ("Discard", "Send") for t in node_types):
+            continue
+        pid, cid = r["call"], r["payment"]
+        root, pay = event(pid, "begin"), event(cid, "begin")
+        end, done = event(pid, "return"), event(cid, "return")
+        require(root["kind"] == "effect" and pay["kind"] == "pay" and pay["parent"] == pid
+                and root["seq"] < pay["seq"] < done["seq"] < end["seq"]
+                and done["done"] is True and end["unchanged"] is True, "parent closure")
         require(all(x[k] == root[k] for x in (r, pay, end, done)
-                    for k in ('source', 'template', 'uid')), 'payment source')
-        require(pay['at'] == r['line'] and 0 <= pay['at'] < len(root['lines'])
-                and root['lines'][pay['at']].split()[0] == 'PayCost', 'payment pc')
+                    for k in ("source", "template", "uid")), "payment source")
+        require(pay["at"] == r["line"] and 0 <= pay["at"] < len(root["lines"])
+                and root["lines"][pay["at"]].split()[0] == "PayCost", "payment pc")
         for a, b in ((root, end), (pay, done)):
-            require(all(a[k] == b[k] for k in ('kind', 'parent', 'at')), 'return identity')
-        decision = one((x for x in trace if x['event'] == 'decision' and x['t'] == 'yesno'
-                        and x['sync']['effect']['parent'] == pid
-                        and x['sync']['effect']['route'] == 'payment'), 'offer')
-        ctx = decision['sync']['effect']
-        require(ctx['pc'] == r['line'] and ctx['source'] == root['template']
-                and ctx['uid'] == root['uid'] and ctx['lines'] == root['lines'], 'offer context')
-        receipt = one((x for x in trace if x['event'] == 'sync_return'
-                       and x['decision'] == decision['decision']), 'sync_return')
-        executed = one((x for x in trace if x['event'] == 'execution'
-                        and x['decision'] == decision['decision']), 'execution')
-        require(receipt['parent'] == pid and receipt['paid'] is True
-                and receipt['index'] == executed['index'] == 1
+            require(all(a[k] == b[k] for k in ("kind", "parent", "at")), "return identity")
+        decision = one((x for x in trace if x["event"] == "decision" and x["t"] == "yesno"
+                        and x["sync"]["effect"]["parent"] == pid
+                        and x["sync"]["effect"]["route"] == "payment"), "offer")
+        ctx = decision["sync"]["effect"]
+        require(ctx["pc"] == r["line"] and ctx["source"] == root["template"]
+                and ctx["uid"] == root["uid"] and ctx["lines"] == root["lines"], "offer context")
+        receipt = one((x for x in trace if x["event"] == "sync_return"
+                       and x["decision"] == decision["decision"]), "sync_return")
+        executed = one((x for x in trace if x["event"] == "execution"
+                        and x["decision"] == decision["decision"]), "execution")
+        require(receipt["parent"] == pid and receipt["paid"] is True
+                and receipt["index"] == executed["index"] == 1
                 and trace.index(decision) < trace.index(executed) < trace.index(receipt)
-                and decision['p'] == root['seat'] and decision['turn'] == root['turn']
-                and decision['session'] == root['session'] and decision['episode'] == root['episode']
+                and decision["p"] == root["seat"] and decision["turn"] == root["turn"]
+                and decision["session"] == root["session"] and decision["episode"] == root["episode"]
                 and all(x[k] == root[k] for x in (receipt, executed)
-                        for k in ('session', 'episode', 'seat')), 'sync identity')
-        nodes = r['nodes']
-        require(len({n['ref'] for n in nodes}) == len(nodes)
-                and all(n['ref'] > 0 and not n['or'] and n['and'] == nxt
-                        for n, nxt in zip(nodes, [x['ref'] for x in nodes[1:]] + [0]))
-                and nodes[0]['type'] == pay['cost'] and nodes[0]['amount'] == pay['amount'],
-                'cost chain')
-        # Only certify the observed stock/discard contract. Never infer other costs.
-        require([n['type'] for n in nodes] in (['Stock', 'Discard'], ['Discard']), 'other costs')
-        n = nodes[-1]
-        pick = one((x for x in rel if x['kind'] == 'discard' and x['call'] == cid), 'discard')
-        choice = one((x for x in tx if x['event'] == 'choice' and x['id'] == cid), 'choice')
-        selected = pick['selected']
-        require(choice['kind'] == 'discard' and choice['window'] == pick['node'] == n['ref']
-                and pick['seq'] > r['seq'] and choice['optional'] is False
-                and choice['options'] == pick['options'] and selected == choice['selected']
-                and set(selected) <= set(pick['options']) <= set(pay['state']['hand'])
-                and len(set(selected)) == len(selected) == len(set(pick['uids'])) == len(pick['uids'])
-                == choice['amount'] == n['amount'] > 0 and done['paid'] == selected, 'selection')
-        stock = pay['state']['stock']
-        count = nodes[0]['amount'] if len(nodes) == 2 else 0
-        require(0 <= count <= len(stock), 'stock amount')
-        remaining = stock[:len(stock)-count]
-        related = [r, root, end, pay, done, choice, pick]
-        if count:
-            debit = one((x for x in rel if x['kind'] == 'stock' and x['call'] == cid), 'debit')
-            ret = one((x for x in rel if x['kind'] == 'stock_return' and x['payment'] == cid), 'stock return')
-            require(debit['node'] == ret['node'] == nodes[0]['ref'] and debit['amount'] == count
-                    and debit['stock'] == stock and ret['stock'] == remaining
-                    and r['seq'] < debit['seq'] < ret['seq'] < pick['seq'], 'stock linkage')
-            related.extend([debit, ret])
-        moves = [x for x in tx if x['event'] == 'begin' and x['parent'] == cid]
-        tokens = stock[len(remaining):][::-1] + selected
-        require([x['source'] for x in moves] == tokens and done['state']['stock'] == remaining
-                and done['state']['waiting'] == pay['state']['waiting'] + tokens
-                and done['state']['hand'] == [x for x in pay['state']['hand'] if x not in selected],
-                'payment delta')
-        last = pay['seq']
-        for i, m in enumerate(moves):
-            back = event(m['id'], 'return')
-            if i == count:
-                require(last < choice['seq'] < m['seq'], 'discard order')
-            require(last < m['seq'] < back['seq'] < done['seq'] and m['kind'] == 'move'
-                    and m['from'] == ('stock' if i < count else 'hand') and m['to'] == 'waiting'
-                    and (i < count or m['uid'] == pick['uids'][i-count])
-                    and all(m[k] == back[k] for k in ('source', 'uid', 'template', 'parent', 'kind'))
-                    and back['located'] is True and back['final_zone'] == 'waiting'
-                    and m['source'] in back['state']['waiting'], 'move')
-            last = back['seq']
-            related.extend([m, back])
+                        for k in ("session", "episode", "seat")), "sync identity")
+        nodes = r["nodes"]
+        require(len({n["ref"] for n in nodes}) == len(nodes)
+                and all(n["ref"] > 0 and not n["or"] and n["and"] == nxt
+                        for n, nxt in zip(nodes, [x["ref"] for x in nodes[1:]] + [0]))
+                and nodes[0]["type"] == pay["cost"] and nodes[0]["amount"] == pay["amount"],
+                "cost chain")
+        require(all(n["type"] in SUPPORTED_COST_TYPES for n in nodes), "other costs")
+
+        moves = [x for x in tx if x["event"] == "begin" and x["parent"] == cid]
+        move_idx = 0
+        last_tx_seq = pay["seq"]
+        last_rel_seq = r["seq"]
+        cur_stock = list(pay["state"]["stock"])
+        cur_hand = list(pay["state"]["hand"])
+        cur_waiting = list(pay["state"]["waiting"])
+        has_stage = "stage" in pay["state"]
+        cur_stage = list(pay["state"]["stage"]) if has_stage else None
+        has_clock = "clock" in pay["state"]
+        cur_clock = list(pay["state"]["clock"]) if has_clock else None
+        expected_paid = []
+        related = [r, root, end, pay, done]
+
+        for n in nodes:
+            ntype = n["type"]
+            amt = n["amount"]
+            if ntype == "Stock":
+                require(0 <= amt <= len(cur_stock), "stock amount")
+                if amt == 0:
+                    continue
+                rem = cur_stock[:len(cur_stock) - amt]
+                debit = one((x for x in rel if x["kind"] == "stock" and x["call"] == cid and x["node"] == n["ref"]), "debit")
+                ret = one((x for x in rel if x["kind"] == "stock_return" and x["payment"] == cid and x["node"] == n["ref"]), "stock return")
+                require(debit["amount"] == amt and debit["stock"] == cur_stock and ret["stock"] == rem
+                        and last_rel_seq < debit["seq"] < ret["seq"], "stock linkage")
+                last_rel_seq = ret["seq"]
+                related.extend([debit, ret])
+                stk_tokens = cur_stock[len(rem):][::-1]
+                for tok in stk_tokens:
+                    require(move_idx < len(moves), "missing stock move")
+                    m = moves[move_idx]
+                    move_idx += 1
+                    back = event(m["id"], "return")
+                    require(last_tx_seq < m["seq"] < back["seq"] < done["seq"] and m["kind"] == "move"
+                            and m["source"] == tok and m["from"] == "stock" and m["to"] == "waiting"
+                            and all(m[k] == back[k] for k in ("source", "uid", "template", "parent", "kind"))
+                            and back["located"] is True and back["final_zone"] == "waiting"
+                            and tok in back["state"]["waiting"], "move")
+                    last_tx_seq = back["seq"]
+                    related.extend([m, back])
+                cur_stock = rem
+                cur_waiting = cur_waiting + stk_tokens
+            elif ntype == "Discard":
+                pick = one((x for x in rel if x["kind"] == "discard" and x["call"] == cid and x["node"] == n["ref"]), "discard")
+                choice = one((x for x in tx if x["event"] == "choice" and x["id"] == cid and x["kind"] == "discard" and x["window"] == n["ref"]), "choice")
+                selected = pick["selected"]
+                require(pick["seq"] > last_rel_seq and choice["optional"] is False
+                        and choice["options"] == pick["options"] and selected == choice["selected"]
+                        and set(selected) <= set(pick["options"]) <= set(cur_hand)
+                        and len(set(selected)) == len(selected) == len(set(pick["uids"])) == len(pick["uids"])
+                        == choice["amount"] == amt > 0, "selection")
+                require(last_tx_seq < choice["seq"], "discard order")
+                last_rel_seq = pick["seq"]
+                last_tx_seq = choice["seq"]
+                related.extend([pick, choice])
+                for tok, uid in zip(selected, pick["uids"], strict=True):
+                    require(move_idx < len(moves), "missing discard move")
+                    m = moves[move_idx]
+                    move_idx += 1
+                    back = event(m["id"], "return")
+                    require(last_tx_seq < m["seq"] < back["seq"] < done["seq"] and m["kind"] == "move"
+                            and m["source"] == tok and m["uid"] == uid
+                            and m["from"] == "hand" and m["to"] == "waiting"
+                            and all(m[k] == back[k] for k in ("source", "uid", "template", "parent", "kind"))
+                            and back["located"] is True and back["final_zone"] == "waiting"
+                            and tok in back["state"]["waiting"], "move")
+                    last_tx_seq = back["seq"]
+                    related.extend([m, back])
+                cur_hand = [x for x in cur_hand if x not in selected]
+                cur_waiting = cur_waiting + list(selected)
+                expected_paid.extend(selected)
+            elif ntype == "Send":
+                require(amt > 0, "send amount")
+                send_rels = [x for x in rel if x["kind"] == "send" and x["call"] == cid and x["node"] == n["ref"]]
+                if require_send_choice or send_rels:
+                    spick = one(send_rels, "send rel")
+                    schoice = one((x for x in tx if x["event"] == "choice" and x["id"] == cid and x["kind"] == "send" and x["window"] == n["ref"]), "send choice")
+                    require(spick["seq"] > last_rel_seq and schoice["optional"] is False
+                            and schoice["options"] == spick["options"] and spick["selected"] == schoice["selected"]
+                            and set(spick["selected"]) <= set(spick["options"])
+                            and len(set(spick["selected"])) == len(spick["selected"]) == len(set(spick["uids"])) == len(spick["uids"])
+                            == schoice["amount"] == amt, "send selection")
+                    require(last_tx_seq < schoice["seq"], "send order")
+                    last_rel_seq = spick["seq"]
+                    last_tx_seq = schoice["seq"]
+                    related.extend([spick, schoice])
+                    exp_sel = list(zip(spick["selected"], spick["uids"], strict=True))
+                else:
+                    exp_sel = [(None, None)] * amt
+                for exp_tok, exp_uid in exp_sel:
+                    require(move_idx < len(moves), "missing send move")
+                    m = moves[move_idx]
+                    move_idx += 1
+                    back = event(m["id"], "return")
+                    tok = m["source"]
+                    if exp_tok is not None:
+                        require(tok == exp_tok and m["uid"] == exp_uid, "send identity")
+                    require(last_tx_seq < m["seq"] < back["seq"] < done["seq"] and m["kind"] == "move"
+                            and m["to"] in ("waiting", "memory", "clock")
+                            and all(m[k] == back[k] for k in ("source", "uid", "template", "parent", "kind"))
+                            and back["located"] is True and back["final_zone"] == m["to"], "send move")
+                    if cur_stage is not None:
+                        require(tok in cur_stage, "send source not on stage")
+                        cur_stage = [x for x in cur_stage if x != tok]
+                    if m["to"] == "waiting":
+                        require(tok in back["state"]["waiting"], "send waiting")
+                        cur_waiting = cur_waiting + [tok]
+                    elif m["to"] == "clock" and cur_clock is not None:
+                        cur_clock = cur_clock + [tok]
+                    last_tx_seq = back["seq"]
+                    related.extend([m, back])
+                    expected_paid.append(tok)
+            elif ntype == "SendSelf":
+                require(move_idx < len(moves), "missing sendself move")
+                m = moves[move_idx]
+                move_idx += 1
+                back = event(m["id"], "return")
+                tok = root["source"]
+                require(last_tx_seq < m["seq"] < back["seq"] < done["seq"] and m["kind"] == "move"
+                        and m["source"] == tok and m["to"] in ("waiting", "memory")
+                        and all(m[k] == back[k] for k in ("source", "uid", "template", "parent", "kind"))
+                        and back["located"] is True and back["final_zone"] == m["to"], "sendself move")
+                if cur_stage is not None:
+                    require(tok in cur_stage, "sendself not on stage")
+                    cur_stage = [x for x in cur_stage if x != tok]
+                if m["to"] == "waiting":
+                    cur_waiting = cur_waiting + [tok]
+                last_tx_seq = back["seq"]
+                related.extend([m, back])
+                expected_paid.append(tok)
+            elif ntype == "RestSelf":
+                continue
+            elif ntype == "SendFromWaitingRoomToBottom":
+                require(amt > 0, "wr_clock amount")
+                for _ in range(amt):
+                    require(move_idx < len(moves), "missing wr_clock move")
+                    m = moves[move_idx]
+                    move_idx += 1
+                    back = event(m["id"], "return")
+                    tok = m["source"]
+                    require(last_tx_seq < m["seq"] < back["seq"] < done["seq"] and m["kind"] == "move"
+                            and m["from"] == "waiting" and m["to"] == "clock"
+                            and tok in cur_waiting
+                            and all(m[k] == back[k] for k in ("source", "uid", "template", "parent", "kind"))
+                            and back["located"] is True and back["final_zone"] == "clock", "wr_clock move")
+                    cur_waiting = [x for x in cur_waiting if x != tok]
+                    if cur_clock is not None:
+                        cur_clock = cur_clock + [tok]
+                    last_tx_seq = back["seq"]
+                    related.extend([m, back])
+                    expected_paid.append(tok)
+
+        require(move_idx == len(moves), "extra payment moves")
+        require(done["paid"] == expected_paid, "paid list mismatch")
+        require(done["state"]["stock"] == cur_stock
+                and done["state"]["hand"] == cur_hand
+                and done["state"]["waiting"] == cur_waiting, "payment delta")
+        if cur_stage is not None and "stage" in done["state"]:
+            require(done["state"]["stage"] == cur_stage, "stage delta")
+        if cur_clock is not None and "clock" in done["state"]:
+            require(done["state"]["clock"] == cur_clock, "clock delta")
         require(all(x[k] == root[k] for x in related
-                    for k in ('session', 'episode', 'seat', 'turn', 'phase')), 'context')
-        require(pid not in seen, 'duplicate payment')
+                    for k in ("session", "episode", "seat", "turn", "phase")), "context")
+        require(pid not in seen, "duplicate payment")
         seen.add(pid)
         verified.append(cid)
-    require(sorted(verified) == sorted(x['call'] for x in rel if x['kind'] == 'discard')
-            == sorted(x['id'] for x in tx if x['event'] == 'choice' and x['kind'] == 'discard'),
-            'orphan discard')
+
+    require(sorted(verified) >= sorted(set(x["call"] for x in rel if x["kind"] == "discard")), "orphan discard")
+    discard_calls = sorted(set(x["call"] for x in rel if x["kind"] == "discard"))
+    discard_choices = sorted(set(x["id"] for x in tx if x["event"] == "choice" and x["kind"] == "discard"))
+    require(discard_calls == discard_choices and set(discard_calls) <= set(verified), "orphan discard")
+    send_calls = sorted(set(x["call"] for x in rel if x["kind"] == "send"))
+    send_choices = sorted(set(x["id"] for x in tx if x["event"] == "choice" and x["kind"] == "send"))
+    require(send_calls == send_choices and set(send_calls) <= set(verified), "orphan send")
+    return verified
+
+
+def audit_empty_targets(tx, rel, windows, trace):
+    """Verify legal empty target pools fizzled cleanly with zero unexpected moves or state mutation."""
+    def one(items, why):
+        rows = list(items)
+        require(len(rows) == 1, why)
+        return rows[0]
+
+    def event(i, stage):
+        return one((x for x in tx if x["id"] == i and x["event"] == stage), stage)
+
+    verified = []
+    enters = [w for w in windows if w.get("kind") == "target" and w.get("phase") == "enter" and w.get("options") == []]
+    for ent in enters:
+        wid = ent["window"]
+        ret = one((w for w in windows if w.get("kind") == "target" and w.get("phase") == "return" and w.get("window") == wid), "empty window return")
+        require(ent["amount"] == 0 and ret["selected"] == [] and ret["indices"] == [] and ret["valid"] is True
+                and ent["session"] == ret["session"] and ent["episode"] == ret["episode"] and ent["seat"] == ret["seat"],
+                "empty window contract")
+        choice = one((x for x in tx if x["event"] == "choice" and x["kind"] == "target" and x["window"] == wid), "empty tx choice")
+        require(choice["options"] == [] and choice["selected"] == [] and choice["amount"] == 0
+                and choice["uid"] == ent["source"], "empty choice mismatch")
+        pid = choice["id"]
+        root, end = event(pid, "begin"), event(pid, "return")
+        require(root["kind"] == "effect" and root["seq"] < choice["seq"] < end["seq"]
+                and end["unchanged"] is True and all(root[k] == end[k] for k in ("source", "template", "uid", "session", "episode", "seat")),
+                "empty parent closure")
+        pc = choice["at"]
+        require(0 <= pc < len(root["lines"]), "empty pc")
+        cmd = root["lines"][pc].split()[0]
+        require(cmd in EMPTY_TARGET_COMMANDS, "empty unsupported command")
+        # Require zero child moves or dispatches after the empty target inside the enclosing effect.
+        post_txs = [x for x in tx if x.get("parent") == pid and x["seq"] > choice["seq"] and x["seq"] < end["seq"]
+                    and x.get("kind") in ("move", "dispatch")]
+        require(not post_txs, "empty target unexpected move")
+        # State immediately before empty target must equal effect return state (no phantom placement/mutation).
+        prior_returns = [x for x in tx if x.get("parent") == pid and x["event"] == "return" and x["seq"] < choice["seq"] and "state" in x]
+        ref_state = prior_returns[-1]["state"] if prior_returns else root["state"]
+        require(end["state"] == ref_state, "empty target state mutated")
+        # If R125 plugin emitted REL empty_target / empty_target_return, verify them too.
+        et_rels = [x for x in rel if x["kind"] == "empty_target" and x.get("window") == wid]
+        if et_rels:
+            et = one(et_rels, "empty_target rel")
+            et_ret = one((x for x in rel if x["kind"] == "empty_target_return" and x.get("window") == wid), "empty_target_return rel")
+            require(et["call"] == pid and et["command"] == cmd and et["state"] == ref_state
+                    and et_ret["call"] == pid and et_ret["clean"] is True and et_ret["level"] == et["level"]
+                    and et_ret["state"] == end["state"] and et["seq"] < et_ret["seq"], "empty rel closure")
+        verified.append(wid)
     return verified

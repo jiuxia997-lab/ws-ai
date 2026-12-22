@@ -1,5 +1,5 @@
 import unittest
-from native_sync_cost import audit_discard_payments
+from native_sync_cost import audit_discard_payments, audit_empty_targets
 
 
 def fixture(amount):
@@ -64,3 +64,98 @@ class PaymentTests(unittest.TestCase):
             mutate(*data)
             with self.subTest(line=mutate.__code__.co_firstlineno), self.assertRaises(ValueError):
                 audit_discard_payments(*data)
+
+    def test_multinode_discard_and_send(self):
+        def multi_fixture(with_send_rel=True):
+            context = dict(session="s", episode=1, seat=2, turn=2, phase="Main")
+            source = dict(source=2, uid=35, template="STS/W140-025")
+            lines = ["{", "PayCost Discard 1 IsClimax &&& Send 1 WaitingRoom Other", "{", "SearchWaitingRoom IsClimax", "}", "}"]
+            root = dict(context, **source, id=1, kind="effect", seq=1, event="begin", parent=0, at=-1, lines=lines)
+            pay = dict(context, **source, id=2, kind="pay", seq=2, event="begin", parent=1, at=1, amount=0, cost="Stock",
+                       state=dict(hand=[4, 6], stock=[], waiting=[9], stage=[2, 52]))
+            nodes = [
+                {"ref": 54, "type": "Stock", "amount": 0, "and": 55, "or": []},
+                {"ref": 55, "type": "Stock", "amount": 0, "and": 56, "or": []},
+                {"ref": 56, "type": "Discard", "amount": 1, "and": 57, "or": []},
+                {"ref": 57, "type": "Stock", "amount": 0, "and": 53, "or": []},
+                {"ref": 53, "type": "Send", "amount": 1, "and": 0, "or": []},
+            ]
+            rel = [dict(context, **source, kind="payment", seq=1, call=1, payment=2, nodes=nodes, line=1),
+                   dict(context, kind="discard", seq=2, call=2, node=56, options=[6], selected=[6], uids=[30])]
+            choice_d = dict(context, id=2, event="choice", kind="discard", seq=3, amount=1, window=56,
+                            optional=False, options=[6], selected=[6])
+            m1 = dict(context, id=3, parent=2, kind="move", event="begin", source=6, uid=30,
+                      template="STS/W140-032", seq=4, to="waiting", **{"from": "hand"})
+            m1_ret = dict(m1, event="return", seq=5, located=True, final_zone="waiting",
+                          state=dict(hand=[4], stock=[], waiting=[9, 6], stage=[2, 52]))
+            tx = [root, pay, choice_d, m1, m1_ret]
+            seq_tx = 6
+            if with_send_rel:
+                rel.append(dict(context, kind="send", seq=3, call=2, node=53, options=[52], selected=[52], uids=[34]))
+                tx.append(dict(context, id=2, event="choice", kind="send", seq=seq_tx, amount=1, window=53,
+                               optional=False, options=[52], selected=[52]))
+                seq_tx += 1
+            m2 = dict(context, id=4, parent=2, kind="move", event="begin", source=52, uid=34,
+                      template="STS/W140-008", seq=seq_tx, to="waiting", **{"from": "other"})
+            final_state = dict(hand=[4], stock=[], waiting=[9, 6, 52], stage=[2])
+            m2_ret = dict(m2, event="return", seq=seq_tx + 1, located=True, final_zone="waiting", state=final_state)
+            tx.extend([m2, m2_ret,
+                       dict(pay, event="return", seq=seq_tx + 2, done=True, paid=[6, 52], state=final_state),
+                       dict(root, event="return", seq=seq_tx + 3, unchanged=True, state=final_state)])
+            effect = dict(parent=1, source="STS/W140-025", uid=35, lines=lines, pc=1, route="payment")
+            key = dict(context, decision=5)
+            trace = [dict(key, event="decision", t="yesno", p=2, sync=dict(effect=effect)),
+                     dict(key, event="execution", index=1),
+                     dict(key, event="sync_return", index=1, parent=1, paid=True)]
+            return tx, rel, trace
+
+        self.assertEqual(audit_discard_payments(*multi_fixture(True), require_send_choice=True), [2])
+        self.assertEqual(audit_discard_payments(*multi_fixture(False), require_send_choice=False), [2])
+        with self.assertRaises(ValueError):
+            audit_discard_payments(*multi_fixture(False), require_send_choice=True)
+        for mutate in (
+            lambda t, r, f: r[0]["nodes"].append({"ref": 99, "type": "Resonate", "amount": 1, "and": 0, "or": []}),
+            lambda t, r, f: r[-1].update(uids=[999]),
+            lambda t, r, f: t[-3].update(located=False),
+            lambda t, r, f: t[-2].update(paid=[6]),
+            lambda t, r, f: t[-2]["state"].update(stage=[2, 52]),
+        ):
+            data = multi_fixture(True)
+            if mutate == 0:
+                pass
+            mutate(*data)
+            with self.assertRaises(ValueError):
+                audit_discard_payments(*data, require_send_choice=True)
+
+    def test_empty_target_contract(self):
+        def empty_fixture():
+            context = dict(session="s", episode=1, seat=2, turn=6, phase="Main")
+            source = dict(source=9, uid=130, template="STS/W140-002")
+            lines = ["{", "PayCost Discard 1 Any", "{", "SearchLocationForTargets WaitingRoom 1 1 NameEquals X", "PlaceOnStage False True True False", "GainLevel 1", "}", "}"]
+            st = dict(hand=[5], waiting=[10, 36], deck=[15], stock=[50], scry=[], clock=[7], stage=[2, 34, 9])
+            root = dict(context, **source, id=35, kind="effect", seq=77, event="begin", parent=0, at=-1, lines=lines, state=st)
+            choice = dict(context, **source, id=35, event="choice", kind="target", seq=83, at=3, window=3,
+                          options=[], selected=[], amount=0, optional=True)
+            end = dict(root, event="return", seq=84, unchanged=True, state=dict(st))
+            tx = [root, choice, end]
+            rel = [dict(context, **source, kind="empty_target", seq=217, call=35, window=3, command="SearchLocationForTargets", optional=True, level=0, state=st),
+                   dict(context, **source, kind="empty_target_return", seq=218, call=35, window=3, command="SearchLocationForTargets", clean=True, level=0, state=st)]
+            windows = [
+                dict(session="s", episode=1, seat=2, window=3, kind="target", phase="enter", options=[], amount=0, optional=True, source=130),
+                dict(session="s", episode=1, seat=2, window=3, kind="target", phase="return", selected=[], indices=[], valid=True),
+            ]
+            return tx, rel, windows, []
+
+        self.assertEqual(audit_empty_targets(*empty_fixture()), [3])
+        for mutate in (
+            lambda t, r, w, tr: t.insert(2, dict(t[0], id=99, parent=35, kind="move", seq=83.5, event="begin")),
+            lambda t, r, w, tr: t[-1]["state"].update(stage=[2, 34, 9, 36]),
+            lambda t, r, w, tr: w[-1].update(selected=[36]),
+            lambda t, r, w, tr: r[-1].update(level=1),
+            lambda t, r, w, tr: t.pop(),
+            lambda t, r, w, tr: t[0]["lines"].__setitem__(3, "GainPower 1000"),
+        ):
+            data = empty_fixture()
+            mutate(*data)
+            with self.assertRaises(ValueError):
+                audit_empty_targets(*data)

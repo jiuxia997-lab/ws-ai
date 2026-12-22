@@ -965,6 +965,12 @@ namespace WsTrain
         public override List<DeckCard> ChooseCardsToSacrifice(List<DeckCard> options, int amount)
         {
             var snapshot = new List<DeckCard>(options);
+            if (NativeSync.Enabled && UsesArena && MixedTransactions.InTransaction)
+            {
+                var chosen = base.ChooseCardsToSacrifice(options, amount);
+                MixedTransactions.BindSacrifice(player, Seat, amount, snapshot, chosen);
+                return chosen;
+            }
             bool teach = Teach();
             if (!teach && TeacherOnly("sacrifice")) return base.ChooseCardsToSacrifice(options, amount);
             var teacher = teach ? base.ChooseCardsToSacrifice(options, amount) : null;

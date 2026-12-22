@@ -26,8 +26,11 @@ namespace WsTrain
             public Player Payer;
             public Call Debit;
             public readonly List<DeckCard> Discards = new List<DeckCard>();
+            public readonly List<DeckCard> Sends = new List<DeckCard>();
             public readonly HashSet<int> Picks = new HashSet<int>();
             public readonly List<DeckCard> Arrived = new List<DeckCard>();
+            public readonly List<DeckCard> SendArrived = new List<DeckCard>();
+            public readonly List<EmptyTargetCheck> EmptyTargets = new List<EmptyTargetCheck>();
             public Func<bool> Done;
             public readonly List<NativeDecision> Answers = new List<NativeDecision>();
             public CardZone Destination;
@@ -35,6 +38,17 @@ namespace WsTrain
             public IEnumerator Inner;
             public Func<int> Line;
             public Func<string> End;
+        }
+
+        private sealed class EmptyTargetCheck
+        {
+            public int Window;
+            public int Line;
+            public string Command;
+            public bool Optional;
+            public int LevelBefore;
+            public string StateBefore;
+            public int MoveCountBefore;
         }
 
         internal static bool InMain;
@@ -160,6 +174,67 @@ namespace WsTrain
                 throw NativeSync.Fail("invalid discard node");
             pay.Discards.AddRange(selected);
             Choice(p, "discard", pay.SourceCard, options, selected, amount, false, node);
+        }
+
+        // Only entered synchronously during MoveNext of this exact payment for Send costs.
+        internal static void BindSacrifice(Player p, int seat, int amount,
+            List<DeckCard> options, List<DeckCard> selected)
+        {
+            var pay = current;
+            int node = PayingNode();
+            var owner = pay?.PaymentOwner;
+            if (pay?.Cost == null || pay.Payer != p || (pay.ActOwner == null && (owner?.Effect == null ||
+                owner.SourceCard != pay.SourceCard || owner.Charge.Index != 1 ||
+                owner.Charge.Seat != seat || seat != (p.isPlayer2 ? 2 : 1) ||
+                owner.Charge.Episode != Plugin.GameCount + 1)) || seat != (p.isPlayer2 ? 2 : 1) || node == 0)
+                throw NativeSync.Fail("send parent");
+            var visited = new HashSet<int>();
+            EffectCost match = null;
+            for (var n = pay.Cost; n != null; n = n.and)
+            {
+                if (!visited.Add(Token(n)) || n.orOptions.Count != 0)
+                    throw NativeSync.Fail("ambiguous payment chain");
+                if (Token(n) == node) match = n;
+            }
+            if (match == null || match.costType != CostType.Send || amount <= 0 ||
+                match.value1 != amount || selected == null || selected.Count != amount || !pay.Picks.Add(node) ||
+                options.Select(x => x.cardInstanceID).Distinct().Count() != options.Count ||
+                selected.Any(x => !options.Contains(x) || pay.Sends.Contains(x)))
+                throw NativeSync.Fail("invalid send node");
+            pay.Sends.AddRange(selected);
+            Log(Relation(p, "send"), ",\"node\":" + node + ",\"options\":" + Tokens(options)
+                + ",\"selected\":" + Tokens(selected) + ",\"uids\":[" + string.Join(",", selected.Select(c => c.cardInstanceID)) + "]");
+            Choice(p, "send", pay.SourceCard, options, selected, amount, false, node);
+        }
+
+        internal static bool BindEmptyTarget(Player p, DeckCard source, int window, bool optional)
+        {
+            var call = current;
+            if (call?.Effect == null || p == null || source == null || call.SourceCard != source ||
+                call.Payer != p || !Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1))
+                return false;
+            int pc = call.Line();
+            var lines = call.Effect.lines;
+            if (lines == null || pc < 0 || pc >= lines.Count) return false;
+            string cmd = (lines[pc] ?? "").Split(' ')[0];
+            if (cmd != "SearchLocationForTargets" && cmd != "SearchDeck" && cmd != "SearchWaitingRoom"
+                && !cmd.StartsWith("Choose"))
+                return false;
+            string snap = State(p);
+            call.EmptyTargets.Add(new EmptyTargetCheck
+            {
+                Window = window,
+                Line = pc,
+                Command = cmd,
+                Optional = optional,
+                LevelBefore = p.level,
+                StateBefore = snap,
+                MoveCountBefore = sequence,
+            });
+            Log(Relation(p, "empty_target"), Source(source) + ",\"window\":" + window
+                + ",\"command\":" + Q(cmd) + ",\"optional\":" + (optional ? "true" : "false")
+                + ",\"level\":" + p.level + ",\"state\":" + snap);
+            return true;
         }
 
         internal static bool Use(Player p, DeckCard source, CardEffect effect, bool answer)
@@ -395,15 +470,41 @@ namespace WsTrain
                     throw NativeSync.Fail("discard move");
                 call.Debit.Arrived.Add(call.Moving);
             }
+            if (call.Debit != null && call.Debit.Sends.Contains(call.Moving))
+            {
+                if ((call.Destination != p.waitingRoom && call.Destination != p.memory && call.Destination != p.clock)
+                    || call.Moving.location != call.Destination
+                    || p != call.Debit.Payer || call.Debit.SendArrived.Contains(call.Moving))
+                    throw NativeSync.Fail("send move");
+                call.Debit.SendArrived.Add(call.Moving);
+            }
             if (call.Cost != null)
             {
                 var visited = new HashSet<int>();
                 for (var n = call.Cost; n != null; n = n.and)
-                    if (!visited.Add(Token(n)) || (n.costType == CostType.Discard && !call.Picks.Contains(Token(n))))
-                        throw NativeSync.Fail("missing discard choice");
+                {
+                    if (!visited.Add(Token(n)) || (n.costType == CostType.Discard && !call.Picks.Contains(Token(n)))
+                        || (n.costType == CostType.Send && !call.Picks.Contains(Token(n))))
+                        throw NativeSync.Fail("missing cost choice");
+                }
                 if (!call.Arrived.SequenceEqual(call.Discards) || call.Discards.Any(x =>
                     x.location != p.waitingRoom || !p.cardsSentToPayTheCost.Contains(x) || p.hand.GetContents().Contains(x)))
                     throw NativeSync.Fail("discard receipt");
+                if (!call.SendArrived.SequenceEqual(call.Sends) || call.Sends.Any(x =>
+                    !p.cardsSentToPayTheCost.Contains(x)))
+                    throw NativeSync.Fail("send receipt");
+            }
+            if (call.EmptyTargets.Count > 0)
+            {
+                string afterState = State(p);
+                foreach (var et in call.EmptyTargets)
+                {
+                    if (p.level != et.LevelBefore || afterState != et.StateBefore)
+                        throw NativeSync.Fail("empty target mutated state");
+                    Log(Relation(p, "empty_target_return"), Source(call.SourceCard) + ",\"window\":" + et.Window
+                        + ",\"command\":" + Q(et.Command) + ",\"clean\":true,\"level\":" + p.level
+                        + ",\"state\":" + afterState);
+                }
             }
             if (call.ActOwner != null) CloseActChild(call, p);
             if (call.PaymentOwner != null)
