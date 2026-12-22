@@ -1,0 +1,47 @@
+{
+  "code": "b171c6d8bab327933c8de55819e70145314d11f9",
+  "plan": "4f6b323dec1e16d94cff6ba3551b9fcfc222c51b21085684801398eaa5746127",
+  "stages": {
+    "plan": {
+      "zip": "WS-AI-R117-plan.zip",
+      "bytes": 36598,
+      "files": 18,
+      "sha256": "d0aef72afb0b237ba27a5d503ddcb4e6dd6d682dc1e13e2d98619a91e1cb5a18",
+      "manifest": "79a16ad2355adef8b4d5000642cd15c7a935ef4a05e9084c0afc2e4a71b4a305"
+    },
+    "data": {
+      "zip": "WS-AI-R117-data.zip",
+      "bytes": 149891,
+      "files": 24,
+      "sha256": "ca54da3be51c4ea4551f919e5b7411f2f8d32d5c3bf19f0df5899d92c8b69622",
+      "manifest": "1386f897e97da5e5e0db2bd2abb0e7c39310247444b7201d75e9001f967e6335"
+    },
+    "models": {
+      "zip": "WS-AI-R117-models.zip",
+      "bytes": 2239314,
+      "files": 27,
+      "sha256": "07a3857b06fdf823018b27485fca46fb2d36ae086793abcde38653a7df020d72",
+      "manifest": "cf5e26de802b837802475d3edd858116a8d4223b696d8045a0764bed0a325184"
+    },
+    "eval": {
+      "zip": "WS-AI-R117-eval.zip",
+      "bytes": 983794638,
+      "files": 6918,
+      "sha256": "46c334728ef57a9530afae7bb5d29be1f887074e7c7232dd6f848ba87fccf300",
+      "manifest": "d76727733cdfd56bcf25b4e2300a2195d8390c0ade2cc3b8b945c49c342e0195"
+    },
+    "final": {
+      "zip": "WS-AI-R117-final.zip",
+      "bytes": 406426,
+      "files": 6,
+      "sha256": "c443a7536d433b646e476de68167ea673d3fb9a600390f353c6ce65393540941",
+      "manifest": "ab1bd51d0a78ae60aa5e5a16e04460801526a98461d87307c6252804631ba34d"
+    }
+  },
+  "entry": "r117/REPRODUCE.md",
+  "missing_new_files": [],
+  "failed_conditions": [
+    11760454
+  ],
+  "sync": "local only"
+}

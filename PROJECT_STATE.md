@@ -1,5 +1,9 @@
 # WS-AI 项目状态
 
+## R117　Actor λ 单变量实战对照
+
+[报告](reports/native-parity-issue30/round117.md) · [受限资料索引](reports/native-parity-issue30/round117-index.json)。复用 R113 512 局与 A，当前审计重放 42795 条转移一致。仅 B 使用 Actor λ=.97。2303/2304 组完整，冻结 P 交叉 B−A +0.46 个百分点，区间 [−0.78,+1.69]，p=.543。保留 R112 保护版 A2、默认 .95 和原始 Critic，未晋升。11760454 的 B 跨事务移区归属待核。Gate E HOLD。
+
 ## R116　跨回合审计与学习信号核验
 
 [报告及受限资料哈希](reports/native-parity-issue30/round116.md)。11580104 四份原件 L1 通过，回归 4/4，R115 原判保留。2048 局 171130 条离线转移显示 γ=1 对 tuizi 早期胜局正信号无改善。建议仅测试 Actor λ=.97，尚无胜率证据。保留 R112 保护版 A2、R70、末牌保护和原始 Critic，未更新参数，Gate E HOLD。
