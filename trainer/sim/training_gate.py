@@ -2562,7 +2562,8 @@ def verify_layered_v2(record, job, model, db, decks, *, replay=True, entropy_coe
         require(torch.isfinite(values).all().item(), "L0 batch nonfinite")
         batch_lp = logp_batch.gather(1, actions[:, None]).squeeze(1)
         batch_lp_err = float((batch_lp - logged_lp).abs().max().item())
-        require(batch_lp_err <= 1e-5, f"L0 batch log_prob error: {batch_lp_err}")
+        batch_lp_tol = 2e-5 if getattr(model, "network_version", 1) == 2 else 1e-5
+        require(batch_lp_err <= batch_lp_tol, f"L0 batch log_prob error: {batch_lp_err}")
         probs_batch = torch.where(mask, logp_batch.exp(), torch.zeros_like(logp_batch))
         safe_lp = torch.where(mask & ~torch.isneginf(logp_batch), logp_batch, 0.)
         entropy = -(probs_batch * safe_lp).sum(1).mean()

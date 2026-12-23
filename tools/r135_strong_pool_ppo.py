@@ -191,85 +191,75 @@ def run_ppo_round(
     afp = g.admission_fingerprint()
     bucket_stats: dict[str, list[int]] = {}
 
-    if audit_mp.is_file() and rollout_mp.is_file() and shards_dir.is_dir():
-        print(f"[{tag}] Reusing already independently audited shards from {out_dir}...", flush=True)
-        trajs = []
-        for sf in sorted(shards_dir.glob("shard_*.pt")):
-            pl = torch.load(sf, map_location="cpu", weights_only=False)
-            trajs.extend(pl["trajectories"])
-        n_trans = sum(len(t.transitions) for t in trajs)
-        audit_sha = sha(audit_mp)
-        collect_sec = 0.0
-        audit_sec = 0.0
-        print(f"[{tag}] Loaded {len(trajs)} eps / {n_trans} trans, audit_sha={audit_sha[:16]}...", flush=True)
-    else:
-        out_dir.mkdir(parents=True, exist_ok=False)
-        print(f"[{tag}] Collecting 1,024 strong-pool + mirror games from {parent_path.name} (seeds {seed_base+1}..{seed_base+1024})...", flush=True)
-        shards_dir.mkdir(parents=True, exist_ok=False)
-        shard_raw = []
-        shard_trajs = []
-        shard_idx = 0
-        trajs = []
-        opp_items = [(k, str(v)) for k, v in opp_map.items()]
-        with ProcessPoolExecutor(12, initializer=_init_collect_worker, initargs=(str(parent_path), parent_sha, opp_items)) as pool:
-            for k, item in enumerate(pool.map(_collect_one, specs), start=1):
-                shard_raw.append(item["rec"])
-                shard_trajs.append(item["traj"])
-                trajs.append(item["traj"])
-                st = bucket_stats.setdefault(item["opp_tag"], [0, 0])
-                st[0] += int(item["won"])
-                st[1] += 1
-                if len(shard_raw) == 32 or k == len(specs):
-                    torch.save({"raw_records": shard_raw, "trajectories": shard_trajs}, shards_dir / f"shard_{shard_idx:03d}.pt")
-                    shard_idx += 1
-                    shard_raw.clear()
-                    shard_trajs.clear()
-                if k % 256 == 0:
-                    print(f"  [{tag}] {k}/1024 collected ({sum(len(t.transitions) for t in trajs)} trans, {time.perf_counter()-t0:.1f}s)", flush=True)
+    if audit_mp.is_file() or out_dir.exists():
+        raise FileExistsError(f"Refusing to reuse or overwrite existing round dir {out_dir} (P1-1: never self-hash local audit_manifest)")
+    out_dir.mkdir(parents=True, exist_ok=False)
+    print(f"[{tag}] Collecting 1,024 strong-pool + mirror games from {parent_path.name} (seeds {seed_base+1}..{seed_base+1024})...", flush=True)
+    shards_dir.mkdir(parents=True, exist_ok=False)
+    shard_raw = []
+    shard_trajs = []
+    shard_idx = 0
+    trajs = []
+    opp_items = [(k, str(v)) for k, v in opp_map.items()]
+    with ProcessPoolExecutor(12, initializer=_init_collect_worker, initargs=(str(parent_path), parent_sha, opp_items)) as pool:
+        for k, item in enumerate(pool.map(_collect_one, specs), start=1):
+            shard_raw.append(item["rec"])
+            shard_trajs.append(item["traj"])
+            trajs.append(item["traj"])
+            st = bucket_stats.setdefault(item["opp_tag"], [0, 0])
+            st[0] += int(item["won"])
+            st[1] += 1
+            if len(shard_raw) == 32 or k == len(specs):
+                torch.save({"raw_records": shard_raw, "trajectories": shard_trajs}, shards_dir / f"shard_{shard_idx:03d}.pt")
+                shard_idx += 1
+                shard_raw.clear()
+                shard_trajs.clear()
+            if k % 256 == 0:
+                print(f"  [{tag}] {k}/1024 collected ({sum(len(t.transitions) for t in trajs)} trans, {time.perf_counter()-t0:.1f}s)", flush=True)
 
-        n_trans = sum(len(t.transitions) for t in trajs)
-        pver = trajs[0].transitions[0].policy_version
-        collect_sec = round(time.perf_counter() - t0, 2)
-        b_str = ", ".join(f"{k}={v[0]}/{v[1]} ({v[0]/v[1]:.3f})" for k, v in sorted(bucket_stats.items()))
-        print(f"[{tag}] Collection DONE in {collect_sec}s: 1024 eps, {n_trans} trans ({shard_idx} shards); {b_str}", flush=True)
+    n_trans = sum(len(t.transitions) for t in trajs)
+    pver = trajs[0].transitions[0].policy_version
+    collect_sec = round(time.perf_counter() - t0, 2)
+    b_str = ", ".join(f"{k}={v[0]}/{v[1]} ({v[0]/v[1]:.3f})" for k, v in sorted(bucket_stats.items()))
+    print(f"[{tag}] Collection DONE in {collect_sec}s: 1024 eps, {n_trans} trans ({shard_idx} shards); {b_str}", flush=True)
 
-        rollout_raw = json.dumps({
-            "created_at_utc": datetime.now(timezone.utc).isoformat(),
-            "ppo_admissible": True,
-            "gate_version": g.LAYERED_V2_VERSION,
-            "audit_fingerprint": afp,
-            "model_sha256": parent_sha,
-            "policy_version": pver,
-            "seed_range": [seed_base + 1, seed_base + len(trajs)],
-            "total_episodes": len(trajs),
-            "total_transitions": n_trans,
-            "model_choose": True,
-            "model_yesno": True,
-            "placement_mode": 1,
-        }, indent=2).encode("utf-8")
-        rollout_mp.write_bytes(rollout_raw)
+    rollout_raw = json.dumps({
+        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "ppo_admissible": True,
+        "gate_version": g.LAYERED_V2_VERSION,
+        "audit_fingerprint": afp,
+        "model_sha256": parent_sha,
+        "policy_version": pver,
+        "seed_range": [seed_base + 1, seed_base + len(trajs)],
+        "total_episodes": len(trajs),
+        "total_transitions": n_trans,
+        "model_choose": True,
+        "model_yesno": True,
+        "placement_mode": 1,
+    }, indent=2).encode("utf-8")
+    rollout_mp.write_bytes(rollout_raw)
 
-        # Independent subprocess CLI audit over sharded directory (low peak RAM, strict trust boundary)
-        t_aud = time.perf_counter()
-        cmd = [
-            sys.executable, str(TOOLS / "r134_independent_audit.py"),
-            "--manifest", str(rollout_mp),
-            "--trajectories", str(shards_dir),
-            "--checkpoint", str(parent_path),
-            "--policy-version", pver,
-            "--output", str(audit_mp),
-            "--decks", "tuizi", "xingta",
-            "--workers", "8",
-        ]
-        for osha, opath in opp_map.items():
-            cmd.extend(["--opponent-checkpoint", f"{osha}={opath}"])
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if proc.returncode != 0:
-            raise RuntimeError(f"[{tag}] Independent audit CLI failed: stdout={proc.stdout} stderr={proc.stderr}")
-        aud_info = json.loads(proc.stdout.strip())
-        audit_sha = aud_info["audit_sha256"]
-        audit_sec = round(time.perf_counter() - t_aud, 2)
-        print(f"[{tag}] Independent subprocess audit PASSED in {audit_sec}s: audit_sha={audit_sha[:16]}...", flush=True)
+    # Independent subprocess CLI audit over sharded directory (low peak RAM, strict trust boundary)
+    t_aud = time.perf_counter()
+    cmd = [
+        sys.executable, str(TOOLS / "r134_independent_audit.py"),
+        "--manifest", str(rollout_mp),
+        "--trajectories", str(shards_dir),
+        "--checkpoint", str(parent_path),
+        "--policy-version", pver,
+        "--output", str(audit_mp),
+        "--decks", "tuizi", "xingta",
+        "--workers", "8",
+    ]
+    for osha, opath in opp_map.items():
+        cmd.extend(["--opponent-checkpoint", f"{osha}={opath}"])
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError(f"[{tag}] Independent audit CLI failed: stdout={proc.stdout} stderr={proc.stderr}")
+    aud_info = json.loads(proc.stdout.strip())
+    audit_sha = aud_info["audit_sha256"]
+    audit_sec = round(time.perf_counter() - t_aud, 2)
+    print(f"[{tag}] Independent subprocess audit PASSED in {audit_sec}s: audit_sha={audit_sha[:16]}...", flush=True)
 
     # Controlled 1-Epoch PPO update with strict identity binding
     ckpt = a.load_checkpoint(parent_path)
@@ -413,7 +403,12 @@ def _eval_holdout_one(task):
     )
     rec = g.collect_layered_v2(job, _H_DB, _H_DECKS, m)
     audit = g.verify_layered_v2(rec, job, m, _H_DB, _H_DECKS, replay=True)
-    act_used = sum(1 for r in rec["rows"] if r.get("source") == "model" and r.get("seat") == seat and r.get("action_kind") == "use_act")
+    act_used = sum(
+        1 for r in rec["rows"]
+        if r.get("source") == "model" and r.get("seat") == seat
+        and isinstance(r.get("selected"), (list, tuple)) and r["selected"]
+        and r["selected"][0] == "use_act"
+    )
     return {
         "tag": tag, "idx": idx, "seed": seed, "seat": seat, "first": first,
         "model_deck": pair[seat - 1], "opp_deck": pair[2 - seat],

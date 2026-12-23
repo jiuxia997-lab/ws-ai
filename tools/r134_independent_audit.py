@@ -137,7 +137,8 @@ def _audit_single_episode(
         raise ValueError(f"raw_records[{idx}] verify_layered_v2 returned invalid actor_count: {audit}")
     if audit.get("training_eligible") is not False:
         raise ValueError(f"raw_records[{idx}] unexpected training_eligible flag")
-    if audit.get("max_prob_err", 1.0) > 1e-5 or audit.get("max_logp_err", 1.0) > 1e-5:
+    lp_tol = 2e-5 if getattr(model, "network_version", 1) == 2 else 1e-5
+    if audit.get("max_prob_err", 1.0) > 1e-5 or audit.get("max_logp_err", 1.0) > lp_tol:
         raise ValueError(f"raw_records[{idx}] replay probability/logp error exceeded threshold: {audit}")
 
     history_sha = opp_sha if job.get("opponent_mode") == "history_train" else None

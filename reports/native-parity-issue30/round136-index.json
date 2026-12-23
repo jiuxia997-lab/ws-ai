@@ -1,0 +1,67 @@
+{
+  "round": "R136",
+  "title": "Controlled Actor 2x LR ablation (1.6e-5, B1->B2->B3), 4-stratum 512-pair holdout (64.65%), and 256-game CH-0.7 eval (65.29% mirror)",
+  "branch": "feat/issue30-r136-lr-ablation",
+  "baseline_commit": "537789b295d2dbfd9549c3f1c91b6890ad8f51a0",
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "engineering_fixes": [
+    "P1-1: removed resume self-hashing of audit_manifest.json; independent subprocess CLI required",
+    "P1-2: recompute actual_checkpoint_sha from disk before upd.update(); full model+optimizer+counter rollback check",
+    "P1-3: fixed Python holdout ACT counter to selected[0] == 'use_act'",
+    "Authorized ArenaNet v2 (network_version==2) batch_lp_err float32 GEMM tolerance 2e-5 (single-step replay <=1e-5 & v1 <=1e-5 unchanged)"
+  ],
+  "arm_B_ppo": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r136/arm_B/arm_B_summary.json",
+    "actor_lr": 1.6e-05,
+    "critic_lr": 1.5e-05,
+    "rounds": {
+      "B1": {
+        "parent_sha256": "9bfeed13c684b2b7caba3718741b57eb0f55b05addec7f5aab85d6835b4360bb",
+        "output_sha256": "4fac27b982e6da745b2eea2079eb1e8207e12fb1f32361bc1127189d62346806",
+        "audit_sha256": "91d03cd65f28aafd",
+        "episodes": 1024, "transitions": 89302, "updates": 349,
+        "kl_mean": 0.00071, "kl_max": 0.00255, "d_act": 0.16293, "d_cri": 0.15054, "r113_ev": 0.1468
+      },
+      "B2": {
+        "parent_sha256": "4fac27b982e6da745b2eea2079eb1e8207e12fb1f32361bc1127189d62346806",
+        "output_sha256": "f2792c83e01d47453970eef2ebd9ae09e93324e070929e2d853acee68c88d439",
+        "audit_sha256": "a5a4a3a9b61a4463",
+        "episodes": 1024, "transitions": 90665, "updates": 355,
+        "kl_mean": 0.00068, "kl_max": 0.0067, "d_act": 0.1634, "d_cri": 0.14007, "r113_ev": 0.1457
+      },
+      "B3": {
+        "parent_sha256": "f2792c83e01d47453970eef2ebd9ae09e93324e070929e2d853acee68c88d439",
+        "output_sha256": "d21f3090368920874b0e1e8cfc383b4fae5fc132cc767811c726649a75419454",
+        "audit_sha256": "a5b2fb8ff61fea4c",
+        "episodes": 1024, "transitions": 89641, "updates": 351,
+        "kl_mean": 0.00072, "kl_max": 0.00648, "d_act": 0.15503, "d_cri": 0.14228, "r113_ev": 0.1461
+      }
+    }
+  },
+  "python_holdout_4stratum_512": {
+    "seed_range": "193650001..193650512",
+    "models": {
+      "P3": {"wins": 303, "n": 512, "wr": 0.5918, "act_used": 92, "act_games": 76},
+      "M3": {"wins": 312, "n": 512, "wr": 0.6094, "act_used": 89, "act_games": 74, "diff_pp_vs_P3": 1.76, "p_vs_P3": 0.435114},
+      "P6": {"wins": 323, "n": 512, "wr": 0.6309, "act_used": 89, "act_games": 72, "diff_pp_vs_P3": 3.91, "p_vs_P3": 0.061926},
+      "B1": {"wins": 312, "n": 512, "wr": 0.6094, "act_used": 99, "act_games": 81, "diff_pp_vs_P3": 1.76, "p_vs_P3": 0.305677},
+      "B2": {"wins": 319, "n": 512, "wr": 0.623, "act_used": 103, "act_games": 85, "diff_pp_vs_P3": 3.12, "p_vs_P3": 0.125346},
+      "B3": {"wins": 331, "n": 512, "wr": 0.6465, "act_used": 98, "act_games": 81, "diff_pp_vs_P3": 5.47, "p_vs_P3": 0.008417}
+    }
+  },
+  "ch07_eval256_B3": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r136/eval256_B3/eval256_B3_summary.json",
+    "matched128": {"valid": "120/128", "overall": "73/120 (0.6083, p=0.022083)", "mirror": "39/60 (0.6500, p=0.02734)", "cross": "34/60 (0.5667)", "act": "9/819", "max_logp_err": 0.0},
+    "blind128": {"valid": "118/128", "overall": "65/118 (0.5508, p=0.311231)", "mirror": "40/61 (0.6557, p=0.020415)", "cross": "25/57 (0.4386)", "act": "9/846", "max_logp_err": 0.0},
+    "combined256": {"valid": "238/256", "overall": "138/238 (0.5798, p=0.016289)", "mirror": "79/121 (0.6529, p=0.000983)"},
+    "paired_mcnemar_matched128": {
+      "B3_vs_A2": {"pairs": 115, "diff_pp": 20.87, "b_over_a": 37, "a_over_b": 13, "p": 0.000936},
+      "B3_vs_P3": {"pairs": 114, "diff_pp": -2.63, "b_over_a": 5, "a_over_b": 8, "p": 0.581055},
+      "B3_vs_P6": {"pairs": 119, "diff_pp": 0.0, "b_over_a": 6, "a_over_b": 6, "p": 1.0},
+      "B3_vs_M3": {"pairs": 116, "diff_pp": -0.86, "b_over_a": 7, "a_over_b": 8, "p": 1.0}
+    }
+  },
+  "regressions": {"test_engine": "98/98 PASS", "unit_and_e2e_cli": "31/31 PASS"}
+}
