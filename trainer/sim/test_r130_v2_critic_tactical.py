@@ -131,7 +131,7 @@ class TestR130ArenaNetV2RollbackAndIsolation(unittest.TestCase):
 
             trajs2 = _make_synthetic_trajectories(m, n_episodes=4, steps_per_ep=4, seed=130903)
             mp2, ap2, asha2, _ = _write_bound_manifests(td_p, "2", trajs2)
-            with self.assertRaisesRegex(ppo.PPOUpdateGateError, "non-finite"):
+            with self.assertRaisesRegex(ppo.PPOUpdateGateError, "non-finite") as cm:
                 upd.update(
                     trajs2,
                     actor_optimizer=ao, critic_optimizer=co,
@@ -142,6 +142,9 @@ class TestR130ArenaNetV2RollbackAndIsolation(unittest.TestCase):
                     _inject_nan_after_step=1,
                 )
 
+            # R137: Verify pre-failure step_logs are preserved on both exception and updater
+            self.assertGreaterEqual(len(getattr(cm.exception, "step_logs", [])), 1)
+            self.assertEqual(cm.exception.step_logs, upd.last_step_logs)
             self.assertEqual(upd.total_updates_executed, updates_snap)
             self.assertEqual(set(m.state_dict().keys()), set(sd_snap.keys()))
             for k, v in sd_snap.items():

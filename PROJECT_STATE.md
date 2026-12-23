@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R137　零训练多牌组泛化摸底（4×4 Python 矩阵 + CH-0.7 `bd2` 实机探针）与回滚取证收口
+
+[报告](reports/native-parity-issue30/round137.md) · [索引](reports/native-parity-issue30/round137-index.json)。零训练、零生产参数更新。收口 Codex R136 遗留回滚取证缺陷（修复 `upd.total_updates_executed` 字段、`PPOUpdater.update()` 异常保留 `exc.step_logs`/`last_step_logs`、NaN 故障注入单测验证及 R135/R136 报告措辞修正）。词表与规则审计确认 `bd2` 为 0 OOV（17/17）、`airen` 为 2 OOV（14/16）。Python 4×4 零训练泛化矩阵（1,536 局，对 `HeuristicDriver`）：`R136_v2_B3` 总胜率 **`256/509 = 50.29%`**，未见牌组（`bd2/airen`）**`88/253 = 34.78%`**（配对领先 `A2_guarded` `+5.93 pp, p=0.1374`；全矩阵领先 `P3` `+3.74 pp, p=0.0530`；`bd2` 镜像 `17/32 = 53.12%` vs `A2 37.50%`），同时暴露 `airen` `BRD/W139-002#29` 的 1 处 `RevealUpTo` L1 边界与 `bd2` 跨牌组 2 局 L0 截断。CH-0.7 实机 `bd2` 镜像 64 局探针（`A2` 32 + `B3` 32）严格失败关闭，仅 `4/64` 有效（60/64 `SYNC_ABORT`），精确暴露第 3 副牌组原生同步协议的 4 个真实阻塞：`sync: ACT ordinal`（33 局）、`main_action teacher_unrepresented_native_action`（16 局）、`unexpected_model_delegation`（9 局）与 `duplicate payment`（2 局）。98/98 正式规则、31/31 单测、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。
+
 ## R136 / R137-ArmC　Actor 步长三档消融闭合（8e-6 / 1.6e-5 甜点 / 2.4e-5 上界）、4 分格 64.65% 与 CH-0.7 镜像 65.29%
 
 [报告](reports/native-parity-issue30/round136.md) · [索引](reports/native-parity-issue30/round136-index.json)。修复 Codex R135 全部三项工程 P1（禁止续跑自算审计哈希、更新前重算磁盘 SHA + 完整回滚检查、修复 Python 留出 ACT 计数）；经所有者授权仅对 `ArenaNet v2` 批量 GEMM 容差设为 `2e-5`（单步重放 `<=1e-5` 与 v1 不变）。以 `P3` 为起点跑 3 轮 × 1,024 局 `actor_lr=1.6e-5` 强对手池 PPO（`B1→B2→B3`，零回滚，3/3 独立子进程 CLI 分片审计 PASS，`kl≈0.00070`，`R113_EV≈0.146`）。4 分格 Python 512 组全新留出：**`R136-v2-B3` 达 `331/512 = 64.65%`**（统计显著击败 `P3` **`+5.47 pp, p=0.0084`**，高于 `M3 60.94%` 与 `P6 63.09%`，ACT 98 次）。256 局 CH-0.7 实机双验证（`max_logp_err=0.0`，18/18 ACT 闭合）：128 槽位回归 **`73/120 = 60.83% (p=0.0221)`**（镜像 `39/60=65.00%`，配对领先 `A2 +20.87 pp, p=0.0009`）；128 局全新盲测 `65/118 = 55.08%`（镜像 `40/61=65.57%`）；256 局合计 `138/238 = 57.98% (p=0.0163)`，同卡组镜像累计 **`79/121 = 65.29% (p=0.000983)`**。Arm C（`actor_lr=2.4e-5`）在 `C1`（独立审计 PASS）触发硬门禁 `ratio_min=0.022853<0.10` 并完整回滚（`failed_run_evidence.json` 5/5 回滚项核验通过），精确锁定 `1.6e-5` 为当前稳定最优步长。98/98 正式规则、31/31 单测、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。

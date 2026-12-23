@@ -298,7 +298,7 @@ def run_ppo_round(
         require_explicit_gates=True,
     )
     upd = ppo.PPOUpdater(m, cfg)
-    pre_updates = getattr(upd, "total_updates", 0)
+    pre_updates = upd.total_updates_executed
     t_ppo = time.perf_counter()
     try:
         res = upd.update(
@@ -322,7 +322,7 @@ def run_ppo_round(
         params_ok = all(torch.equal(p0.detach(), p1.detach()) for p0, p1 in zip(m0.parameters(), m.parameters()))
         ao_ok = _state_dict_equal(ao_snap, ao.state_dict())
         co_ok = _state_dict_equal(co_snap, co.state_dict())
-        cnt_ok = (getattr(upd, "total_updates", 0) == pre_updates)
+        cnt_ok = (upd.total_updates_executed == pre_updates)
         rb_ok = bool(params_ok and ao_ok and co_ok and cnt_ok and not dest_ckpt.exists())
         partial_logs = getattr(exc, "step_logs", None) or getattr(upd, "last_step_logs", None) or []
         save_failed_run_evidence(
@@ -330,6 +330,7 @@ def run_ppo_round(
             extra={
                 "tag": tag, "actor_lr": actor_lr, "critic_lr": critic_lr,
                 "parent_sha256": parent_sha, "actual_sha_now": actual_sha_now, "audit_sha256": audit_sha,
+                "pre_updates": pre_updates, "post_updates": upd.total_updates_executed,
                 "rollback_checks": {"params": params_ok, "actor_opt": ao_ok, "critic_opt": co_ok, "update_count": cnt_ok, "no_dest_ckpt": not dest_ckpt.exists()},
             },
         )

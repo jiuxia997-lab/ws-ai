@@ -291,7 +291,12 @@ def run_ppo_round(
         max_critic_grad_norm_gate=20.0,
         require_explicit_gates=True,
     )
+    actual_sha_now = sha(parent_path)
+    import copy as _copy
+    ao_snap = _copy.deepcopy(ao.state_dict())
+    co_snap = _copy.deepcopy(co.state_dict())
     upd = ppo.PPOUpdater(m, cfg)
+    pre_updates = upd.total_updates_executed
     t_ppo = time.perf_counter()
     try:
         res = upd.update(
@@ -303,7 +308,7 @@ def run_ppo_round(
             expected_audit_sha256=audit_sha,
             expected_audit_fingerprint=afp,
             expected_checkpoint_sha=parent_sha,
-            actual_checkpoint_sha=parent_sha,
+            actual_checkpoint_sha=actual_sha_now,
             require_admission_binding=True,
             save_checkpoint_path=dest_ckpt,
             deck_signature=ckpt["deck_signature"],
@@ -312,10 +317,14 @@ def run_ppo_round(
             formal_save=False,
         )
     except Exception as exc:
-        rb_ok = all(torch.equal(p0.detach(), p1.detach()) for p0, p1 in zip(m0.parameters(), m.parameters()))
+        params_ok = all(torch.equal(p0.detach(), p1.detach()) for p0, p1 in zip(m0.parameters(), m.parameters()))
+        cnt_ok = (upd.total_updates_executed == pre_updates)
+        rb_ok = bool(params_ok and cnt_ok and not dest_ckpt.exists())
+        partial_logs = getattr(exc, "step_logs", None) or getattr(upd, "last_step_logs", None) or []
         save_failed_run_evidence(
-            out_dir, error=exc, step_logs=[], rollback_verified=rb_ok,
-            extra={"tag": tag, "parent_sha256": parent_sha, "audit_sha256": audit_sha},
+            out_dir, error=exc, step_logs=list(partial_logs), rollback_verified=rb_ok,
+            extra={"tag": tag, "parent_sha256": parent_sha, "actual_sha_now": actual_sha_now, "audit_sha256": audit_sha,
+                   "pre_updates": pre_updates, "post_updates": upd.total_updates_executed},
         )
         raise
 

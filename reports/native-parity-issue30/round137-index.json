@@ -1,0 +1,58 @@
+{
+  "round": "R137",
+  "title": "Zero-training multi-deck generalization baseline (4x4 Python matrix + CH-0.7 bd2 probe) and R136 rollback-evidence closure",
+  "branch": "feat/issue30-r137-multideck-generalization-baseline",
+  "baseline_commit": "a8e4b49e698c000f2995dd44ba9ec43b1994823d",
+  "training_performed": false,
+  "parameter_updates": 0,
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "stage1_rollback_evidence_fixes": [
+    "trainer/sim/ppo_trainer.py: persist self.last_step_logs and attach exc.step_logs on update rollback",
+    "tools/r136_lr_ablation.py & tools/r135_strong_pool_ppo.py: fix upd.total_updates_executed counter check, recompute actual_sha_now from disk, preserve real partial_logs",
+    "trainer/sim/test_r130_v2_critic_tactical.py: verify exc.step_logs == upd.last_step_logs and len >= 1 on NaN fault-injection rollback",
+    "reports/native-parity-issue30/round135.md & round136.md: phrasing cleanup per Codex R136 audit"
+  ],
+  "stage2_deck_vocab_audit": {
+    "tuizi": {"unique_cards": 23, "in_b3_vocab": 23, "oov": 0},
+    "xingta": {"unique_cards": 23, "in_b3_vocab": 23, "oov": 0},
+    "bd2": {"unique_cards": 17, "in_b3_vocab": 17, "oov": 0, "smoke8": "8/8 valid (5/8 wins)"},
+    "airen": {"unique_cards": 16, "in_b3_vocab": 14, "oov": 2, "smoke8": "8/8 valid (3/8 wins)"}
+  },
+  "stage3a_python_4x4_baseline": {
+    "script": "tools/r137_multideck_4x4_baseline.py",
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r137/python_4x4_baseline/matrix_4x4_summary.json",
+    "seed_range": "193750001..193750512",
+    "elapsed_sec": 189.21,
+    "models": {
+      "A2_guarded": {"valid": "512/512", "overall": "243/512 (0.4746)", "seen": "170/256 (0.6641)", "unseen": "73/256 (0.2852)", "bd2_mirror": "12/32 (0.3750)", "airen_mirror": "15/32 (0.4688)", "act_used": 4},
+      "R132_v2_P3": {"valid": "509/512", "overall": "237/509 (0.4656)", "seen": "156/256 (0.6094)", "unseen": "81/253 (0.3202)", "bd2_mirror": "18/32 (0.5625)", "airen_mirror": "10/32 (0.3125)", "act_used": 335},
+      "R136_v2_B3": {"valid": "509/512", "overall": "256/509 (0.5029)", "seen": "168/256 (0.6562)", "unseen": "88/253 (0.3478)", "bd2_mirror": "17/32 (0.5312)", "airen_mirror": "14/32 (0.4375)", "act_used": 366}
+    },
+    "paired_mcnemar": {
+      "B3_vs_A2_overall": {"pairs": 509, "diff_pp": 2.55, "b_over_a": 105, "a_over_b": 92, "p": 0.392626},
+      "B3_vs_A2_unseen": {"pairs": 253, "diff_pp": 5.93, "b_over_a": 52, "a_over_b": 37, "p": 0.137368},
+      "B3_vs_P3_overall": {"pairs": 508, "diff_pp": 3.74, "b_over_a": 53, "a_over_b": 34, "p": 0.053003}
+    },
+    "exposed_python_errors": [
+      "L1 RevealUpTo: BRD/W139-002#29 decision draw move, RevealUpTo: unbound decision (slot 461 airen vs bd2, both P3 and B3)",
+      "L0 terminal/truncation on bd2 cross matchups (P3 slots 292, 294; B3 slots 292, 379)"
+    ]
+  },
+  "stage3b_ch07_bd2_probe": {
+    "script": "tools/r137_eval_ch07_bd2.py",
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r137/eval_ch07_bd2_64/eval_bd2_comparison.json",
+    "seed_range": "1837124001..1837124032",
+    "planned_games": 64,
+    "valid_games": {"A2_guarded": "1/32 (1/1 win)", "R136_v2_B3": "3/32 (3/3 wins)", "total": "4/64 (6.25%)"},
+    "abort_breakdown_60": {
+      "sync_ACT_ordinal": 33,
+      "main_action_teacher_unrepresented_native_action": 16,
+      "unexpected_model_delegation_invalid_bridge_response": 9,
+      "SYNC_ABORT_duplicate_payment": 2
+    },
+    "conclusion": "Exposed 4 concrete CH-0.7 native sync protocol gaps on 3rd deck (bd2); must close before multi-deck CH-0.7 eval/training"
+  },
+  "regressions": {"test_engine": "98/98 PASS", "unit_and_e2e_cli": "31/31 PASS"}
+}

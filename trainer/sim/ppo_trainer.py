@@ -1328,8 +1328,15 @@ class PPOUpdater:
                 atomic_save_checkpoint(payload, save_checkpoint_path)
 
             self.total_updates_executed = new_total_updates
+            self.last_step_logs = list(step_logs)
             return result
-        except BaseException:
+        except BaseException as exc:
+            self.last_step_logs = list(step_logs)
+            if isinstance(exc, Exception):
+                try:
+                    exc.step_logs = list(step_logs)
+                except Exception:
+                    pass
             self.model.load_state_dict(rollback_state)
             for name, p in self.model.named_parameters():
                 p.grad = None if orig_grads[name] is None else orig_grads[name].clone()
