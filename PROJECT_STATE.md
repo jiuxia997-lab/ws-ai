@@ -10,9 +10,13 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
-## R133　CH-0.7 镜像实机揭秘、P4→P6 攀升至 58.20% 与 98.44% 实机有效率
+## R134　三项 P0 审计闭环修复、224 局历史重验与 384 局 CH-0.7 同条件实机对照（A2 / P3 / P6）
 
-[报告](reports/native-parity-issue30/round133.md) · [索引](reports/native-parity-issue30/round133-index.json)。连续三轮 1-Epoch 1,024 局受控 PPO（`P3→P4→P5→P6`，零回滚），Python 512 组留出（2,048 局重放通过）`R133-v2-P6` 达历史新高 **58.20%（298/512）**（`tuizi` 122/256，`xingta` 176/256）。CH-0.7 64 局镜像实机彻底剥离牌组克制：`R132-v2-P3` 镜像 `34/59 = 57.63%`（`xingta` 65.52%），`R133-v2-P6` 镜像 `34/63 = 53.97%`（`tuizi` 58.06%，**有效率 63/64 = 98.44% 历史新高**，`max_logp_err=0.0`）；122 局有效镜像累计 **`68/122 = 55.74%`**（双牌组均领先保护版 V6），累计 209 局 CH-0.7 有效实机胜率 **55.50%**。85/85 保护资产不变，未推送，Gate E HOLD，#30 OPEN。
+[报告](reports/native-parity-issue30/round134.md) · [索引](reports/native-parity-issue30/round134-index.json)。零训练、零参数更新。完成 Codex 独立审查指出的全部三项 P0 审计与验收漏洞修复并收入 Git 仓库：`native_verify.py`（跨源赢家 + 逐条 `decision/prediction/execution/sync_return` + Unity 异常门禁）、`native_sync_cost.py`（`audit_use_act_closures()` 统一覆盖全部 `UseAct` 及完整上下文/`slot_ok`/`options`/`ability` 校验）、`training_gate.py` + `tools/r134_independent_audit.py`（非可选 `checkpoint_sha256`/`policy_version` 强绑定与独立进程审计）。全部对抗单测 28/28 PASS、正式规则 98/98 PASS；224 局历史日志重验 **213/224 有效、27/27 ACT 闭合、`max_logp_err=0.0`**。在全新 128 组同条件配对 × 3 = **384 局 CH-0.7 实机对照**（对保护版冻结 V6，新版严格验收器）中：`A2_guarded` `49/121 = 40.50%`、`R132_v2_P3` **`73/117 = 62.39% (p=0.0093)`**、`R133_v2_P6` **`75/123 = 60.98% (p=0.0187，有效率 96.09%)`**；同条件配对 McNemar 证实 `P3 vs A2 +23.21 pp (p=0.0005)`、`P6 vs A2 +20.34 pp (p=0.0007)`，且 `P6 vs P3 -2.56 pp (p=0.5811)` 无显著差异，明确下一轮（R135）须切换至强对手池 + 镜像自对弈。85/85 保护资产不变，未推送，Gate E HOLD，#30 OPEN。
+
+## R133　CH-0.7 镜像实机摸底、P4→P6 攀升至 58.20% 与 98.44% 实机有效率
+
+[报告](reports/native-parity-issue30/round133.md) · [索引](reports/native-parity-issue30/round133-index.json)。连续三轮 1-Epoch 1,024 局受控 PPO（`P3→P4→P5→P6`，零回滚），Python 512 组留出（2,048 局重放通过）`R133-v2-P6` 达历史新高 **58.20%（298/512）**（`tuizi` 122/256，`xingta` 176/256）。CH-0.7 64 局镜像实机摸底：`R132-v2-P3` 镜像 `34/59 = 57.63%`（`xingta` 65.52%），`R133-v2-P6` 镜像 `34/63 = 53.97%`（`tuizi` 58.06%，**有效率 63/64 = 98.44% 历史新高**，`max_logp_err=0.0`）；单批次及探索性合并 95% CI 仍跨越 50%，正式跨代与对 V6 显著性结论以 R134 同条件 384 局为准。85/85 保护资产不变，未推送，Gate E HOLD，#30 OPEN。
 
 ## R132　在线 ACT 审计闭合、连续 PPO 攀升与 CH-0.7 64 局确认
 

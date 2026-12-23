@@ -1,0 +1,64 @@
+{
+  "round": "R134",
+  "title": "P0-1/P0-2/P0-3 audit closure, 224-game historical re-audit, and 384-game matched CH-0.7 evaluation (A2 vs P3 vs P6)",
+  "branch": "feat/issue30-r134-audit-closure-and-eval384",
+  "baseline_commit": "c1baf1dcd77bca6dd05da52a9a646089e26a5de8",
+  "training_or_param_updates": 0,
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "p0_fixes": {
+    "p0_1_native_verifier": "trainer/sim/native_verify.py",
+    "p0_2_use_act_unified_closure": "trainer/sim/native_sync_cost.py",
+    "p0_3_ppo_identity_binding": "trainer/sim/training_gate.py",
+    "independent_auditor_cli": "tools/r134_independent_audit.py",
+    "eval384_runner": "tools/r134_eval_ch07_384.py"
+  },
+  "historical_reaudit_224": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r134/reaudit_224.json",
+    "total": 224,
+    "valid": 213,
+    "wins": 117,
+    "act_closures": 27,
+    "max_logp_err": 0.0,
+    "batches": {
+      "R131_S1_cross": {"valid": "30/32", "wins": "18/30", "wr": 0.6, "act_closures": 5},
+      "R132_P3_cross": {"valid": "61/64", "wins": "31/61", "wr": 0.5082, "act_closures": 8},
+      "R133_P3_mirror": {"valid": "59/64", "wins": "34/59", "wr": 0.5763, "act_closures": 8},
+      "R133_P6_mirror": {"valid": "63/64", "wins": "34/63", "wr": 0.5397, "act_closures": 6}
+    }
+  },
+  "eval384_matched": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r134/eval384/eval384_comparison.json",
+    "opponent": "v6_null_defender_counter_guard",
+    "plugin_sha256": "6fd44e24ef2945885848730be66b9a7a06c93c6085f6747f8213e33cf7c84bbb",
+    "seed_range": "1834124001..1834124128",
+    "sample_seed_range": "1834125001..1834125128",
+    "models": {
+      "A2_guarded": {
+        "sha256": "cc75b2c3bb790f13db5039518be48cb75371855205a084720a77dfe71cbef525",
+        "valid": "121/128", "overall": "49/121", "wr": 0.405, "binom_p": 0.045052,
+        "mirror": "29/62", "cross": "20/59", "act": "4/793", "max_logp_err": 0.0
+      },
+      "R132_v2_P3": {
+        "sha256": "9bfeed13c684b2b7caba3718741b57eb0f55b05addec7f5aab85d6835b4360bb",
+        "valid": "117/128", "overall": "73/117", "wr": 0.6239, "binom_p": 0.009341,
+        "mirror": "38/58", "cross": "35/59", "act": "12/845", "max_logp_err": 0.0
+      },
+      "R133_v2_P6": {
+        "sha256": "5e05d6770ea509bd491d7e2002ed56e0eb5aa4b5b0495ce5067b4b754e403af4",
+        "valid": "123/128", "overall": "75/123", "wr": 0.6098, "binom_p": 0.018693,
+        "mirror": "38/62", "cross": "37/61", "act": "12/812", "max_logp_err": 0.0
+      }
+    },
+    "paired_mcnemar": {
+      "P3_vs_A2": {"pairs": 112, "diff_pp": 23.21, "b_over_a": 40, "a_over_b": 14, "p": 0.000535},
+      "P6_vs_A2": {"pairs": 118, "diff_pp": 20.34, "b_over_a": 36, "a_over_b": 12, "p": 0.000717},
+      "P6_vs_P3": {"pairs": 117, "diff_pp": -2.56, "b_over_a": 5, "a_over_b": 8, "p": 0.581055}
+    }
+  },
+  "regressions": {
+    "test_engine": "98/98 PASS",
+    "unit_and_adversarial": "28/28 PASS"
+  }
+}

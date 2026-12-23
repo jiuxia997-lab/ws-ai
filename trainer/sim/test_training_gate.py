@@ -248,3 +248,62 @@ class AdmissionBindingTests(unittest.TestCase):
                         expected_audit_sha256=bad_aud_sha,
                         expected_audit_fingerprint=afp,
                     )
+
+            # R134 P0-3: Missing/wrong checkpoint_sha256, model_sha256, policy_version, or self_certified must fail closed
+            # Case 1: audit_manifest omits checkpoint_sha256 (only parent_checkpoint_sha256)
+            aud_no_sha = {k: v for k, v in aud.items() if k != "checkpoint_sha256"}
+            aud_no_sha["parent_checkpoint_sha256"] = "c" * 64
+            p1 = td_p / "aud_no_sha.json"
+            b1 = json.dumps(aud_no_sha).encode("utf-8")
+            p1.write_bytes(b1)
+            with self.assertRaisesRegex(ValueError, "audit checkpoint_sha256 mismatch"):
+                gate.validate_ppo_admission_binding(
+                    manifest_path=man_p,
+                    audit_manifest_path=p1,
+                    expected_audit_sha256=hashlib.sha256(b1).hexdigest(),
+                    expected_audit_fingerprint=afp,
+                    expected_checkpoint_sha256="a" * 64,
+                )
+
+            # Case 2: audit_manifest omits policy_version while expected_policy_version is supplied
+            aud_no_pv = {k: v for k, v in aud.items() if k != "policy_version"}
+            p2 = td_p / "aud_no_pv.json"
+            b2 = json.dumps(aud_no_pv).encode("utf-8")
+            p2.write_bytes(b2)
+            with self.assertRaisesRegex(ValueError, "audit policy_version mismatch"):
+                gate.validate_ppo_admission_binding(
+                    manifest_path=man_p,
+                    audit_manifest_path=p2,
+                    expected_audit_sha256=hashlib.sha256(b2).hexdigest(),
+                    expected_audit_fingerprint=afp,
+                    expected_policy_version="wrong_pv",
+                )
+
+            # Case 3: rollout manifest omits model_sha256 while expected_checkpoint_sha256 is supplied
+            man_no_sha = {k: v for k, v in man.items() if k != "model_sha256"}
+            m3 = td_p / "man_no_sha.json"
+            mb3 = json.dumps(man_no_sha).encode("utf-8")
+            m3.write_bytes(mb3)
+            a3 = td_p / "aud_for_m3.json"
+            ab3 = json.dumps(dict(aud, manifest_sha256=hashlib.sha256(mb3).hexdigest())).encode("utf-8")
+            a3.write_bytes(ab3)
+            with self.assertRaisesRegex(ValueError, "manifest model_sha256 mismatch"):
+                gate.validate_ppo_admission_binding(
+                    manifest_path=m3,
+                    audit_manifest_path=a3,
+                    expected_audit_sha256=hashlib.sha256(ab3).hexdigest(),
+                    expected_audit_fingerprint=afp,
+                    expected_checkpoint_sha256="c" * 64,
+                )
+
+            # Case 4: self_certified=True must be rejected
+            p4 = td_p / "aud_self.json"
+            b4 = json.dumps(dict(aud, self_certified=True)).encode("utf-8")
+            p4.write_bytes(b4)
+            with self.assertRaisesRegex(ValueError, "self-certified audit manifest rejected"):
+                gate.validate_ppo_admission_binding(
+                    manifest_path=man_p,
+                    audit_manifest_path=p4,
+                    expected_audit_sha256=hashlib.sha256(b4).hexdigest(),
+                    expected_audit_fingerprint=afp,
+                )

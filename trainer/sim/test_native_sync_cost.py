@@ -1,5 +1,10 @@
 import unittest
-from native_sync_cost import audit_discard_payments, audit_empty_targets, audit_teacher_multi_targets
+from native_sync_cost import (
+    audit_discard_payments,
+    audit_empty_targets,
+    audit_teacher_multi_targets,
+    audit_use_act_closures,
+)
 
 
 def fixture(amount):
@@ -209,9 +214,11 @@ class PaymentTests(unittest.TestCase):
 
     def test_use_act_dispatch_payment_closure_and_tamper_rejection(self):
         tx, rel, _ = fixture(0)
-        # Convert root TX (id=6) into a UseAct dispatch parent with payment (id=7) and child Act effect (id=9)
+        # Convert root TX (id=6) into a UseAct dispatch parent with payment (id=7) and child Act effect (id=19)
         base_ctx = {k: tx[0][k] for k in ("session", "episode", "seat", "turn", "phase", "source", "template", "uid")}
-        root_b = dict(base_ctx, id=6, parent=0, at=-1, kind="dispatch", action="UseAct", ability=68, event="begin", seq=10, offset=10)
+        root_b = dict(base_ctx, id=6, parent=0, at=-1, kind="dispatch", action="UseAct", ability=68,
+                      options=["UseAct:68", "MoveCard:0"], slot=0, slot_ok=True, matches=[0],
+                      event="begin", seq=10, offset=10)
         pay_b = dict(tx[1], parent=6, at=-1, seq=11)
         choice = dict(tx[2], seq=12)
         mv_b = dict(tx[3], seq=13)
@@ -224,6 +231,7 @@ class PaymentTests(unittest.TestCase):
         valid_rel = [dict(rel[0], call=6, line=-1), rel[1]]
 
         self.assertEqual(audit_discard_payments(valid_tx, valid_rel, []), [7])
+        self.assertEqual(audit_use_act_closures(valid_tx, valid_rel, []), [6])
 
         # 1. Missing child Act effect must fail closed
         with self.assertRaises(ValueError):
@@ -240,3 +248,42 @@ class PaymentTests(unittest.TestCase):
         # 4. Child Act effect unchanged=False must fail closed
         with self.assertRaises(ValueError):
             audit_discard_payments([root_b, pay_b, choice, mv_b, mv_r, pay_r, act_b, dict(act_r, unchanged=False), root_r], valid_rel, [])
+
+        # 5. R134 P0-2 Codex adversarial counterexamples:
+        # 5a. slot_ok=False + empty matches
+        with self.assertRaises(ValueError):
+            audit_discard_payments([dict(root_b, slot_ok=False, matches=[]), pay_b, choice, mv_b, mv_r, pay_r, act_b, act_r, root_r], valid_rel, [])
+        # 5b. Both dispatch and effect missing ability
+        r_no_ab = {k: v for k, v in root_b.items() if k != "ability"}
+        a_no_ab = {k: v for k, v in act_b.items() if k != "ability"}
+        with self.assertRaises(ValueError):
+            audit_discard_payments([r_no_ab, pay_b, choice, mv_b, mv_r, pay_r, a_no_ab, act_r, root_r], valid_rel, [])
+        # 5c. Both dispatch and effect forged to ability=99999 (does not match options)
+        with self.assertRaises(ValueError):
+            audit_discard_payments([dict(root_b, ability=99999), pay_b, choice, mv_b, mv_r, pay_r, dict(act_b, ability=99999), act_r, root_r], valid_rel, [])
+        # 5d. Bool-int confusion on ability
+        with self.assertRaises(ValueError):
+            audit_discard_payments([dict(root_b, ability=True, options=["UseAct:True"]), pay_b, choice, mv_b, mv_r, pay_r, dict(act_b, ability=True), act_r, root_r], valid_rel, [])
+        # 5e. Effect turn mutated to 999 (context mismatch)
+        with self.assertRaises(ValueError):
+            audit_discard_payments([root_b, pay_b, choice, mv_b, mv_r, pay_r, dict(act_b, turn=999), dict(act_r, turn=999), root_r], valid_rel, [])
+
+    def test_rest_self_use_act_closure_unified_audit(self):
+        # Pure 1 RestSelf ACT (no Discard/Send) must STILL be audited by audit_use_act_closures
+        base_ctx = dict(session="s", episode=1, seat=1, turn=3, phase="Main", source=50, template="STS/W140-008", uid=32)
+        root_b = dict(base_ctx, id=16, parent=0, at=-1, kind="dispatch", action="UseAct", ability=65,
+                      options=["UseAct:65", "MoveCard:0"], slot=0, slot_ok=True, matches=[0], event="begin", seq=32)
+        pay_b = dict(base_ctx, id=17, parent=16, at=-1, kind="pay", cost="Stock", amount=1, event="begin", seq=33)
+        pay_r = dict(base_ctx, id=17, parent=16, at=-1, kind="pay", cost="Stock", amount=1, event="return", seq=36, done=True, paid=[])
+        act_b = dict(base_ctx, id=19, parent=16, at=-1, kind="effect", category="Act", ability=65, ordinal=1, event="begin", seq=37)
+        act_r = dict(base_ctx, id=19, parent=16, at=-1, kind="effect", category="Act", ability=65, ordinal=1, event="return", seq=40, unchanged=True)
+        root_r = dict(base_ctx, id=16, parent=0, at=-1, kind="dispatch", event="return", seq=41, placed=False)
+        tx = [root_b, pay_b, pay_r, act_b, act_r, root_r]
+        self.assertEqual(audit_use_act_closures(tx, [], []), [16])
+
+        # Deleting child Act effect begin/return on a pure 1 RestSelf ACT must fail closed
+        with self.assertRaises(ValueError):
+            audit_use_act_closures([root_b, pay_b, pay_r, root_r], [], [])
+        # Mutating turn on child Act effect must fail closed
+        with self.assertRaises(ValueError):
+            audit_use_act_closures([root_b, pay_b, pay_r, dict(act_b, turn=999), dict(act_r, turn=999), root_r], [], [])

@@ -1,0 +1,277 @@
+"""Adversarial tests for R134 P0-1 / P0-2 native_verify.py fail-closed verifier."""
+import copy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import native_verify as nv
+import native_arena as wire
+
+
+def _make_minimal_trace_and_preds():
+    sess = "sess1"
+    ep = 1
+    seat = 1
+    act_action = {
+        "kind": "use_act",
+        "instance": 32,
+        "source": "left",
+        "slot": 0,
+        "destination": -1,
+        "ability": {
+            "schema": 1,
+            "kind": "act",
+            "id": "nact:sess1:1:1:32:1",
+            "card": {"template": "STS/W140-008", "instance": 32},
+            "slot": "left",
+            "ordinal": 1,
+            "effect_number": 1,
+            "category": "Act",
+            "granted": False,
+            "origin": None,
+            "semantic": {"cost": "1 RestSelf"},
+            "map": "act_map_v1",
+        },
+        "target": None,
+        "amount": 1,
+        "skip": False,
+    }
+    pass_action = {"kind": "end_main", "instance": -1, "source": None, "slot": -1, "destination": -1}
+    frame = {
+        "event": "decision",
+        "session": sess,
+        "episode": ep,
+        "decision": 1,
+        "p": seat,
+        "t": "main_action",
+        "me": {"lv": 0, "clk": 0, "hnd": 4, "stk": 3, "dk": 25, "wr": 10},
+        "actions": [pass_action, act_action],
+    }
+    ex = {
+        "event": "execution",
+        "session": sess,
+        "episode": ep,
+        "seat": seat,
+        "decision": 1,
+        "index": 1,
+        "source": "model",
+        "action": copy.deepcopy(act_action),
+    }
+    sr = {
+        "event": "sync_return",
+        "session": sess,
+        "episode": ep,
+        "seat": seat,
+        "decision": 1,
+        "index": 1,
+        "parent": 1,
+        "paid": True,
+        "act": {
+            "identity": "nact:sess1:1:1:32:1",
+            "dispatch": 16,
+            "payment": 17,
+            "effect": 19,
+            "before": 3,
+            "after": 2,
+            "rest": True,
+            "zone": "stage",
+            "discard": 0,
+            "send": 0,
+            "done": True,
+            "queue": True,
+        },
+        "state": [0, 0, 4, 2, 25, 11],
+    }
+    trace = [
+        {"event": "reset", "session": sess, "episode": ep, "isolated_probe": True,
+         "controlled_seat": seat, "sync": wire.sync.VERSION},
+        frame,
+        ex,
+        sr,
+        {"event": "terminal", "session": sess, "episode": ep, "winner": "p2"},
+    ]
+    preds = [{"identity": [sess, ep, 1], "index": 1, "action": copy.deepcopy(act_action)}]
+    end_lines = ["13:57:13.372 GAME_END n=1 winner=p2 turns=14 elapsed=33.1s avg=33.1s decisions=0"]
+    return trace, preds, end_lines
+
+
+class NativeVerifyTests(unittest.TestCase):
+    def test_trace_integrity_valid_and_p0_1_adversarial_rejections(self):
+        trace, preds, end_lines = _make_minimal_trace_and_preds()
+        frames = [r for r in trace if r["event"] == "decision"]
+        execs = [r for r in trace if r["event"] == "execution"]
+        srs = [r for r in trace if r["event"] == "sync_return"]
+        self.assertEqual(
+            nv.verify_trace_integrity(trace, frames, preds, execs, srs, seat=1, end_lines=end_lines),
+            "p2",
+        )
+
+        # P0-1a: Deleting ACT sync_return must fail closed
+        t1 = [r for r in copy.deepcopy(trace) if r["event"] != "sync_return"]
+        with self.assertRaisesRegex(ValueError, "missing sync_return"):
+            nv.verify_trace_integrity(
+                t1, [r for r in t1 if r["event"] == "decision"], preds,
+                [r for r in t1 if r["event"] == "execution"], [], seat=1, end_lines=end_lines,
+            )
+
+        # P0-1b: Flipping winner from p2 to p1 in trace must fail closed against GAME_END
+        t2 = copy.deepcopy(trace)
+        t2[-1]["winner"] = "p1"
+        with self.assertRaisesRegex(ValueError, "GAME_END winner mismatch"):
+            nv.verify_trace_integrity(
+                t2, [r for r in t2 if r["event"] == "decision"], preds,
+                [r for r in t2 if r["event"] == "execution"],
+                [r for r in t2 if r["event"] == "sync_return"], seat=1, end_lines=end_lines,
+            )
+
+        # P0-1c: Forging execution index to 998 must fail closed
+        t3 = copy.deepcopy(trace)
+        t3[2]["index"] = 998
+        with self.assertRaisesRegex(ValueError, "execution index out of range"):
+            nv.verify_trace_integrity(
+                t3, [r for r in t3 if r["event"] == "decision"], preds,
+                [r for r in t3 if r["event"] == "execution"],
+                [r for r in t3 if r["event"] == "sync_return"], seat=1, end_lines=end_lines,
+            )
+
+        # P0-1d: Swapping execution index to another legal index (0 instead of 1) must fail closed
+        t4 = copy.deepcopy(trace)
+        t4[2]["index"] = 0
+        with self.assertRaisesRegex(ValueError, "execution index mismatch"):
+            nv.verify_trace_integrity(
+                t4, [r for r in t4 if r["event"] == "decision"], preds,
+                [r for r in t4 if r["event"] == "execution"],
+                [r for r in t4 if r["event"] == "sync_return"], seat=1, end_lines=end_lines,
+            )
+
+    def test_real_r131_g18_full_adversarial_matrix_if_present(self):
+        g18 = Path(r"D:\temp\ws-d11-native-9bfda18\r131\ch07_R131_S1\g18")
+        ckpt = Path(r"D:\temp\ws-d11-native-9bfda18\r131\r131_v2_S1.pt")
+        if not (g18.is_dir() and ckpt.is_file()):
+            self.skipTest("R131 g18 fixture not on disk")
+
+        # Original g18 must pass cleanly
+        orig = nv.verify_native_game(g18, ckpt, seat=1, deck="xingta", game_seed=1931018, sample_seed=2931018)
+        self.assertTrue(orig["ok"], f"original g18 failed: {orig}")
+        self.assertEqual(orig["winner"], "p2")
+        self.assertEqual(orig["audited_act_closures"], [16, 21])
+
+        def copy_and_mutate(mutate_trace=None, mutate_log=None):
+            with tempfile.TemporaryDirectory() as td:
+                td_p = Path(td)
+                for fn in ("summary.json", "native_policy.jsonl", "predictions.jsonl",
+                           "ws_train.log", "unity-player.log", "LogOutput.log"):
+                    src = g18 / fn
+                    if src.is_file():
+                        (td_p / fn).write_bytes(src.read_bytes())
+                if mutate_trace:
+                    rows = [json.loads(ln) for ln in (td_p / "native_policy.jsonl").read_text(encoding="utf-8-sig").splitlines() if ln.strip()]
+                    rows = mutate_trace(rows)
+                    (td_p / "native_policy.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
+                if mutate_log:
+                    lines = (td_p / "ws_train.log").read_text(encoding="utf-8-sig").splitlines()
+                    lines = mutate_log(lines)
+                    (td_p / "ws_train.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+                return nv.verify_native_game(td_p, ckpt, seat=1, deck="xingta", game_seed=1931018, sample_seed=2931018)
+
+        # 1. Delete two ACT sync_returns
+        r = copy_and_mutate(mutate_trace=lambda rows: [x for x in rows if not (x.get("event") == "sync_return" and "act" in x)])
+        self.assertFalse(r["ok"])
+
+        # 2. Flip winner p2 -> p1
+        def flip_w(rows):
+            for x in rows:
+                if x.get("event") == "terminal":
+                    x["winner"] = "p1"
+            return rows
+        r = copy_and_mutate(mutate_trace=flip_w)
+        self.assertFalse(r["ok"])
+
+        # 3. Forge ACT execution index to 998
+        def forge_idx(rows):
+            for x in rows:
+                if x.get("event") == "execution" and isinstance(x.get("action"), dict) and x["action"].get("kind") == "use_act":
+                    x["index"] = 998
+                    break
+            return rows
+        r = copy_and_mutate(mutate_trace=forge_idx)
+        self.assertFalse(r["ok"])
+
+        # 4. Delete first 1 RestSelf ACT child effect begin/return (id=19)
+        def del_rest_eff(lines):
+            out = []
+            for ln in lines:
+                if " TX " in ln:
+                    d = json.loads(ln.split(" TX ", 1)[1])
+                    if d.get("id") == 19:
+                        continue
+                out.append(ln)
+            return out
+        r = copy_and_mutate(mutate_log=del_rest_eff)
+        self.assertFalse(r["ok"])
+
+        # 5. slot_ok=False + empty matches on dispatch 21
+        def bad_slot(lines):
+            out = []
+            for ln in lines:
+                if " TX " in ln:
+                    prefix, payload = ln.split(" TX ", 1)
+                    d = json.loads(payload)
+                    if d.get("id") == 21 and d.get("event") == "begin":
+                        d["slot_ok"] = False
+                        d["matches"] = []
+                        ln = prefix + " TX " + json.dumps(d, ensure_ascii=False)
+                out.append(ln)
+            return out
+        r = copy_and_mutate(mutate_log=bad_slot)
+        self.assertFalse(r["ok"])
+
+        # 6. Delete ability from both dispatch 21 and effect 25
+        def del_ability(lines):
+            out = []
+            for ln in lines:
+                if " TX " in ln:
+                    prefix, payload = ln.split(" TX ", 1)
+                    d = json.loads(payload)
+                    if d.get("id") in (21, 25):
+                        d.pop("ability", None)
+                        ln = prefix + " TX " + json.dumps(d, ensure_ascii=False)
+                out.append(ln)
+            return out
+        r = copy_and_mutate(mutate_log=del_ability)
+        self.assertFalse(r["ok"])
+
+        # 7. Forge ability=99999 on both dispatch 21 and effect 25
+        def forge_ability(lines):
+            out = []
+            for ln in lines:
+                if " TX " in ln:
+                    prefix, payload = ln.split(" TX ", 1)
+                    d = json.loads(payload)
+                    if d.get("id") in (21, 25) and "ability" in d:
+                        d["ability"] = 99999
+                        ln = prefix + " TX " + json.dumps(d, ensure_ascii=False)
+                out.append(ln)
+            return out
+        r = copy_and_mutate(mutate_log=forge_ability)
+        self.assertFalse(r["ok"])
+
+        # 8. Mutate effect 25 turn=999
+        def bad_turn(lines):
+            out = []
+            for ln in lines:
+                if " TX " in ln:
+                    prefix, payload = ln.split(" TX ", 1)
+                    d = json.loads(payload)
+                    if d.get("id") == 25:
+                        d["turn"] = 999
+                        ln = prefix + " TX " + json.dumps(d, ensure_ascii=False)
+                out.append(ln)
+            return out
+        r = copy_and_mutate(mutate_log=bad_turn)
+        self.assertFalse(r["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

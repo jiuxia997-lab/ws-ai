@@ -26,6 +26,113 @@ EMPTY_TARGET_COMMANDS = frozenset((
 ))
 
 
+def _audit_use_act_dispatch(root, tx, trace, *, pay=None, done=None):
+    """Verify a single UseAct dispatch TX, its payment, child Act effect, context, and optional trace receipt."""
+    def one(items, why):
+        rows = list(items)
+        require(len(rows) == 1, why)
+        return rows[0]
+
+    def event(i, stage):
+        return one((x for x in tx if x["id"] == i and x["event"] == stage), stage)
+
+    pid = root["id"]
+    require(root.get("kind") == "dispatch" and root.get("action") == "UseAct", "act dispatch action")
+    ab = root.get("ability")
+    require(type(ab) is int and ab > 0, "act ability id")
+    slot = root.get("slot")
+    opts = root.get("options")
+    matches = root.get("matches")
+    require(root.get("slot_ok") is True
+            and type(slot) is int and slot >= 0
+            and isinstance(opts, list) and slot < len(opts)
+            and isinstance(matches, list) and len(matches) >= 1
+            and all(type(m) is int for m in matches) and slot in matches
+            and opts[slot] == f"UseAct:{ab}", "act dispatch slot")
+
+    end = event(pid, "return")
+    if pay is None:
+        pay = one((x for x in tx if x["event"] == "begin" and x["parent"] == pid
+                   and x["kind"] == "pay"), "act pay begin")
+    if done is None:
+        done = event(pay["id"], "return")
+
+    require(pay["kind"] == "pay" and pay["parent"] == pid
+            and root["seq"] < pay["seq"] < done["seq"] < end["seq"]
+            and done["done"] is True, "parent closure")
+    require(all(x[k] == root[k] for x in (pay, end, done)
+                for k in ("source", "template", "uid")), "payment source")
+    require(pay["at"] == -1, "payment pc")
+
+    act_eff = one((x for x in tx if x["event"] == "begin" and x["parent"] == pid
+                   and x["kind"] == "effect" and x.get("category") == "Act"), "act effect begin")
+    act_end = event(act_eff["id"], "return")
+    require(type(act_eff.get("ability")) is int and act_eff["ability"] == ab
+            and act_eff["at"] == -1
+            and all(act_eff[k] == root[k] and act_end[k] == root[k] for k in ("source", "template", "uid"))
+            and done["seq"] < act_eff["seq"] < act_end["seq"] < end["seq"]
+            and act_end["unchanged"] is True, "act effect closure")
+    for a, b in ((root, end), (pay, done), (act_eff, act_end)):
+        require(all(a[k] == b[k] for k in ("kind", "parent", "at")), "return identity")
+    require(all(x[k] == root[k] for x in (root, end, pay, done, act_eff, act_end)
+                for k in ("session", "episode", "seat", "turn", "phase")), "act context")
+
+    if trace:
+        sr = one((x for x in trace if x.get("event") == "sync_return"
+                  and isinstance(x.get("act"), dict) and x["act"].get("dispatch") == pid), "act sync_return")
+        proof = sr["act"]
+        require(proof.get("payment") == pay["id"] and proof.get("effect") == act_eff["id"]
+                and proof.get("done") is True and proof.get("queue") is True
+                and sr.get("paid") is True
+                and all(sr.get(k) == root[k] for k in ("session", "episode", "seat")), "act sync proof")
+        dec = one((x for x in trace if x.get("event") == "decision"
+                   and x.get("decision") == sr["decision"]
+                   and x.get("session") == root["session"] and x.get("episode") == root["episode"]), "act decision")
+        ex = one((x for x in trace if x.get("event") == "execution"
+                  and x.get("decision") == sr["decision"]
+                  and x.get("session") == root["session"] and x.get("episode") == root["episode"]), "act execution")
+        idx = ex.get("index")
+        require(type(idx) is int and 0 <= idx < len(dec["actions"]) and idx == sr.get("index")
+                and trace.index(dec) < trace.index(ex) < trace.index(sr)
+                and dec.get("p") == root["seat"] and ex.get("seat") == root["seat"], "act trace order")
+        action = dec["actions"][idx]
+        require(ex.get("action") == action and action.get("kind") == "use_act"
+                and action.get("instance") == root["uid"]
+                and action["ability"]["card"]["template"] == root["template"]
+                and action["ability"]["id"] == proof.get("identity"), "act action binding")
+        if "ordinal" in act_eff:
+            require(type(act_eff["ordinal"]) is int
+                    and act_eff["ordinal"] == action["ability"].get("ordinal"), "act ordinal binding")
+        from native_sync import validate_act_return
+        validate_act_return(sr, action, dec["me"]["stk"])
+
+    return end, pay, done, act_eff, act_end
+
+
+def audit_use_act_closures(tx, rel, trace):
+    """Unified audit for ALL UseAct dispatches (regardless of cost type) and 1-to-1 trace binding."""
+    dispatches = [x for x in tx if x.get("event") == "begin" and x.get("kind") == "dispatch"
+                  and x.get("action") == "UseAct"]
+    verified = []
+    seen = set()
+    for root in dispatches:
+        pid = root["id"]
+        require(pid not in seen, "duplicate act dispatch")
+        seen.add(pid)
+        _audit_use_act_dispatch(root, tx, trace)
+        verified.append(pid)
+
+    if trace:
+        act_execs = [x for x in trace if x.get("event") == "execution"
+                     and isinstance(x.get("action"), dict) and x["action"].get("kind") == "use_act"]
+        act_srs = [x for x in trace if x.get("event") == "sync_return" and isinstance(x.get("act"), dict)]
+        require(len(act_execs) == len(act_srs) == len(verified), "act execution count mismatch")
+        sr_dispatches = [x["act"].get("dispatch") for x in act_srs]
+        require(len(set(sr_dispatches)) == len(verified) and set(sr_dispatches) == seen,
+                "act dispatch bijection mismatch")
+    return verified
+
+
 def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
     """Verify multi-node compound payments (Stock / Discard / Send / SendSelf / RestSelf / SendFromWaitingRoomToBottom)."""
     def one(items, why):
@@ -48,22 +155,12 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
         root, pay = event(pid, "begin"), event(cid, "begin")
         end, done = event(pid, "return"), event(cid, "return")
         is_act_dispatch = root["kind"] == "dispatch" and root.get("action") == "UseAct"
+        act_extra = []
         if is_act_dispatch:
-            require(pay["kind"] == "pay" and pay["parent"] == pid
-                    and root["seq"] < pay["seq"] < done["seq"] < end["seq"]
-                    and done["done"] is True, "parent closure")
-            require(all(x[k] == root[k] for x in (r, pay, end, done)
-                        for k in ("source", "template", "uid")), "payment source")
-            require(pay["at"] == -1 and r["line"] == -1, "payment pc")
-            act_eff = one((x for x in tx if x["event"] == "begin" and x["parent"] == pid
-                           and x["kind"] == "effect" and x.get("category") == "Act"), "act effect begin")
-            act_end = event(act_eff["id"], "return")
-            require(act_eff.get("ability") == root.get("ability")
-                    and all(act_eff[k] == root[k] and act_end[k] == root[k] for k in ("source", "template", "uid"))
-                    and done["seq"] < act_eff["seq"] < act_end["seq"] < end["seq"]
-                    and act_end["unchanged"] is True, "act effect closure")
-            for a, b in ((root, end), (pay, done), (act_eff, act_end)):
-                require(all(a[k] == b[k] for k in ("kind", "parent", "at")), "return identity")
+            require(r["line"] == -1
+                    and all(r[k] == root[k] for k in ("source", "template", "uid")), "payment source")
+            end, pay, done, act_eff, act_end = _audit_use_act_dispatch(root, tx, trace, pay=pay, done=done)
+            act_extra = [act_eff, act_end]
             line_cmd = "UseAct"
         else:
             require(root["kind"] == "effect" and pay["kind"] == "pay" and pay["parent"] == pid
@@ -114,7 +211,7 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
         has_clock = "clock" in pay["state"]
         cur_clock = list(pay["state"]["clock"]) if has_clock else None
         expected_paid = []
-        related = [r, root, end, pay, done]
+        related = [r, root, end, pay, done] + act_extra
 
         for n in nodes:
             ntype = n["type"]

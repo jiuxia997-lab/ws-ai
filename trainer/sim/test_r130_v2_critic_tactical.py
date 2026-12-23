@@ -37,11 +37,13 @@ def _make_v2_model(seed: int = 130901) -> arena.ArenaNetV2:
 
 def _write_bound_manifests(td_p: Path, tag: str, ts: list[rlc.RLTrajectory]):
     afp = gate.admission_fingerprint()
+    pver = ts[0].transitions[0].policy_version
     mp = td_p / f"man_{tag}.json"
     mraw = json.dumps({
         "ppo_admissible": True,
         "gate_version": gate.LAYERED_V2_VERSION,
         "audit_fingerprint": afp,
+        "policy_version": pver,
         "total_episodes": len(ts),
         "total_transitions": sum(len(t.transitions) for t in ts),
     }).encode()
@@ -53,6 +55,7 @@ def _write_bound_manifests(td_p: Path, tag: str, ts: list[rlc.RLTrajectory]):
         "replay_verified": True,
         "gate_version": gate.LAYERED_V2_VERSION,
         "audit_fingerprint": afp,
+        "policy_version": pver,
         "manifest_sha256": msha,
         "trajectories_digest": gate.trajectories_digest(ts),
         "episodes": len(ts),

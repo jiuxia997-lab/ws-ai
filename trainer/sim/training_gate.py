@@ -1166,20 +1166,33 @@ def validate_ppo_admission_binding(
     if expected_transitions is not None:
         require(type(expected_transitions) is int and man_trs == expected_transitions,
                 "trajectory transition count mismatch")
+    require(audit_manifest.get("self_certified") is not True, "self-certified audit manifest rejected")
     if expected_policy_version is not None:
-        if "policy_version" in audit_manifest:
-            require(audit_manifest["policy_version"] == expected_policy_version,
-                    "audit policy_version mismatch")
-        if "policy_version" in manifest:
-            require(manifest["policy_version"] == expected_policy_version,
-                    "manifest policy_version mismatch")
+        require(isinstance(expected_policy_version, str) and bool(expected_policy_version),
+                "invalid expected_policy_version")
+        require("policy_version" in audit_manifest
+                and audit_manifest["policy_version"] == expected_policy_version,
+                "audit policy_version mismatch")
+        require("policy_version" in manifest
+                and manifest["policy_version"] == expected_policy_version,
+                "manifest policy_version mismatch")
     if expected_checkpoint_sha256 is not None:
-        if "checkpoint_sha256" in audit_manifest:
-            require(audit_manifest["checkpoint_sha256"] == expected_checkpoint_sha256,
-                    "audit checkpoint_sha256 mismatch")
-        if "model_sha256" in manifest:
-            require(manifest["model_sha256"] == expected_checkpoint_sha256,
-                    "manifest model_sha256 mismatch")
+        require(_is_hex64(expected_checkpoint_sha256), "invalid expected_checkpoint_sha256")
+        aud_sha = audit_manifest.get("checkpoint_sha256")
+        require(_is_hex64(aud_sha) and aud_sha == expected_checkpoint_sha256,
+                "audit checkpoint_sha256 mismatch")
+        if "parent_checkpoint_sha256" in audit_manifest:
+            require(audit_manifest["parent_checkpoint_sha256"] == expected_checkpoint_sha256,
+                    "audit parent_checkpoint_sha256 mismatch")
+        man_sha = manifest.get("model_sha256")
+        require(_is_hex64(man_sha) and man_sha == expected_checkpoint_sha256,
+                "manifest model_sha256 mismatch")
+        if "checkpoint_sha256" in manifest:
+            require(manifest["checkpoint_sha256"] == expected_checkpoint_sha256,
+                    "manifest checkpoint_sha256 mismatch")
+        if "parent_checkpoint_sha256" in manifest:
+            require(manifest["parent_checkpoint_sha256"] == expected_checkpoint_sha256,
+                    "manifest parent_checkpoint_sha256 mismatch")
     return {
         "manifest": manifest,
         "audit_manifest": audit_manifest,
