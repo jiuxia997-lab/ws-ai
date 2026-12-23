@@ -25,7 +25,12 @@ def audit_search_tokens(trace, tx):
         if f.get("event") != "decision" or f["t"] != "choose":
             continue
         e = f["sync"]["effect"]
-        if e["command"] != "SearchDeck":
+        lines = e.get("lines") or []
+        pc = e.get("pc")
+        parts = lines[pc].split() if isinstance(pc, int) and 0 <= pc < len(lines) else []
+        deck_search = (e["command"] == "SearchDeck"
+                       or (e["command"] == "SearchLocationForTargets" and len(parts) > 1 and parts[1] == "Deck"))
+        if not deck_search:
             continue
         from native_sync import effect
         effect(f)

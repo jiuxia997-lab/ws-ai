@@ -329,9 +329,12 @@ class StrictEngine(arena.Engine):
         # Audit only. Never expose later card identities to the model.
         row = self.rows[-1] if self.rows else {}
         answer = row.get("yesno_return", {}).get("answer")
-        cross = (answer is True and row.get("phase") == "Encore" and row["seat"] != p.idx + 1)
+        if answer is None and row.get("t") == "yesno":
+            answer = row.get("answer")
+        meta = (row.get("yesno_request") or row.get("effect_input") or {}).get("meta")
+        cross = (answer is True and row.get("phase") in ("Encore", "Attack") and row["seat"] != p.idx + 1)
         watch = (hasattr(self, "row_move_start") and (answer is False or cross)
-                 and row["yesno_request"].get("meta") == _REVEAL_PROMPT
+                 and meta == _REVEAL_PROMPT
                  and self.gs.phase == "Draw" and not self.stack and p.deck.size > 0)
         refresh = watch and p.deck.size == 1
         if refresh:
@@ -1519,6 +1522,68 @@ def _decline_draw_suffix(tx, rows, seq):
             "declined reveal draw")
 
 
+def _attack_cross_turn_draw(tx, rows, seq):
+    """Accepted Attack-phase final RevealUpTo with zero post-reveal draws that advances directly to opponent Draw."""
+    row, nxt = rows[seq:seq + 2]
+    proof = row["turn_draw"]
+    owner, seat = tx["owner"], proof["seat"]
+    meta = (row.get("yesno_request") or row.get("effect_input") or {}).get("meta")
+    require(type(owner) is int and owner in (1, 2) and type(seat) is int and seat == 3 - owner
+            and row["phase"] == "Attack" and row["seat"] == owner == tx["source_owner"]
+            and tx["kind"] == "Auto" and tx["from_auto"] is True and tx["parent"] is None
+            and tx["returned"] is True and not tx["children"]
+            and not any(m[1:] == ["deck", "hand"] for m in tx["moves"])
+            and row["episode"] == tx["episode"] == nxt["episode"] and row["parent"] == tx["id"]
+            and row["answer"] is True and row["receipt"] is True
+            and (row.get("yesno_request") is None or _yesno_receipt(row))
+            and meta == _REVEAL_PROMPT and row["seq"] == seq
+            and any(r.get("seq") == seq and r.get("answer") is True and r.get("seat") == owner
+                    for r in tx["requests"]),
+            "attack cross draw origin")
+    turn = row["turn"] + 1
+    top = proof["top"]
+    draw = [[top, "deck", "hand"]]
+    require(type(top) is int and type(proof["start"]) is int
+            and proof["start"] == len(row["moves"]) - 1
+            and len(proof["prior_deck"]) > 1 and "refresh" not in proof
+            and isinstance(proof["before"], list)
+            and top not in proof["before"]
+            and canonical(proof["after"]) == canonical(proof["before"] + [top])
+            and canonical(proof["moves"]) == canonical(draw)
+            and canonical(row["moves"][-1:]) == canonical(draw)
+            and sum(m[1:] == ["deck", "hand"] for m in row["moves"]) == 1,
+            "attack cross draw moves")
+    layout = proof["draw_layout"]
+    require(proof["turn"] == turn == nxt["turn"] and nxt["seat"] == seat and nxt["seq"] == seq + 1
+            and nxt["receipt"] is True and row["after"] == nxt["before"],
+            "attack cross draw successor")
+    if "silent_clock" in proof:
+        ev = proof["silent_clock"]
+        require(digest(ev) == proof["clock"]
+                and digest([ev[0], seat - 1, turn, "Main", None]) == row["after"]
+                and nxt["phase"] == "Main" and nxt["t"] == "main_action",
+                "attack cross draw silent clock")
+    else:
+        require(nxt["t"] == "clock" and nxt["phase"] == "Clock"
+                and digest([layout, seat - 1, turn, "Clock", None]) == proof["clock"] == row["after"],
+                "attack cross draw clock")
+    cards = [c[0] for _, zone in layout for c in zone]
+    require(len(cards) == len(set(cards)) == 100 and all(type(i) is int for i in cards),
+            "attack cross draw identity")
+    for zone in ("deck", "hand"):
+        copies = [[c[0] for c in items] for name, items in layout if name == zone]
+        require(len(copies) == 2, "attack cross draw zones")
+        if zone == "deck":
+            require(copies[seat - 1] + [top] == proof["prior_deck"], "attack cross draw deck")
+        if zone == "hand":
+            require(canonical(copies[seat - 1]) == canonical(proof["after"]), "attack cross draw hand")
+    if "silent_clock" not in proof:
+        menu = [["clock", None, None, None, None, None, uid, 1] for uid in proof["after"]]
+        menu.append(["skip", None, None, None, None, None, None, 0])
+        require(canonical(nxt["menu"]) == canonical(menu)
+                and canonical(nxt["mask"]) == canonical([True] * len(menu)), "attack cross draw menu")
+
+
 def _cross_seat_draw(tx, rows, seq):
     """Accepted last reveal refreshes its owner. Only the other player draws."""
     row, nxt = rows[seq:seq + 2]
@@ -1887,7 +1952,10 @@ def _reveal_boundary(tx, rows, next_tx=None):
                     allowed_draws = _verified_post_reveal_draws(tx, windows, w_idx, next_reveal_start, seq)
                     if answer and "turn_draw" in row:
                         require(not allowed_draws, "unexpected cross draw")
-                        _cross_seat_draw(tx, rows, seq)
+                        if row.get("phase") == "Attack":
+                            _attack_cross_turn_draw(tx, rows, seq)
+                        else:
+                            _cross_seat_draw(tx, rows, seq)
                     elif post_draws and not allowed_draws and "turn_draw" in row:
                         _decline_draw_suffix(tx, rows, seq)
                     elif post_draws and not allowed_draws and row.get("phase") == "Encore":

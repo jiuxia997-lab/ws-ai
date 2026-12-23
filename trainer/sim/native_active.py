@@ -164,8 +164,11 @@ class NativeEpisode:
                     elif "act" in row:
                         return self._stop("unexpected_act_return")
                 elif event == "fallback" and row["decision"] == 0:
+                    in_paid_settlement = any(len(v) >= 3 and v[2] is True for v in self.settlements.values())
                     if self.sync_a2 and row["kind"] in (*wire.DECISION_TYPES, "yesno", "use_effect"):
-                        return self._stop("unexpected_model_delegation")
+                        if not (row["kind"] == "clock" and row.get("reason") == "teacher_unsupported"
+                                and in_paid_settlement):
+                            return self._stop("unexpected_model_delegation")
                     if not isinstance(row["kind"], str) or not row["kind"]:
                         return self._stop("invalid_handoff")
                     if (self.teacher and row["kind"] == "main_action" and row["reason"] == "counter_fixture_setup"

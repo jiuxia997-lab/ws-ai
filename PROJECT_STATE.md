@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R138　多牌组原生同步协议公共补齐、L1 修复与第 3 副牌组（`airen`）CH-0.7 64 局实机闭环（95.31% 有效）
+
+[报告](reports/native-parity-issue30/round138.md) · [索引](reports/native-parity-issue30/round138-index.json)。零训练、零生产参数更新。完成四项公共机制补齐（零逐卡特判）：(1) 隔离版插件 DLL（`235859d7...`，部署至独立 `r138\workers`，17/17 预检 + 13/13 路径隔离 PASS）与 Python 同步将 `SearchLocationForTargets Deck` 统一纳入 `tx_token_v1` 对象令牌及末牌风险审计；(2) `native_active.py` 仅在活跃 `paid=True` 结算窗内放行 `PayCost HandClock` 教师回退；(3) `native_sync.py` 支持多 ACT 块按 `(cost, lines_sha256)` 唯一匹配；(4) `training_gate.py` 新增严格 `_attack_cross_turn_draw()` 修复 `Attack` 阶段跨席 `RevealUpTo` 抽牌误拒（R137 `airen vs bd2` slot 461 复验通过，`max_logp_err=7.15e-7`）。CH-0.7 第 3 副牌组 `airen` 镜像 64 局实机验证（对保护版冻结 V6，严格 `native_verify.py`）：总有效率 **`61/64 = 95.31%`**（`A2_guarded` **32/32 = 100%**，胜 `8/32 = 25.00%`；`R136_v2_B3` **29/32 = 90.63%**，胜 `8/29 = 27.59%`，其余 3 局均为已知 float32 `sync: policy` 舍入检查，零协议/审计异常），107 次检索、8/8 ACT 闭合、52 次支付审计全通且 `max_logp_err = 0.0`；配对 McNemar `B3 vs A2 = 0.0 pp (p=1.0)`，定量证实 2 牌组模型在未见牌组上的零样本鸿沟（`27.59%` vs 已见牌组镜像 `65.29%`）。98/98 正式规则、34/34 单测、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。
+
 ## R137　零训练多牌组泛化摸底（4×4 Python 矩阵 + CH-0.7 `bd2` 实机探针）与回滚取证收口
 
 [报告](reports/native-parity-issue30/round137.md) · [索引](reports/native-parity-issue30/round137-index.json)。零训练、零生产参数更新。收口 Codex R136 遗留回滚取证缺陷（修复 `upd.total_updates_executed` 字段、`PPOUpdater.update()` 异常保留 `exc.step_logs`/`last_step_logs`、NaN 故障注入单测验证及 R135/R136 报告措辞修正）。词表与规则审计确认 `bd2` 为 0 OOV（17/17）、`airen` 为 2 OOV（14/16）。Python 4×4 零训练泛化矩阵（1,536 局，对 `HeuristicDriver`）：`R136_v2_B3` 总胜率 **`256/509 = 50.29%`**，未见牌组（`bd2/airen`）**`88/253 = 34.78%`**（配对领先 `A2_guarded` `+5.93 pp, p=0.1374`；全矩阵领先 `P3` `+3.74 pp, p=0.0530`；`bd2` 镜像 `17/32 = 53.12%` vs `A2 37.50%`），同时暴露 `airen` `BRD/W139-002#29` 的 1 处 `RevealUpTo` L1 边界与 `bd2` 跨牌组 2 局 L0 截断。CH-0.7 实机 `bd2` 镜像 64 局探针（`A2` 32 + `B3` 32）严格失败关闭，仅 `4/64` 有效（60/64 `SYNC_ABORT`），精确暴露第 3 副牌组原生同步协议的 4 个真实阻塞：`sync: ACT ordinal`（33 局）、`main_action teacher_unrepresented_native_action`（16 局）、`unexpected_model_delegation`（9 局）与 `duplicate payment`（2 局）。98/98 正式规则、31/31 单测、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。

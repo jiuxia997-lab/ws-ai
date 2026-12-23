@@ -54,14 +54,18 @@ def resolve_act(template, ref, *, card_instance):
             ref["card"] == {"template": template, "instance": inst}, "ACT identity")
     blocks = [(i, b) for i, b in _act_blocks(os.environ.get("WS_GAME_ROOT", ""), template)
               if bool(getattr(b, "granted", False)) == bool(ref["granted"])]
-    # No inference of dynamic ordinals or foreign grants.
-    require(len(blocks) == 1 and integer(ref["ordinal"], 1) == 1, "ACT ordinal")
-    index, block = blocks[0]
-    cost = " ".join(block.arg.split())
-    lines = ["{"] + [" ".join(l.split()) for l in block.body if l.strip()] + ["}"]
-    require(ref["semantic"]["cost"] == cost and
-            sha256("\n".join(lines).encode()).hexdigest() == ref["semantic"]["lines_sha256"],
-            "ACT signature")
+    ordinal = integer(ref["ordinal"], 1)
+    # Match multi-ACT cards unambiguously by (cost, lines_sha256) within valid ordinal range; no foreign grants.
+    require(len(blocks) >= 1 and 1 <= ordinal <= len(blocks), "ACT ordinal")
+    matched = []
+    for i, b in blocks:
+        b_cost = " ".join(b.arg.split())
+        b_lines = ["{"] + [" ".join(l.split()) for l in b.body if l.strip()] + ["}"]
+        if (ref["semantic"]["cost"] == b_cost
+                and sha256("\n".join(b_lines).encode()).hexdigest() == ref["semantic"]["lines_sha256"]):
+            matched.append((i, b, b_cost))
+    require(len(matched) == 1, "ACT signature")
+    index, block, cost = matched[0]
     std_ok = re.fullmatch(r"(?:[1-9]\d* )?(?:Discard 1 Any (?:&&& )?)?(?:RestSelf|SendSelf (?:Memory|WaitingRoom))", cost)
     send_ok = re.fullmatch(r"(?:[1-9]\d* )?Send 1 (?:Memory|WaitingRoom) Other(?: && [^&]+)?(?: &&& SendSelf (?:Memory|WaitingRoom))?", cost)
     require(bool(std_ok or send_ok), "ACT payment unsupported")
@@ -175,8 +179,10 @@ def effect(frame):
             "not a single choice")
     require([integer(v) for v in e["pool"]] == [a["target"] for a in frame["actions"] if not a["skip"]]
             and e["ids"] == [c["id"] for c in frame["cards"] if c is not None], "pool order")
+    deck_search = (cmd[0] == "SearchDeck"
+                   or (cmd[0] == "SearchLocationForTargets" and len(cmd) > 1 and cmd[1] == "Deck"))
     if {"identity", "tokens", "uids"}.intersection(e):
-        require(cmd[0] == "SearchDeck" and e.get("identity") == "tx_token_v1"
+        require(deck_search and e.get("identity") == "tx_token_v1"
                 and [integer(v, 1) for v in e["tokens"]] == e["pool"]
                 and len(e["uids"]) == len(e["pool"]) <= me["dk"], "search tokens")
         assigned = [u for u in e["uids"] if integer(u)]
@@ -197,7 +203,7 @@ def effect(frame):
             return None, False
         risk = search_risk(me["lv"], me["clk"], me["dk"], minimum, 1, len(e["pool"]))
         return None, bool(risk and risk["options"])
-    require(e["zone"] == "other", "zone")
+    require(e["zone"] == ("deck" if deck_search else "other"), "zone")
     if cmd[0] == "ChooseCard":
         # effects._exec: a single 0..1 choice over the current target pool.
         require(minimum == 0, "ChooseCard must be optional")
@@ -208,6 +214,9 @@ def effect(frame):
         require(cmd[0] in ("ChooseCharacter", "ChooseCharacterOptional", "ChooseCharacterFromTargets",
                             "ChooseCharacterFromTargets_Optional")
                 and minimum == int("Optional" not in cmd[0]), "unproven single")
+    if deck_search:
+        risk = search_risk(me["lv"], me["clk"], me["dk"], minimum, 1, len(e["pool"]))
+        return None, bool(risk and risk["options"])
     return None, False
 
 

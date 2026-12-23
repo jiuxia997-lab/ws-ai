@@ -497,7 +497,7 @@ namespace WsTrain
                 + ",\"lines\":[" + string.Join(",", lines.Select(Q)) + "]";
             if (pool != null)
             {
-                bool search = command == "SearchDeck";
+                bool search = IsDeckSearch(lines, pc);
                 if (search && pool.Any(c => c.location != source.owner.deck)) throw NativeSync.Fail("search zone");
                 if (search)
                 {
@@ -610,6 +610,14 @@ namespace WsTrain
 
         private static int serial, sequence, pending, arrivals;
         private static readonly List<object> refs = new List<object>();
+        private static bool IsDeckSearch(string[] lines, int pc)
+        {
+            if (pc < 0 || pc >= lines.Length) return false;
+            var parts = lines[pc].Split(' ');
+            return parts[0] == "SearchDeck"
+                || (parts[0] == "SearchLocationForTargets" && parts.Length > 1 && parts[1] == "Deck");
+        }
+
         // Reuse the TX reference registry. Never substitute a card number or menu index.
         internal static int[] SearchTokens(List<DeckCard> pool)
         {
@@ -617,7 +625,7 @@ namespace WsTrain
             if (call?.Effect == null) throw NativeSync.Fail("missing search parent");
             var lines = call.Effect.lines.ToArray();
             int pc = call.Line();
-            return pc >= 0 && pc < lines.Length && lines[pc].Split(' ')[0] == "SearchDeck"
+            return IsDeckSearch(lines, pc)
                 ? pool.Select(c => Token(c)).ToArray() : null;
         }
 

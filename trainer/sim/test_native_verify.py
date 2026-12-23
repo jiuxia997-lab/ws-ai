@@ -343,6 +343,108 @@ class NativeVerifyTests(unittest.TestCase):
             r = nv.verify_native_game(td_p, ckpt, seat=1, deck="xingta", game_seed=1831124018, sample_seed=1831125018)
             self.assertFalse(r["ok"])
 
+    def test_r138_multi_act_ordinal_and_signature(self):
+        import hashlib, os, arena, native_sync as ns
+        if not Path(os.environ.get("WS_GAME_ROOT", "")).is_dir():
+            self.skipTest("WS_GAME_ROOT not set")
+        blocks = ns._act_blocks(os.environ["WS_GAME_ROOT"], "BRD/W139-001")
+        self.assertEqual(len(blocks), 2)
+        idx0, b0 = blocks[0]
+        cost0 = " ".join(b0.arg.split())
+        lines0 = ["{"] + [" ".join(l.split()) for l in b0.body if l.strip()] + ["}"]
+        sha0 = hashlib.sha256("\n".join(lines0).encode()).hexdigest()
+        ref = {
+            "kind": "act", "map": arena.ACT_MAP_VERSION, "schema": 1,
+            "granted": False, "origin": None,
+            "card": {"template": "BRD/W139-001", "instance": 28},
+            "ordinal": 2,
+            "semantic": {"cost": cost0, "lines_sha256": sha0},
+        }
+        self.assertEqual(ns.resolve_act("BRD/W139-001", ref, card_instance=28), idx0)
+        # Out-of-range ordinal rejected
+        with self.assertRaisesRegex(ValueError, "ACT ordinal"):
+            ns.resolve_act("BRD/W139-001", dict(ref, ordinal=3), card_instance=28)
+        # Tampered signature rejected
+        with self.assertRaisesRegex(ValueError, "ACT signature"):
+            ns.resolve_act("BRD/W139-001", dict(ref, semantic={"cost": cost0, "lines_sha256": "0" * 64}), card_instance=28)
+        # Unaudited empty-cost ACT block rejected
+        _, b1 = blocks[1]
+        lines1 = ["{"] + [" ".join(l.split()) for l in b1.body if l.strip()] + ["}"]
+        sha1 = hashlib.sha256("\n".join(lines1).encode()).hexdigest()
+        with self.assertRaisesRegex(ValueError, "ACT payment unsupported"):
+            ns.resolve_act("BRD/W139-001", dict(ref, ordinal=1, semantic={"cost": "", "lines_sha256": sha1}), card_instance=28)
+
+    def test_r138_search_location_deck_tokens(self):
+        import native_sync as ns, native_probe_guard as npg
+        frame = {
+            "event": "decision", "protocol": 1, "amt": 1, "session": "s1", "episode": 1, "decision": 7, "p": 1,
+            "t": "choose", "opt": 1, "turn": 3,
+            "me": {"lv": 1, "clk": 2, "dk": 20, "stk": 1, "hnd": 4, "wr": 5, "stage": [None] * 5},
+            "actions": [
+                {"kind": "choose", "target": 15, "skip": False},
+                {"kind": "skip", "target": None, "skip": True},
+            ],
+            "cards": [{"id": "SFN/S108-003"}, None],
+            "sync": {
+                "version": ns.VERSION, "turn": 3, "main": 0, "moves": 0, "stage": [None] * 5, "last": None,
+                "effect": {
+                    "parent": 30, "uid": 107, "source": "SFN/S108-T13r", "route": "target",
+                    "pc": 1, "command": "SearchLocationForTargets",
+                    "lines": ["{", "SearchLocationForTargets Deck 0 1 IsCharacter", "}"],
+                    "identity": "tx_token_v1", "uids": [0], "tokens": [15],
+                    "min": 0, "max": 1, "zone": "deck", "pool": [15], "ids": ["SFN/S108-003"],
+                },
+            },
+        }
+        yn_vec, last_flag = ns.effect(frame)
+        self.assertIsNone(yn_vec)
+        self.assertIs(last_flag, False)
+        trace = [
+            frame,
+            {"event": "execution", "session": "s1", "episode": 1, "decision": 7, "seat": 1,
+             "index": 0, "action": frame["actions"][0]},
+        ]
+        tx = [
+            {"event": "choice", "kind": "target", "session": "s1", "episode": 1, "window": 7,
+             "id": 30, "at": 1, "seat": 1, "template": "SFN/S108-T13r", "uid": 107,
+             "amount": 1, "optional": True, "options": [15], "selected": [15]},
+        ]
+        self.assertEqual(npg.audit_search_tokens(trace, tx), 1)
+        # Missing tx_token_v1 must fail closed
+        bad_frame = json.loads(json.dumps(frame))
+        bad_frame["sync"]["effect"].pop("identity")
+        bad_frame["sync"]["effect"].pop("tokens")
+        bad_frame["sync"]["effect"].pop("uids")
+        with self.assertRaisesRegex(ValueError, "missing search object identity"):
+            npg.audit_search_tokens([bad_frame, trace[1]], tx)
+
+    def test_r138_handclock_fallback_requires_paid_settlement(self):
+        from native_active import NativeEpisode
+        import native_sync as ns
+        def run_trace(rows, settlements):
+            with tempfile.TemporaryDirectory() as td:
+                p = Path(td) / "t.jsonl"
+                p.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+                ep = NativeEpisode(None, p, seat=1, timeout=1)
+                ep.sync_a2 = True
+                ep.require_isolation = True
+                ep.settlements = dict(settlements)
+                ep._receipts()
+                return ep.reason
+        reset = {"event": "reset", "session": "s1", "episode": 1, "controlled_seat": 1,
+                 "isolated_probe": True, "sync": ns.VERSION}
+        fb_clock = {"event": "fallback", "session": "s1", "episode": 1, "seat": 1,
+                    "decision": 0, "kind": "clock", "reason": "teacher_unsupported"}
+        # Outside paid settlement -> rejected
+        self.assertEqual(run_trace([reset, fb_clock], {}), "unexpected_model_delegation")
+        # Inside unpaid (paid=False) settlement -> rejected
+        self.assertEqual(run_trace([reset, fb_clock], {("s1", 1, 5): (0, 10, False)}), "unexpected_model_delegation")
+        # Inside active paid=True settlement -> allowed
+        self.assertIsNone(run_trace([reset, fb_clock], {("s1", 1, 5): (1, 10, True)}))
+        # Wrong reason even inside paid settlement -> rejected
+        fb_bad = dict(fb_clock, reason="policy_rejected")
+        self.assertEqual(run_trace([reset, fb_bad], {("s1", 1, 5): (1, 10, True)}), "unexpected_model_delegation")
+
 
 if __name__ == "__main__":
     unittest.main()

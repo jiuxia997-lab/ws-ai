@@ -1,0 +1,36 @@
+{
+  "round": "R138",
+  "title": "Public multi-deck native sync fixes (SearchLocationForTargets Deck, HandClock settlement, multi-ACT ordinal), Attack-phase RevealUpTo L1 fix, and CH-0.7 3rd-deck (airen) 64-game closure",
+  "branch": "feat/issue30-r138-multideck-native-sync-and-l1",
+  "baseline_commit": "89e55a93926c55c14d9da77d2a3e68c59bc61aa3",
+  "training_performed": false,
+  "parameter_updates": 0,
+  "isolated_plugin_dll": "D:/temp/ws-d11-native-9bfda18/r138/release/WsTrainPlugin.dll",
+  "isolated_plugin_dll_sha256": "235859d7ed7ce1d111782aa02772b552a3b83761e8117b86ef5653c01e215796",
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "public_fixes": [
+    "trainer/plugin/MixedTransactions.cs + trainer/sim/native_sync.py + trainer/sim/native_probe_guard.py: unify SearchLocationForTargets Deck under tx_token_v1 object identity and last-card risk audit",
+    "trainer/sim/native_active.py: allow PayCost HandClock teacher_unsupported clock fallback strictly inside active paid=True settlement",
+    "trainer/sim/native_sync.py: match multi-ACT cards unambiguously by (cost, lines_sha256) within 1..len(blocks)",
+    "trainer/sim/training_gate.py: add strict _attack_cross_turn_draw() for Attack-phase cross-seat RevealUpTo turn draw (slot 461 verified PASS, max_logp_err=7.15e-7)"
+  ],
+  "ch07_airen_64_probe": {
+    "script": "tools/r138_eval_ch07_airen.py",
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r138/eval_ch07_airen_64/eval_airen_comparison.json",
+    "seed_range": "1838124001..1838124032",
+    "planned_games": 64,
+    "valid_games": {"A2_guarded": "32/32 (100.0%)", "R136_v2_B3": "29/32 (90.63%)", "total": "61/64 (95.31%)"},
+    "win_rates": {"A2_guarded": "8/32 (25.00%, p=0.0070)", "R136_v2_B3": "8/29 (27.59%, p=0.0241)"},
+    "paired_mcnemar_B3_vs_A2": {"pairs": 29, "diff_pp": 0.0, "b_over_a": 5, "a_over_b": 5, "p": 1.0},
+    "telemetry": {"total_searches": 107, "total_act_closures": "8/8", "total_payments": 52, "max_logp_err": 0.0},
+    "invalid_3_reason": "All 3 (B3 g014, g024, g027) are known float32 sync: policy (abs(sum(probs)-1) > 1e-6); 0 protocol/audit/runtime faults"
+  },
+  "regressions": {
+    "plugin_preflight": "17/17 PASS",
+    "probe_paths": "13/13 PASS",
+    "test_engine": "98/98 PASS",
+    "unit_and_e2e_cli": "34/34 PASS"
+  }
+}
