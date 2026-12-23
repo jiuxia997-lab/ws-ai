@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R130　ArenaNet v2 Critic 泛化修复与反事实战术信号
+
+[报告](reports/native-parity-issue30/round130.md) · [索引](reports/native-parity-issue30/round130-index.json)。2,048 局独立历史数据正则化训练 MC Critic，512 局盲测 `R113` 达到 `MSE=0.8339 / EV=+0.1668 / AUROC=0.7373`（`tuizi=+0.1260, xingta=+0.1587`），全面优于 A2；新增 `ArenaNetV2` 真实更新 + 故障比特级回滚单测 2/2 PASS。96 局平衡源局面配对反事实 Rollout 生成高置信正反例（171 训练 / 58 独立测试），`R130-v2-cand` 在 58 盲测窗呈现 3.8× 正反区分度（ACT 47×），128 组 Python 配对留出（384 局全量重放通过）胜率 **60.94%（78/128）**，优于 `R129 BC-v2`（53.12%，+7.81 pp）与保护版 A2（52.34%，+8.59 pp），ACT 发动由 0/1,047 升至 27/1,023，原生桥接 8 固定窗口误差 `0.0`。R131 准入裁决 **GO**。85/85 保护资产不变，未推送，Gate E HOLD，#30 OPEN。
+
 ## R129　ArenaNet v2 受控 BC
 
 [报告](reports/native-parity-issue30/round129.md) · [索引](reports/native-parity-issue30/round129-index.json)。g18/g20 历史窗口复验通过，g11 继续拒收。128 组 Python 配对条件中 v2 胜 65，v1 胜 44，A2 胜 60。v2 无 ACT 正选，Critic EV 为负，保留保护版 A2，暂停大批次 RL。仅本地 r129 保存原始资料，未推送。Gate E HOLD，#30 OPEN。R130 未启动。
