@@ -1,0 +1,131 @@
+{
+  "round": "R135",
+  "title": "Strong opponent pool + mirror self-play controlled PPO (P3 -> M1 -> M2 -> M3), 512-pair holdout, and 128-game matched CH-0.7 eval",
+  "branch": "feat/issue30-r135-strong-pool-mirror-ppo",
+  "baseline_commit": "2d1a08eae681006eb92429a2226f4218b0859a28",
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "code_changes": [
+    "trainer/sim/training_gate.py",
+    "trainer/sim/ppo_trainer.py",
+    "trainer/sim/test_r134_independent_audit.py",
+    "tools/r134_independent_audit.py",
+    "tools/r135_strong_pool_ppo.py",
+    "tools/r135_eval_ch07_128.py"
+  ],
+  "ppo_chain": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r135/r135_ppo_chain_summary.json",
+    "elapsed_sec": 2027.01,
+    "rounds": {
+      "M1": {
+        "parent_sha256": "9bfeed13c684b2b7caba3718741b57eb0f55b05addec7f5aab85d6835b4360bb",
+        "output_sha256": "28253aa4a6450f8edcc1df2d373c69f18c510e5499305c9b8fb41a99e0f82eaa",
+        "audit_sha256": "5422de7576511771a07c5c3a69b85cbe77e2bd42b0ab12352165136e5aebf47f",
+        "episodes": 1024,
+        "transitions": 88805,
+        "updates": 347,
+        "approx_kl_mean": 0.00028,
+        "actor_l2_delta": 0.08965,
+        "critic_l2_delta": 0.14005,
+        "r113_ev": 0.1573,
+        "r113_auroc": 0.7393,
+        "rollout_buckets_from_initial_log": {
+          "A2": "142/256 (0.5547)",
+          "P6": "117/256 (0.4570)",
+          "heuristic": "137/256 (0.5352)",
+          "selfplay": "136/256 (0.5313)"
+        },
+        "note": "Reused already independently audited shards after adding actual_checkpoint_sha=parent_sha"
+      },
+      "M2": {
+        "parent_sha256": "28253aa4a6450f8edcc1df2d373c69f18c510e5499305c9b8fb41a99e0f82eaa",
+        "output_sha256": "c128243b5015aee6ad26a04908f59e85120792d16aecfa9699d639523ec7d723",
+        "audit_sha256": "5c9943913bb455455c902636b186f8ad4a3c3601f3aab0837cb31d7e7eb8e964",
+        "episodes": 1024,
+        "transitions": 89621,
+        "updates": 351,
+        "approx_kl_mean": 0.00025,
+        "actor_l2_delta": 0.08892,
+        "critic_l2_delta": 0.14868,
+        "r113_ev": 0.1505,
+        "r113_auroc": 0.7371,
+        "rollout_buckets": {
+          "A2": "62/128 (0.4844)",
+          "P3": "67/128 (0.5234)",
+          "P6": "122/256 (0.4766)",
+          "heuristic": "138/256 (0.5391)",
+          "selfplay": "118/256 (0.4609)"
+        }
+      },
+      "M3": {
+        "parent_sha256": "c128243b5015aee6ad26a04908f59e85120792d16aecfa9699d639523ec7d723",
+        "output_sha256": "7941cfa022001798de9d795492d800c49dd443ccb1ad3c5f0f0956efce5b953b",
+        "audit_sha256": "d43ab78b5c54dfdd4b572b5196dd65820655c0aa15ac098dad9ecc77be30c4a4",
+        "episodes": 1024,
+        "transitions": 89225,
+        "updates": 349,
+        "approx_kl_mean": 0.0004,
+        "actor_l2_delta": 0.08867,
+        "critic_l2_delta": 0.14195,
+        "r113_ev": 0.1485,
+        "r113_auroc": 0.7375,
+        "rollout_buckets": {
+          "A2": "71/128 (0.5547)",
+          "P3": "69/128 (0.5391)",
+          "P6": "130/256 (0.5078)",
+          "heuristic": "140/256 (0.5469)",
+          "selfplay": "129/256 (0.5039)"
+        }
+      }
+    }
+  },
+  "python_holdout_512": {
+    "seed_range": "193550001..193550512",
+    "elapsed_sec": 440.32,
+    "models": {
+      "P3": {"wins": 257, "n": 512, "wr": 0.502, "tuizi": "104/256", "xingta": "153/256"},
+      "M1": {"wins": 268, "n": 512, "wr": 0.5234, "tuizi": "110/256", "xingta": "158/256", "diff_pp_vs_P3": 2.15, "p_vs_P3": 0.152408},
+      "M2": {"wins": 272, "n": 512, "wr": 0.5312, "tuizi": "113/256", "xingta": "159/256", "diff_pp_vs_P3": 2.93, "p_vs_P3": 0.11466},
+      "M3": {"wins": 274, "n": 512, "wr": 0.5352, "tuizi": "118/256", "xingta": "156/256", "diff_pp_vs_P3": 3.32, "p_vs_P3": 0.125005},
+      "P6": {"wins": 288, "n": 512, "wr": 0.5625, "tuizi": "126/256", "xingta": "162/256", "diff_pp_vs_P3": 6.05, "p_vs_P3": 0.005727}
+    }
+  },
+  "eval128_M3_matched_r134": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r135/eval128_M3/eval128_M3_comparison.json",
+    "seed_range": "1834124001..1834124128",
+    "sample_seed_range": "1834125001..1834125128",
+    "opponent": "v6_null_defender_counter_guard",
+    "plugin_sha256": "6fd44e24ef2945885848730be66b9a7a06c93c6085f6747f8213e33cf7c84bbb",
+    "elapsed_sec": 632.09,
+    "games_per_min": 12.15,
+    "valid": "119/128",
+    "overall": "72/119",
+    "wr": 0.605,
+    "ci95": [0.5152, 0.6883],
+    "exact_binom_p": 0.027379,
+    "conservative_wr_all_128": "72/128 (0.5625)",
+    "mirror": "35/59",
+    "cross": "37/60",
+    "strata": {
+      "tuizi_mirror": "14/29 (0.4828)",
+      "xingta_mirror": "21/30 (0.7000)",
+      "tuizi_vs_xingta": "27/30 (0.9000)",
+      "xingta_vs_tuizi": "10/30 (0.3333)",
+      "first": "38/59 (0.6441)",
+      "second": "34/60 (0.5667)"
+    },
+    "act": "13/812 (13 closures)",
+    "max_logp_err": 0.0,
+    "invalid_games": ["g006", "g018", "g031", "g037", "g042", "g084", "g085", "g116", "g126"],
+    "paired_mcnemar": {
+      "M3_vs_A2": {"pairs": 114, "diff_pp": 20.18, "b_over_a": 36, "a_over_b": 13, "p": 0.001403},
+      "M3_vs_P3": {"pairs": 114, "diff_pp": -1.75, "b_over_a": 6, "a_over_b": 8, "p": 0.790527},
+      "M3_vs_P6": {"pairs": 119, "diff_pp": 0.84, "b_over_a": 2, "a_over_b": 1, "p": 1.0}
+    }
+  },
+  "regressions": {
+    "test_engine": "98/98 PASS",
+    "unit_and_e2e_cli": "31/31 PASS"
+  }
+}

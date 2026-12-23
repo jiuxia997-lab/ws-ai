@@ -895,6 +895,7 @@ class PPOUpdater:
             or rollout_manifest_path is not None
             or audit_manifest_path is not None
             or expected_audit_sha256 is not None
+            or expected_checkpoint_sha is not None
         )
         if must_bind:
             try:

@@ -153,8 +153,13 @@ class IndependentAuditCLITests(unittest.TestCase):
                 )
             self.assertFalse(bad_aud_2.exists(), "Failed audit must not leave audit file on disk")
 
-            # 4. R134-Fix2 P1: Mutating transition.seat or transition.episode_id (keeping meta intact) must fail closed
-            for field_name, bad_val in (("seat", 2 if trajectories[0].meta.seat == 1 else 1), ("episode_id", "FORGED-EP")):
+            # 4. R134-Fix2 / R135 P1: Mutating transition identity/version fields (keeping meta intact) must fail closed
+            for field_name, bad_val in (
+                ("seat", 2 if trajectories[0].meta.seat == 1 else 1),
+                ("episode_id", "FORGED-EP"),
+                ("feature_schema_version", 99),
+                ("policy_arch_version", "forged_arch"),
+            ):
                 bad_id_trajs = copy.deepcopy(trajectories)
                 t0_list = list(bad_id_trajs[0].transitions)
                 t0_list[0] = dc_replace(t0_list[0], **{field_name: bad_val})
