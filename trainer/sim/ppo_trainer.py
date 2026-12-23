@@ -911,6 +911,7 @@ class PPOUpdater:
                     expected_checkpoint_sha256=expected_checkpoint_sha,
                     expected_trajectories_digest=actual_traj_digest, model_yesno=cfg.model_yesno,
                     model_choose=cfg.model_choose,
+                    require_identity_fields=bool(expected_checkpoint_sha is not None or len(trajectories) >= 64),
                 )
             except (ValueError, OSError) as exc:
                 raise PPOUpdateGateError(str(exc)) from exc

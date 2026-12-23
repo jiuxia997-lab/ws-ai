@@ -201,19 +201,22 @@ def verify_native_game(
 
     try:
         fp_path = game_dir / "fingerprints.json"
-        if fp_path.is_file():
-            fp = json.loads(fp_path.read_text(encoding="utf-8-sig"))
-            if fp.get("weights") is not None:
-                _require(str(fp["weights"]).lower() == ckpt_sha.lower(), "fingerprint weights mismatch")
-            if game_seed > 0:
-                _require(fp.get("seed") == game_seed, "fingerprint game_seed mismatch")
-            if sample_seed > 0:
-                _require(fp.get("sample") == sample_seed, "fingerprint sample_seed mismatch")
-            if deck and deck != "unknown":
-                deck_file = Path(__file__).resolve().parent.parent.parent / "decks" / "ch07" / f"{deck}.txt"
-                _require(deck_file.is_file(), f"unknown deck file: {deck}")
-                exp_deck_sha = hashlib.sha256(deck_file.read_bytes()).hexdigest().lower()
-                _require(str(fp.get(f"p{seat}", "")).lower() == exp_deck_sha, "fingerprint deck mismatch")
+        _require(fp_path.is_file(), "missing fingerprints.json")
+        fp = json.loads(fp_path.read_text(encoding="utf-8-sig"))
+        _require(fp.get("weights") is not None
+                 and str(fp["weights"]).lower() == ckpt_sha.lower(), "fingerprint weights mismatch")
+        seed_matches = [int(m.group(1)) for ln in log_lines for m in (re.search(r"\bSYNC_SEED\s+(\d+)\b", ln),) if m]
+        _require(len(seed_matches) >= 1 and len(set(seed_matches)) == 1, "missing or inconsistent SYNC_SEED")
+        _require(fp.get("seed") == seed_matches[0], "SYNC_SEED mismatch with fingerprints")
+        if game_seed > 0:
+            _require(fp.get("seed") == game_seed and seed_matches[0] == game_seed, "fingerprint game_seed mismatch")
+        if sample_seed > 0:
+            _require(fp.get("sample") == sample_seed, "fingerprint sample_seed mismatch")
+        if deck and deck != "unknown":
+            deck_file = Path(__file__).resolve().parent.parent.parent / "decks" / "ch07" / f"{deck}.txt"
+            _require(deck_file.is_file(), f"unknown deck file: {deck}")
+            exp_deck_sha = hashlib.sha256(deck_file.read_bytes()).hexdigest().lower()
+            _require(str(fp.get(f"p{seat}", "")).lower() == exp_deck_sha, "fingerprint deck mismatch")
         if frames and valid_preds:
             expected_sseed = sample_seed if sample_seed > 0 else valid_preds[0]["sample_seed"]
             max_logp_err = verify_sync_predictions(

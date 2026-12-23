@@ -326,6 +326,23 @@ class NativeVerifyTests(unittest.TestCase):
         r = copy_and_mutate(mutate_log=bad_lines)
         self.assertFalse(r["ok"])
 
+        # 13. R134-Fix2: Mutate SYNC_SEED in ws_train.log must fail closed
+        def bad_sync_seed(lines):
+            return [ln.replace("SYNC_SEED 1831124018", "SYNC_SEED 9999999999") for ln in lines]
+        r = copy_and_mutate(mutate_log=bad_sync_seed)
+        self.assertFalse(r["ok"])
+
+        # 14. R134-Fix2: Missing fingerprints.json must fail closed
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            for fn in ("summary.json", "native_policy.jsonl", "predictions.jsonl",
+                       "ws_train.log", "unity-player.log", "LogOutput.log"):
+                src = g18 / fn
+                if src.is_file():
+                    (td_p / fn).write_bytes(src.read_bytes())
+            r = nv.verify_native_game(td_p, ckpt, seat=1, deck="xingta", game_seed=1831124018, sample_seed=1831125018)
+            self.assertFalse(r["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

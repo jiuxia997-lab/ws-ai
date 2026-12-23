@@ -1063,7 +1063,9 @@ def trajectory_digest(traj):
     ]
     h.update(canonical(header))
     for tr in traj.transitions:
-        h.update(canonical(tr.to_dict(m)))
+        require(tr.episode_id == m.episode_id and tr.seat == m.seat,
+                "transition identity mismatch with trajectory meta")
+        h.update(canonical([tr.episode_id, tr.seat, tr.to_dict(m)]))
     return h.hexdigest()
 
 

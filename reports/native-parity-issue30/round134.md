@@ -77,3 +77,9 @@
 3. **P1-2（`trainer/sim/native_sync_cost.py`）**：要求 `matches` 严格等于 `options` 中全部 `UseAct:{ab}` 索引集合、强制 `act_eff["ordinal"]` 为正整数且与菜单匹配，并将 `act_eff["lines"]` 规范化 SHA256 与 `trace` 动作签名 `lines_sha256` 强绑定。（注：Unity 内部运行时整数 `ability` 句柄本身不写入 `trace`，脚本语义身份通过 `template` + `uid` + `ordinal` + `lines_sha256` + `slot`/`matches` 联合绑定。）
 4. **P1-3 / P1-4（`tools/r134_independent_audit.py`、`trainer/sim/training_gate.py`）**：改为在临时目录完成 `validate_ppo_admission_binding(..., require_identity_fields=True)` 自检后再以 `xb` 原子发布 `audit_manifest.json`；`save_failed_run_evidence()` 按 `rollback_verified` 严格区分 `rolled_back` 与 `rollback_unverified`；`validate_ppo_admission_binding()` 拒绝一切非 `False` 的 `self_certified` 值并在 `require_identity_fields=True` 时强制非空 `expected_checkpoint_sha256` 与 `expected_policy_version`。
 5. **端到端与 608 局零漂移复验**：新增 [test_r134_independent_audit.py](../../trainer/sim/test_r134_independent_audit.py)（含真实子进程 CLI 审计正例、轨迹错位/内容篡改负例与原子落盘检查），全部 **30/30 单测 PASS**、**98/98 正式规则 PASS**、**85/85 历史保护资产零变动**；重验全部 **608 局** CH-0.7 原始日志（`reaudit_608_fix.json`）：`574/608` 有效（`213/224 + 361/384`）、`55/55` ACT 闭合、`max_logp_err = 0.0`，零统计漂移。
+6. **R134-Fix2 历史对手池与全量收口**：
+   - `tools/r134_independent_audit.py` 在 `history_train` 模式下透传 `history_sha=opp_sha`，CLI 新增可重复参数 `--opponent-checkpoint SHA=PATH`，并改用同目录临时文件 `fsync` + `os.link` 原子发布（永不覆盖且不遗留半写文件）；
+   - `training_gate.py::trajectory_digest()` 与逐局核验直接绑定每条 `RLTransition` 自身的 `episode_id`、`seat`；
+   - `native_verify.py` 强制要求 `fingerprints.json` 存在，并与 `ws_train.log` 中 `SYNC_SEED` 交叉核对；
+   - `ppo_trainer.py::validate_update_inputs()` 对正式大批次（`>=64` 局或显式提供 `expected_checkpoint_sha`）默认强制启用 `require_identity_fields=True`；
+   - 新增真实子进程 CLI 端到端测试覆盖 `P3 vs A2`、`P3 vs P6`（`history_train`）及 `P3` 镜像 `selfplay`：**31/31 单测 PASS**、**98/98 正式规则 PASS**、**85/85 保护资产零变动**、**608 局全量重验零漂移（574/608、55/55 ACT 闭合）**。

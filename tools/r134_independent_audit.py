@@ -28,6 +28,25 @@ def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _atomic_publish_new_bytes(target: Path, data: bytes) -> None:
+    """Write data to a same-directory temp file with fsync, then atomically hardlink to target (never overwrites)."""
+    target = Path(target)
+    if target.exists():
+        raise FileExistsError(f"Refusing to overwrite existing file: {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp_", suffix=".json", dir=str(target.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.link(tmp_path, target)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink()
+
+
 def audit_persisted_rollout(
     *,
     rollout_manifest_path: Path,
@@ -128,16 +147,21 @@ def audit_persisted_rollout(
         max_prob_err = max(max_prob_err, float(audit["max_prob_err"]))
         max_logp_err = max(max_logp_err, float(audit["max_logp_err"]))
 
-        # P0-2: Reconstruct RLTrajectory from the verified replay record and bind 1-to-1
-        rebuilt = rlc.build_learner_trajectory(rec, gamma=gamma, lam=lam)
+        # P0-2: Reconstruct RLTrajectory from the verified replay record (with history_sha for history_train) and bind 1-to-1
+        history_sha = opp_sha if job.get("opponent_mode") == "history_train" else None
+        rebuilt = rlc.build_learner_trajectory(rec, gamma=gamma, lam=lam, history_sha=history_sha)
         if (traj.meta.episode_id != rebuilt.meta.episode_id
                 or traj.meta.episode_id != job["episode"]
                 or traj.meta.seed != rebuilt.meta.seed
                 or traj.meta.seed != job["seed"]
                 or traj.meta.seat != rebuilt.meta.seat
                 or traj.meta.seat != job["seat"]
-                or traj.meta.model_sha256 != ckpt_sha):
+                or traj.meta.model_sha256 != ckpt_sha
+                or len(traj.transitions) != len(rebuilt.transitions)):
             raise ValueError(f"trajectory[{idx}] identity mismatch against verified raw record")
+        for step_i, (tr, rtr) in enumerate(zip(traj.transitions, rebuilt.transitions, strict=True)):
+            if tr.episode_id != rtr.episode_id or tr.seat != rtr.seat:
+                raise ValueError(f"trajectory[{idx}].transitions[{step_i}] identity field mismatch")
         if gate.trajectory_digest(traj) != gate.trajectory_digest(rebuilt):
             raise ValueError(f"trajectory[{idx}] content digest mismatch against reconstructed replay trajectory")
         if not traj.transitions or any(tr.policy_version != expected_policy_version for tr in traj.transitions):
@@ -193,9 +217,7 @@ def audit_persisted_rollout(
             require_identity_fields=True,
         )
 
-    audit_output_path.parent.mkdir(parents=True, exist_ok=True)
-    with audit_output_path.open("xb") as fh:
-        fh.write(raw_out)
+    _atomic_publish_new_bytes(audit_output_path, raw_out)
     return audit_manifest, audit_sha
 
 
@@ -207,12 +229,10 @@ def save_failed_run_evidence(
     rollback_verified: bool,
     extra: dict | None = None,
 ) -> Path:
-    """Persist failed PPO run exception, step logs, and rollback verification without overwriting."""
+    """Persist failed PPO run exception, step logs, and rollback verification atomically without overwriting."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / "failed_run_evidence.json"
-    if target.exists():
-        raise FileExistsError(f"Refusing to overwrite failed_run_evidence: {target}")
     verified = bool(rollback_verified)
     record = {
         "status": "rolled_back" if verified else "rollback_unverified",
@@ -224,13 +244,12 @@ def save_failed_run_evidence(
         "step_logs": step_logs,
         "extra": extra or {},
     }
-    with target.open("x", encoding="utf-8") as fh:
-        json.dump(record, fh, indent=2, ensure_ascii=False)
+    _atomic_publish_new_bytes(target, json.dumps(record, indent=2, ensure_ascii=False).encode("utf-8"))
     return target
 
 
 def main():
-    p = argparse.ArgumentParser(description="Independent PPO rollout auditor (R134-Fix)")
+    p = argparse.ArgumentParser(description="Independent PPO rollout auditor (R134-Fix2)")
     p.add_argument("--manifest", type=Path, required=True)
     p.add_argument("--trajectories", type=Path, required=True)
     p.add_argument("--checkpoint", type=Path, required=True)
@@ -238,11 +257,19 @@ def main():
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--game-root", type=Path, default=None)
     p.add_argument("--decks", nargs="+", default=None)
+    p.add_argument("--opponent-checkpoint", action="append", default=[],
+                   help="Repeatable SHA256=PATH mapping for frozen historical opponent models (history_train/frozen_eval)")
     p.add_argument("--gamma", type=float, default=0.99)
     p.add_argument("--lam", type=float, default=0.95)
     p.add_argument("--no-model-yesno", action="store_true")
     p.add_argument("--no-model-choose", action="store_true")
     args = p.parse_args()
+    opp_map: dict[str, Path] = {}
+    for entry in args.opponent_checkpoint:
+        if "=" not in entry:
+            raise ValueError(f"invalid --opponent-checkpoint format (expected SHA=PATH): {entry}")
+        sha_k, path_v = entry.split("=", 1)
+        opp_map[sha_k.strip()] = Path(path_v.strip())
     _, sha = audit_persisted_rollout(
         rollout_manifest_path=args.manifest,
         trajectories_pt_path=args.trajectories,
@@ -251,6 +278,7 @@ def main():
         audit_output_path=args.output,
         game_root=args.game_root,
         deck_names=args.decks,
+        opponent_checkpoints=opp_map or None,
         gamma=args.gamma,
         lam=args.lam,
         model_yesno=not args.no_model_yesno,
