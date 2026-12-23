@@ -1103,6 +1103,7 @@ def validate_ppo_admission_binding(
     expected_trajectories_digest=None,
     model_yesno=False,
     model_choose=False,
+    require_identity_fields=False,
 ):
     """Verify PPO rollout manifest strictly against an independently verified on-disk audit manifest.
 
@@ -1166,7 +1167,12 @@ def validate_ppo_admission_binding(
     if expected_transitions is not None:
         require(type(expected_transitions) is int and man_trs == expected_transitions,
                 "trajectory transition count mismatch")
-    require(audit_manifest.get("self_certified") is not True, "self-certified audit manifest rejected")
+    require(audit_manifest.get("self_certified", False) is False, "self-certified audit manifest rejected")
+    if require_identity_fields:
+        require(isinstance(expected_policy_version, str) and bool(expected_policy_version),
+                "expected_policy_version required")
+        require(_is_hex64(expected_checkpoint_sha256), "expected_checkpoint_sha256 required")
+        require(audit_manifest.get("self_certified") is False, "explicit self_certified=False required")
     if expected_policy_version is not None:
         require(isinstance(expected_policy_version, str) and bool(expected_policy_version),
                 "invalid expected_policy_version")

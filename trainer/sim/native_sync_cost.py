@@ -1,4 +1,5 @@
 """Independent R123/R125 payment & empty-target receipts. No full effect semantics or training admission."""
+from hashlib import sha256
 from native_transactions import require
 
 SUPPORTED_COST_TYPES = frozenset((
@@ -48,6 +49,7 @@ def _audit_use_act_dispatch(root, tx, trace, *, pay=None, done=None):
             and isinstance(opts, list) and slot < len(opts)
             and isinstance(matches, list) and len(matches) >= 1
             and all(type(m) is int for m in matches) and slot in matches
+            and matches == [i for i, opt in enumerate(opts) if opt == f"UseAct:{ab}"]
             and opts[slot] == f"UseAct:{ab}", "act dispatch slot")
 
     end = event(pid, "return")
@@ -68,6 +70,7 @@ def _audit_use_act_dispatch(root, tx, trace, *, pay=None, done=None):
                    and x["kind"] == "effect" and x.get("category") == "Act"), "act effect begin")
     act_end = event(act_eff["id"], "return")
     require(type(act_eff.get("ability")) is int and act_eff["ability"] == ab
+            and type(act_eff.get("ordinal")) is int and act_eff["ordinal"] >= 1
             and act_eff["at"] == -1
             and all(act_eff[k] == root[k] and act_end[k] == root[k] for k in ("source", "template", "uid"))
             and done["seq"] < act_eff["seq"] < act_end["seq"] < end["seq"]
@@ -99,10 +102,13 @@ def _audit_use_act_dispatch(root, tx, trace, *, pay=None, done=None):
         require(ex.get("action") == action and action.get("kind") == "use_act"
                 and action.get("instance") == root["uid"]
                 and action["ability"]["card"]["template"] == root["template"]
-                and action["ability"]["id"] == proof.get("identity"), "act action binding")
-        if "ordinal" in act_eff:
-            require(type(act_eff["ordinal"]) is int
-                    and act_eff["ordinal"] == action["ability"].get("ordinal"), "act ordinal binding")
+                and action["ability"]["id"] == proof.get("identity")
+                and act_eff["ordinal"] == action["ability"].get("ordinal"), "act action binding")
+        eff_lines = act_eff.get("lines")
+        require(isinstance(eff_lines, list) and all(isinstance(l, str) for l in eff_lines), "act effect lines")
+        norm_lines = "\n".join(" ".join(l.split()) for l in eff_lines if l.strip())
+        require(sha256(norm_lines.encode()).hexdigest() == action["ability"]["semantic"]["lines_sha256"],
+                "act effect lines_sha256 mismatch")
         from native_sync import validate_act_return
         validate_act_return(sr, action, dec["me"]["stk"])
 

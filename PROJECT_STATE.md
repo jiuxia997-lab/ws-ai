@@ -10,9 +10,9 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
-## R134　三项 P0 审计闭环修复、224 局历史重验与 384 局 CH-0.7 同条件实机对照（A2 / P3 / P6）
+## R134 / R134-Fix　审计闭环收口、608 局零漂移重验与 384 局 CH-0.7 同条件实机对照（A2 / P3 / P6）
 
-[报告](reports/native-parity-issue30/round134.md) · [索引](reports/native-parity-issue30/round134-index.json)。零训练、零参数更新。完成 Codex 独立审查指出的全部三项 P0 审计与验收漏洞修复并收入 Git 仓库：`native_verify.py`（跨源赢家 + 逐条 `decision/prediction/execution/sync_return` + Unity 异常门禁）、`native_sync_cost.py`（`audit_use_act_closures()` 统一覆盖全部 `UseAct` 及完整上下文/`slot_ok`/`options`/`ability` 校验）、`training_gate.py` + `tools/r134_independent_audit.py`（非可选 `checkpoint_sha256`/`policy_version` 强绑定与独立进程审计）。全部对抗单测 28/28 PASS、正式规则 98/98 PASS；224 局历史日志重验 **213/224 有效、27/27 ACT 闭合、`max_logp_err=0.0`**。在全新 128 组同条件配对 × 3 = **384 局 CH-0.7 实机对照**（对保护版冻结 V6，新版严格验收器）中：`A2_guarded` `49/121 = 40.50%`、`R132_v2_P3` **`73/117 = 62.39% (p=0.0093)`**、`R133_v2_P6` **`75/123 = 60.98% (p=0.0187，有效率 96.09%)`**；同条件配对 McNemar 证实 `P3 vs A2 +23.21 pp (p=0.0005)`、`P6 vs A2 +20.34 pp (p=0.0007)`，且 `P6 vs P3 -2.56 pp (p=0.5811)` 无显著差异，明确下一轮（R135）须切换至强对手池 + 镜像自对弈。85/85 保护资产不变，未推送，Gate E HOLD，#30 OPEN。
+[报告](reports/native-parity-issue30/round134.md) · [索引](reports/native-parity-issue30/round134-index.json)。零训练、零参数更新。完成审计闭环及 Codex 独立复审提出的全部 6 项收口修复（`tools/r134_independent_audit.py` 真实 `verify_layered_v2` 签名 + 逐局重建 `RLTrajectory` 比特级绑定 + 临时目录自检后原子落盘；`native_verify.py` 强制 `reset` 首位及种子/牌组绑定；`native_sync_cost.py` 精确 `matches` / 强制 `ordinal` / `lines_sha256` 绑定；`training_gate.py` `require_identity_fields` 与严格 `self_certified` 校验）。全部 30/30 单测（含真实子进程 CLI 端到端测试）与 98/98 正式规则 PASS；全量重验 608 局 CH-0.7 原始日志（`574/608` 有效、`55/55` ACT 闭合、`max_logp_err=0.0`）零统计漂移。384 局同条件对照中：`A2_guarded` `49/121=40.50%`、`R132_v2_P3` **`73/117=62.39% (p=0.0093)`**、`R133_v2_P6` **`75/123=60.98% (p=0.0187)`**；同条件配对 McNemar 证实 `P3 vs A2 +23.21 pp (p=0.0005)`、`P6 vs A2 +20.34 pp (p=0.0007)`、`P6 vs P3 -2.56 pp (p=0.5811)`。85/85 保护资产不变，未推送，Gate E HOLD，#30 OPEN。
 
 ## R133　CH-0.7 镜像实机摸底、P4→P6 攀升至 58.20% 与 98.44% 实机有效率
 

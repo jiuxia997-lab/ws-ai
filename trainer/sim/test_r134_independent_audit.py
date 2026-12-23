@@ -1,0 +1,158 @@
+"""End-to-end positive & negative tests for tools/r134_independent_audit.py (R134-Fix P0-1/P0-2/P1-3)."""
+import copy
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+import torch
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+SIM_DIR = REPO_ROOT / "trainer" / "sim"
+TOOLS_DIR = REPO_ROOT / "tools"
+for p in (str(SIM_DIR), str(TOOLS_DIR)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+import arena  # noqa: E402
+import cards  # noqa: E402
+import rl_contract as rlc  # noqa: E402
+import training_gate as gate  # noqa: E402
+import r134_independent_audit as ia  # noqa: E402
+
+
+class IndependentAuditCLITests(unittest.TestCase):
+    def test_failed_run_evidence_status_distinguishes_rollback_verified(self):
+        with tempfile.TemporaryDirectory() as td:
+            d1 = Path(td) / "verified"
+            p1 = ia.save_failed_run_evidence(d1, error=RuntimeError("ratio"), step_logs=[{"step": 1}], rollback_verified=True)
+            j1 = json.loads(p1.read_text(encoding="utf-8"))
+            self.assertEqual(j1["status"], "rolled_back")
+            self.assertIs(j1["rollback_verified"], True)
+
+            d2 = Path(td) / "unverified"
+            p2 = ia.save_failed_run_evidence(d2, error=RuntimeError("crash"), step_logs=[], rollback_verified=False)
+            j2 = json.loads(p2.read_text(encoding="utf-8"))
+            self.assertEqual(j2["status"], "rollback_unverified")
+            self.assertIs(j2["rollback_verified"], False)
+
+    def test_end_to_end_cli_positive_and_trajectory_mismatch_rejection(self):
+        ckpt = Path(r"D:\temp\ws-d11-native-9bfda18\r132\r132_v2_P3.pt")
+        root = Path(os.environ.get("WS_GAME_ROOT", r"D:\CyberWS CH-0.7"))
+        if not (ckpt.is_file() and (root / "Weiss Schwarz_Data/StreamingAssets/Cards").is_dir()):
+            self.skipTest("CH-0.7 card data or P3 checkpoint not present on disk")
+
+        ckpt_sha = hashlib.sha256(ckpt.read_bytes()).hexdigest()
+        db = cards.CardDB(root / "Weiss Schwarz_Data/StreamingAssets/Cards")
+        decks = arena.load_decks(db, root, ["tuizi", "xingta"])
+        model = arena.build_model_from_checkpoint(arena.load_checkpoint(ckpt)).eval().requires_grad_(False)
+
+        raw_records = []
+        trajectories = []
+        for idx, (seed, seat, first, pair) in enumerate((
+            (193499001, 1, 1, ["tuizi", "xingta"]),
+            (193499002, 2, 2, ["xingta", "tuizi"]),
+        ), start=1):
+            job = gate.layered_v2_job(
+                f"R134-TEST-{idx:02d}", decks, pair,
+                seed=seed, seat=seat, first=first,
+                opponent_mode="heuristic", model=model, db=db,
+                checkpoint_sha=ckpt_sha, category_mix_eps=0.0,
+                model_yesno=True, model_choose=True,
+            )
+            rec = gate.collect_layered_v2(job, db, decks, model)
+            traj = rlc.build_learner_trajectory(rec, gamma=0.99, lam=0.95)
+            raw_records.append(rec)
+            trajectories.append(traj)
+
+        pver = trajectories[0].transitions[0].policy_version
+        afp = gate.admission_fingerprint()
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            man_p = td_p / "rollout_manifest.json"
+            man_p.write_text(json.dumps({
+                "ppo_admissible": True,
+                "gate_version": gate.LAYERED_V2_VERSION,
+                "audit_fingerprint": afp,
+                "model_sha256": ckpt_sha,
+                "policy_version": pver,
+                "model_yesno": True,
+                "model_choose": True,
+                "total_episodes": len(trajectories),
+                "total_transitions": sum(len(t.transitions) for t in trajectories),
+            }, indent=2), encoding="utf-8")
+
+            traj_p = td_p / "trajectories.pt"
+            torch.save({"raw_records": raw_records, "trajectories": trajectories}, traj_p)
+            aud_p = td_p / "audit_manifest.json"
+
+            # 1. Real subprocess CLI execution (independent process boundary)
+            env = dict(os.environ, OMP_NUM_THREADS="1", MKL_NUM_THREADS="1", PYTHONUTF8="1", WS_GAME_ROOT=str(root))
+            proc = subprocess.run(
+                [sys.executable, str(TOOLS_DIR / "r134_independent_audit.py"),
+                 "--manifest", str(man_p),
+                 "--trajectories", str(traj_p),
+                 "--checkpoint", str(ckpt),
+                 "--policy-version", pver,
+                 "--output", str(aud_p)],
+                capture_output=True, text=True, env=env, check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f"CLI failed: stdout={proc.stdout} stderr={proc.stderr}")
+            self.assertTrue(aud_p.is_file())
+            out_info = json.loads(proc.stdout.strip())
+            binding = gate.validate_ppo_admission_binding(
+                manifest_path=man_p,
+                audit_manifest_path=aud_p,
+                expected_audit_sha256=out_info["audit_sha256"],
+                expected_episodes=len(trajectories),
+                expected_transitions=sum(len(t.transitions) for t in trajectories),
+                expected_policy_version=pver,
+                expected_checkpoint_sha256=ckpt_sha,
+                expected_trajectories_digest=gate.trajectories_digest(trajectories),
+                model_yesno=True,
+                model_choose=True,
+                require_identity_fields=True,
+            )
+            self.assertEqual(binding["audit_manifest"]["self_certified"], False)
+
+            # 2. P0-2 Negative: Swapping trajectories order against raw_records must fail closed AND leave no audit file
+            bad_swap_p = td_p / "bad_swap.pt"
+            torch.save({"raw_records": raw_records, "trajectories": list(reversed(trajectories))}, bad_swap_p)
+            bad_aud_1 = td_p / "bad_audit_1.json"
+            with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                ia.audit_persisted_rollout(
+                    rollout_manifest_path=man_p,
+                    trajectories_pt_path=bad_swap_p,
+                    checkpoint_path=ckpt,
+                    expected_policy_version=pver,
+                    audit_output_path=bad_aud_1,
+                    game_root=root,
+                )
+            self.assertFalse(bad_aud_1.exists(), "Failed audit must not leave audit file on disk")
+
+            # 3. P0-2 Negative: Mutating transition content inside trajectories while keeping raw_records valid must fail closed
+            from dataclasses import replace as dc_replace
+            bad_trajs = copy.deepcopy(trajectories)
+            t0_mut = list(bad_trajs[0].transitions)
+            t0_mut[0] = dc_replace(t0_mut[0], reward=99.0)
+            bad_trajs[0] = dc_replace(bad_trajs[0], transitions=tuple(t0_mut))
+            bad_mut_p = td_p / "bad_mut.pt"
+            torch.save({"raw_records": raw_records, "trajectories": bad_trajs}, bad_mut_p)
+            bad_aud_2 = td_p / "bad_audit_2.json"
+            with self.assertRaisesRegex(ValueError, "content digest mismatch"):
+                ia.audit_persisted_rollout(
+                    rollout_manifest_path=man_p,
+                    trajectories_pt_path=bad_mut_p,
+                    checkpoint_path=ckpt,
+                    expected_policy_version=pver,
+                    audit_output_path=bad_aud_2,
+                    game_root=root,
+                )
+            self.assertFalse(bad_aud_2.exists(), "Failed audit must not leave audit file on disk")
+
+
+if __name__ == "__main__":
+    unittest.main()

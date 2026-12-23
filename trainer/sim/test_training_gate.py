@@ -296,14 +296,37 @@ class AdmissionBindingTests(unittest.TestCase):
                     expected_checkpoint_sha256="c" * 64,
                 )
 
-            # Case 4: self_certified=True must be rejected
-            p4 = td_p / "aud_self.json"
-            b4 = json.dumps(dict(aud, self_certified=True)).encode("utf-8")
-            p4.write_bytes(b4)
-            with self.assertRaisesRegex(ValueError, "self-certified audit manifest rejected"):
+            # Case 4: self_certified=True or non-bool must be rejected
+            for bad_sc in (True, "no", 1, None):
+                p4 = td_p / f"aud_self_{type(bad_sc).__name__}.json"
+                b4 = json.dumps(dict(aud, self_certified=bad_sc)).encode("utf-8")
+                p4.write_bytes(b4)
+                with self.assertRaisesRegex(ValueError, "self-certified audit manifest rejected"):
+                    gate.validate_ppo_admission_binding(
+                        manifest_path=man_p,
+                        audit_manifest_path=p4,
+                        expected_audit_sha256=hashlib.sha256(b4).hexdigest(),
+                        expected_audit_fingerprint=afp,
+                    )
+
+            # Case 5: require_identity_fields=True rejects None checkpoint_sha256 or missing explicit self_certified=False
+            with self.assertRaisesRegex(ValueError, "expected_checkpoint_sha256 required"):
                 gate.validate_ppo_admission_binding(
                     manifest_path=man_p,
-                    audit_manifest_path=p4,
-                    expected_audit_sha256=hashlib.sha256(b4).hexdigest(),
+                    audit_manifest_path=aud_p,
+                    expected_audit_sha256=aud_sha,
                     expected_audit_fingerprint=afp,
+                    expected_policy_version="hierarchical_v1:eps=0.0000:abcd",
+                    expected_checkpoint_sha256=None,
+                    require_identity_fields=True,
+                )
+            with self.assertRaisesRegex(ValueError, "explicit self_certified=False required"):
+                gate.validate_ppo_admission_binding(
+                    manifest_path=man_p,
+                    audit_manifest_path=aud_p,
+                    expected_audit_sha256=aud_sha,
+                    expected_audit_fingerprint=afp,
+                    expected_policy_version="hierarchical_v1:eps=0.0000:abcd",
+                    expected_checkpoint_sha256="c" * 64,
+                    require_identity_fields=True,
                 )

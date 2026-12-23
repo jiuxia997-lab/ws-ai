@@ -50,6 +50,7 @@ def verify_trace_integrity(trace, frames, valid_preds, execs, sync_returns, *, s
              "decision/prediction/execution count mismatch")
 
     pos = {id(row): idx for idx, row in enumerate(trace)}
+    _require(pos[id(reset)] == 0 and pos[id(reset)] < pos[id(frames[0])], "reset order")
     exec_by_dec = {}
     for ex in execs:
         _require(ex.get("session") == session and ex.get("episode") == episode
@@ -199,9 +200,24 @@ def verify_native_game(
     teacher_counters = sum(1 for r in rel if r.get("kind") == "teacher_counter")
 
     try:
+        fp_path = game_dir / "fingerprints.json"
+        if fp_path.is_file():
+            fp = json.loads(fp_path.read_text(encoding="utf-8-sig"))
+            if fp.get("weights") is not None:
+                _require(str(fp["weights"]).lower() == ckpt_sha.lower(), "fingerprint weights mismatch")
+            if game_seed > 0:
+                _require(fp.get("seed") == game_seed, "fingerprint game_seed mismatch")
+            if sample_seed > 0:
+                _require(fp.get("sample") == sample_seed, "fingerprint sample_seed mismatch")
+            if deck and deck != "unknown":
+                deck_file = Path(__file__).resolve().parent.parent.parent / "decks" / "ch07" / f"{deck}.txt"
+                _require(deck_file.is_file(), f"unknown deck file: {deck}")
+                exp_deck_sha = hashlib.sha256(deck_file.read_bytes()).hexdigest().lower()
+                _require(str(fp.get(f"p{seat}", "")).lower() == exp_deck_sha, "fingerprint deck mismatch")
         if frames and valid_preds:
+            expected_sseed = sample_seed if sample_seed > 0 else valid_preds[0]["sample_seed"]
             max_logp_err = verify_sync_predictions(
-                model, frames[:len(valid_preds)], valid_preds, valid_preds[0]["sample_seed"], ckpt_sha
+                model, frames[:len(valid_preds)], valid_preds, expected_sseed, ckpt_sha
             )
         verified_winner = verify_trace_integrity(
             trace, frames, valid_preds, execs, sync_returns, seat=seat, end_lines=end_lines

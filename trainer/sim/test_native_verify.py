@@ -151,16 +151,21 @@ class NativeVerifyTests(unittest.TestCase):
         if not (g18.is_dir() and ckpt.is_file()):
             self.skipTest("R131 g18 fixture not on disk")
 
-        # Original g18 must pass cleanly
-        orig = nv.verify_native_game(g18, ckpt, seat=1, deck="xingta", game_seed=1931018, sample_seed=2931018)
+        # Original g18 must pass cleanly with exact real seeds & deck
+        orig = nv.verify_native_game(g18, ckpt, seat=1, deck="xingta", game_seed=1831124018, sample_seed=1831125018)
         self.assertTrue(orig["ok"], f"original g18 failed: {orig}")
         self.assertEqual(orig["winner"], "p2")
         self.assertEqual(orig["audited_act_closures"], [16, 21])
 
+        # R134-Fix P1-1: Wrong deck, wrong game_seed, or wrong sample_seed must fail closed
+        self.assertFalse(nv.verify_native_game(g18, ckpt, seat=1, deck="tuizi", game_seed=1831124018, sample_seed=1831125018)["ok"])
+        self.assertFalse(nv.verify_native_game(g18, ckpt, seat=1, deck="xingta", game_seed=999999, sample_seed=1831125018)["ok"])
+        self.assertFalse(nv.verify_native_game(g18, ckpt, seat=1, deck="xingta", game_seed=1831124018, sample_seed=999999)["ok"])
+
         def copy_and_mutate(mutate_trace=None, mutate_log=None):
             with tempfile.TemporaryDirectory() as td:
                 td_p = Path(td)
-                for fn in ("summary.json", "native_policy.jsonl", "predictions.jsonl",
+                for fn in ("summary.json", "fingerprints.json", "native_policy.jsonl", "predictions.jsonl",
                            "ws_train.log", "unity-player.log", "LogOutput.log"):
                     src = g18 / fn
                     if src.is_file():
@@ -173,7 +178,7 @@ class NativeVerifyTests(unittest.TestCase):
                     lines = (td_p / "ws_train.log").read_text(encoding="utf-8-sig").splitlines()
                     lines = mutate_log(lines)
                     (td_p / "ws_train.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
-                return nv.verify_native_game(td_p, ckpt, seat=1, deck="xingta", game_seed=1931018, sample_seed=2931018)
+                return nv.verify_native_game(td_p, ckpt, seat=1, deck="xingta", game_seed=1831124018, sample_seed=1831125018)
 
         # 1. Delete two ACT sync_returns
         r = copy_and_mutate(mutate_trace=lambda rows: [x for x in rows if not (x.get("event") == "sync_return" and "act" in x)])
@@ -270,6 +275,55 @@ class NativeVerifyTests(unittest.TestCase):
                 out.append(ln)
             return out
         r = copy_and_mutate(mutate_log=bad_turn)
+        self.assertFalse(r["ok"])
+
+        # 9. R134-Fix P1-1: Move reset to end of trace must fail closed
+        r = copy_and_mutate(mutate_trace=lambda rows: [x for x in rows if x.get("event") != "reset"] + [x for x in rows if x.get("event") == "reset"])
+        self.assertFalse(r["ok"])
+
+        # 10. R134-Fix P1-2: Append illegal 99999 to dispatch 21 matches must fail closed
+        def bad_matches(lines):
+            out = []
+            for ln in lines:
+                if " TX " in ln:
+                    prefix, payload = ln.split(" TX ", 1)
+                    d = json.loads(payload)
+                    if d.get("id") == 21 and d.get("event") == "begin":
+                        d["matches"] = [0, 99999]
+                        ln = prefix + " TX " + json.dumps(d, ensure_ascii=False)
+                out.append(ln)
+            return out
+        r = copy_and_mutate(mutate_log=bad_matches)
+        self.assertFalse(r["ok"])
+
+        # 11. R134-Fix P1-2: Delete ordinal from effect 25 must fail closed
+        def del_ord(lines):
+            out = []
+            for ln in lines:
+                if " TX " in ln:
+                    prefix, payload = ln.split(" TX ", 1)
+                    d = json.loads(payload)
+                    if d.get("id") == 25 and d.get("event") == "begin":
+                        d.pop("ordinal", None)
+                        ln = prefix + " TX " + json.dumps(d, ensure_ascii=False)
+                out.append(ln)
+            return out
+        r = copy_and_mutate(mutate_log=del_ord)
+        self.assertFalse(r["ok"])
+
+        # 12. R134-Fix P1-2: Mutate effect 25 lines (breaking lines_sha256 binding) must fail closed
+        def bad_lines(lines):
+            out = []
+            for ln in lines:
+                if " TX " in ln:
+                    prefix, payload = ln.split(" TX ", 1)
+                    d = json.loads(payload)
+                    if d.get("id") == 25 and d.get("event") == "begin":
+                        d["lines"] = ["{", "GainPower 9999", "}"]
+                        ln = prefix + " TX " + json.dumps(d, ensure_ascii=False)
+                out.append(ln)
+            return out
+        r = copy_and_mutate(mutate_log=bad_lines)
         self.assertFalse(r["ok"])
 
 

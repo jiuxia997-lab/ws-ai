@@ -224,8 +224,8 @@ class PaymentTests(unittest.TestCase):
         mv_b = dict(tx[3], seq=13)
         mv_r = dict(tx[4], seq=14)
         pay_r = dict(tx[5], parent=6, at=-1, seq=15)
-        act_b = dict(base_ctx, id=19, parent=6, at=-1, kind="effect", category="Act", ability=68, event="begin", seq=16, offset=10)
-        act_r = dict(base_ctx, id=19, parent=6, at=-1, kind="effect", category="Act", ability=68, event="return", seq=17, offset=10, unchanged=True)
+        act_b = dict(base_ctx, id=19, parent=6, at=-1, kind="effect", category="Act", ability=68, ordinal=1, event="begin", seq=16, offset=10)
+        act_r = dict(base_ctx, id=19, parent=6, at=-1, kind="effect", category="Act", ability=68, ordinal=1, event="return", seq=17, offset=10, unchanged=True)
         root_r = dict(base_ctx, id=6, parent=0, at=-1, kind="dispatch", event="return", seq=18, offset=10, placed=False)
         valid_tx = [root_b, pay_b, choice, mv_b, mv_r, pay_r, act_b, act_r, root_r]
         valid_rel = [dict(rel[0], call=6, line=-1), rel[1]]
@@ -267,6 +267,13 @@ class PaymentTests(unittest.TestCase):
         # 5e. Effect turn mutated to 999 (context mismatch)
         with self.assertRaises(ValueError):
             audit_discard_payments([root_b, pay_b, choice, mv_b, mv_r, pay_r, dict(act_b, turn=999), dict(act_r, turn=999), root_r], valid_rel, [])
+        # 5f. R134-Fix P1-2: Appending illegal index 99999 to matches must fail closed
+        with self.assertRaises(ValueError):
+            audit_discard_payments([dict(root_b, matches=[0, 99999]), pay_b, choice, mv_b, mv_r, pay_r, act_b, act_r, root_r], valid_rel, [])
+        # 5g. R134-Fix P1-2: Deleting ordinal from act_eff must fail closed
+        a_no_ord = {k: v for k, v in act_b.items() if k != "ordinal"}
+        with self.assertRaises(ValueError):
+            audit_discard_payments([root_b, pay_b, choice, mv_b, mv_r, pay_r, a_no_ord, act_r, root_r], valid_rel, [])
 
     def test_rest_self_use_act_closure_unified_audit(self):
         # Pure 1 RestSelf ACT (no Discard/Send) must STILL be audited by audit_use_act_closures

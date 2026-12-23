@@ -1,19 +1,26 @@
-"""Independent standalone PPO rollout auditor & failed-run snapshot helper (R134 P0-3 / P1-1 / P1-2).
+"""Independent standalone PPO rollout auditor & failed-run snapshot helper (R134-Fix P0-1/P0-2/P1-3).
 
 Runs as a separate process from rollout collection and PPO training, reads persisted per-episode
-artifacts from disk, runs verify_layered_v2(..., replay=True), and emits an independent
-audit_manifest.json with strict non-optional checkpoint_sha256 and policy_version binding.
+artifacts from disk, calls training_gate.verify_layered_v2(..., replay=True) with the real
+production signature, reconstructs every RLTrajectory from each verified replay record to bind
+raw replays 1-to-1 against training trajectories, validates via validate_ppo_admission_binding()
+in a temporary directory, and only then atomically publishes audit_manifest.json.
 """
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
+import tempfile
 import torch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "trainer" / "sim"))
 
+import arena  # noqa: E402
+import cards  # noqa: E402
+import rl_contract as rlc  # noqa: E402
 import training_gate as gate  # noqa: E402
 
 
@@ -28,10 +35,15 @@ def audit_persisted_rollout(
     checkpoint_path: Path,
     expected_policy_version: str,
     audit_output_path: Path,
+    game_root: Path | None = None,
+    deck_names: list[str] | None = None,
+    opponent_checkpoints: dict[str, Path] | None = None,
+    gamma: float = 0.99,
+    lam: float = 0.95,
     model_yesno: bool = True,
     model_choose: bool = True,
 ) -> tuple[dict, str]:
-    """Independently verify persisted rollout manifest + trajectories and write audit_manifest.json."""
+    """Independently verify persisted rollout manifest + raw records + trajectories and atomically publish audit_manifest.json."""
     rollout_manifest_path = Path(rollout_manifest_path)
     trajectories_pt_path = Path(trajectories_pt_path)
     checkpoint_path = Path(checkpoint_path)
@@ -51,31 +63,93 @@ def audit_persisted_rollout(
         raise ValueError("rollout manifest policy_version mismatch")
 
     payload = torch.load(trajectories_pt_path, map_location="cpu", weights_only=False)
-    trajectories = payload["trajectories"] if isinstance(payload, dict) else payload
-    raw_records = payload.get("raw_records") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict):
+        raise ValueError("persisted trajectories payload must be a dict with raw_records and trajectories")
+    trajectories = payload.get("trajectories")
+    raw_records = payload.get("raw_records")
 
     if not isinstance(trajectories, list) or not trajectories:
         raise ValueError("persisted trajectories empty or invalid")
     if not isinstance(raw_records, list) or len(raw_records) != len(trajectories):
         raise ValueError("persisted raw_records missing or length mismatch for replay verification")
 
-    for rec in raw_records:
-        res = gate.verify_layered_v2(
-            rec["raw"],
-            rec["deck1"],
-            rec["deck2"],
-            rec["seed"],
-            rec["learning_seat"],
-            replay=True,
-            model_yesno=model_yesno,
-            model_choose=model_choose,
-        )
-        if not res.get("ok") or not res.get("replay_ok"):
-            raise ValueError(f"independent replay audit failed for seed={rec['seed']}: {res}")
+    root = Path(game_root) if game_root is not None else Path(os.environ.get("WS_GAME_ROOT", r"D:\CyberWS CH-0.7"))
+    db = cards.CardDB(root / "Weiss Schwarz_Data/StreamingAssets/Cards")
+    if deck_names is None:
+        inferred = set()
+        for rec in raw_records:
+            j = rec.get("job") if isinstance(rec, dict) else None
+            if isinstance(j, dict) and isinstance(j.get("decks"), (list, tuple)):
+                inferred.update(j["decks"])
+        deck_names = sorted(inferred) if inferred else ["tuizi", "xingta"]
+    decks = arena.load_decks(db, root, list(deck_names))
 
-    traj_digest = gate.trajectories_digest(trajectories)
-    total_eps = len(trajectories)
-    total_trs = sum(len(t.transitions) for t in trajectories)
+    model = arena.build_model_from_checkpoint(arena.load_checkpoint(checkpoint_path)).eval().requires_grad_(False)
+    model_weights = gate.weights(model)
+
+    opp_models_by_sha = {}
+    for sha_key, opp_path in (opponent_checkpoints or {}).items():
+        opp_p = Path(opp_path)
+        actual_opp_sha = _sha256_file(opp_p)
+        if actual_opp_sha != sha_key:
+            raise ValueError(f"opponent checkpoint sha mismatch for {opp_p}")
+        opp_models_by_sha[sha_key] = arena.build_model_from_checkpoint(
+            arena.load_checkpoint(opp_p)
+        ).eval().requires_grad_(False)
+
+    rebuilt_trajectories = []
+    max_prob_err = 0.0
+    max_logp_err = 0.0
+    for idx, (rec, traj) in enumerate(zip(raw_records, trajectories, strict=True)):
+        if not isinstance(rec, dict) or not isinstance(rec.get("job"), dict):
+            raise ValueError(f"raw_records[{idx}] missing job dict")
+        job = rec["job"]
+        if job.get("policy") != ckpt_sha or job.get("weights") != model_weights:
+            raise ValueError(f"raw_records[{idx}] checkpoint/weights binding mismatch")
+        if bool(job.get("model_yesno", False)) is not model_yesno or bool(job.get("model_choose", False)) is not model_choose:
+            raise ValueError(f"raw_records[{idx}] model_yesno/model_choose scope mismatch")
+
+        opp_sha = job.get("opponent_policy")
+        opp_model = None
+        if opp_sha is not None:
+            if opp_sha not in opp_models_by_sha:
+                raise ValueError(f"raw_records[{idx}] missing opponent checkpoint for sha={opp_sha}")
+            opp_model = opp_models_by_sha[opp_sha]
+
+        audit = gate.verify_layered_v2(
+            rec, job, model, db, decks, replay=True, opponent_model=opp_model,
+        )
+        if not isinstance(audit, dict) or audit.get("actor_count", 0) <= 0:
+            raise ValueError(f"raw_records[{idx}] verify_layered_v2 returned invalid actor_count: {audit}")
+        if audit.get("training_eligible") is not False:
+            raise ValueError(f"raw_records[{idx}] unexpected training_eligible flag")
+        if audit.get("max_prob_err", 1.0) > 1e-5 or audit.get("max_logp_err", 1.0) > 1e-5:
+            raise ValueError(f"raw_records[{idx}] replay probability/logp error exceeded threshold: {audit}")
+        max_prob_err = max(max_prob_err, float(audit["max_prob_err"]))
+        max_logp_err = max(max_logp_err, float(audit["max_logp_err"]))
+
+        # P0-2: Reconstruct RLTrajectory from the verified replay record and bind 1-to-1
+        rebuilt = rlc.build_learner_trajectory(rec, gamma=gamma, lam=lam)
+        if (traj.meta.episode_id != rebuilt.meta.episode_id
+                or traj.meta.episode_id != job["episode"]
+                or traj.meta.seed != rebuilt.meta.seed
+                or traj.meta.seed != job["seed"]
+                or traj.meta.seat != rebuilt.meta.seat
+                or traj.meta.seat != job["seat"]
+                or traj.meta.model_sha256 != ckpt_sha):
+            raise ValueError(f"trajectory[{idx}] identity mismatch against verified raw record")
+        if gate.trajectory_digest(traj) != gate.trajectory_digest(rebuilt):
+            raise ValueError(f"trajectory[{idx}] content digest mismatch against reconstructed replay trajectory")
+        if not traj.transitions or any(tr.policy_version != expected_policy_version for tr in traj.transitions):
+            raise ValueError(f"trajectory[{idx}] transition policy_version mismatch")
+        rebuilt_trajectories.append(rebuilt)
+
+    traj_digest = gate.trajectories_digest(rebuilt_trajectories)
+    if traj_digest != gate.trajectories_digest(trajectories):
+        raise ValueError("aggregate trajectories_digest mismatch against reconstructed trajectories")
+
+    total_eps = len(rebuilt_trajectories)
+    total_trs = sum(len(t.transitions) for t in rebuilt_trajectories)
     if manifest.get("total_episodes") != total_eps or manifest.get("total_transitions") != total_trs:
         raise ValueError("manifest episode/transition counts disagree with persisted trajectories")
 
@@ -95,25 +169,33 @@ def audit_persisted_rollout(
         "checkpoint_sha256": ckpt_sha,
         "model_yesno": model_yesno,
         "model_choose": model_choose,
+        "max_prob_err": max_prob_err,
+        "max_logp_err": max_logp_err,
     }
     raw_out = json.dumps(audit_manifest, indent=2, sort_keys=True).encode("utf-8")
-    audit_output_path.parent.mkdir(parents=True, exist_ok=True)
-    audit_output_path.write_bytes(raw_out)
     audit_sha = hashlib.sha256(raw_out).hexdigest()
 
-    # Self-check via the production gate binding function
-    gate.validate_ppo_admission_binding(
-        manifest_path=rollout_manifest_path,
-        audit_manifest_path=audit_output_path,
-        expected_audit_sha256=audit_sha,
-        expected_episodes=total_eps,
-        expected_transitions=total_trs,
-        expected_policy_version=expected_policy_version,
-        expected_checkpoint_sha256=ckpt_sha,
-        expected_trajectories_digest=traj_digest,
-        model_yesno=model_yesno,
-        model_choose=model_choose,
-    )
+    # P1-3: Validate in a temporary directory BEFORE atomically publishing the final audit file.
+    with tempfile.TemporaryDirectory() as td:
+        tmp_audit = Path(td) / "audit_manifest.json"
+        tmp_audit.write_bytes(raw_out)
+        gate.validate_ppo_admission_binding(
+            manifest_path=rollout_manifest_path,
+            audit_manifest_path=tmp_audit,
+            expected_audit_sha256=audit_sha,
+            expected_episodes=total_eps,
+            expected_transitions=total_trs,
+            expected_policy_version=expected_policy_version,
+            expected_checkpoint_sha256=ckpt_sha,
+            expected_trajectories_digest=traj_digest,
+            model_yesno=model_yesno,
+            model_choose=model_choose,
+            require_identity_fields=True,
+        )
+
+    audit_output_path.parent.mkdir(parents=True, exist_ok=True)
+    with audit_output_path.open("xb") as fh:
+        fh.write(raw_out)
     return audit_manifest, audit_sha
 
 
@@ -131,27 +213,33 @@ def save_failed_run_evidence(
     target = out_dir / "failed_run_evidence.json"
     if target.exists():
         raise FileExistsError(f"Refusing to overwrite failed_run_evidence: {target}")
+    verified = bool(rollback_verified)
     record = {
-        "status": "rolled_back",
+        "status": "rolled_back" if verified else "rollback_unverified",
         "error_type": type(error).__name__,
         "error_message": str(error),
-        "rollback_verified": bool(rollback_verified),
+        "rollback_verified": verified,
         "completed_steps": len(step_logs),
         "last_step": step_logs[-1] if step_logs else None,
         "step_logs": step_logs,
         "extra": extra or {},
     }
-    target.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+    with target.open("x", encoding="utf-8") as fh:
+        json.dump(record, fh, indent=2, ensure_ascii=False)
     return target
 
 
 def main():
-    p = argparse.ArgumentParser(description="Independent PPO rollout auditor (R134)")
+    p = argparse.ArgumentParser(description="Independent PPO rollout auditor (R134-Fix)")
     p.add_argument("--manifest", type=Path, required=True)
     p.add_argument("--trajectories", type=Path, required=True)
     p.add_argument("--checkpoint", type=Path, required=True)
     p.add_argument("--policy-version", type=str, required=True)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--game-root", type=Path, default=None)
+    p.add_argument("--decks", nargs="+", default=None)
+    p.add_argument("--gamma", type=float, default=0.99)
+    p.add_argument("--lam", type=float, default=0.95)
     p.add_argument("--no-model-yesno", action="store_true")
     p.add_argument("--no-model-choose", action="store_true")
     args = p.parse_args()
@@ -161,6 +249,10 @@ def main():
         checkpoint_path=args.checkpoint,
         expected_policy_version=args.policy_version,
         audit_output_path=args.output,
+        game_root=args.game_root,
+        deck_names=args.decks,
+        gamma=args.gamma,
+        lam=args.lam,
         model_yesno=not args.no_model_yesno,
         model_choose=not args.no_model_choose,
     )

@@ -63,13 +63,17 @@
 ### 3.3 关键技术结论
 
 1. **ArenaNet v2 跨代领先 A2 已获强统计证明**：同条件配对下，`P3` 领先 `A2` **`+23.21 pp (p=0.0005)`**，`P6` 领先 `A2` **`+20.34 pp (p=0.0007)`**。
-2. **ArenaNet v2 单模型已统计显著战胜保护版冻结 V6**：`P3` 总体 `62.39% (p=0.0093)`、镜像 `65.52% (p=0.0247)`；`P6` 总体 `60.98% (p=0.0187)`、有效率 `96.09%`。
-3. **单一 `HeuristicDriver` 训练已遇天花板，R135 必须切换对手池**：`P4→P6` 虽然继续拉高了 Python 对启发式的胜率（`54.3% → 58.2%`），但在真实 CH-0.7 对阵 V6 时与 `P3` 无显著差异（`-2.56 pp, p=0.5811`）。
+2. **ArenaNet v2 单模型在严格有效样本下已统计显著战胜保护版冻结 V6**：`P3` 总体 `73/117 = 62.39% (p=0.0093)`、镜像 `65.52% (p=0.0247)`；`P6` 总体 `75/123 = 60.98% (p=0.0187)`、有效率 `96.09%`。（注：若保守将全部拒收局计为未胜，`P3` 为 `73/128 = 57.03%`，`P6` 为 `75/128 = 58.59%`，上述显著性结论限定于严格有效样本。）
+3. **当前样本未检测到 `P6` 相对 `P3` 的真机显著差异**：`P6 vs P3` `-2.56 pp (p=0.5811)`，建议 R135 以 **`P3` 为主初始化候选**，将 `P6 / A2 / P3 / HeuristicDriver` 纳入冻结对手池开展强对手池 + 镜像自对弈 PPO。
 
 ---
 
-## 四、回归与下一步建议
+## 四、R134-Fix 独立审查收口修复（零训练、零新对局）
 
-- 正式规则 `test_engine.py` **98/98 PASS**；P0 对抗及核心单测（`test_native_sync_cost` + `test_training_gate` + `test_native_verify` + `test_r130_v2_critic_tactical` + `test_native_transactions`）**28/28 PASS**；**85/85 历史保护资产 SHA256 前后零变动**。
-- **下一步（R135 路线建议）**：
-  - 待独立复审通过 R134 审计修复与 384 局实机对照后，启动 **R135 强对手池 + 镜像自对弈受控 PPO**（混合 `P3 / P6 / A2 / HeuristicDriver` 对手池 + 镜像对局，使用 `tools/r134_independent_audit.py` 独立进程审计并落盘完整逐局轨迹），目标推动真实 CH-0.7 实机胜率突破 65%+。
+针对 Codex 独立复审指出的 2 项 P0 与 4 项 P1，已在分支 `feat/issue30-r134-fix-audit-closure` 完成全部修复并通过端到端验证：
+
+1. **P0-1 / P0-2（`tools/r134_independent_audit.py`）**：修正 `verify_layered_v2(rec, job, model, db, decks, replay=True, opponent_model=opp_model)` 真实签名、模型加载及返回值（`actor_count`、`max_prob_err`、`max_logp_err`、`training_eligible`）检查；逐局从已验证 `raw_record` 重建 `RLTrajectory` 并强校验 `episode_id`、`seed`、`seat`、`model_sha256`、`policy_version` 与 `trajectory_digest` 比特级一致。
+2. **P1-1（`trainer/sim/native_verify.py`）**：强制要求 `reset` 位于 `trace` 首位（索引 0），并将调用方传入的 `game_seed`、`sample_seed`、`deck` 与 `fingerprints.json` / `predictions.jsonl` 强绑定。
+3. **P1-2（`trainer/sim/native_sync_cost.py`）**：要求 `matches` 严格等于 `options` 中全部 `UseAct:{ab}` 索引集合、强制 `act_eff["ordinal"]` 为正整数且与菜单匹配，并将 `act_eff["lines"]` 规范化 SHA256 与 `trace` 动作签名 `lines_sha256` 强绑定。（注：Unity 内部运行时整数 `ability` 句柄本身不写入 `trace`，脚本语义身份通过 `template` + `uid` + `ordinal` + `lines_sha256` + `slot`/`matches` 联合绑定。）
+4. **P1-3 / P1-4（`tools/r134_independent_audit.py`、`trainer/sim/training_gate.py`）**：改为在临时目录完成 `validate_ppo_admission_binding(..., require_identity_fields=True)` 自检后再以 `xb` 原子发布 `audit_manifest.json`；`save_failed_run_evidence()` 按 `rollback_verified` 严格区分 `rolled_back` 与 `rollback_unverified`；`validate_ppo_admission_binding()` 拒绝一切非 `False` 的 `self_certified` 值并在 `require_identity_fields=True` 时强制非空 `expected_checkpoint_sha256` 与 `expected_policy_version`。
+5. **端到端与 608 局零漂移复验**：新增 [test_r134_independent_audit.py](../../trainer/sim/test_r134_independent_audit.py)（含真实子进程 CLI 审计正例、轨迹错位/内容篡改负例与原子落盘检查），全部 **30/30 单测 PASS**、**98/98 正式规则 PASS**、**85/85 历史保护资产零变动**；重验全部 **608 局** CH-0.7 原始日志（`reaudit_608_fix.json`）：`574/608` 有效（`213/224 + 361/384`）、`55/55` ACT 闭合、`max_logp_err = 0.0`，零统计漂移。
