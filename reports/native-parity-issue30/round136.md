@@ -80,4 +80,5 @@
 - **阶段结论**：
   1. `actor_lr = 1.6e-5` 在保持零回滚与稳定 `R113` Critic EV（`0.146`）的同时，在 Python 4 分格 512 组留出中将胜率推升至 **`64.65%`（`+5.47 pp vs P3, p=0.0084`）**，并在真实 CH-0.7 同卡组镜像（回归 + 全新盲测共 121 局有效）达到 **`65.29% (p=0.000983)`**，其中 `tuizi` 镜像 `55.74%`、`xingta` 镜像 **`75.00%`**。
   2. 在真实 CH-0.7 交叉对阵中，`tuizi vs xingta` 与 `xingta vs tuizi` 存在较大的牌组随机波动（盲测交叉 `25/57`），但同卡组镜像两批高度稳定（`65.00%` vs `65.57%`），证明 `R136-v2-B3` 已具备清晰的同卡组实机优势。
-  3. 后续可选择：(a) 先请 Codex 只读复核 R136，(b) 进一步开展 **Arm C（`2.4e-5`）** 或 **Critic 价值校准消融**，或 (c) 进入 **第 3–4 副 CH-0.7 牌组泛化验证**。Gate E 维持 HOLD，Issue #30 保持 OPEN。
+  3. **Arm C（`actor_lr = 2.4e-5`，3× 步长上界探测）**：在 `feat/issue30-r137-arm-c-24e5-ablation` 上从冻结 `P3` 启动 `C1`（1,024 局 / 89,644 转移 / 32 分片，独立子进程 CLI 审计 PASS `audit_sha=0e74f266…`），更新阶段触发硬安全门禁 **`PPOUpdateGateError: ratio_min below bound: 0.022853 < 0.1`** 并自动完整回滚；`D:\temp\ws-d11-native-9bfda18\r136\arm_C\C1\failed_run_evidence.json` 原子记录全部 5 项回滚核验通过（`params`/`actor_opt`/`critic_opt`/`update_count`/`no_dest_ckpt` 均为 `true`），未放宽门禁。至此 **`8e-6`（过保守） / `1.6e-5`（稳定最优甜点，4 分格 64.65%、CH-0.7 镜像 65.29%） / `2.4e-5`（触发 ratio 下界上界）** 三档步长消融已完整闭合。
+  4. 后续可选择：(a) 请 Codex 一次性只读复核 R136+Arm C，(b) 在已验证的 `1.6e-5` 甜点继续向 `B4→B6` 推进，或 (c) 进入 **第 3–4 副 CH-0.7 牌组泛化验证**。Gate E 维持 HOLD，Issue #30 保持 OPEN。

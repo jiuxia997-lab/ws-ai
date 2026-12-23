@@ -506,7 +506,7 @@ def main():
     R136.mkdir(parents=True, exist_ok=True)
     arm_cfg = {
         "B": {"actor_lr": 1.6e-5, "critic_lr": 1.5e-5, "seed_bases": [193610000, 193620000, 193630000], "ppo_seeds": [136101, 136102, 136103], "ho_seed": 193650000},
-        "C": {"actor_lr": 2.4e-5, "critic_lr": 1.5e-5, "seed_bases": [193640000, 193650000, 193660000], "ppo_seeds": [136201, 136202, 136203], "ho_seed": 193680000},
+        "C": {"actor_lr": 2.4e-5, "critic_lr": 1.5e-5, "seed_bases": [193660000, 193670000, 193680000], "ppo_seeds": [136201, 136202, 136203], "ho_seed": 193650000},
     }[args.arm]
     arm_dir = R136 / f"arm_{args.arm}"
     arm_dir.mkdir(parents=True, exist_ok=False)
@@ -535,7 +535,11 @@ def main():
 
     ho = None
     if not args.skip_holdout:
-        specs = [("P3", P3_PATH, P3_SHA), ("P6", P6_PATH, P6_SHA), ("M3", M3_PATH, M3_SHA)] + checkpoints
+        if args.arm == "C":
+            b3_p = R136 / "arm_B" / "r136_v2_B3.pt"
+            specs = [("P3", P3_PATH, P3_SHA), ("B3", b3_p, sha(b3_p))] + checkpoints
+        else:
+            specs = [("P3", P3_PATH, P3_SHA), ("P6", P6_PATH, P6_SHA), ("M3", M3_PATH, M3_SHA)] + checkpoints
         ho = run_holdout_4stratum_512(specs, arm_dir, arm_cfg["ho_seed"])
 
     (arm_dir / f"arm_{args.arm}_summary.json").write_text(json.dumps({
