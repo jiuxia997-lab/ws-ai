@@ -741,12 +741,37 @@ namespace WsTrain
                 NativeSession.Fallback(Plugin.GameCount + 1, Seat(Of(__instance)), "scry", "null_scry_argument");
         }
 
+        private static int guardEpisode, guardCount;
+        internal static bool GuardCounter(bool enabled, bool isolatedSync, bool stockV6,
+            int learner, int seat, bool hasAttacker, bool hasDefender) =>
+            enabled && isolatedSync && stockV6 && (learner == 1 || learner == 2)
+            && seat == 3 - learner && hasAttacker && !hasDefender;
+
+        private static IEnumerator EmptyCounter() { yield break; }
+
         [HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.AICounterStep))]
         [HarmonyPostfix]
         private static void CounterStep(AIVersion6 __instance, DeckCard attacker, DeckCard defender,
                                         ref IEnumerator __result)
         {
-            // Only the isolated controlled seat can switch policy. Never change a V6 benchmark.
+            // Postfix runs after CheckQueue, before the first MoveNext (V6 reads defender power).
+            if (defender == null && Plugin.V6NullDefenderCounterGuard?.Value == true)
+            {
+                var p = Of(__instance);
+                if (p != null && GuardCounter(Plugin.V6NullDefenderCounterGuard.Value,
+                    Plugin.NativeProtocol.Value && Plugin.IsolatedEpisode.Value && NativeSync.Enabled && !Enabled,
+                    __instance.GetType() == typeof(AIVersion6) && p.ai == __instance,
+                    Plugin.ArenaSeat.Value, Seat(p), attacker != null, defender != null))
+                {
+                    int episode = Plugin.GameCount + 1;
+                    if (episode != guardEpisode) { guardEpisode = episode; guardCount = 0; }
+                    Plugin.Log("v6_null_defender_counter_guard episode=" + episode + " turn=" + p.game.turnCounter
+                        + " seat=" + Seat(p) + " reason=null_defender count=" + (++guardCount));
+                    __result = EmptyCounter();
+                    return;
+                }
+            }
+            // Existing controlled-seat safety policy remains separate.
             if (attacker != null && defender == null && __instance is RemoteAI
                 && Plugin.NativeProtocol.Value && Plugin.IsolatedEpisode.Value && !Enabled
                 && Plugin.ArenaSeat.Value == Seat(Of(__instance)))

@@ -167,12 +167,15 @@ namespace WsTrain
             }
             if (pool.Any(c => c == null) || pool.Distinct().Count() != pool.Count)
                 throw NativeSync.Fail("target pool");
-            var ctx = MixedTransactions.SyncContext(source, null, "target", pool, optional);
+            var tokens = MixedTransactions.SearchTokens(pool);
+            var ctx = MixedTransactions.SyncContext(source, null, "target", pool, optional, tokens);
             var identities = pool.Select(c => c.cardInstanceID).ToArray();
-            var choices = pool.Select(c => new NativeAction { Kind = "choose", Target = c }).ToList();
+            var choices = pool.Select((c, i) => new NativeAction { Kind = "choose", Target = c, SearchToken = tokens?[i] }).ToList();
             if (optional) choices.Add(Skip());
             var decision = Decide("choose", choices, optional, 1, ctx);
-            if (!pool.Select(c => c.cardInstanceID).SequenceEqual(identities))
+            if (!pool.Select(c => c.cardInstanceID).SequenceEqual(identities)
+                || (tokens != null && (!tokens.SequenceEqual(MixedTransactions.SearchTokens(pool))
+                    || pool.Any(c => c.location != player.deck))))
                 throw NativeSync.Fail("changed target pool");
             player.ClearSelectedCards();
             if (!decision.Action.Skip) player.selectedCards.Add(decision.Action.Target);

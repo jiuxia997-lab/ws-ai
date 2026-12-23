@@ -120,6 +120,7 @@ namespace WsTrain
         public DeckCard Card;
         public CardZone MoveTo;
         public DeckCard Target;
+        public int? SearchToken;
         public int Slot = -1;
         public int Destination = -1;
         public string Source;
@@ -146,7 +147,7 @@ namespace WsTrain
                 ",\"source\":" + (Source == null ? "null" : "\"" + Source + "\"") +
                 ",\"slot\":" + Slot + ",\"destination\":" + Destination +
                 ",\"ability\":" + ability +
-                ",\"target\":" + Key(Target) + ",\"amount\":" + (Skip ? 0 : 1) +
+                ",\"target\":" + (SearchToken?.ToString(CultureInfo.InvariantCulture) ?? Key(Target)) + ",\"amount\":" + (Skip ? 0 : 1) +
                 ",\"skip\":" + (Skip ? "true" : "false") + "}";
             return json;
         }

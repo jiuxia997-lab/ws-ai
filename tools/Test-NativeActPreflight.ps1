@@ -17,6 +17,17 @@ foreach ($dir in @($managed, (Join-Path $GameRoot 'BepInEx/core'))) {
     }
 }
 $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath $Plugin).Path)
+$guard = $assembly.GetType('WsTrain.ReplayTrace').GetMethod('GuardCounter', [Reflection.BindingFlags]'NonPublic,Static')
+foreach ($seat in 1,2) {
+    $argsGuard = @($true, $true, $true, (3 - $seat), $seat, $true, $false)
+    if (!$guard.Invoke($null, $argsGuard)) { throw 'Missing opponent null guard' }
+    foreach ($idx in 0,1,2,3,5,6) {
+        $bad = $argsGuard.Clone()
+        if ($idx -eq 3) { $bad[3] = $seat } else { $bad[$idx] = !$bad[$idx] }
+        if ($guard.Invoke($null, $bad)) { throw "Unexpected V6 guard $seat/$idx" }
+    }
+}
+Write-Output 'PASS V6 counter guard both seats, disabled and non-null controls'
 $native = [Reflection.Assembly]::LoadFrom((Join-Path $managed 'Assembly-CSharp.dll'))
 $all = [Reflection.BindingFlags]'Public,NonPublic,Instance,Static'
 $aiType = $assembly.GetType('WsTrain.RemoteAI')

@@ -479,7 +479,7 @@ namespace WsTrain
         internal static bool InEffectBody => current?.Effect != null;
         internal static bool InPayment => current?.Cost != null;
         internal static string SyncContext(DeckCard source, CardEffect effect, string route,
-            List<DeckCard> pool = null, bool optional = false)
+            List<DeckCard> pool = null, bool optional = false, int[] searchTokens = null)
         {
             var call = current;
             if (call?.Effect == null || source == null || call.SourceCard != source ||
@@ -499,8 +499,17 @@ namespace WsTrain
             {
                 bool search = command == "SearchDeck";
                 if (search && pool.Any(c => c.location != source.owner.deck)) throw NativeSync.Fail("search zone");
+                if (search)
+                {
+                    if (searchTokens == null || searchTokens.Length != pool.Count ||
+                        !searchTokens.SequenceEqual(pool.Select(c => Token(c))) ||
+                        searchTokens.Distinct().Count() != pool.Count)
+                        throw NativeSync.Fail("search object identity");
+                    data += ",\"identity\":\"tx_token_v1\",\"uids\":[" + string.Join(",", pool.Select(c => c.cardInstanceID)) + "]"
+                        + ",\"tokens\":" + Tokens(pool);
+                }
                 data += ",\"min\":" + (optional ? 0 : 1) + ",\"max\":1,\"zone\":" + Q(search ? "deck" : "other")
-                    + ",\"pool\":[" + string.Join(",", pool.Select(c => c.cardInstanceID)) + "]"
+                    + ",\"pool\":[" + string.Join(",", search ? searchTokens : pool.Select(c => c.cardInstanceID).ToArray()) + "]"
                     + ",\"ids\":[" + string.Join(",", pool.Select(c => Q(c.id))) + "]";
             }
             call.Route = route;
@@ -601,6 +610,17 @@ namespace WsTrain
 
         private static int serial, sequence, pending, arrivals;
         private static readonly List<object> refs = new List<object>();
+        // Reuse the TX reference registry. Never substitute a card number or menu index.
+        internal static int[] SearchTokens(List<DeckCard> pool)
+        {
+            var call = current;
+            if (call?.Effect == null) throw NativeSync.Fail("missing search parent");
+            var lines = call.Effect.lines.ToArray();
+            int pc = call.Line();
+            return pc >= 0 && pc < lines.Length && lines[pc].Split(' ')[0] == "SearchDeck"
+                ? pool.Select(c => Token(c)).ToArray() : null;
+        }
+
         private static int Token(object value)
         {
             if (ReferenceEquals(value, null)) return 0;

@@ -171,6 +171,12 @@ def effect(frame):
             "not a single choice")
     require([integer(v) for v in e["pool"]] == [a["target"] for a in frame["actions"] if not a["skip"]]
             and e["ids"] == [c["id"] for c in frame["cards"] if c is not None], "pool order")
+    if {"identity", "tokens", "uids"}.intersection(e):
+        require(cmd[0] == "SearchDeck" and e.get("identity") == "tx_token_v1"
+                and [integer(v, 1) for v in e["tokens"]] == e["pool"]
+                and len(e["uids"]) == len(e["pool"]) <= me["dk"], "search tokens")
+        assigned = [u for u in e["uids"] if integer(u)]
+        require(len(assigned) == len(set(assigned)), "duplicate assigned uid")
     if cmd[0] in ("SearchDeck", "SearchWaitingRoom"):
         deck = cmd[0] == "SearchDeck"
         from effects import LOCATIONS

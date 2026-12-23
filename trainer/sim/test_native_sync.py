@@ -92,6 +92,31 @@ def fixture(kind, *, lethal=False, count=1, ordinary=False):
 
 
 class SyncTests(unittest.TestCase):
+    def test_search_reference_tokens(self):
+        from native_probe_guard import audit_search_tokens
+        _, _, f = fixture("choose", count=2)
+        f.update(event="decision", session="s", episode=1, decision=5, p=1)
+        e = f["sync"]["effect"]
+        e.update(identity="tx_token_v1", tokens=[41, 17], uids=[0, 0], pool=[41, 17])
+        for a, token in zip(f["actions"], e["tokens"]):
+            a["target"] = token
+        wire._checked_projection(f)
+        tx = dict(event="choice", kind="target", session="s", episode=1, seat=1, window=5,
+                  id=e["parent"], at=e["pc"], template=e["source"], uid=e["uid"],
+                  amount=1, optional=True, options=[41, 17], selected=[17])
+        ex = dict(event="execution", session="s", episode=1, decision=5, seat=1,
+                  index=1, action=f["actions"][1])
+        self.assertEqual(audit_search_tokens([f, ex], [tx]), 1)
+        for change in (dict(selected=[41]), dict(options=[17, 41]), dict(id=-1)):
+            with self.assertRaises(ValueError):
+                audit_search_tokens([f, ex], [dict(tx, **change)])
+        for change in (dict(tokens=[0, 17]), dict(tokens=[17, 41]), dict(uids=[4, 4]),
+                       dict(identity="fake"), dict(pool=[]), dict(pool=[17, 17])):
+            bad = deepcopy(f)
+            bad["sync"]["effect"].update(change)
+            with self.assertRaises(ValueError):
+                wire._checked_projection(bad)
+
     def test_parent_and_menu(self):
         for kind in ("yesno", "choose"):
             _, _, frame = fixture(kind)

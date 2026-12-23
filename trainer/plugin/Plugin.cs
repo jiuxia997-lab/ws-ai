@@ -52,6 +52,7 @@ namespace WsTrain
         public static ConfigEntry<int> ArenaSeat;
         public static ConfigEntry<bool> NativeProtocol;
         internal static ConfigEntry<bool> SyncA2;
+        internal static ConfigEntry<bool> V6NullDefenderCounterGuard;
         public static ConfigEntry<bool> CounterDepartureFixture;
         public static ConfigEntry<bool> MixedProbe;
         public static ConfigEntry<bool> IsolatedEpisode;
@@ -116,6 +117,8 @@ namespace WsTrain
             ArenaSeat = Config.Bind("General", "ArenaSeat", 1, "Arena seat (0 for stock V6 on both sides)");
             SyncA2 = Config.Bind("General", "SyncA2", false, "a2_sync_v1 isolated bridge only");
             NativeProtocol = Config.Bind("General", "NativeProtocol", false, "Use versioned Arena frames (seat 3 controls both seats)");
+            V6NullDefenderCounterGuard = Config.Bind("General", "V6NullDefenderCounterGuard", false,
+                "Isolated A2 probe only: skip opponent V6 counter on a missing defender.");
             CounterDepartureFixture = Config.Bind("General", "CounterDepartureFixture", false,
                 "Isolated single-game probe only: remove a defender through the native zone API.");
             MixedProbe = Config.Bind("General", "MixedProbe", false, "Isolated V6 hand choice observation");
