@@ -313,6 +313,56 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
     return verified
 
 
+def _teacher_choice(tx, rel, windows, ent, ret, tag):
+    # Model decision numbers and teacher WINDOW ids are independent counters.
+    def unique(rows):
+        rows = list(rows)
+        require(len(rows) == 1, "ambiguous target namespace")
+        return rows[0]
+
+    wid = ent["window"]
+    require(windows.index(ent) < windows.index(ret), "window order")
+    pool = [x for x in tx if x["event"] == "choice" and x["kind"] == "target" and x["window"] == wid]
+    links = [x for x in rel if x["kind"] in (tag, tag + "_return") and x.get("window") == wid]
+    # Legacy captures without REL must still be unambiguous.
+    link = unique(x for x in links if x["kind"] == tag) if links else None
+    require(link is not None or "offset" not in ent, "missing teacher relation")
+    c = unique(x for x in pool if link is None or x["id"] == link["call"])
+    require(all(x is c or (x["amount"] == 1 and x["id"] != c["id"]) for x in pool)
+            and len(pool) <= 2, "unexpected target collision")
+    for x in pool:
+        begin, end = [unique(t for t in tx if t.get("id") == x["id"] and t["event"] == k)
+                      for k in ("begin", "return")]
+        require(begin["kind"] == end["kind"] == "effect"
+                and begin["seq"] < x["seq"] < end["seq"]
+                and tx.index(begin) < tx.index(x) < tx.index(end)
+                and all(x[k] == begin[k] == end[k] for k in
+                        ("session", "episode", "seat", "source", "template", "uid"))
+                and all(x[k] == ent[k] for k in ("session", "episode", "seat"))
+                and type(x["at"]) is int and 0 <= x["at"] < len(begin["lines"]), "target parent")
+        if x is c:
+            cmd = begin["lines"][x["at"]].split()[0]
+    indices = ret["indices"]
+    require(c["uid"] == ent["source"] and c["amount"] == ent["amount"]
+            and c["optional"] is ent["optional"] and len(c["options"]) == len(ent["options"])
+            and all(type(i) is int and 0 <= i < len(c["options"]) for i in indices)
+            and len(set(indices)) == len(indices)
+            and [ent["options"][i] for i in indices] == ret["selected"]
+            and [c["options"][i] for i in indices] == c["selected"], "target selection")
+    if link:
+        close = unique(x for x in links if x["kind"] == tag + "_return")
+        require(rel.index(link) < rel.index(close) and link["seq"] < close["seq"]
+                and link["call"] == close["call"] and link["command"] == cmd
+                and link.get("line", c["at"]) == c["at"]
+                and link["optional"] is c["optional"]
+                and all(link[k] == close[k] == c[k] for k in
+                        ("session", "episode", "seat", "source", "template", "uid", "turn", "phase"))
+                and ("offset" not in ent or ent["offset"] == link.get("offset") == c.get("offset"))
+                and (tag == "empty_target" or all(link[k] == c[k] for k in
+                                                 ("amount", "options", "selected"))), "target relation")
+    return c
+
+
 def audit_empty_targets(tx, rel, windows, trace):
     """Verify legal empty target pools fizzled cleanly with zero unexpected moves or state mutation."""
     def one(items, why):
@@ -331,7 +381,7 @@ def audit_empty_targets(tx, rel, windows, trace):
         require(ent["amount"] == 0 and ret["selected"] == [] and ret["indices"] == [] and ret["valid"] is True
                 and ent["session"] == ret["session"] and ent["episode"] == ret["episode"] and ent["seat"] == ret["seat"],
                 "empty window contract")
-        choice = one((x for x in tx if x["event"] == "choice" and x["kind"] == "target" and x["window"] == wid), "empty tx choice")
+        choice = _teacher_choice(tx, rel, windows, ent, ret, "empty_target")
         require(choice["options"] == [] and choice["selected"] == [] and choice["amount"] == 0
                 and choice["uid"] == ent["source"], "empty choice mismatch")
         pid = choice["id"]
@@ -382,7 +432,7 @@ def audit_teacher_multi_targets(tx, rel, windows):
                 and (ent["optional"] or len(ret["selected"]) == ent["amount"])
                 and ent["session"] == ret["session"] and ent["episode"] == ret["episode"] and ent["seat"] == ret["seat"],
                 "multi window contract")
-        choice = one((x for x in tx if x["event"] == "choice" and x["kind"] == "target" and x["window"] == wid), "multi tx choice")
+        choice = _teacher_choice(tx, rel, windows, ent, ret, "teacher_multi_target")
         pid = choice["id"]
         root, end = event(pid, "begin"), event(pid, "return")
         require(root["kind"] == "effect" and root["seq"] < choice["seq"] < end["seq"]

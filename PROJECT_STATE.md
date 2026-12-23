@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R129　ArenaNet v2 受控 BC
+
+[报告](reports/native-parity-issue30/round129.md) · [索引](reports/native-parity-issue30/round129-index.json)。g18/g20 历史窗口复验通过，g11 继续拒收。128 组 Python 配对条件中 v2 胜 65，v1 胜 44，A2 胜 60。v2 无 ACT 正选，Critic EV 为负，保留保护版 A2，暂停大批次 RL。仅本地 r129 保存原始资料，未推送。Gate E HOLD，#30 OPEN。R130 未启动。
+
 ## R128　单人维护下的本地评估基线
 
 [报告](reports/native-parity-issue30/round128.md) · [逐局索引](reports/native-parity-issue30/round128-index.json)。代码 2dedf3e，保护版 A2 对空守方防崩保护版冻结 V6。冒烟 2/2，正式 178.40 秒，严格有效 29/32，胜 10/29。g11 非法换位，g18/g20 窗口编号冲突。速度达标，有效率未达标。Gate E HOLD，#30 OPEN。原始目录与 JSON 留本机 r128，未打包或推送。R129 未启动。

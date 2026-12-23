@@ -178,6 +178,8 @@ def build_ppo_checkpoint_payload(
         "card_vocab": list(model.card_vocab),
         "model": model.state_dict(),
     }
+    if model.network_version == 2:
+        payload.update(network_version=2, d_model=model.width)
     if model.candidate_residual_version:
         payload["candidate_residual_version"] = model.candidate_residual_version
     if model.attack_risk_version:

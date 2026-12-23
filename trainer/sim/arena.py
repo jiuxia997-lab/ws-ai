@@ -404,7 +404,19 @@ def attack_risk_features(candidates, categories, mask):
     return signal.masked_fill(~pair.unsqueeze(-1), 0.)
 
 
+class _Residual(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.block = nn.Sequential(nn.LayerNorm(width), nn.Linear(width, width),
+                                   nn.SiLU(), nn.Linear(width, width))
+
+    def forward(self, x):
+        return x + self.block(x)
+
+
 class ArenaNet(nn.Module):
+    network_version = 1
+    width = 96
     def __init__(self, card_vocab=(), *, action_encoding=ACTION_ENCODING_VERSION,
                  feature_schema_version=FEATURE_SCHEMA_V1,
                  policy_arch_version=POLICY_ARCH_FLAT_V1,
@@ -517,7 +529,10 @@ class ArenaNet(nn.Module):
             candidates = candidates.clone()
             candidates[:, :, PRIOR_COLUMN] = prior.clamp_min(0)
         encoded = self.encode_candidates(candidates, card_ids)
-        cand_logits = self._scores(s, encoded)
+        if self.network_version == 2:
+            s, cand_logits = self.interact(s, encoded, mask)
+        else:
+            cand_logits = self._scores(s, encoded)
         if mode == 2:
             # Soft start from first-empty teacher. Keep all legal alternatives.
             strength = getattr(self, "eval_slot_prior", 3.0)
@@ -566,6 +581,104 @@ class ArenaNet(nn.Module):
         action_log_probs = F.log_softmax(masked, dim=-1)
         action_log_probs = torch.where(mask, action_log_probs, torch.full_like(action_log_probs, float("-inf")))
         return action_log_probs, None, None, values
+
+
+class ArenaNetV2(ArenaNet):
+    """State-conditioned set attention, without positional encodings or shared critic parameters."""
+    network_version = 2
+    width = 192
+
+    def __init__(self, card_vocab=(), **kwargs):
+        super().__init__(card_vocab, **kwargs)
+        if (not self.independent_critic_encoder or self.policy_arch_version != POLICY_ARCH_HIERARCHICAL_V1
+                or self.feature_schema_version != FEATURE_SCHEMA_V2 or self.action_encoding != ACTION_ENCODING_VERSION
+                or self.attack_risk_version or self.clock_isolation_version or self.candidate_residual_version):
+            raise ValueError("unsupported ArenaNet v2 configuration")
+        w = self.width
+
+        def encoder(dim):
+            return nn.Sequential(nn.Linear(dim, w), _Residual(w), nn.LayerNorm(w))
+
+        self.state_encoder = encoder(self.state_dim)
+        self.action_encoder = encoder(self.action_dim)
+        self.critic_encoder = encoder(self.state_dim)
+        self.critic = nn.Sequential(nn.Linear(w, 64), nn.SiLU(), nn.Linear(64, 1))
+        if self.card_vocab:
+            self.card_embedding = nn.Embedding(len(self.card_vocab) + 1, w, padding_idx=0)
+            nn.init.zeros_(self.card_embedding.weight)
+        self.query = nn.Linear(w, w)
+        self.key = nn.Linear(w, w)
+        self.value = nn.Linear(w, w)
+        self.menu_norm = nn.LayerNorm(w)
+        self.pool_score = nn.Linear(w, 1, bias=False)
+        self.fuse = nn.Sequential(nn.Linear(2*w, w), nn.SiLU(), nn.LayerNorm(w))
+        self.action_bias = nn.Sequential(nn.Linear(w, 64), nn.SiLU(), nn.Linear(64, 1))
+        self.category_head = nn.Linear(w, NUM_ACTION_CATEGORIES)
+        if self.yesno_mode == "learned_v1":
+            self.category_head.register_parameter("yesno_learned_v1", nn.Parameter(torch.zeros(yn.PARAMS)))
+        elif self.yesno_mode == "center_v1":
+            self.category_head.register_buffer("yesno_center_v1", torch.zeros(1))
+
+    @staticmethod
+    def clean_menu(candidates, ids, mask):
+        if mask.dtype != torch.bool or mask.shape != candidates.shape[:2] or not mask.any(1).all():
+            raise ValueError("missing legal candidates")
+        return (candidates.masked_fill(~mask.unsqueeze(-1), 0.),
+                None if ids is None else ids.masked_fill(~mask, 0))
+
+    def interact(self, state, actions, mask):
+        query = self.query(actions + state[:, None])
+        context = F.scaled_dot_product_attention(query[:, None], self.key(actions)[:, None],
+                                                 self.value(actions)[:, None], attn_mask=mask[:, None, None, :])
+        h = self.menu_norm(actions + context[:, 0])
+        w = self.pool_score(torch.tanh(h + state[:, None])).squeeze(-1).masked_fill(~mask, -torch.inf)
+        pooled = torch.bmm(w.softmax(1)[:, None], h).squeeze(1)
+        fused = self.fuse(torch.cat((state, pooled), -1))
+        score = self._scores(fused, h)
+        return fused, score.masked_fill(~mask, -torch.inf)
+
+    def _scores(self, state, h):
+        return (state[:, None] * h).sum(-1) / self.width**0.5 + self.action_bias(h).squeeze(-1)
+
+    def canonical_menu(self, candidates, ids, mask, categories=None):
+        # Remove padding before GEMMs. Lexicographic ranks make reductions reproducible
+        # even when otherwise equivalent menus arrive in a different order.
+        if mask is None:
+            mask = torch.ones(candidates.shape[:2], device=candidates.device, dtype=torch.bool)
+        x, ids = self.clean_menu(candidates, ids, mask)
+        keys = [x.detach()]
+        for part in (ids, categories):
+            if part is not None:
+                keys.append(part.masked_fill(~mask, 0).unsqueeze(-1).to(x.dtype))
+        key = torch.cat(keys, dim=-1)
+        _, ranks = torch.unique(key.flatten(0, 1), dim=0, sorted=True, return_inverse=True)
+        ranks = ranks.reshape_as(mask).masked_fill(~mask, -1)
+        width = int(mask.sum(1).max())
+        order = ranks.argsort(dim=1, descending=True, stable=True)
+        take = order[:, :width]
+        rows = torch.arange(len(x), device=x.device)[:, None]
+        def compact(t):
+            return None if t is None else t[rows, take]
+
+        def restore(t):
+            return F.pad(t, (0, mask.shape[1] - width), value=-torch.inf).gather(1, order.argsort(1))
+
+        return compact(x), compact(ids), compact(mask), compact(categories), restore
+
+    def policy_distribution(self, states, candidates, card_ids=None, *, categories=None, mask=None,
+                            category_mix_eps=0.0, yesno_v1=None):
+        x, ids, valid, cats, restore = self.canonical_menu(candidates, card_ids, mask, categories)
+        lp, cp, within, value = super().policy_distribution(
+            states, x, ids, categories=cats, mask=valid, category_mix_eps=category_mix_eps, yesno_v1=yesno_v1)
+        return restore(lp), cp, restore(within), value
+
+    def score_actions(self, encoded_states, candidates, card_ids=None, *, mask=None):
+        x, ids, valid, _, restore = self.canonical_menu(candidates, card_ids, mask)
+        return restore(self.interact(encoded_states, self.encode_candidates(x, ids), valid)[1])
+
+    def forward(self, states, candidates, card_ids=None, *, mask=None):
+        logits = self.score_actions(self.state_encoder(states), candidates, card_ids, mask=mask)
+        return logits, self.critic(self.critic_encoder(states)).squeeze(-1)
 
 
 @dataclass
@@ -908,6 +1021,19 @@ def evaluate(db, deck, model, opponent, seed, pairs, *, model_decisions=None,
     return report
 
 
+def network_class(data):
+    version = data.get("network_version", 1)
+    if type(version) is not int or version not in (1, 2):
+        raise ValueError("invalid ArenaNet version")
+    if version == 2:
+        if (data.get("arena_version") != HIERARCHICAL_FORMAT_VERSION
+                or data.get("independent_critic_encoder") is not True
+                or data.get("d_model") != ArenaNetV2.width):
+            raise ValueError("incompatible ArenaNet v2 metadata")
+        return ArenaNetV2
+    return ArenaNet
+
+
 def load_checkpoint(path, deck_signature=None):
     data = torch.load(path, map_location="cpu", weights_only=True)
     if not isinstance(data, dict):
@@ -917,6 +1043,7 @@ def load_checkpoint(path, deck_signature=None):
         raise ValueError("checkpoint format is not compatible with this arena")
     if not isinstance(data.get("deck_signature"), str) or not data["deck_signature"]:
         raise ValueError("checkpoint requires a deck signature")
+    hidden = network_class(data).width
     weights = data.get("model")
     if not isinstance(weights, dict) or not weights:
         raise ValueError("checkpoint requires model weights")
@@ -956,10 +1083,10 @@ def load_checkpoint(path, deck_signature=None):
                 or data.get("policy_arch_version") != POLICY_ARCH_HIERARCHICAL_V1):
             raise ValueError("hierarchical checkpoint schema or architecture version is incompatible")
         state_w = weights.get("state_encoder.0.weight")
-        if state_w is None or tuple(state_w.shape) != (96, STATE_DIM_V2):
+        if state_w is None or tuple(state_w.shape) != (hidden, STATE_DIM_V2):
             raise ValueError("hierarchical checkpoint state encoder shape mismatch")
         cat_w = weights.get("category_head.weight")
-        if cat_w is None or tuple(cat_w.shape) != (NUM_ACTION_CATEGORIES, 96):
+        if cat_w is None or tuple(cat_w.shape) != (NUM_ACTION_CATEGORIES, hidden):
             raise ValueError("hierarchical checkpoint category head shape mismatch")
     elif data["arena_version"] == SEMANTIC_FORMAT_VERSION:
         if (data.get("decision_protocol_version") != DECISION_PROTOCOL_VERSION
@@ -977,7 +1104,7 @@ def load_checkpoint(path, deck_signature=None):
     schema = checkpoint_feature_schema(data)
     width = (ACTION_DIM_V2 if schema >= FEATURE_SCHEMA_V2 else ACTION_DIM) if enc == ACTION_ENCODING_VERSION else LEGACY_ACTION_DIM
     action_weights = weights.get("action_encoder.0.weight")
-    if action_weights is None or tuple(action_weights.shape) != (96, width):
+    if action_weights is None or tuple(action_weights.shape) != (hidden, width):
         raise ValueError("checkpoint action encoder shape does not match its declared format")
     if data["arena_version"] == CARD_ID_FORMAT_VERSION or data.get("card_vocab"):
         vocab = data.get("card_vocab")
@@ -1015,7 +1142,7 @@ def build_model_from_checkpoint(checkpoint):
         checkpoint.get("independent_critic_encoder", False)
         or any(k.startswith("critic_encoder.") for k in checkpoint.get("model", ()))
     )
-    model = ArenaNet(
+    model = network_class(checkpoint)(
         card_vocab=checkpoint.get("card_vocab", ()),
         action_encoding=checkpoint_action_encoding(checkpoint),
         feature_schema_version=checkpoint_feature_schema(checkpoint),
@@ -1046,7 +1173,7 @@ def build_model_from_checkpoint(checkpoint):
             raise ValueError("direct clock identity mismatch")
         model.direct_clock_version = version
         model.register_buffer("direct_clock_pin", torch.tensor([version]))
-    model.load_state_dict(checkpoint["model"])
+    model.load_state_dict(checkpoint["model"], strict=True)
     return model
 
 

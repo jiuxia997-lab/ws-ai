@@ -261,7 +261,8 @@ def requires_teacher(frame):
 
 def verify_sync_predictions(model, frames, rows, seed, checkpoint_sha):
     """Recompute the sampled path from the original requests, never reuse stored logits."""
-    if checkpoint_sha != wire.sync.PIN or type(seed) is not int or seed <= 0:
+    expected_pin = getattr(model, "native_v2_pin", None) if getattr(model, "network_version", 1) == 2 else wire.sync.PIN
+    if not expected_pin or checkpoint_sha != expected_pin or type(seed) is not int or seed <= 0:
         raise ValueError("invalid frozen probe")
     rng = torch.Generator().manual_seed(seed)
     maximum = 0.
@@ -308,6 +309,7 @@ def main():
     parser.add_argument("--counter-fixture", action="store_true")
     parser.add_argument("--sample-seed", type=int)
     parser.add_argument("--sync-a2", action="store_true")
+    parser.add_argument("--v2-sha256", help="external ArenaNet v2 checkpoint pin for the A2 sync protocol")
     args = parser.parse_args()
     sampler = None
     rng = None
@@ -322,7 +324,7 @@ def main():
             parser.error("sampling requires one ordinary isolated game")
         sampler = Sampler(args.sample_seed)
     torch.set_num_threads(1)
-    model = wire.load_policy(args.checkpoint, sync_a2=args.sync_a2)
+    model = wire.load_policy(args.checkpoint, sync_a2=args.sync_a2, v2_sha256=args.v2_sha256)
     digest = sha256(args.checkpoint.read_bytes()).hexdigest()
     with socket.create_server(("127.0.0.1", args.port)) as server, args.output.open("x", encoding="utf8") as log:
         print("READY active", flush=True)

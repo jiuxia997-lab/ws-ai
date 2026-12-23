@@ -147,6 +147,13 @@ class PaymentTests(unittest.TestCase):
             return tx, rel, windows, []
 
         self.assertEqual(audit_empty_targets(*empty_fixture()), [3])
+        tx, rel, windows, trace = empty_fixture()
+        sync = [dict(x, id=5, seq=i, source=33, uid=8) for i, x in enumerate(tx)]
+        sync[1].update(amount=1, options=[12], selected=[12])
+        self.assertEqual(audit_empty_targets(sync + tx, rel, windows, trace), [3])
+        for change in (dict(call=5), dict(source=33), dict(seq=219)):
+            with self.assertRaises(ValueError):
+                audit_empty_targets(sync + tx, [dict(rel[0], **change), rel[1]], windows, trace)
         for mutate in (
             lambda t, r, w, tr: t.insert(2, dict(t[0], id=99, parent=35, kind="move", seq=83.5, event="begin")),
             lambda t, r, w, tr: t[-1]["state"].update(stage=[2, 34, 9, 36]),
@@ -175,6 +182,17 @@ class PaymentTests(unittest.TestCase):
             dict(session="s", episode=1, seat=2, window=2, kind="target", phase="return", selected=[100, 101], indices=[0, 1], valid=True),
         ]
         self.assertEqual(audit_teacher_multi_targets([root, choice, end], rel, windows), [2])
+        other = [dict(x, id=2, seq=i, uid=42) for i, x in enumerate([root, choice, end])]
+        other[1].update(amount=1, selected=[40])
+        joined = other + [root, choice, end]
+        self.assertEqual(audit_teacher_multi_targets(joined, rel, windows), [2])
+        for bad in (dict(id=2), dict(uid=42), dict(source=40), dict(seq=40), dict(at=4)):
+            with self.assertRaises(ValueError):
+                audit_teacher_multi_targets(other + [root, dict(choice, **bad), end], rel, windows)
+        with self.assertRaises(ValueError):
+            audit_teacher_multi_targets(joined, rel[::-1], windows)
+        with self.assertRaises(ValueError):
+            audit_teacher_multi_targets(joined, [], windows)
         bad_win = [windows[0], dict(windows[1], valid=False)]
         with self.assertRaises(ValueError):
             audit_teacher_multi_targets([root, choice, end], rel, bad_win)

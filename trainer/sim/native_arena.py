@@ -199,16 +199,19 @@ def identity(event):
     return event["session"], event["episode"], event["decision"]
 
 
-def load_policy(checkpoint, *, sync_a2=False):
+def load_policy(checkpoint, *, sync_a2=False, v2_sha256=None):
+    if v2_sha256 is not None and not sync_a2:
+        raise ValueError("v2 requires explicit sync")
     data = arena.load_checkpoint(checkpoint)
     if arena.checkpoint_action_encoding(data) != arena.ACTION_ENCODING_VERSION:
         raise ValueError("native protocol v1 requires encoding v2; use the separate legacy evaluator")
     if sync_a2:
-        sync.validate_checkpoint(Path(checkpoint), data)
+        sync.validate_checkpoint(Path(checkpoint), data, v2_sha256=v2_sha256)
     elif arena.checkpoint_feature_schema(data) != 1 or arena.checkpoint_policy_arch(data) != arena.POLICY_ARCH_FLAT_V1:
         raise ValueError("explicit sync negotiation required")
     model = arena.build_model_from_checkpoint(data).eval().requires_grad_(False)
     model.native_sync = sync_a2
+    model.native_v2_pin = v2_sha256
     return model
 
 
