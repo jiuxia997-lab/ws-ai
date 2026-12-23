@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R128　单人维护下的本地评估基线
+
+[报告](reports/native-parity-issue30/round128.md) · [逐局索引](reports/native-parity-issue30/round128-index.json)。代码 2dedf3e，保护版 A2 对空守方防崩保护版冻结 V6。冒烟 2/2，正式 178.40 秒，严格有效 29/32，胜 10/29。g11 非法换位，g18/g20 窗口编号冲突。速度达标，有效率未达标。Gate E HOLD，#30 OPEN。原始目录与 JSON 留本机 r128，未打包或推送。R129 未启动。
+
 ## R121　冻结插件闸门 0 拒绝
 
 [报告](reports/native-parity-issue30/round121.md) · [索引](reports/native-parity-issue30/round121-index.json)。9c2050ff 冻结插件未在教师回答前提供 A2 所需的同步费用与目标选择通道。62 份权重哈希匹配。未改桥、未替换 DLL、未开局或训练。等待独立协议构建授权，R112 保护版 A2 保留，Gate E HOLD，#30 开放。
