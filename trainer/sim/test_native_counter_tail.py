@@ -40,3 +40,16 @@ class CounterTailTests(unittest.TestCase):
                 a["target"] = 0
         with self.assertRaises(ValueError):
             wire._checked_projection(frame)
+
+    def test_terminal_does_not_clear_runtime_failure(self):
+        from native_probe_guard import runtime_faults
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            self.assertTrue(runtime_faults(folder))
+            for name in ("unity-player.log", "ws_train.log", "LogOutput.log"):
+                (folder/name).write_text("GAME_END n=1")
+            self.assertFalse(runtime_faults(folder))
+            (folder/"unity-player.log").write_text("NullReferenceException: object\nGAME_END n=1")
+            self.assertTrue(runtime_faults(folder))
+            (folder/"ws_train.log").write_text("COUNTER_NULL attacker=False defender=True")
+            self.assertEqual(len(runtime_faults(folder)), 2)
