@@ -1,0 +1,651 @@
+{
+  "round": "R133",
+  "branch": "feat/issue30-r133-mirror-ch07-and-ppo-p4-p6",
+  "baseline_commit": "ceefe6def26c39a29d2f4bc2e930059185bd4da1",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "protected_assets_verified": 85,
+  "ppo_chain_p4_p6": {
+    "elapsed_sec": 1306.47,
+    "P4": {
+      "tag": "P4",
+      "parent_sha256": "9bfeed13c684b2b7caba3718741b57eb0f55b05addec7f5aab85d6835b4360bb",
+      "output_checkpoint": "D:\\temp\\ws-d11-native-9bfda18\\r133\\r132_v2_P4.pt",
+      "output_sha256": "8d0538375eb49eec71dbf339dde3dd30ea811c556f99f1f9ba9995803c8a7631",
+      "collect_sec": 208.34,
+      "ppo_sec": 204.68,
+      "episodes": 1024,
+      "transitions": 90962,
+      "rollout_heur_wr": "291/512 (0.5684)",
+      "rollout_sp_wr": "248/512 (0.4844)",
+      "updates_executed": 356,
+      "early_stopped_kl": false,
+      "approx_kl": {
+        "mean": 0.00036,
+        "min": -0.0,
+        "max": 0.00143
+      },
+      "clip_fraction": {
+        "mean": 0.00637,
+        "min": 0.0,
+        "max": 0.02734
+      },
+      "ratio_min": {
+        "mean": 0.84648,
+        "min": 0.49675,
+        "max": 1.0
+      },
+      "ratio_max": {
+        "mean": 1.17226,
+        "min": 1.0,
+        "max": 1.85528
+      },
+      "actor_l2_delta": 0.08932,
+      "critic_l2_delta": 0.14317,
+      "post_ppo_critic_r113": {
+        "n": 42795,
+        "mse": 0.8521,
+        "ev": 0.1471,
+        "mae": 0.8834,
+        "auroc": 0.7293,
+        "v_mean": 0.0367,
+        "v_std": 0.2923
+      },
+      "post_ppo_critic_tuizi_ev": 0.1119,
+      "post_ppo_critic_xingta_ev": 0.1349,
+      "post_ppo_critic_mc_ev": 0.2109
+    },
+    "P5": {
+      "tag": "P5",
+      "parent_sha256": "8d0538375eb49eec71dbf339dde3dd30ea811c556f99f1f9ba9995803c8a7631",
+      "output_checkpoint": "D:\\temp\\ws-d11-native-9bfda18\\r133\\r132_v2_P5.pt",
+      "output_sha256": "5a7d6616dd4724e81cc2abe225f2a0a0c9074fb21e9a9decae469a137bbc67ee",
+      "collect_sec": 218.08,
+      "ppo_sec": 205.0,
+      "episodes": 1024,
+      "transitions": 90625,
+      "rollout_heur_wr": "283/512 (0.5527)",
+      "rollout_sp_wr": "249/512 (0.4863)",
+      "updates_executed": 355,
+      "early_stopped_kl": false,
+      "approx_kl": {
+        "mean": 0.00037,
+        "min": 0.0,
+        "max": 0.00186
+      },
+      "clip_fraction": {
+        "mean": 0.00571,
+        "min": 0.0,
+        "max": 0.02344
+      },
+      "ratio_min": {
+        "mean": 0.84218,
+        "min": 0.35773,
+        "max": 1.0
+      },
+      "ratio_max": {
+        "mean": 1.18151,
+        "min": 0.99999,
+        "max": 2.10204
+      },
+      "actor_l2_delta": 0.09287,
+      "critic_l2_delta": 0.13925,
+      "post_ppo_critic_r113": {
+        "n": 42795,
+        "mse": 0.8526,
+        "ev": 0.1466,
+        "mae": 0.8862,
+        "auroc": 0.7322,
+        "v_mean": 0.0372,
+        "v_std": 0.2839
+      },
+      "post_ppo_critic_tuizi_ev": 0.1169,
+      "post_ppo_critic_xingta_ev": 0.1326,
+      "post_ppo_critic_mc_ev": 0.2138
+    },
+    "P6": {
+      "tag": "P6",
+      "parent_sha256": "5a7d6616dd4724e81cc2abe225f2a0a0c9074fb21e9a9decae469a137bbc67ee",
+      "output_checkpoint": "D:\\temp\\ws-d11-native-9bfda18\\r133\\r132_v2_P6.pt",
+      "output_sha256": "5e05d6770ea509bd491d7e2002ed56e0eb5aa4b5b0495ce5067b4b754e403af4",
+      "collect_sec": 204.67,
+      "ppo_sec": 210.0,
+      "episodes": 1024,
+      "transitions": 91270,
+      "rollout_heur_wr": "299/512 (0.5840)",
+      "rollout_sp_wr": "239/512 (0.4668)",
+      "updates_executed": 357,
+      "early_stopped_kl": false,
+      "approx_kl": {
+        "mean": 0.00039,
+        "min": -0.0,
+        "max": 0.0019
+      },
+      "clip_fraction": {
+        "mean": 0.00673,
+        "min": 0.0,
+        "max": 0.03516
+      },
+      "ratio_min": {
+        "mean": 0.84036,
+        "min": 0.49826,
+        "max": 1.0
+      },
+      "ratio_max": {
+        "mean": 1.16951,
+        "min": 1.0,
+        "max": 1.78114
+      },
+      "actor_l2_delta": 0.09389,
+      "critic_l2_delta": 0.1384,
+      "post_ppo_critic_r113": {
+        "n": 42795,
+        "mse": 0.8543,
+        "ev": 0.1449,
+        "mae": 0.887,
+        "auroc": 0.7305,
+        "v_mean": 0.0235,
+        "v_std": 0.2866
+      },
+      "post_ppo_critic_tuizi_ev": 0.1124,
+      "post_ppo_critic_xingta_ev": 0.1359,
+      "post_ppo_critic_mc_ev": 0.2108
+    }
+  },
+  "python_holdout512": {
+    "elapsed_sec": 375.23,
+    "total_games": 2048,
+    "models": {
+      "R132_P3": {
+        "sha256": "9bfeed13c684b2b7caba3718741b57eb0f55b05addec7f5aab85d6835b4360bb",
+        "n": 512,
+        "terminal": 512,
+        "replay_ok": 512,
+        "wins": 278,
+        "win_rate": 0.543,
+        "wilson_ci95": [
+          0.4997,
+          0.5856
+        ],
+        "tuizi": {
+          "wins": 113,
+          "n": 256,
+          "first": 61,
+          "second": 52
+        },
+        "xingta": {
+          "wins": 165,
+          "n": 256,
+          "first": 83,
+          "second": 82
+        },
+        "use_act": [
+          99,
+          3925
+        ],
+        "play_event": [
+          8,
+          408
+        ],
+        "move": [
+          39,
+          9059
+        ]
+      },
+      "R133_P4": {
+        "sha256": "8d0538375eb49eec71dbf339dde3dd30ea811c556f99f1f9ba9995803c8a7631",
+        "n": 512,
+        "terminal": 512,
+        "replay_ok": 512,
+        "wins": 288,
+        "win_rate": 0.5625,
+        "wilson_ci95": [
+          0.5192,
+          0.6048
+        ],
+        "tuizi": {
+          "wins": 116,
+          "n": 256,
+          "first": 61,
+          "second": 55
+        },
+        "xingta": {
+          "wins": 172,
+          "n": 256,
+          "first": 90,
+          "second": 82
+        },
+        "use_act": [
+          84,
+          3921
+        ],
+        "play_event": [
+          8,
+          417
+        ],
+        "move": [
+          44,
+          9009
+        ]
+      },
+      "R133_P5": {
+        "sha256": "5a7d6616dd4724e81cc2abe225f2a0a0c9074fb21e9a9decae469a137bbc67ee",
+        "n": 512,
+        "terminal": 512,
+        "replay_ok": 512,
+        "wins": 281,
+        "win_rate": 0.5488,
+        "wilson_ci95": [
+          0.5055,
+          0.5914
+        ],
+        "tuizi": {
+          "wins": 117,
+          "n": 256,
+          "first": 60,
+          "second": 57
+        },
+        "xingta": {
+          "wins": 164,
+          "n": 256,
+          "first": 86,
+          "second": 78
+        },
+        "use_act": [
+          75,
+          3924
+        ],
+        "play_event": [
+          10,
+          425
+        ],
+        "move": [
+          38,
+          9009
+        ]
+      },
+      "R133_P6": {
+        "sha256": "5e05d6770ea509bd491d7e2002ed56e0eb5aa4b5b0495ce5067b4b754e403af4",
+        "n": 512,
+        "terminal": 512,
+        "replay_ok": 512,
+        "wins": 298,
+        "win_rate": 0.582,
+        "wilson_ci95": [
+          0.5389,
+          0.624
+        ],
+        "tuizi": {
+          "wins": 122,
+          "n": 256,
+          "first": 62,
+          "second": 60
+        },
+        "xingta": {
+          "wins": 176,
+          "n": 256,
+          "first": 88,
+          "second": 88
+        },
+        "use_act": [
+          72,
+          3909
+        ],
+        "play_event": [
+          8,
+          414
+        ],
+        "move": [
+          33,
+          8984
+        ]
+      }
+    },
+    "paired_mcnemar": {
+      "R133_P4_vs_R132_P3": {
+        "a_only": 37,
+        "b_only": 27,
+        "delta_pp": 1.95,
+        "p_two_sided": 0.260435
+      },
+      "R133_P5_vs_R132_P3": {
+        "a_only": 44,
+        "b_only": 41,
+        "delta_pp": 0.59,
+        "p_two_sided": 0.828423
+      },
+      "R133_P6_vs_R132_P3": {
+        "a_only": 65,
+        "b_only": 45,
+        "delta_pp": 3.91,
+        "p_two_sided": 0.069565
+      },
+      "R133_P5_vs_R133_P4": {
+        "a_only": 25,
+        "b_only": 32,
+        "delta_pp": -1.37,
+        "p_two_sided": 0.427043
+      },
+      "R133_P6_vs_R133_P4": {
+        "a_only": 52,
+        "b_only": 42,
+        "delta_pp": 1.95,
+        "p_two_sided": 0.353328
+      },
+      "R133_P6_vs_R133_P5": {
+        "a_only": 45,
+        "b_only": 28,
+        "delta_pp": 3.32,
+        "p_two_sided": 0.06037
+      }
+    },
+    "best_by_holdout512": "R133_P6"
+  },
+  "ch07_mirror64_R132_P3": {
+    "tag": "R132_P3",
+    "matchup_mode": "mirror (tuizi vs tuizi x32, xingta vs xingta x32)",
+    "checkpoint": "D:\\temp\\ws-d11-native-9bfda18\\r132\\r132_v2_P3.pt",
+    "checkpoint_sha256": "9bfeed13c684b2b7caba3718741b57eb0f55b05addec7f5aab85d6835b4360bb",
+    "opponent": "v6_null_defender_counter_guard",
+    "elapsed_sec": 300.76,
+    "games_per_min": 12.77,
+    "planned_games": 64,
+    "valid_games": 59,
+    "invalid_games": 5,
+    "invalid_details": [
+      {
+        "name": "g01",
+        "status": "transport_or_trace_error",
+        "rejects": [
+          "14:49:10.209 SYNC_ABORT invalid bridge response"
+        ],
+        "audit_error": null,
+        "faults": [
+          [
+            "unity-player.log",
+            4672,
+            "SYNC_ABORT"
+          ],
+          [
+            "unity-player.log",
+            4673,
+            "InvalidOperationException:"
+          ],
+          [
+            "ws_train.log",
+            829,
+            "SYNC_ABORT"
+          ]
+        ]
+      },
+      {
+        "name": "g29",
+        "status": "transport_or_trace_error",
+        "rejects": [
+          "14:50:38.163 SYNC_ABORT invalid bridge response"
+        ],
+        "audit_error": null,
+        "faults": [
+          [
+            "unity-player.log",
+            3983,
+            "SYNC_ABORT"
+          ],
+          [
+            "unity-player.log",
+            3984,
+            "InvalidOperationException:"
+          ],
+          [
+            "ws_train.log",
+            798,
+            "SYNC_ABORT"
+          ]
+        ]
+      },
+      {
+        "name": "g49",
+        "status": "requested_terminals",
+        "rejects": [],
+        "audit_error": "ValueError: transaction: target relation",
+        "faults": []
+      },
+      {
+        "name": "g51",
+        "status": null,
+        "rejects": null,
+        "audit_error": null,
+        "faults": null
+      },
+      {
+        "name": "g57",
+        "status": "transport_or_trace_error",
+        "rejects": [
+          "14:53:05.154 SYNC_ABORT invalid bridge response"
+        ],
+        "audit_error": null,
+        "faults": [
+          [
+            "unity-player.log",
+            3893,
+            "SYNC_ABORT"
+          ],
+          [
+            "unity-player.log",
+            3894,
+            "InvalidOperationException:"
+          ],
+          [
+            "ws_train.log",
+            820,
+            "SYNC_ABORT"
+          ]
+        ]
+      }
+    ],
+    "overall_valid": {
+      "n": 59,
+      "wins": 34,
+      "win_rate": 0.5763,
+      "wilson_ci95": [
+        0.4493,
+        0.6939
+      ],
+      "exact_binom_p": 0.297595
+    },
+    "strata": {
+      "tuizi_mirror": {
+        "n": 30,
+        "wins": 15,
+        "win_rate": 0.5,
+        "wilson_ci95": [
+          0.3315,
+          0.6685
+        ],
+        "exact_binom_p": 1.0
+      },
+      "xingta_mirror": {
+        "n": 29,
+        "wins": 19,
+        "win_rate": 0.6552,
+        "wilson_ci95": [
+          0.4735,
+          0.8006
+        ],
+        "exact_binom_p": 0.136046
+      },
+      "P1": {
+        "n": 31,
+        "wins": 18,
+        "win_rate": 0.5806,
+        "wilson_ci95": [
+          0.4077,
+          0.7358
+        ],
+        "exact_binom_p": 0.47313
+      },
+      "P2": {
+        "n": 28,
+        "wins": 16,
+        "win_rate": 0.5714,
+        "wilson_ci95": [
+          0.3907,
+          0.7349
+        ],
+        "exact_binom_p": 0.571588
+      },
+      "first": {
+        "n": 28,
+        "wins": 19,
+        "win_rate": 0.6786,
+        "wilson_ci95": [
+          0.4934,
+          0.8207
+        ],
+        "exact_binom_p": 0.087159
+      },
+      "second": {
+        "n": 31,
+        "wins": 15,
+        "win_rate": 0.4839,
+        "wilson_ci95": [
+          0.3197,
+          0.6516
+        ],
+        "exact_binom_p": 1.0
+      }
+    },
+    "telemetry": {
+      "max_logp_err_across_valid": 0.0,
+      "total_act_used": 8,
+      "total_act_frames": 415,
+      "total_guards": 10,
+      "total_payments": 326,
+      "total_direct_lethal": 1
+    }
+  },
+  "ch07_mirror64_R133_P6": {
+    "tag": "R133_P6",
+    "matchup_mode": "mirror (tuizi vs tuizi x32, xingta vs xingta x32)",
+    "checkpoint": "D:\\temp\\ws-d11-native-9bfda18\\r133\\r132_v2_P6.pt",
+    "checkpoint_sha256": "5e05d6770ea509bd491d7e2002ed56e0eb5aa4b5b0495ce5067b4b754e403af4",
+    "opponent": "v6_null_defender_counter_guard",
+    "elapsed_sec": 336.2,
+    "games_per_min": 11.42,
+    "planned_games": 64,
+    "valid_games": 63,
+    "invalid_games": 1,
+    "invalid_details": [
+      {
+        "name": "g20",
+        "status": "transport_or_trace_error",
+        "rejects": [
+          "15:23:50.014 SYNC_ABORT invalid bridge response"
+        ],
+        "audit_error": null,
+        "faults": [
+          [
+            "unity-player.log",
+            3301,
+            "SYNC_ABORT"
+          ],
+          [
+            "unity-player.log",
+            3302,
+            "InvalidOperationException:"
+          ],
+          [
+            "ws_train.log",
+            582,
+            "SYNC_ABORT"
+          ]
+        ]
+      }
+    ],
+    "overall_valid": {
+      "n": 63,
+      "wins": 34,
+      "win_rate": 0.5397,
+      "wilson_ci95": [
+        0.4179,
+        0.6569
+      ],
+      "exact_binom_p": 0.614655
+    },
+    "strata": {
+      "tuizi_mirror": {
+        "n": 31,
+        "wins": 18,
+        "win_rate": 0.5806,
+        "wilson_ci95": [
+          0.4077,
+          0.7358
+        ],
+        "exact_binom_p": 0.47313
+      },
+      "xingta_mirror": {
+        "n": 32,
+        "wins": 16,
+        "win_rate": 0.5,
+        "wilson_ci95": [
+          0.3363,
+          0.6637
+        ],
+        "exact_binom_p": 1.0
+      },
+      "P1": {
+        "n": 32,
+        "wins": 20,
+        "win_rate": 0.625,
+        "wilson_ci95": [
+          0.4525,
+          0.7707
+        ],
+        "exact_binom_p": 0.215327
+      },
+      "P2": {
+        "n": 31,
+        "wins": 14,
+        "win_rate": 0.4516,
+        "wilson_ci95": [
+          0.2916,
+          0.6223
+        ],
+        "exact_binom_p": 0.7201
+      },
+      "first": {
+        "n": 32,
+        "wins": 17,
+        "win_rate": 0.5312,
+        "wilson_ci95": [
+          0.3645,
+          0.6913
+        ],
+        "exact_binom_p": 0.86005
+      },
+      "second": {
+        "n": 31,
+        "wins": 17,
+        "win_rate": 0.5484,
+        "wilson_ci95": [
+          0.3777,
+          0.7084
+        ],
+        "exact_binom_p": 0.7201
+      }
+    },
+    "telemetry": {
+      "max_logp_err_across_valid": 0.0,
+      "total_act_used": 6,
+      "total_act_frames": 490,
+      "total_guards": 10,
+      "total_payments": 337,
+      "total_direct_lethal": 1
+    }
+  },
+  "regressions": {
+    "formal_rules": "98/98",
+    "isolation_paths": "13/13",
+    "core_tests": "51/51"
+  }
+}
