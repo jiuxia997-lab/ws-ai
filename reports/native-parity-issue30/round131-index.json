@@ -1,0 +1,447 @@
+{
+  "round": "R131",
+  "branch": "feat/issue30-r131-v2-large-batch-ppo-ch07-eval",
+  "baseline_commit": "b926747de1f5a12c51b7d2333171cf8b0cf3f431",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "protected_assets_verified": 85,
+  "s1_ppo_summary": {
+    "tag": "S1",
+    "parent_sha256": "3cd7b54a268838fe2909973df1c5266dd8d1834344ad66d84cd3a4450bf05de4",
+    "output_checkpoint": "D:\\temp\\ws-d11-native-9bfda18\\r131\\r131_v2_S1.pt",
+    "output_sha256": "21a6d45c295e477ab09d704d385498202e2aa92b23053fd62ebf695c9221ef0a",
+    "collect_sec": 261.14,
+    "ppo_sec": 352.89,
+    "episodes": 1024,
+    "transitions": 92752,
+    "rollout_heur_wr": "272/512 (0.5312)",
+    "rollout_sp_wr": "258/512 (0.5039)",
+    "updates_executed": 726,
+    "epochs_completed": null,
+    "early_stopped_kl": false,
+    "mean_approx_kl": null,
+    "max_approx_kl": null,
+    "mean_clip_fraction": null,
+    "min_ratio": null,
+    "max_ratio": null,
+    "mean_entropy": null,
+    "mean_value_loss": null,
+    "actor_param_delta": null,
+    "critic_param_delta": null
+  },
+  "s1_post_ppo_critic": {
+    "r113_512ep_term": {
+      "all": {
+        "n": 42795,
+        "mse": 0.8398,
+        "ev": 0.1593,
+        "mae": 0.8711,
+        "auroc": 0.7375,
+        "v_mean": 0.0339,
+        "v_std": 0.3135
+      },
+      "tuizi": {
+        "n": 20761,
+        "mse": 0.8669,
+        "ev": 0.1156,
+        "mae": 0.8862,
+        "auroc": 0.6943,
+        "v_mean": -0.1159,
+        "v_std": 0.2874
+      },
+      "xingta": {
+        "n": 22034,
+        "mse": 0.8144,
+        "ev": 0.1533,
+        "mae": 0.8569,
+        "auroc": 0.7447,
+        "v_mean": 0.175,
+        "v_std": 0.2683
+      },
+      "early": {
+        "n": 14266,
+        "mse": 0.9607,
+        "ev": 0.0385,
+        "mae": 0.9657,
+        "auroc": 0.6228,
+        "v_mean": 0.0184,
+        "v_std": 0.1703
+      },
+      "mid": {
+        "n": 14101,
+        "mse": 0.8705,
+        "ev": 0.1287,
+        "mae": 0.8932,
+        "auroc": 0.7132,
+        "v_mean": 0.0316,
+        "v_std": 0.2885
+      },
+      "late": {
+        "n": 14428,
+        "mse": 0.6904,
+        "ev": 0.3094,
+        "mae": 0.756,
+        "auroc": 0.8398,
+        "v_mean": 0.0515,
+        "v_std": 0.4254
+      }
+    },
+    "r113_512ep_mc": {
+      "all": {
+        "n": 42795,
+        "mse": 0.3761,
+        "ev": 0.2239,
+        "mae": 0.548,
+        "auroc": 0.7375,
+        "v_mean": 0.0339,
+        "v_std": 0.3135
+      },
+      "tuizi": {
+        "n": 20761,
+        "mse": 0.3995,
+        "ev": 0.174,
+        "mae": 0.5713,
+        "auroc": 0.6943,
+        "v_mean": -0.1159,
+        "v_std": 0.2874
+      },
+      "xingta": {
+        "n": 22034,
+        "mse": 0.3541,
+        "ev": 0.2344,
+        "mae": 0.5259,
+        "auroc": 0.7447,
+        "v_mean": 0.175,
+        "v_std": 0.2683
+      }
+    },
+    "r129_64ep_val": {
+      "all": {
+        "n": 5353,
+        "mse": 0.8685,
+        "ev": 0.118,
+        "mae": 0.8802,
+        "auroc": 0.6939,
+        "v_mean": 0.0638,
+        "v_std": 0.3329
+      },
+      "tuizi": {
+        "n": 2449,
+        "mse": 0.8169,
+        "ev": 0.1962,
+        "mae": 0.857,
+        "auroc": 0.7832,
+        "v_mean": -0.0923,
+        "v_std": 0.3155
+      },
+      "xingta": {
+        "n": 2904,
+        "mse": 0.9121,
+        "ev": 0.0194,
+        "mae": 0.8997,
+        "auroc": 0.592,
+        "v_mean": 0.1953,
+        "v_std": 0.2873
+      }
+    }
+  },
+  "s2_status": "rolled_back_by_gate (ratio_min=0.088446 < 0.10 in epoch 2; 1024 eps / 91470 trans collected & replayed)",
+  "python_holdout512": {
+    "elapsed_sec": 253.73,
+    "total_games": 1536,
+    "models": {
+      "A2": {
+        "sha256": "cc75b2c3bb790f13db5039518be48cb75371855205a084720a77dfe71cbef525",
+        "n": 512,
+        "terminal": 512,
+        "replay_ok": 512,
+        "wins": 241,
+        "win_rate": 0.4707,
+        "wilson_ci95": [
+          0.4278,
+          0.514
+        ],
+        "tuizi": {
+          "wins": 92,
+          "n": 256,
+          "first": 40,
+          "second": 52
+        },
+        "xingta": {
+          "wins": 149,
+          "n": 256,
+          "first": 70,
+          "second": 79
+        },
+        "use_act": [
+          8,
+          3849
+        ],
+        "play_event": [
+          7,
+          408
+        ],
+        "move": [
+          89,
+          9090
+        ],
+        "yesno_accept": 5737,
+        "yesno_decline": 1137
+      },
+      "R130_v2": {
+        "sha256": "3cd7b54a268838fe2909973df1c5266dd8d1834344ad66d84cd3a4450bf05de4",
+        "n": 512,
+        "terminal": 512,
+        "replay_ok": 512,
+        "wins": 267,
+        "win_rate": 0.5215,
+        "wilson_ci95": [
+          0.4782,
+          0.5644
+        ],
+        "tuizi": {
+          "wins": 104,
+          "n": 256,
+          "first": 44,
+          "second": 60
+        },
+        "xingta": {
+          "wins": 163,
+          "n": 256,
+          "first": 81,
+          "second": 82
+        },
+        "use_act": [
+          103,
+          3911
+        ],
+        "play_event": [
+          16,
+          305
+        ],
+        "move": [
+          83,
+          9119
+        ],
+        "yesno_accept": 6394,
+        "yesno_decline": 72
+      },
+      "R131_S1": {
+        "sha256": "21a6d45c295e477ab09d704d385498202e2aa92b23053fd62ebf695c9221ef0a",
+        "n": 512,
+        "terminal": 512,
+        "replay_ok": 512,
+        "wins": 275,
+        "win_rate": 0.5371,
+        "wilson_ci95": [
+          0.4938,
+          0.5799
+        ],
+        "tuizi": {
+          "wins": 107,
+          "n": 256,
+          "first": 46,
+          "second": 61
+        },
+        "xingta": {
+          "wins": 168,
+          "n": 256,
+          "first": 86,
+          "second": 82
+        },
+        "use_act": [
+          98,
+          3967
+        ],
+        "play_event": [
+          16,
+          317
+        ],
+        "move": [
+          80,
+          9157
+        ],
+        "yesno_accept": 6443,
+        "yesno_decline": 71
+      }
+    },
+    "paired_mcnemar": {
+      "R131_S1_vs_R130_v2": {
+        "a_only": 33,
+        "b_only": 25,
+        "delta_pp": 1.56,
+        "p_two_sided": 0.358143
+      },
+      "R131_S1_vs_A2": {
+        "a_only": 139,
+        "b_only": 105,
+        "delta_pp": 6.64,
+        "p_two_sided": 0.03442
+      },
+      "R130_v2_vs_A2": {
+        "a_only": 129,
+        "b_only": 103,
+        "delta_pp": 5.08,
+        "p_two_sided": 0.100522
+      }
+    }
+  },
+  "ch07_probe32_R131_S1": {
+    "tag": "R131_S1",
+    "checkpoint": "D:\\temp\\ws-d11-native-9bfda18\\r131\\r131_v2_S1.pt",
+    "checkpoint_sha256": "21a6d45c295e477ab09d704d385498202e2aa92b23053fd62ebf695c9221ef0a",
+    "opponent": "v6_null_defender_counter_guard",
+    "elapsed_sec": 181.33,
+    "games_per_min": 10.59,
+    "planned_games": 32,
+    "valid_games": 26,
+    "invalid_games": 6,
+    "invalid_details": [
+      {
+        "name": "g16",
+        "status": "transport_or_trace_error",
+        "rejects": [
+          "13:56:04.977 SYNC_ABORT event unverified"
+        ],
+        "audit_error": null,
+        "faults": [
+          [
+            "unity-player.log",
+            7962,
+            "SYNC_ABORT"
+          ],
+          [
+            "unity-player.log",
+            7963,
+            "InvalidOperationException:"
+          ],
+          [
+            "ws_train.log",
+            431,
+            "SYNC_ABORT"
+          ]
+        ]
+      },
+      {
+        "name": "g18",
+        "status": "requested_terminals",
+        "rejects": [],
+        "audit_error": "ValueError: transaction: parent closure",
+        "faults": []
+      },
+      {
+        "name": "g23",
+        "status": "transport_or_trace_error",
+        "rejects": [],
+        "audit_error": null,
+        "faults": []
+      },
+      {
+        "name": "g25",
+        "status": "requested_terminals",
+        "rejects": [],
+        "audit_error": "ValueError: transaction: parent closure",
+        "faults": []
+      },
+      {
+        "name": "g27",
+        "status": "requested_terminals",
+        "rejects": [],
+        "audit_error": "ValueError: transaction: parent closure",
+        "faults": []
+      },
+      {
+        "name": "g32",
+        "status": "requested_terminals",
+        "rejects": [],
+        "audit_error": "ValueError: transaction: parent closure",
+        "faults": []
+      }
+    ],
+    "overall_valid": {
+      "n": 26,
+      "wins": 17,
+      "win_rate": 0.6538,
+      "wilson_ci95": [
+        0.4622,
+        0.8059
+      ],
+      "exact_binom_p": 0.168638
+    },
+    "strata": {
+      "tuizi": {
+        "n": 15,
+        "wins": 12,
+        "win_rate": 0.8,
+        "wilson_ci95": [
+          0.5481,
+          0.9295
+        ],
+        "exact_binom_p": 0.035156
+      },
+      "xingta": {
+        "n": 11,
+        "wins": 5,
+        "win_rate": 0.4545,
+        "wilson_ci95": [
+          0.2127,
+          0.7199
+        ],
+        "exact_binom_p": 1.0
+      },
+      "P1": {
+        "n": 14,
+        "wins": 11,
+        "win_rate": 0.7857,
+        "wilson_ci95": [
+          0.5241,
+          0.9243
+        ],
+        "exact_binom_p": 0.057373
+      },
+      "P2": {
+        "n": 12,
+        "wins": 6,
+        "win_rate": 0.5,
+        "wilson_ci95": [
+          0.2538,
+          0.7462
+        ],
+        "exact_binom_p": 1.0
+      },
+      "first": {
+        "n": 11,
+        "wins": 8,
+        "win_rate": 0.7273,
+        "wilson_ci95": [
+          0.4344,
+          0.9025
+        ],
+        "exact_binom_p": 0.226562
+      },
+      "second": {
+        "n": 15,
+        "wins": 9,
+        "win_rate": 0.6,
+        "wilson_ci95": [
+          0.3575,
+          0.8018
+        ],
+        "exact_binom_p": 0.607239
+      }
+    },
+    "telemetry": {
+      "max_logp_err_across_valid": 0.0,
+      "total_act_used": 0,
+      "total_act_frames": 201,
+      "total_guards": 6,
+      "total_payments": 136,
+      "total_direct_lethal": 0
+    }
+  },
+  "regressions": {
+    "formal_rules": "98/98",
+    "isolation_paths": "13/13",
+    "v2_and_native_tests": "44/44"
+  }
+}

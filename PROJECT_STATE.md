@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R131　ArenaNet v2 受控大批次 PPO 与 CH-0.7 实机跨代突破
+
+[报告](reports/native-parity-issue30/round131.md) · [索引](reports/native-parity-issue30/round131-index.json)。以 `R130-v2-cand` 为起点采集 1,024 局（92,752 转移，100% 重放审计）完成 726 步受控 PPO 更新产出 `R131-v2-S1`（`approx_kl=0.00051`，更新后 R113 Critic `EV=+0.1593`；`S2` 因单条 `ratio_min=0.0884<0.10` 触发自动回滚未放宽门禁）。Python 512 组留出（1,536 局全量重放通过）：`R131-v2-S1` **53.71%（275/512）**，统计显著击败保护版 A2（47.07%，**+6.64 pp，McNemar p=0.0344**）。真实 CH-0.7 32 局 8-Worker 实机（181.33s，对空守方保护版冻结 V6，有效局 `max_logp_err=0.0`）：**`17/26 = 65.38%`**（`tuizi` **12/15 = 80.00%, p=0.0352**；`xingta` **5/11 = 45.45%**；后手 **9/15 = 60.00%**），全面大幅领先 R128 保护版 A2（`10/29 = 34.48%`）；另 4 局 `xingta` 因模型首次实机发动 5 次 ACT 触发离线 `parent closure` 审计边界排除。85/85 保护资产不变，未推送，Gate E HOLD，#30 OPEN。
+
 ## R130　ArenaNet v2 Critic 泛化修复与反事实战术信号
 
 [报告](reports/native-parity-issue30/round130.md) · [索引](reports/native-parity-issue30/round130-index.json)。2,048 局独立历史数据正则化训练 MC Critic，512 局盲测 `R113` 达到 `MSE=0.8339 / EV=+0.1668 / AUROC=0.7373`（`tuizi=+0.1260, xingta=+0.1587`），全面优于 A2；新增 `ArenaNetV2` 真实更新 + 故障比特级回滚单测 2/2 PASS。96 局平衡源局面配对反事实 Rollout 生成高置信正反例（171 训练 / 58 独立测试），`R130-v2-cand` 在 58 盲测窗呈现 3.8× 正反区分度（ACT 47×），128 组 Python 配对留出（384 局全量重放通过）胜率 **60.94%（78/128）**，优于 `R129 BC-v2`（53.12%，+7.81 pp）与保护版 A2（52.34%，+8.59 pp），ACT 发动由 0/1,047 升至 27/1,023，原生桥接 8 固定窗口误差 `0.0`。R131 准入裁决 **GO**。85/85 保护资产不变，未推送，Gate E HOLD，#30 OPEN。
