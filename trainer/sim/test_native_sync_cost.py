@@ -206,3 +206,37 @@ class PaymentTests(unittest.TestCase):
         tx[0]["lines"] = ["GainPower 1000"]
         with self.assertRaises(ValueError):
             audit_discard_payments(tx, rel, [])
+
+    def test_use_act_dispatch_payment_closure_and_tamper_rejection(self):
+        tx, rel, _ = fixture(0)
+        # Convert root TX (id=6) into a UseAct dispatch parent with payment (id=7) and child Act effect (id=9)
+        base_ctx = {k: tx[0][k] for k in ("session", "episode", "seat", "turn", "phase", "source", "template", "uid")}
+        root_b = dict(base_ctx, id=6, parent=0, at=-1, kind="dispatch", action="UseAct", ability=68, event="begin", seq=10, offset=10)
+        pay_b = dict(tx[1], parent=6, at=-1, seq=11)
+        choice = dict(tx[2], seq=12)
+        mv_b = dict(tx[3], seq=13)
+        mv_r = dict(tx[4], seq=14)
+        pay_r = dict(tx[5], parent=6, at=-1, seq=15)
+        act_b = dict(base_ctx, id=19, parent=6, at=-1, kind="effect", category="Act", ability=68, event="begin", seq=16, offset=10)
+        act_r = dict(base_ctx, id=19, parent=6, at=-1, kind="effect", category="Act", ability=68, event="return", seq=17, offset=10, unchanged=True)
+        root_r = dict(base_ctx, id=6, parent=0, at=-1, kind="dispatch", event="return", seq=18, offset=10, placed=False)
+        valid_tx = [root_b, pay_b, choice, mv_b, mv_r, pay_r, act_b, act_r, root_r]
+        valid_rel = [dict(rel[0], call=6, line=-1), rel[1]]
+
+        self.assertEqual(audit_discard_payments(valid_tx, valid_rel, []), [7])
+
+        # 1. Missing child Act effect must fail closed
+        with self.assertRaises(ValueError):
+            audit_discard_payments([root_b, pay_b, choice, mv_b, mv_r, pay_r, root_r], valid_rel, [])
+
+        # 2. Wrong ability on child Act effect must fail closed
+        with self.assertRaises(ValueError):
+            audit_discard_payments([root_b, pay_b, choice, mv_b, mv_r, pay_r, dict(act_b, ability=99), act_r, root_r], valid_rel, [])
+
+        # 3. Non-UseAct dispatch action must fail closed
+        with self.assertRaises(ValueError):
+            audit_discard_payments([dict(root_b, action="PlayChar"), pay_b, choice, mv_b, mv_r, pay_r, act_b, act_r, root_r], valid_rel, [])
+
+        # 4. Child Act effect unchanged=False must fail closed
+        with self.assertRaises(ValueError):
+            audit_discard_payments([root_b, pay_b, choice, mv_b, mv_r, pay_r, act_b, dict(act_r, unchanged=False), root_r], valid_rel, [])

@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R132　在线 ACT 审计闭合、连续 PPO 攀升与 CH-0.7 64 局确认
+
+[报告](reports/native-parity-issue30/round132.md) · [索引](reports/native-parity-issue30/round132-index.json)。修复 `native_sync_cost.py` 在线 `UseAct` 分发父闭合审计（7/7 单测、R131 4 局 ACT 全通）。1-Epoch 纯 On-policy 连续两轮 1,024 局受控 PPO（`R131-v2-S1 → P2 → P3`，零回滚），Python 512 组留出（1,536 局重放通过）连续攀升：`50.39% → 52.54% → 55.86%`（`P3 vs S1 +5.47 pp, p=0.0061`）。真实 CH-0.7 64 局 8-Worker 确认（325.62s，11.79 局/分钟，对保护版冻结 V6）：严格有效 **61/64（95.31%）**，8/8 实机 ACT 审计全通、`max_logp_err=0.0`，总胜率 **`31/61 = 50.82%`**（`tuizi` **24/31 = 77.42%, p=0.0033**；`xingta` **7/30 = 23.33%**；合并 R131+R132 87 局为 **55.17%**），正式追平冻结 V6。85/85 保护资产不变，未推送，Gate E HOLD，#30 OPEN。
+
 ## R131　ArenaNet v2 受控大批次 PPO 与 CH-0.7 实机跨代突破
 
 [报告](reports/native-parity-issue30/round131.md) · [索引](reports/native-parity-issue30/round131-index.json)。以 `R130-v2-cand` 为起点采集 1,024 局（92,752 转移，100% 重放审计）完成 726 步受控 PPO 更新产出 `R131-v2-S1`（`approx_kl=0.00051`，更新后 R113 Critic `EV=+0.1593`；`S2` 因单条 `ratio_min=0.0884<0.10` 触发自动回滚未放宽门禁）。Python 512 组留出（1,536 局全量重放通过）：`R131-v2-S1` **53.71%（275/512）**，统计显著击败保护版 A2（47.07%，**+6.64 pp，McNemar p=0.0344**）。真实 CH-0.7 32 局 8-Worker 实机（181.33s，对空守方保护版冻结 V6，有效局 `max_logp_err=0.0`）：**`17/26 = 65.38%`**（`tuizi` **12/15 = 80.00%, p=0.0352**；`xingta` **5/11 = 45.45%**；后手 **9/15 = 60.00%**），全面大幅领先 R128 保护版 A2（`10/29 = 34.48%`）；另 4 局 `xingta` 因模型首次实机发动 5 次 ACT 触发离线 `parent closure` 审计边界排除。85/85 保护资产不变，未推送，Gate E HOLD，#30 OPEN。

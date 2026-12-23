@@ -47,16 +47,35 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
         pid, cid = r["call"], r["payment"]
         root, pay = event(pid, "begin"), event(cid, "begin")
         end, done = event(pid, "return"), event(cid, "return")
-        require(root["kind"] == "effect" and pay["kind"] == "pay" and pay["parent"] == pid
-                and root["seq"] < pay["seq"] < done["seq"] < end["seq"]
-                and done["done"] is True and end["unchanged"] is True, "parent closure")
-        require(all(x[k] == root[k] for x in (r, pay, end, done)
-                    for k in ("source", "template", "uid")), "payment source")
-        require(pay["at"] == r["line"] and 0 <= pay["at"] < len(root["lines"]), "payment pc")
-        line_cmd = root["lines"][pay["at"]].split()[0]
-        require(line_cmd in ("PayCost", "Discard", "Send"), "payment pc")
-        for a, b in ((root, end), (pay, done)):
-            require(all(a[k] == b[k] for k in ("kind", "parent", "at")), "return identity")
+        is_act_dispatch = root["kind"] == "dispatch" and root.get("action") == "UseAct"
+        if is_act_dispatch:
+            require(pay["kind"] == "pay" and pay["parent"] == pid
+                    and root["seq"] < pay["seq"] < done["seq"] < end["seq"]
+                    and done["done"] is True, "parent closure")
+            require(all(x[k] == root[k] for x in (r, pay, end, done)
+                        for k in ("source", "template", "uid")), "payment source")
+            require(pay["at"] == -1 and r["line"] == -1, "payment pc")
+            act_eff = one((x for x in tx if x["event"] == "begin" and x["parent"] == pid
+                           and x["kind"] == "effect" and x.get("category") == "Act"), "act effect begin")
+            act_end = event(act_eff["id"], "return")
+            require(act_eff.get("ability") == root.get("ability")
+                    and all(act_eff[k] == root[k] and act_end[k] == root[k] for k in ("source", "template", "uid"))
+                    and done["seq"] < act_eff["seq"] < act_end["seq"] < end["seq"]
+                    and act_end["unchanged"] is True, "act effect closure")
+            for a, b in ((root, end), (pay, done), (act_eff, act_end)):
+                require(all(a[k] == b[k] for k in ("kind", "parent", "at")), "return identity")
+            line_cmd = "UseAct"
+        else:
+            require(root["kind"] == "effect" and pay["kind"] == "pay" and pay["parent"] == pid
+                    and root["seq"] < pay["seq"] < done["seq"] < end["seq"]
+                    and done["done"] is True and end["unchanged"] is True, "parent closure")
+            require(all(x[k] == root[k] for x in (r, pay, end, done)
+                        for k in ("source", "template", "uid")), "payment source")
+            require(pay["at"] == r["line"] and 0 <= pay["at"] < len(root["lines"]), "payment pc")
+            line_cmd = root["lines"][pay["at"]].split()[0]
+            require(line_cmd in ("PayCost", "Discard", "Send"), "payment pc")
+            for a, b in ((root, end), (pay, done)):
+                require(all(a[k] == b[k] for k in ("kind", "parent", "at")), "return identity")
         if line_cmd == "PayCost":
             decision = one((x for x in trace if x["event"] == "decision" and x["t"] == "yesno"
                             and x["sync"]["effect"]["parent"] == pid
