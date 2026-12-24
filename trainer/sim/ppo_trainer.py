@@ -854,6 +854,8 @@ class PPOUpdater:
     def __init__(self, model: arena.ArenaNet, config: PPOConfig):
         if model.policy_arch_version != arena.POLICY_ARCH_HIERARCHICAL_V1:
             raise PPOUpdateGateError("PPOUpdater requires hierarchical_v1 ArenaNet")
+        if getattr(model, "card_id_dropout_p", 0.0) != 0.0:
+            raise PPOUpdateGateError("PPOUpdater requires card_id_dropout_p == 0.0 to prevent stochastic ratio drift")
         self.model = model
         self.config = config
         self.total_updates_executed = 0

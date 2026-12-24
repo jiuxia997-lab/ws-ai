@@ -192,6 +192,10 @@ class TestArenaNetV3(unittest.TestCase):
         m.train()
         e3 = m.encode_candidates(c, ids)
         self.assertGreater(float((e1 - e3).abs().max().item()), 1e-3)
+        # PPOUpdater must reject non-zero card_id_dropout_p (P2-02)
+        import ppo_trainer as pt
+        with self.assertRaises(pt.PPOUpdateGateError):
+            pt.PPOUpdater(m, pt.PPOConfig())
 
     def test_cpu_inference_latency(self):
         m = _make_v3().eval()

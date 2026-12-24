@@ -1520,9 +1520,11 @@ def _verify_encore_climax_cleanup(rows, seq, row, forbidden_uids):
         clear_row, clear_move = plays[1]
         require(clear_row["episode"] == row["episode"]
                 and clear_row["turn"] == row["turn"]
+                and type(clear_row["seq"]) is int
                 and clear_row["seq"] > play["seq"]
                 and clear_row["seat"] == play["seat"]
                 and clear_row["receipt"] is True
+                and isinstance(clear_move, list) and len(clear_move) == 3
                 and clear_move[0] == uid
                 and clear_move[1] == "climax"
                 and clear_move[2] in ("wr", "hand", "stock", "memory", "deck"),

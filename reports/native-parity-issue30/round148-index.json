@@ -1,0 +1,39 @@
+{
+  "round": "R148",
+  "title": "R147 review P1/P2 closure, first ArenaNetV3 production PPO round (V3_clk->V3_1), dual 576 holdouts, and first 192-game CH-0.7 real-machine paired eval (P1 vs V3_clk)",
+  "branch": "feat/issue30-r148-arenanet-v3-ppo-and-ch07",
+  "baseline_commit": "82e730178502f5e369754814db33a76e137f3afc",
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "active_benchmark_retained": "R141_v2_P1",
+  "review_closures": ["P1-01 r134_independent_audit network_version>=2", "P2-01 encore clear_move len==3 & strict int seq", "P2-02 PPOUpdater rejects card_id_dropout_p!=0"],
+  "v3_ppo_round": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r148/ppo_from_V3clk/r139_3deck_summary.json",
+    "parent_sha256": "fb433be2476e94db25f5b26d13fc4143653f4d426062d6ee25999b1518f15a66",
+    "output_sha256": "0b98541fd483bb4f5e9d6588155d48f51c45a9cb9240cef9dcaee31cec936218",
+    "audit_sha256": "0574f3f1e8a9c9b3a309992371d0e991f5829a0877f807268e50469158a40219",
+    "episodes": 1152,
+    "transitions": 104733,
+    "updates": 410,
+    "mean_kl": 0.00063,
+    "r113_ev": 0.1429
+  },
+  "dual_holdout_576": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r148/dual_holdout/r148_dual_holdout_summary.json",
+    "dev_wr": {"P1": 0.6424, "V3_clk": 0.6441, "V3_1": 0.6163},
+    "confirm_wr": {"P1": 0.6198, "V3_clk": 0.6128, "V3_1": 0.6215}
+  },
+  "ch07_paired_192": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r148/eval_ch07_v3_192/eval_r148_ch07_summary.json",
+    "plugin_dll_sha256": "235859d7ed7ce1d111782aa02772b552a3b83761e8117b86ef5653c01e215796",
+    "P1_valid": "91/96",
+    "V3_clk_valid": "91/96",
+    "mutually_valid_pairs": 89,
+    "max_logp_err": 0.0,
+    "paired_V3_vs_P1_overall": {"P1_wr": 0.6517, "V3_wr": 0.6292, "diff_pp": -2.25, "b": 3, "c": 5, "mcnemar_p": 0.726562},
+    "airen_v2_mirror": {"pairs": 30, "P1_wr": 0.7, "V3_wr": 0.7667, "diff_pp": 6.67, "b": 3, "c": 1, "mcnemar_p": 0.625},
+    "clock_skip_lv3": {"P1": "0/119 (0.0%)", "V3_clk": "24/114 (21.1%)"}
+  },
+  "regressions": {"test_engine": "98/98 PASS", "ten_unittest_suites": "61/61 PASS", "total": "159/159 PASS"}
+}

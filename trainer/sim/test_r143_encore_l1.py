@@ -466,6 +466,8 @@ class TestR143EncoreL1(unittest.TestCase):
         _check_rej(lambda t, r: r[1].__setitem__("seat", 3 - cx_seat), "early exit wrong seat")
         _check_rej(lambda t, r: r[1].__setitem__("receipt", False), "early exit receipt=False")
         _check_rej(lambda t, r: r[1]["moves"].__setitem__(0, [cx_uid, "climax", "bogus"]), "early exit bogus zone")
+        _check_rej(lambda t, r: r[1]["moves"].__setitem__(0, [cx_uid, "climax", "wr", "extra"]), "early exit 4-elem move")
+        _check_rej(lambda t, r: r[1].__setitem__("seq", True), "early exit bool seq")
         _check_rej(lambda t, r: r[3]["moves"].insert(0, [cx_uid, "climax", "wr"]), "duplicate climax cleanup after early exit")
 
 

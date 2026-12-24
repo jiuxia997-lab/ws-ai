@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R148　R147 复核 P1/P2 收口、`ArenaNetV3` 首轮生产 PPO 与首次 CH-0.7 192 局实机验证（`max_logp_err=0.0`, `airen_v2` 76.67%）
+
+[报告](reports/native-parity-issue30/round148.md) · [索引](reports/native-parity-issue30/round148-index.json)。收口独立复核全部 P1-01（`r134_independent_audit.py` `network_version>=2`）、P2-01（`training_gate.py` 早离场 `len==3` 与严格整型 `seq`）与 P2-02（`PPOUpdater` 禁止非零 `card_id_dropout_p`）。完成 `ArenaNetV3` 首轮 1,152 局受控三牌组 PPO（`V3_clk → V3_1`, `0b98541f...`，36 分片独立 CLI 审计 PASS，410 步更新、`kl=0.00063`、`R113_EV=0.1429`、零回滚）。双 576 对 Python 留出：`V3_clk` 合并 62.85%（Dev 64.41%）、`V3_1` 合并 61.89%（Confirm 62.15%）。择优以 `V3_clk` 完成 **`ArenaNetV3` 首次 CH-0.7 实机 192 局三牌组镜像配对验证**（隔离 DLL `235859d7...`，对保护版冻结 V6）：`V3_clk` **91/96 有效（`max_logp_err=0.0`, `64/64` ACT 闭合）**，总体 **`57/91 = 62.64% (p=0.0206)`**，**`airen_v2` 镜像创历史新高 `23/30 = 76.67% (p=0.0052)`（较 `P1` `+6.67 pp`）**；共同有效 89 对上 `V3_clk vs P1 = -2.25 pp (3 vs 5, p=0.7266)`（`V3_clk` 实机 Lv3 跳 Clock 达 `21.1%` vs `P1 0.0%`，但 Lv1/Lv2 残留 `12.4%/20.0%` 跳过拖累 `xingta 0 vs 3`）。继续保留 `R141_v2_P1` 为现役基准，`ArenaNetV3` 全链路生产验证正式通关。159/159 回归零跳过、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。
+
 ## R147　`ArenaNetV3` 架构升级（6 组决策解耦残差头 + 语义门控卡牌表征）、零干扰实证与未见 `bd2` 零样本泛化基准
 
 [报告](reports/native-parity-issue30/round147.md) · [索引](reports/native-parity-issue30/round147-index.json)。在 `arena.py` 实现 `ArenaNetV3`（`network_version=3`, `width=192`, 69.5 万参数）并全链路接入工厂、PPO、审计与原生桥接：6 组决策解耦零初始化残差适配器（支持 v2 零误差热启动）+ 语义门控 `card_id_gate` 与训练期 `card_id_dropout_p`；新增 `test_r147_arenanet_v3.py` 6/6 PASS（6 决策组等变性/Padding 隔离误差 `0.0`、Actor/Critic 零重叠、单组更新对其他组漂移 `0.0`）。实验 A（`P1 → V3_clk`, `fb433be2...`, 仅训 `group_adapters.1` 24.8K 参数）：非 `clock` 漂移严格 **`0.0`**，`airen_v2` `use_act` 完整保留（Dev `614` / Confirm `669`，彻底消除 R146 `-33%` 干扰），`airen_v2` 合并 **`0.00 pp`**，Dev 达 **`64.41%`（`371/576`）**，`airen_v2_vs_tuizi` 双留出均提升 **`+6.25 pp`**，正式通过 `gate_decision.json` 下游准入。实验 B（100% OOV 未见第 4 副牌组 `bd2` 17/17 OOV 同预算 BC 对照）：`BC-v3` 在已见 3 牌组 Top-1（88.40% vs 87.95%）与 `choose`（50.10% vs 48.07%）领先，128 对 `bd2` 零样本实战 **`28.91%` vs `25.00%`（`+3.91 pp`）**。159/159 回归零跳过、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN；建议对 R144–R147 开展独立复核后再启动 v3 生产 PPO 与 CH-0.7 实机验证。
