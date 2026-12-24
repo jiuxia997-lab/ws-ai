@@ -1,0 +1,42 @@
+{
+  "round": "R146",
+  "title": "Universal WS blind-spot paired counterfactual diagnosis (923 windows) and automated gate interception of U1/U1b due to shared-backbone ACT interference",
+  "branch": "feat/issue30-r146-universal-ws-cf-clock-event-yesno",
+  "baseline_commit": "5c27369cce85a66bd2d5736ca8f17a1a9013b708",
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "active_benchmark_retained": "R141_v2_P1",
+  "stage1_universal_cf": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r146/stage1_universal_cf/stage1_cf_summary.json",
+    "episodes": 144,
+    "total_windows": 923,
+    "clock_lv3": {"n": 176, "mean_delta_pp": 5.97, "pos": 41, "neg": 20, "admitted": true},
+    "clock_lv2": {"n": 221, "mean_delta_pp": 0.51, "pos": 44, "neg": 51, "admitted": false},
+    "play_event": {"n": 95, "mean_delta_pp": -2.5, "pos": 10, "neg": 18, "admitted": false},
+    "yesno_decline": {"n": 431, "mean_delta_pp": -1.89, "pos": 75, "neg": 90, "admitted": false}
+  },
+  "stage2_rejected_candidates": {
+    "U1": {
+      "sha256": "000d8d3ffa26c4526cdbf967940d36dda5fd00cdf1d2dd9e2674ead2399f147a",
+      "gate_decision": "D:/temp/ws-d11-native-9bfda18/r146/stage2_clock_anchor/gate_decision.json",
+      "admitted_for_downstream_ppo": false,
+      "combined_delta_pp": 0.08,
+      "tuizi_dev_confirm_pp": [5.21, 5.21],
+      "airen_v2_dev_confirm_pp": [-8.33, 1.04],
+      "clk01_p_skip": 0.14928
+    },
+    "U1b": {
+      "sha256": "e673d8c63c88f4e2194dcbb2f20f74dd8a0d4da1592840f775073697a0f146a8",
+      "gate_decision": "D:/temp/ws-d11-native-9bfda18/r146/stage2_clock_anchor_v2/gate_decision.json",
+      "admitted_for_downstream_ppo": false,
+      "combined_delta_pp": -1.04,
+      "tuizi_dev_confirm_pp": [2.6, 0.0],
+      "xingta_dev_confirm_pp": [-2.08, 5.21],
+      "airen_v2_dev_confirm_pp": [-6.77, -5.21],
+      "clk01_p_skip": 0.00175,
+      "act_used_dev_confirm": [417, 437]
+    }
+  },
+  "regressions": {"test_engine": "98/98 PASS", "nine_unittest_suites": "55/55 PASS", "total": "153/153 PASS"}
+}

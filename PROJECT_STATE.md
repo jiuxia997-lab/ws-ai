@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R146　全三牌组通用 WS 盲区配对反事实诊断（`clock_lv3 +5.97 pp`）与共享骨干干扰门禁拦截（`U1`/`U1b`）
+
+[报告](reports/native-parity-issue30/round146.md) · [索引](reports/native-parity-issue30/round146-index.json)。Stage 1 对 `R141_v2_P1` 开展全三牌组 144 局 × K=8 配对反事实诊断（923 窗 / 14,768 分支，50% 自对弈 + 50% 启发式，严格不交种子段）：证实 **`clock_lv3` 跳 Clock 在三牌组全面为正（`+5.97 pp`, `41 vs 20, p=0.0099`；`tuizi +9.77 / airen_v2 +6.34 / xingta +1.62 pp`，`3-3..3-5` 达 `+9.1..+11.9 pp`）**，而 `play_event`（`-2.50 pp`）与 `yesno_decline`（`-1.89 pp`）为负向被门禁拒绝。Stage 2 开展两版 `clock_lv3` KL 锚定微调并在双 576 对留出集检验：`U1`（`000d8d3f...`）将 `tuizi` 双留出同步推高 `+5.21 pp` 但 `clk01` 泄漏至 `14.9%`；`U1b`（`e673d8c6...`）以 50% `clk012` 过采样将 `clk01` 压至 `0.175%` 并在 Confirm 推高 `xingta +5.21 pp`，但共享 `state_enc`/`cat_head` 更新导致 `airen_v2` `use_act` 骤降 33%（`624→417`），两版均被 `gate_decision.json` 自动拦截，未进入下游 PPO。继续保留 **`R141_v2_P1`** 为现役三牌组实验基准。153/153 回归零跳过、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。
+
 ## R145　CH-0.7 `airen_v2` 跨牌组失分根因拆解（64 局 V6-vs-V6 结构基线 + 187 局 `P1` 实机决策诊断，零训练）
 
 [报告](reports/native-parity-issue30/round145.md) · [索引](reports/native-parity-issue30/round145-index.json)。零训练、零参数更新。在与 R144 `P1_96` 完全相同的 64 组种子上完成 CH-0.7 保护版 V6 vs V6 结构基线（56/64 有效，8 局 `airen_v2` 侧 V6 NRE 严格剔除）：V6 自己执 `airen_v2` 对 V6 `tuizi` 仅 **`4/24 = 16.67%`**、对 V6 `xingta` 仅 **`3/32 = 9.38%`**，合计 **`7/56 = 12.50%`**；同 56 组种子上 `R141_v2_P1` 达 **`17/56 = 30.36%`**（领先 V6 **`+17.86 pp`**，胜率为 V6 的 **2.43 倍**，McNemar `p=0.0639`），证实 `airen_v2` 跨牌组低胜率主因系卡组天然克制，`P1` 已在全部 3 副牌组全部维度超越保护版 V6。同步定量分析 187 局 `P1` 实机 `airen_v2` 日志，精准定位 3 项跨牌组通用策略盲区（继承自教师示范）：Level 3 跳 Clock **`0/247 (0.0%)`** + `SFN/S108-T13` 自伤接受 **`276/276 (100%)`**、`play_event` **`8/269 (3.0%)`**、`move` **`7/4121 (0.17%)`**。153/153 回归零跳过、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。
