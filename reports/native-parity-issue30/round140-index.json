@@ -1,0 +1,39 @@
+{
+  "round": "R140",
+  "title": "Zero-forgetting airen_v2 BC+KL anchor (B3->A0), 2-round 3-deck controlled PPO (A0->A1->A2), 576-pair holdout (+26.56 pp airen_v2 mirror, p=0.0015), and CH-0.7 128-game eval (+9.68 pp airen_v2, 59.68% seen)",
+  "branch": "feat/issue30-r140-airenv2-anchor-and-3deck-ppo",
+  "baseline_commit": "e758fad4bcc3e45ce8abfaad1d7c9c910e7cb1f6",
+  "deck_pool": ["tuizi", "xingta", "airen_v2"],
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "stage1_bc_kl_anchor": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r140/anchor_v3/r140_anchor_summary.json",
+    "output_sha256": "93978775999866610b5d603650662e6146c78a87fb984b4683b232124861b55f",
+    "airen_bc_frames": 66729,
+    "seen_kl_frames": 45182,
+    "final_airen_top1_acc": 0.9193,
+    "final_seen_kl": 0.00519,
+    "r113_ev": 0.138
+  },
+  "stage2_ppo_rounds": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r140/ppo_from_A0/r139_3deck_summary.json",
+    "actor_lr": 1e-05,
+    "A1": {"output_sha256": "6d51f0bc7c89e48f22e880713ecf0a0719e8b3cadce82e17728ede97c55214b2", "audit_sha256": "302d9916a1c14939", "episodes": 1152, "transitions": 101270, "updates": 396, "kl_mean": 0.0003, "r113_ev": 0.1376},
+    "A2": {"output_sha256": "ac775a99249df59288c0a1477d2d16aaed0093a9ab66842ecc28450fe9999328", "audit_sha256": "d6088ec10967daa1", "episodes": 1152, "transitions": 98793, "updates": 386, "kl_mean": 0.00035, "r113_ev": 0.1365}
+  },
+  "python_holdout_3x3_576": {
+    "B3": {"overall": "315/576 (0.5469)", "airen_v2": "65/192 (0.3385)", "airen_v2_mirror": "19/64 (0.2969)"},
+    "A0": {"overall": "323/576 (0.5608)", "airen_v2": "81/192 (0.4219)", "airen_v2_mirror": "34/64 (0.5312)", "airen_mirror_diff_pp": 23.44, "airen_mirror_p": 0.005925},
+    "A2": {"overall": "327/576 (0.5677)", "tuizi": "117/192 (0.6094)", "xingta": "123/192 (0.6406)", "airen_v2": "87/192 (0.4531)", "airen_v2_mirror": "36/64 (0.5625)", "airen_diff_pp": 11.46, "airen_p": 0.022983, "airen_mirror_diff_pp": 26.56, "airen_mirror_p": 0.001514}
+  },
+  "ch07_eval_128": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r140/eval_ch07_128/eval_r140_ch07_summary.json",
+    "plugin_dll_sha256": "235859d7ed7ce1d111782aa02772b552a3b83761e8117b86ef5653c01e215796",
+    "B3_airen_v2_32": {"valid": "32/32", "wr": "8/32 (0.2500)", "act": "10/392", "max_logp_err": 0.0},
+    "A2_airen_v2_32": {"valid": "31/32", "wr": "11/31 (0.3548)", "act": "0/342", "max_logp_err": 0.0},
+    "paired_A2_vs_B3_airen_v2": {"pairs": 31, "diff_pp": 9.68, "b_over_a": 8, "a_over_b": 5, "p": 0.581055},
+    "A2_seen_mirror_64": {"valid": "62/64", "overall": "37/62 (0.5968)", "tuizi_mirror": "15/30 (0.5000)", "xingta_mirror": "22/32 (0.6875)", "max_logp_err": 0.0}
+  },
+  "regressions": {"test_engine": "98/98 PASS", "unit_and_e2e_cli": "36/36 PASS", "test_native_sync_frozen_a2": "6/6 PASS"}
+}

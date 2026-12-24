@@ -558,10 +558,15 @@ def main():
     p.add_argument("--run-name", type=str, default="ppo_3deck")
     p.add_argument("--seed-offset", type=int, default=0)
     p.add_argument("--reuse-t1-shards", type=str, default=None)
+    p.add_argument("--init-ckpt", type=str, default=None)
+    p.add_argument("--tag-prefix", type=str, default="T")
+    p.add_argument("--rounds", type=int, default=3)
+    p.add_argument("--out-base", type=str, default=None)
     args = p.parse_args()
 
-    R139.mkdir(parents=True, exist_ok=True)
-    run_dir = R139 / args.run_name
+    out_base = Path(args.out_base) if args.out_base else R139
+    out_base.mkdir(parents=True, exist_ok=True)
+    run_dir = out_base / args.run_name
     run_dir.mkdir(parents=True, exist_ok=True)
     pool_sig = compute_pool_signature()
 
@@ -569,13 +574,17 @@ def main():
     r113_data = load_manifests(["r113/shared/data"])
     r129_val = load_r129_val()
 
-    seed_bases = [193910000 + args.seed_offset, 193920000 + args.seed_offset, 193930000 + args.seed_offset]
-    ppo_seeds = [139101 + args.seed_offset % 1000, 139102 + args.seed_offset % 1000, 139103 + args.seed_offset % 1000]
-    parent_p, parent_s = B3_PATH, B3_SHA
+    seed_bases = [193910000 + args.seed_offset + 10000 * i for i in range(args.rounds)]
+    ppo_seeds = [139101 + (args.seed_offset % 1000) + i for i in range(args.rounds)]
+    if args.init_ckpt:
+        parent_p = Path(args.init_ckpt)
+        parent_s = sha(parent_p)
+    else:
+        parent_p, parent_s = B3_PATH, B3_SHA
     round_summaries = {}
     checkpoints = []
-    for k in range(1, 4):
-        tag = f"T{k}"
+    for k in range(1, args.rounds + 1):
+        tag = f"{args.tag_prefix}{k}"
         dest_ckpt = run_dir / f"r139_v2_{tag}.pt"
         summ_p = run_dir / tag / "ppo_summary.json"
         if dest_ckpt.is_file() and summ_p.is_file():
@@ -586,7 +595,6 @@ def main():
             checkpoints.append((tag, parent_p, parent_s))
             print(f"[{tag}] LOADED ALREADY-COMPLETED ROUND READ-ONLY: sha={parent_s[:16]}...", flush=True)
             continue
-        # Remove empty incomplete dir if previous run failed before writing any shards/summary
         if (run_dir / tag).is_dir() and not summ_p.exists() and not list((run_dir / tag).glob("shards/shard_*.pt")):
             import shutil
             shutil.rmtree(run_dir / tag)
@@ -596,7 +604,7 @@ def main():
             ppo_seed=ppo_seeds[k - 1],
             actor_lr=args.actor_lr,
             critic_lr=1.5e-5,
-            include_frozen_b3=(k >= 2),
+            include_frozen_b3=(k >= 2 or bool(args.init_ckpt)),
             r113_data=r113_data,
             r129_val=r129_val,
             reuse_shards_dir=(Path(args.reuse_t1_shards) if k == 1 and args.reuse_t1_shards else None),
@@ -606,7 +614,10 @@ def main():
 
     ho = None
     if not args.skip_holdout:
-        specs = [("B3", B3_PATH, B3_SHA)] + checkpoints
+        specs = [("B3", B3_PATH, B3_SHA)]
+        if args.init_ckpt:
+            specs.append((f"{args.tag_prefix}0", Path(args.init_ckpt), sha(Path(args.init_ckpt))))
+        specs += checkpoints
         ho = run_holdout_3x3_576(specs, run_dir, 193950000)
 
     (run_dir / "r139_3deck_summary.json").write_text(json.dumps({
