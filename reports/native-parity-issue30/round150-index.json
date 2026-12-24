@@ -1,32 +1,52 @@
 {
   "round": "R150",
-  "title": "4-deck ArenaNetV3 (tuizi + xingta + airen_v2 + hyj) lossless vocab expansion and 4-stage training/evaluation pipeline (zero training)",
+  "title": "4-deck ArenaNetV3 (tuizi + xingta + airen_v2 + hyj) full training, 192-game CH-0.7 eval, and mxd/8yfc deck onboarding",
   "branch": "feat/issue30-r150-4deck-arenanet-v3-hyj-training",
   "baseline_commit": "cbcd749923e90dd82c4bf4eda101eb23e3f9728a",
-  "zero_training": true,
+  "zero_training": false,
   "protected_assets_verified": "85/85",
   "gate_e": "HOLD",
   "issue_30": "OPEN",
-  "deliverables": {
-    "arena_vocab_expansion": "trainer/sim/arena.py (ArenaNetV3.from_v2_checkpoint extra_vocab, 79 -> 101)",
-    "stage1_bc_kl_anchor": "tools/r150_hyj_bc_kl_anchor.py (not executed)",
-    "stage2_4deck_ppo": "tools/r150_4deck_ppo.py (not executed)",
-    "stage3_holdout_eval": "tools/r150_eval_4deck_holdout.py (not executed)",
-    "stage4_ch07_eval": "tools/r150_eval_ch07_4deck.py (not executed)",
-    "pipeline_unit_tests": "trainer/sim/test_r150_4deck_pipeline.py (5/5 PASS)"
+  "checkpoints": {
+    "V3_H0": {
+      "path": "D:/temp/ws-d11-native-9bfda18/r150/stage1_hyj_anchor/r150_v3_H0.pt",
+      "sha256": "9947d653565a8aa44324d0882c1ea2afbab86a42b259e6e37f95af6cccb506e5",
+      "vocab_size": 101
+    },
+    "V3_H1": {
+      "path": "D:/temp/ws-d11-native-9bfda18/r150/ppo_4deck_v3_run2/r150_v3_H1.pt",
+      "sha256": "b3f5ec072577ffb6eb2ac8fe3cf5ee7ab251557018d7f21078202dcc065bea6f",
+      "audit_sha256": "4bfcf8ffe0793c34",
+      "updates": 341,
+      "mean_kl": 0.0003,
+      "r113_ev": 0.1415
+    },
+    "V3_H2": {
+      "path": "D:/temp/ws-d11-native-9bfda18/r150/ppo_4deck_v3_run2/r150_v3_H2.pt",
+      "sha256": "3588ed0f1f8cf6037b0453a66e60336c68b4db771cdc151550fe7441dcf8cb7a",
+      "audit_sha256": "8c3be0e10d2d7ef3",
+      "updates": 336,
+      "mean_kl": 0.00035,
+      "r113_ev": 0.1382
+    }
   },
-  "seed_bands": {
-    "r150_hyj_bc": [197210001, 197210256],
-    "r150_seen3_kl": [197220001, 197220144],
-    "r150_ppo_r1": [197310001, 197311024],
-    "r150_ppo_r2": [197320001, 197321024],
-    "r150_4deck_holdout": [197400001, 197400512],
-    "r150_ch07_game_seeds": [1850124001, 1850124096],
-    "r150_ch07_sample_seeds": [1850125001, 1850125096]
+  "holdout_eval": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r150/holdout_4deck_eval/r150_holdout_summary.json",
+    "holdout512_4x4": {"P1": "289/512 (56.45%)", "H0": "289/512 (56.45%)", "H1": "296/512 (57.81%)", "H2": "302/512 (58.98%, +2.54 pp vs P1, p=0.353)"},
+    "holdout576_dev_3x3": {"P1": "370/576 (64.24%)", "H2": "364/576 (63.19%)"}
   },
-  "regressions": {
-    "test_engine": "103/103 PASS",
-    "eleven_unittest_suites": "66/66 PASS",
-    "total": "169/169 PASS"
-  }
+  "ch07_eval_192": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r150/eval_ch07_4deck_192_H2/eval_r150_ch07_summary.json",
+    "V3_H2_valid": "75/96",
+    "V3_H2_overall": "44/75 (58.67%)",
+    "V3_H2_xingta_mirror": "13/16 (81.25%, p=0.0213)",
+    "paired_64_V3_H2_vs_P1": "40/64 (62.50%) vs 37/64 (57.81%) = +4.69 pp (10 vs 7, p=0.6291)",
+    "max_logp_err": 0.0,
+    "act_closures": "62/62"
+  },
+  "new_decks_onboarded": {
+    "mxd": {"path": "decks/ch07/mxd.txt", "sha256": "1addf34ba3dfe4022e7ef5baf7a4beaac11ebcbae584aea5a1528774b897ff38", "cards": 50, "unique": 20, "missing": 0, "hand_action": 0},
+    "8yfc": {"path": "decks/ch07/8yfc.txt", "sha256": "a5ec0ebf1ee5c74ca5509c5e7201b7f677db8c2f1b0fbafabb693161c7798a95", "cards": 50, "unique": 20, "missing": 0, "hand_action": 0}
+  },
+  "regressions": {"test_engine": "103/103 PASS", "eleven_unittest_suites": "66/66 PASS", "total": "169/169 PASS"}
 }

@@ -98,7 +98,9 @@ def validate_checkpoint(path, data, *, v2_sha256=None):
             and data["independent_critic_encoder"] is True and data["yesno_mode"] == "learned_v1"
             and data["placement_mode"] == 1 and data["direct_clock_version"] == 1, "architecture")
     vocab = data["card_vocab"]
-    require(len(vocab) == len(set(vocab)) == 79 and all(isinstance(v, str) and v for v in vocab), "vocab")
+    min_vocab = 79
+    vocab_ok = (len(vocab) >= min_vocab) if data.get("network_version", 1) >= 3 else (len(vocab) == min_vocab)
+    require(vocab_ok and len(vocab) == len(set(vocab)) and all(isinstance(v, str) and v for v in vocab), "vocab")
 
 
 def context(frame):

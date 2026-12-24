@@ -29,12 +29,12 @@ torch.set_num_threads(1)
 REPO = Path(__file__).resolve().parent.parent
 BASE = Path(r"D:\temp\ws-d11-native-9bfda18")
 R150 = BASE / "r150"
-P1_PATH = BASE / "r141" / "ppo_from_C1" / "r139_v2_P1.pt"
-P1_SHA = "255081da0c0770771ca124f0fb6248e9254fe6f5e154dd948085eedf9e7bba61"
-B3_PATH = BASE / "r136" / "arm_B" / "r136_v2_B3.pt"
-B3_SHA = "d21f3090368920874b0e1e8cfc383b4fae5fc132cc767811c726649a75419454"
-A2_PATH = BASE / "r140" / "ppo_from_A0" / "r139_v2_A2.pt"
-A2_SHA = "ac775a99249df59288c0a1477d2d16aaed0093a9ab66842ecc28450fe9999328"
+P1_PATH = R150 / "stage1_hyj_anchor" / "r150_opp_P1_101.pt"
+P1_SHA = "1bd3985cc138cdf92cb1015c866bebc6ea1c7538e6fcf425ba5c65f39b07d7d7"
+B3_PATH = R150 / "stage1_hyj_anchor" / "r150_opp_B3_101.pt"
+B3_SHA = "515a34b31776314d0d2309cffb5ce5fc0c5a10acf6652c0498d2b55bf288518d"
+A2_PATH = R150 / "stage1_hyj_anchor" / "r150_opp_A2_101.pt"
+A2_SHA = "be69f9fbf6558cc198e7391501b8cbb9021237f7c0b51ab576a2ea9eedcf9e90"
 
 sys.path.insert(0, str(REPO / "tools"))
 sys.path.insert(0, str(REPO / "trainer" / "sim"))

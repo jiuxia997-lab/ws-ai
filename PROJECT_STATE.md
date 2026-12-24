@@ -10,9 +10,9 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
-## R150　4 牌组 `ArenaNetV3` 词表无损扩容与全链路训练/评测管线建设（零训练工程里程碑）
+## R150　4 牌组 `ArenaNetV3` 全链路训练（`V3_H0 → H1 → H2`）、192 局 CH-0.7 实机验证与 `mxd`/`8yfc` 卡组落盘
 
-[报告](reports/native-parity-issue30/round150.md) · [索引](reports/native-parity-issue30/round150-index.json)。纯工程开发、零训练、零参数更新（未启动任何训练或 CH-0.7 评测）。在 `arena.py` 为 `ArenaNetV3.from_v2_checkpoint` 新增 `extra_vocab` 无损扩容能力（`R141_v2_P1` `79 → 101` 词表实测旧卡输出漂移 `< 1e-6`、新增 embedding 严格全 `0.0`）。开发并接线 4 阶段 4 牌组（`tuizi + xingta + airen_v2 + hyj`）全套工具：`tools/r150_hyj_bc_kl_anchor.py`（Stage 1 `P1 → V3_H0` BC+KL 锚定）、`tools/r150_4deck_ppo.py`（Stage 2 4×4 平衡 1,024 局受控 PPO + 32 分片独立 CLI 审计 + 5 项失败回滚取证）、`tools/r150_eval_4deck_holdout.py`（Stage 3 全新 4×4 512 对 + 旧 3×3 Dev 576 对双留出）、`tools/r150_eval_ch07_4deck.py`（Stage 4 192 局 CH-0.7 4 牌组镜像配对实机评估）。新增 `test_r150_4deck_pipeline.py`（5/5 PASS），全量 **169/169 回归零跳过**（`test_engine.py` 103/103 + 11 组 `unittest` 66/66）、**85/85 保护资产零变动**，未推送，Gate E HOLD，#30 OPEN，待授权后启动训练。
+[报告](reports/native-parity-issue30/round150.md) · [索引](reports/native-parity-issue30/round150-index.json)。在 `arena.py` 为 `ArenaNetV3.from_v2_checkpoint` 新增 `extra_vocab` 无损扩容（`79 → 101`）并在 `native_sync.py` 放行 `network_version>=3` 的 `vocab>=79` 校验。完成 4 牌组（`tuizi + xingta + airen_v2 + hyj`）全链路训练：Stage 1 零遗忘锚定产出 `V3_H0`（`9947d653...`，`hyj` Top-1 `83.49%→90.71%`、旧 3 牌组 `KL=0.02245`）；Stage 2 完成 2 轮 × 1,024 局 4×4 受控 PPO（2,048/2,048 局独立 64 分片 CLI 审计全通、零回滚，`H1 kl=0.0003/EV=0.1415`、`H2 kl=0.00035/EV=0.1382`）产出 **`R150_v3_H2`（`3588ed0f...`）**。Stage 3 双留出（4,352 局）：4×4 512 对单调攀升 `P1 56.45% → H1 57.81% → H2 58.98% (+2.54 pp, p=0.353)`，旧 3×3 Dev 576 对 `63.19%` 零灾难性遗忘。Stage 4 CH-0.7 192 局实机配对（冻结 R138 DLL `235859d7...`）：`V3_H2` 75/96 有效（`max_logp_err=0.0`、`62/62` ACT 闭合）、`xingta` 镜像达 **`13/16 = 81.25% (p=0.0213)`**，共同有效 64 对领先 `P1` **`+4.69 pp`（`40/64` vs `37/64`, `p=0.6291`）**。同步新增官方 MCP 席位桥接器 `tools/ws_arena_mcp_bridge.py`，并落盘桌面两套新卡组 `decks/ch07/mxd.txt`（`1addf34b...`）与 `decks/ch07/8yfc.txt`（`a5ec0ebf...`）（各 50 张、20 种、0 缺失、0 `HandAction`）且完成 32 局 Layered-v2 缺口定位（留待 R151 补齐）。169/169 回归零跳过、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。
 
 ## R149　第 4 副牌组 `hyj`（`CPK/WE53`）接入、通用 WS 规则补齐、64/64 Python 闭环与 CH-0.7 实机探针（零训练）
 
