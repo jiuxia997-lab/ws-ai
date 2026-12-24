@@ -90,7 +90,7 @@ def validate_checkpoint(path, data, *, v2_sha256=None):
     if v2_sha256 is None:
         require(actual == PIN, "not frozen A2")
     else:
-        require(data.get("network_version") == 2 and actual == v2_sha256, "untrusted ArenaNet v2")
+        require(data.get("network_version") in (2, 3) and actual == v2_sha256, "untrusted ArenaNet v2")
     require(data["feature_schema_version"] == 2 and data["action_encoding_version"] == 2
             and data["policy_arch_version"] == "hierarchical_v1"
             and data["independent_critic_encoder"] is True and data["yesno_mode"] == "learned_v1"

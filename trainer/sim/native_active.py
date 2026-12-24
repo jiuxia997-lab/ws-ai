@@ -282,7 +282,7 @@ def requires_teacher(frame):
 
 def verify_sync_predictions(model, frames, rows, seed, checkpoint_sha):
     """Recompute the sampled path from the original requests, never reuse stored logits."""
-    expected_pin = getattr(model, "native_v2_pin", None) if getattr(model, "network_version", 1) == 2 else wire.sync.PIN
+    expected_pin = getattr(model, "native_v2_pin", None) if getattr(model, "network_version", 1) >= 2 else wire.sync.PIN
     if not expected_pin or checkpoint_sha != expected_pin or type(seed) is not int or seed <= 0:
         raise ValueError("invalid frozen probe")
     rng = torch.Generator().manual_seed(seed)

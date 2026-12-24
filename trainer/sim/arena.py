@@ -529,8 +529,11 @@ class ArenaNet(nn.Module):
             candidates = candidates.clone()
             candidates[:, :, PRIOR_COLUMN] = prior.clamp_min(0)
         encoded = self.encode_candidates(candidates, card_ids)
-        if self.network_version == 2:
-            s, cand_logits = self.interact(s, encoded, mask)
+        if self.network_version >= 2:
+            if self.network_version >= 3 and categories is not None:
+                s, cand_logits = self.interact(s, encoded, mask, categories=categories)
+            else:
+                s, cand_logits = self.interact(s, encoded, mask)
         else:
             cand_logits = self._scores(s, encoded)
         if mode == 2:
@@ -679,6 +682,123 @@ class ArenaNetV2(ArenaNet):
     def forward(self, states, candidates, card_ids=None, *, mask=None):
         logits = self.score_actions(self.state_encoder(states), candidates, card_ids, mask=mask)
         return logits, self.critic(self.critic_encoder(states)).squeeze(-1)
+
+
+# Semantic decision groups for ArenaNetV3 decoupled heads (21 ACTION_CATEGORIES -> 6 groups):
+# 0: main_action (0..5), 1: clock (6..7), 2: climax (8..9),
+# 3: attack (10..14), 4: yesno (17..18), 5: choose_other (15, 16, 19, 20).
+DECISION_GROUP_NAMES = ("main_action", "clock", "climax", "attack", "yesno", "choose_other")
+DECISION_GROUP_FOR_CATEGORY = (
+    0, 0, 0, 0, 0, 0,  # main_play_char .. main_hand_action
+    1, 1,              # clock_card, clock_skip
+    2, 2,              # climax_card, climax_skip
+    3, 3, 3, 3, 3,     # attack_select .. attack_direct
+    5, 5,              # level_select, end_discard_select
+    4, 4,              # yesno_accept, yesno_decline
+    5, 5,              # choose_select, choose_skip
+)
+assert len(DECISION_GROUP_FOR_CATEGORY) == NUM_ACTION_CATEGORIES
+
+
+class ArenaNetV3(ArenaNetV2):
+    """Decoupled decision-group residual adapters + semantic-gated card representation.
+
+    Preserves exact permutation equivariance, padding isolation, independent critic encoder,
+    and zero-error warm-start equivalence from ArenaNetV2 checkpoints.
+    """
+    network_version = 3
+    width = 192
+    num_decision_groups = len(DECISION_GROUP_NAMES)
+
+    def __init__(self, card_vocab=(), *, card_id_dropout_p: float = 0.0, **kwargs):
+        super().__init__(card_vocab, **kwargs)
+        w = self.width
+        self.card_id_dropout_p = float(card_id_dropout_p)
+        if not (0.0 <= self.card_id_dropout_p < 1.0):
+            raise ValueError("card_id_dropout_p must be in [0, 1)")
+        self.register_buffer(
+            "_cat_to_group",
+            torch.tensor(DECISION_GROUP_FOR_CATEGORY, dtype=torch.long),
+            persistent=False,
+        )
+        self.group_adapters = nn.ModuleList()
+        for _ in range(self.num_decision_groups):
+            fc1 = nn.Linear(w, 64)
+            fc2 = nn.Linear(64, w)
+            nn.init.zeros_(fc2.weight)
+            nn.init.zeros_(fc2.bias)
+            self.group_adapters.append(nn.Sequential(fc1, nn.SiLU(), fc2))
+        self.card_id_gate = nn.Sequential(nn.Linear(w, 64), nn.SiLU(), nn.Linear(64, w))
+        nn.init.zeros_(self.card_id_gate[-1].weight)
+        nn.init.zeros_(self.card_id_gate[-1].bias)
+
+    def encode_candidates(self, candidates, card_ids=None):
+        a_sem = self.action_encoder(candidates)
+        if self.card_embedding is not None and card_ids is not None:
+            if self.training and self.card_id_dropout_p > 0.0:
+                drop = torch.rand(card_ids.shape, device=card_ids.device) < self.card_id_dropout_p
+                card_ids = card_ids.masked_fill(drop, 0)
+            gate = 1.0 + torch.tanh(self.card_id_gate(a_sem))
+            a_sem = a_sem + gate * self.card_embedding(card_ids)
+        return a_sem
+
+    def interact(self, state, actions, mask, categories=None):
+        query = self.query(actions + state[:, None])
+        context = F.scaled_dot_product_attention(
+            query[:, None], self.key(actions)[:, None],
+            self.value(actions)[:, None], attn_mask=mask[:, None, None, :],
+        )
+        h = self.menu_norm(actions + context[:, 0])
+        w = self.pool_score(torch.tanh(h + state[:, None])).squeeze(-1).masked_fill(~mask, -torch.inf)
+        pooled = torch.bmm(w.softmax(1)[:, None], h).squeeze(1)
+        fused = self.fuse(torch.cat((state, pooled), -1))
+        if categories is not None:
+            rows = torch.arange(fused.shape[0], device=fused.device)
+            first_valid = mask.to(torch.int64).argmax(dim=1)
+            grp = self._cat_to_group[categories[rows, first_valid]]
+            delta = torch.zeros_like(fused)
+            for g_idx in range(self.num_decision_groups):
+                sel = (grp == g_idx)
+                if sel.any():
+                    delta[sel] = self.group_adapters[g_idx](fused[sel])
+            fused = fused + delta
+        score = self._scores(fused, h)
+        return fused, score.masked_fill(~mask, -torch.inf)
+
+    @classmethod
+    def from_v2_checkpoint(cls, checkpoint, *, card_id_dropout_p: float = 0.0):
+        """Warm-start an ArenaNetV3 with exact 0.0 initial policy equivalence to a v2 checkpoint."""
+        v2 = build_model_from_checkpoint(checkpoint)
+        if getattr(v2, "network_version", 1) != 2:
+            raise ValueError("from_v2_checkpoint requires an ArenaNetV2 checkpoint")
+        v3 = cls(
+            card_vocab=checkpoint.get("card_vocab", ()),
+            card_id_dropout_p=card_id_dropout_p,
+            action_encoding=checkpoint_action_encoding(checkpoint),
+            feature_schema_version=checkpoint_feature_schema(checkpoint),
+            policy_arch_version=checkpoint_policy_arch(checkpoint),
+            independent_critic_encoder=True,
+            yesno_mode=checkpoint.get("yesno_mode", "off"),
+            attack_risk_version=checkpoint.get("attack_risk_version", 0),
+            clock_isolation_version=checkpoint.get("clock_isolation_version", 0),
+            candidate_residual_version=checkpoint.get("candidate_residual_version", 0),
+        )
+        mode = getattr(v2, "placement_mode", 0)
+        if mode:
+            v3.placement_mode = mode
+            v3.register_buffer("placement_pin", torch.tensor([mode]))
+        dcv = getattr(v2, "direct_clock_version", 0)
+        if dcv:
+            v3.direct_clock_version = dcv
+            v3.register_buffer("direct_clock_pin", torch.tensor([dcv]))
+        missing, unexpected = v3.load_state_dict(v2.state_dict(), strict=False)
+        if unexpected:
+            raise ValueError(f"unexpected keys loading v2 into v3: {unexpected}")
+        allowed_prefixes = ("group_adapters.", "card_id_gate.")
+        bad_missing = [k for k in missing if not k.startswith(allowed_prefixes)]
+        if bad_missing:
+            raise ValueError(f"missing core keys loading v2 into v3: {bad_missing}")
+        return v3
 
 
 @dataclass
@@ -1023,7 +1143,7 @@ def evaluate(db, deck, model, opponent, seed, pairs, *, model_decisions=None,
 
 def network_class(data):
     version = data.get("network_version", 1)
-    if type(version) is not int or version not in (1, 2):
+    if type(version) is not int or version not in (1, 2, 3):
         raise ValueError("invalid ArenaNet version")
     if version == 2:
         if (data.get("arena_version") != HIERARCHICAL_FORMAT_VERSION
@@ -1031,6 +1151,12 @@ def network_class(data):
                 or data.get("d_model") != ArenaNetV2.width):
             raise ValueError("incompatible ArenaNet v2 metadata")
         return ArenaNetV2
+    if version == 3:
+        if (data.get("arena_version") != HIERARCHICAL_FORMAT_VERSION
+                or data.get("independent_critic_encoder") is not True
+                or data.get("d_model") != ArenaNetV3.width):
+            raise ValueError("incompatible ArenaNet v3 metadata")
+        return ArenaNetV3
     return ArenaNet
 
 

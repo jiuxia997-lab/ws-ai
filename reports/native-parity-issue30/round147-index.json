@@ -1,0 +1,32 @@
+{
+  "round": "R147",
+  "title": "ArenaNetV3 architecture (6 decoupled decision-group adapters + semantic-gated card representation), zero-interference clock proof (V3_clk PASS), and 100% OOV unseen 4th-deck bd2 zero-shot benchmark",
+  "branch": "feat/issue30-r147-arenanet-v3-generalization",
+  "baseline_commit": "07e1372190bc202ecfd962e2323c0179343f4fd1",
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "active_benchmark_retained": "R141_v2_P1",
+  "exp_a_v3_clock_adapter": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r147/exp_a_v3_clock_adapter/gate_decision.json",
+    "checkpoint_sha256": "fb433be2476e94db25f5b26d13fc4143653f4d426062d6ee25999b1518f15a66",
+    "trainable_params": 24832,
+    "max_nonclk_drift": 0.0,
+    "admitted_for_downstream_ppo": true,
+    "dev_wr": 0.6441,
+    "confirm_wr": 0.6128,
+    "airen_v2_combined_delta_pp": 0.0,
+    "airen_v2_vs_tuizi_dev_confirm_pp": [6.25, 6.25],
+    "act_used_dev_confirm": [614, 669]
+  },
+  "exp_b_zeroshot_bd2": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r147/exp_b_zeroshot_bd2/exp_b_zeroshot_summary.json",
+    "bd2_oov": "17/17",
+    "bc_v2_sha256": "a918b3dbf7a51a93e5e294f66989ba403757ea68fb46261fa88d18f916326cd5",
+    "bc_v3_sha256": "8cc32505c0eff1c9b6da79a513717c2744b00aa80e298c18c11056ef122929c7",
+    "seen_val_top1": {"v2": 0.8795, "v3": 0.884},
+    "seen_val_choose": {"v2": 0.4807, "v3": 0.501},
+    "bd2_gameplay_128": {"v2_wr": 0.25, "v3_wr": 0.2891, "delta_pp": 3.91, "b": 23, "c": 18, "mcnemar_p": 0.532709}
+  },
+  "regressions": {"test_engine": "98/98 PASS", "ten_unittest_suites": "61/61 PASS", "total": "159/159 PASS"}
+}
