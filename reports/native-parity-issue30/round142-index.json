@@ -1,0 +1,53 @@
+{
+  "round": "R142",
+  "title": "3-deck ACT counterfactual ablation (D1 gate-rejected), SFN/S136-002 Encore L1 root cause, and first complete 3x3 (9/9) CH-0.7 real-machine matrix for R141_v2_P1 (59.34% cross6 p=0.0142; 61.44% overall 306 valid games)",
+  "branch": "feat/issue30-r142-reveal-l1-ppo-and-3x3-ch07",
+  "baseline_commit": "7547bca00c6d58ea53161a103d0d0e9f0aa018d1",
+  "deck_pool": ["tuizi", "xingta", "airen_v2"],
+  "active_3deck_champion": {
+    "tag": "R141_v2_P1",
+    "path": "D:/temp/ws-d11-native-9bfda18/r141/ppo_from_C1/r139_v2_P1.pt",
+    "sha256": "255081da0c0770771ca124f0fb6248e9254fe6f5e154dd948085eedf9e7bba61"
+  },
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "stage1_3deck_cf": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r142/stage1_cf/all3_act_cf_summary.json",
+    "source_seed_range": [194510001, 194510288],
+    "total_windows": 1179,
+    "by_deck_mean_delta_wr": {"tuizi": -0.0601, "xingta": -0.0051, "airen_v2": 0.0074}
+  },
+  "stage2_D1_ablation": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r142/stage2_anchor/r142_stage2_summary.json",
+    "output_sha256": "c05a2375169994e9",
+    "decision": "REJECTED_BY_DEV_HOLDOUT_GATE",
+    "reason": "xingta regressed -19.27 pp vs B3 (p=0.000158) due to shared use_act category logit over-firing"
+  },
+  "l1_blocker_diagnosis": {
+    "card": "SFN/S136-002",
+    "location": "trainer/sim/training_gate.py:_encore_draw_suffix",
+    "repro_seeds": [194310718, 194400436],
+    "training_gate_modified": false
+  },
+  "ch07_eval_3x3_256": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r142/eval_ch07_3x3_256/eval_r142_ch07_summary.json",
+    "plugin_dll_sha256": "235859d7ed7ce1d111782aa02772b552a3b83761e8117b86ef5653c01e215796",
+    "P1_cross6_192": {
+      "valid": "182/192",
+      "overall": "108/182 (0.5934, p=0.014216)",
+      "tuizi_vs_xingta": "23/28 (0.8214)",
+      "xingta_vs_airen_v2": "25/31 (0.8065)",
+      "tuizi_vs_airen_v2": "24/32 (0.7500)",
+      "xingta_vs_tuizi": "17/30 (0.5667)",
+      "airen_v2_vs_xingta": "13/31 (0.4194)",
+      "airen_v2_vs_tuizi": "6/30 (0.2000)",
+      "act_closures": "156/156",
+      "max_logp_err": 0.0
+    },
+    "A2_airen_cross_64": {"valid": "62/64", "overall": "12/62 (0.1935)", "act_closures": "0/0", "max_logp_err": 0.0},
+    "paired_P1_vs_A2_airen_cross_64": {"pairs": 59, "diff_pp": 13.56, "b_over_a": 13, "a_over_b": 5, "p": 0.096252},
+    "combined_r141_r142_P1_3x3": {"valid_games": 306, "wins": 188, "win_rate": 0.6144, "act_closures": "302/302", "max_logp_err": 0.0}
+  },
+  "regressions": {"test_engine": "98/98 PASS", "unit_and_e2e_cli": "36/36 PASS", "test_native_sync_frozen_a2": "6/6 PASS", "test_r141_hygiene": "6/6 PASS"}
+}
