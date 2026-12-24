@@ -1519,10 +1519,50 @@ def _verify_encore_climax_cleanup(rows, seq, row, forbidden_uids):
     return [[uid, "climax", "wr"]]
 
 
+def _verify_paid_discard_cost(tx, q_pay, prev, pay_moves):
+    """Strictly bind PayCost Discard <N> <filter> command, request identity, bool paid flag, and move count."""
+    paid = tx.get("paid")
+    require(type(paid) is list and len(paid) == 1 and paid[0] is True, "paid cost bool flag")
+    cmd = tx["body"][q_pay["pc"]].strip()
+    parts = cmd.split()
+    require(len(parts) >= 4 and parts[0] == "PayCost" and parts[1] == "Discard"
+            and parts[2].isdecimal() and int(parts[2]) >= 1,
+            "paid discard command")
+    req_count = int(parts[2])
+    expected_meta = "Pay " + " ".join(parts[1:]) + "?"
+    require(len(pay_moves) == req_count, "paid discard count")
+    require(q_pay.get("source") == tx["source"] and q_pay.get("meta") == expected_meta,
+            "paid discard request identity")
+    prev_inp = prev.get("effect_input") or {}
+    require(prev_inp.get("parent") == tx["id"]
+            and prev_inp.get("source_uid") == tx["source"]
+            and prev_inp.get("pc") == q_pay["pc"]
+            and prev_inp.get("meta") == expected_meta
+            and prev_inp.get("seat") == tx["owner"]
+            and prev_inp.get("t") == "yesno",
+            "paid discard effect_input")
+    prev_req = prev.get("yesno_request") or {}
+    require(prev_req.get("meta") == expected_meta, "paid discard prompt meta")
+
+
+def _verify_owner_uid_space(seat, before, after):
+    """Verify before/after zone UIDs are distinct strict ints within the owner's 50-card UID range."""
+    lo = 1 if seat == 1 else 51
+    hi = lo + 50
+    b_ids = [uid for zone in before.values() for uid in zone]
+    a_ids = [uid for zone in after.values() for uid in zone]
+    require(all(type(u) is int and lo <= u < hi for u in b_ids) and len(b_ids) == len(set(b_ids))
+            and all(type(u) is int and lo <= u < hi for u in a_ids) and len(a_ids) == len(set(a_ids))
+            and set(b_ids) == set(a_ids),
+            "owner card identity")
+    return b_ids
+
+
 def _paid_decline_encore_cleanup(tx, rows, seq):
     """Paid root Auto in Encore where PayCost succeeded and RevealUpTo was declined before next-turn draw."""
     require(seq > 0 and seq + 1 < len(rows), "paid decline bounds")
     row, prev, nxt = rows[seq], rows[seq - 1], rows[seq + 1]
+    require("turn_draw" in row, "paid decline missing turn_draw")
     proof = row["turn_draw"]
     seat, turn = row["seat"], row["turn"]
     require(type(seat) is int and seat in (1, 2) and type(turn) is int
@@ -1536,13 +1576,12 @@ def _paid_decline_encore_cleanup(tx, rows, seq):
             and row["receipt"] is True and row["answer"] is False and _yesno_receipt(row)
             and tx["kind"] == "Auto" and tx["from_auto"] is True and tx["parent"] is None
             and not tx["children"] and tx["returned"] is True
-            and not tx["payment_moves"] and tx["paid"] == [True]
+            and not tx["payment_moves"]
             and len(tx["requests"]) == 2 and [q["seq"] for q in tx["requests"]] == [seq - 1, seq],
             "paid decline origin")
     q_pay, q_rev = tx["requests"]
     require(q_pay["t"] == "yesno" and q_pay["answer"] is True
             and q_pay["seat"] == seat and q_pay["tx"] == tx["id"]
-            and tx["body"][q_pay["pc"]].strip().startswith("PayCost ")
             and q_rev["t"] == "yesno" and q_rev["answer"] is False
             and q_rev["meta"] == _REVEAL_PROMPT and q_rev["seat"] == seat and q_rev["tx"] == tx["id"]
             and tx["body"][q_rev["pc"]].strip().startswith("RevealUpTo Deck "),
@@ -1551,16 +1590,12 @@ def _paid_decline_encore_cleanup(tx, rows, seq):
     moved = [(w["pc"], tx["moves"][w["start"]:w["end"]]) for w in windows if w["end"] > w["start"]]
     require(len(moved) == 1 and moved[0][0] == q_pay["pc"], "paid decline windows")
     pay_moves = moved[0][1]
+    _verify_paid_discard_cost(tx, q_pay, prev, pay_moves)
     require(pay_moves and canonical(tx["moves"]) == canonical(pay_moves)
             and canonical(prev["moves"]) == canonical(pay_moves),
             "paid decline payment moves")
     before, after = tx["before"], tx["after"]
-    b_ids = [uid for zone in before.values() for uid in zone]
-    a_ids = [uid for zone in after.values() for uid in zone]
-    require(all(type(u) is int for u in b_ids) and len(b_ids) == len(set(b_ids))
-            and all(type(u) is int for u in a_ids) and len(a_ids) == len(set(a_ids))
-            and set(b_ids) == set(a_ids),
-            "paid decline card identity")
+    b_ids = _verify_owner_uid_space(seat, before, after)
     pay_uids = [m[0] for m in pay_moves]
     require(all(m[1:] == ["hand", "wr"] and type(m[0]) is int and m[0] in before["hand"] for m in pay_moves)
             and len(set(pay_uids)) == len(pay_uids),
@@ -1588,12 +1623,14 @@ def _paid_decline_encore_cleanup(tx, rows, seq):
 def _decline_draw_suffix(tx, rows, seq):
     """Verify the next Draw phase separately from the declined prompt."""
     row, nxt = rows[seq], rows[seq + 1]
+    require("turn_draw" in row, "declined reveal missing turn_draw")
     proof = row["turn_draw"]
     require(row["phase"] in ("Attack", "Encore") and row["answer"] is False
             and row["receipt"] is True and _yesno_receipt(row)
             and tx["returned"] is True and not tx["children"], "declined reveal boundary")
     if tx["moves"] and len(tx["requests"]) == 2:
-        if tx["paid"] == [True]:
+        paid = tx.get("paid")
+        if type(paid) is list and len(paid) == 1 and paid[0] is True:
             _paid_decline_encore_cleanup(tx, rows, seq)
         else:
             _settled_reveal_cleanup(tx, rows, seq)
@@ -1802,14 +1839,13 @@ def _paid_encore_draw_suffix(tx, rows, seq):
             and row["receipt"] is True and row["answer"] is True and _yesno_receipt(row)
             and tx["kind"] == "Auto" and tx["from_auto"] is True and tx["parent"] is None
             and not tx["children"] and tx["returned"] is True
-            and not tx["payment_moves"] and tx["paid"] == [True]
+            and not tx["payment_moves"]
             and not any(m[1:] == ["deck", "hand"] for m in tx["moves"])
             and len(tx["requests"]) == 2 and [q["seq"] for q in tx["requests"]] == [seq - 1, seq],
             "paid encore origin")
     q_pay, q_rev = tx["requests"]
     require(q_pay["t"] == "yesno" and q_pay["answer"] is True
             and q_pay["seat"] == seat and q_pay["tx"] == tx["id"]
-            and tx["body"][q_pay["pc"]].strip().startswith("PayCost ")
             and q_rev["t"] == "yesno" and q_rev["answer"] is True
             and q_rev["meta"] == _REVEAL_PROMPT and q_rev["seat"] == seat and q_rev["tx"] == tx["id"]
             and tx["body"][q_rev["pc"]].strip().startswith("RevealUpTo Deck "),
@@ -1820,14 +1856,10 @@ def _paid_encore_draw_suffix(tx, rows, seq):
             and tx["body"][moved[2][0]].strip() == "PutTheRestIntoTheWaitingRoom",
             "paid encore windows")
     pay_moves, rev_moves, cleanup_moves = moved[0][1], moved[1][1], moved[2][1]
+    _verify_paid_discard_cost(tx, q_pay, prev, pay_moves)
     require(pay_moves and canonical(prev["moves"]) == canonical(pay_moves), "paid encore payment moves")
     before, after = tx["before"], tx["after"]
-    b_ids = [uid for zone in before.values() for uid in zone]
-    a_ids = [uid for zone in after.values() for uid in zone]
-    require(all(type(u) is int for u in b_ids) and len(b_ids) == len(set(b_ids))
-            and all(type(u) is int for u in a_ids) and len(a_ids) == len(set(a_ids))
-            and set(b_ids) == set(a_ids),
-            "paid encore card identity")
+    b_ids = _verify_owner_uid_space(seat, before, after)
     pay_uids = [m[0] for m in pay_moves]
     require(all(m[1:] == ["hand", "wr"] and type(m[0]) is int and m[0] in before["hand"] for m in pay_moves)
             and len(set(pay_uids)) == len(pay_uids),
@@ -1884,7 +1916,8 @@ def _encore_draw_suffix(tx, rows, seq):
     transaction, a witnessed Climax play or proven empty zone, and an empty
     hand becoming the singleton Clock choice of the new turn player.
     """
-    if len(tx.get("requests", ())) == 2 and tx.get("paid") == [True]:
+    paid = tx.get("paid")
+    if len(tx.get("requests", ())) == 2 and type(paid) is list and len(paid) == 1 and paid[0] is True:
         _paid_encore_draw_suffix(tx, rows, seq)
         return
     row, nxt = rows[seq], rows[seq + 1]
@@ -2136,15 +2169,23 @@ def _reveal_boundary(tx, rows, next_tx=None):
                     require(not post_draws, "decision move")
                 else:
                     allowed_draws = _verified_post_reveal_draws(tx, windows, w_idx, next_reveal_start, seq)
+                    encore_to_clock = (
+                        row.get("phase") == "Encore"
+                        and seq + 1 < len(rows)
+                        and type(row.get("turn")) is int
+                        and rows[seq + 1].get("turn") == row["turn"] + 1
+                        and rows[seq + 1].get("seat") == row.get("seat")
+                        and rows[seq + 1].get("phase") == "Clock"
+                    )
                     if answer and "turn_draw" in row:
                         require(not allowed_draws, "unexpected cross draw")
                         if row.get("phase") == "Attack":
                             _attack_cross_turn_draw(tx, rows, seq)
                         else:
                             _cross_seat_draw(tx, rows, seq)
-                    elif "turn_draw" in row and not allowed_draws:
+                    elif not allowed_draws and ("turn_draw" in row or (not answer and encore_to_clock)):
                         _decline_draw_suffix(tx, rows, seq)
-                    elif post_draws and not allowed_draws and row.get("phase") == "Encore":
+                    elif not allowed_draws and row.get("phase") == "Encore" and (post_draws or (answer and encore_to_clock)):
                         _encore_draw_suffix(tx, rows, seq)
                     else:
                         require(canonical(post_draws) == canonical(allowed_draws), "decision draw move")

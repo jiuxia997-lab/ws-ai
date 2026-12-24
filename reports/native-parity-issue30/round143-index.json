@@ -7,7 +7,8 @@
   "protected_assets_verified": "85/85",
   "gate_e": "HOLD",
   "issue_30": "OPEN",
-  "new_admission_fingerprint": "4756c4a43340b5bd06daeb39f5e6bbe35f9ff6dedf5ba7d5bf53fb8cc44d9661",
+  "new_admission_fingerprint": "ba964f0207b304a7488e2db1bde9189c945bd8949585699fc95f7c940798a3ba",
+  "r143_initial_admission_fingerprint": "4756c4a43340b5bd06daeb39f5e6bbe35f9ff6dedf5ba7d5bf53fb8cc44d9661",
   "repro_seeds_replay_verified": {
     "P2_194310718": {"path": "A_with_climax", "admitted": true, "actors": 96, "max_prob_err": 0.0, "max_logp_err": 2.86102294921875e-06},
     "Q1_194800705": {"path": "A_no_climax", "admitted": true, "actors": 113, "max_prob_err": 0.0, "max_logp_err": 1.430511474609375e-06},
@@ -32,5 +33,15 @@
     "P2-02": "round142.md & PROJECT_STATE.md combined McNemar p=0.000606 + dual-path L1 wording",
     "P2-03": "r142_tactical_anchor.py machine-verifiable gate_decision.json"
   },
-  "regressions": {"test_engine": "98/98 PASS", "nine_unittest_suites": "53/53 PASS", "total": "151/151 PASS"}
+  "historical_p1_36shard_reaudit_fix": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r143/p1_reaudit_fix/audit_manifest_r143fix.json",
+    "audit_sha256": "999d0df687297c862f39e7f097a5873ca2a0943f0393bd4d6f6588d60a974a70",
+    "episodes": 1152,
+    "transitions": 103779,
+    "trajectories_digest": "a8b2aa05658dc796476a2473ab2208d1f7b8ce0a914c8ebbc74d4801b2d1e706",
+    "max_prob_err": 0.0,
+    "max_logp_err": 7.62939453125e-06,
+    "diff_keys_vs_r141": ["audit_fingerprint", "manifest_sha256"]
+  },
+  "regressions": {"test_engine": "98/98 PASS", "nine_unittest_suites": "54/54 PASS", "total": "152/152 PASS"}
 }

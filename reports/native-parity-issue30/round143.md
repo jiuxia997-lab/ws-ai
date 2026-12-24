@@ -31,10 +31,13 @@
 
 ## 三、新增对抗单测与全套回归
 
-- `trainer/sim/test_r143_encore_l1.py`（4 组测试，覆盖路径 A/B 有无 Climax 正例及 38 项对抗反例：重复/伪造支付、未付声称结算、伪造 Reveal 回答/翻牌、漏/重刷新惩罚、伪造牌库顶、多/少抽、非法 Climax、重复 UID、错席位/回合/阶段、错 Clock 菜单/mask、缺回执等）：**4/4 PASS**。
-- `trainer/sim/test_r141_hygiene.py`（覆盖 P1-01/P1-02/P2-01 全部对抗反例）：**7/7 PASS**。
-- 全套回归：`test_engine.py` **98/98** + 九组 unittest **53/53** = **151/151 PASS（零跳过）**。
-- 历史保护资产：`r133/before.json` **85/85 SHA256 一致**。
+- **新增对抗单测与全套回归（含 R143-fix）**：
+  - `trainer/sim/test_r143_encore_l1.py`（4 组测试，覆盖路径 A/B 有无 Climax 正例及全部联合对抗反例：删除抽牌、删除 Climax+抽牌、同时删除 `turn_draw`+抽牌及篡改 Clock mask、联合超额支付 `Discard 1 -> 2`、非 bool `paid=[1]`、伪造 `source`/`meta`、越界未知 UID `999` 等）：**4/4 PASS**。
+  - `trainer/sim/test_r141_hygiene.py`（含 `verify_init_gate_decision` 自动拒绝 `admitted_for_downstream_ppo=False`）：**8/8 PASS**。
+  - 生产入口接入：`tools/r139_3deck_ppo.py` 启动采样前自动执行 `verify_disjoint_seed_sets()` 与 `verify_init_gate_decision()`；`tools/r142_tactical_anchor.py` 采样前自动执行展开种子冲突检查。
+  - L0/L1 分层边界说明：局部 L1 严格证明支付数量与命令语义、owner 50 卡 UID 合法空间、刷新牌池集合守恒、刷新惩罚与 Clock 菜单一致；刷新后的伪随机洗牌顺序由完整 L0 确定性回放（`replay=True`）严格验证。
+  - R143-fix 新指纹（`ba964f02...`）下历史 P1 36 分片独立重审另存至 `D:\temp\ws-d11-native-9bfda18\r143\p1_reaudit_fix\audit_manifest_r143fix.json`（`audit_sha256: 999d0df6...`），与 R141 原清单除指纹外**比特级一致**（R141 与 R143 原清单均完整保留）。
+  - 全套回归：`test_engine.py` **98/98** + 九组 unittest **54/54** = **152/152 PASS（零跳过）**；`r133/before.json` **85/85 SHA256 一致**。
 
 ---
 

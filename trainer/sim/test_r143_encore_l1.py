@@ -299,9 +299,46 @@ class TestR143EncoreL1(unittest.TestCase):
         _check_rejected(lambda tx, r: tx["after"]["clock"].append(93), "duplicate refresh penalty")
         # 5. Forged deck top draw
         _check_rejected(lambda tx, r: r[2]["moves"].__setitem__(-1, [93, "deck", "hand"]), "forged deck top draw")
-        # 6. Extra draw or missing climax cleanup
+        # 6. Extra draw, missing draw, missing climax+draw, missing draw + tampered clock mask
         _check_rejected(lambda tx, r: r[2]["moves"].append([93, "deck", "hand"]), "extra draw")
+        _check_rejected(lambda tx, r: r[2]["moves"].pop(), "missing draw on Encore->Clock")
+        _check_rejected(lambda tx, r: r[2].__setitem__("moves", r[2]["moves"][:-2]), "missing climax and draw")
+        def _missing_draw_bad_mask(tx, r):
+            r[2]["moves"].pop()
+            r[3]["mask"][0] = False
+        _check_rejected(_missing_draw_bad_mask, "missing draw + tampered clock mask")
         _check_rejected(lambda tx, r: r[2]["moves"].pop(-2), "missing climax cleanup when played")
+        # 6b. Joint over-payment: PayCost Discard 1 IsEvent, actually discard 2 cards with consistent zones/menu
+        def _joint_overpay_a(tx, r):
+            pay2 = [[91, "hand", "wr"], [87, "hand", "wr"]]
+            pool2 = [100, 93, 76, 91, 87, 96]
+            penalty2 = 76
+            deck2 = [100, 93, 91, 87, 96]
+            rev2 = [[96, "deck", "effect"]]
+            cln2 = [[96, "effect", "wr"]] + [[x, None, "deck"] for x in pool2] + [[penalty2, "deck", "clock"]]
+            tx["moves"] = pay2 + rev2 + cln2
+            tx["cmd_windows"][0]["end"] = 2
+            tx["cmd_windows"][1]["start"] = 2
+            tx["cmd_windows"][1]["end"] = 3
+            for w in tx["cmd_windows"][2:-1]:
+                w["start"] = w["end"] = 3
+            tx["cmd_windows"][-1]["start"] = 3
+            tx["cmd_windows"][-1]["end"] = len(tx["moves"])
+            tx["after"]["hand"] = [86]
+            tx["after"]["deck"] = deck2
+            r[1]["moves"] = list(pay2)
+            r[2]["moves"] = rev2 + cln2 + [[50, "climax", "wr"], [96, "deck", "hand"]]
+            r[3]["menu"] = [["clock", None, None, None, None, None, u, 1] for u in (86, 96)] + [["skip", None, None, None, None, None, None, 0]]
+            r[3]["mask"] = [True, True, True]
+        _check_rejected(_joint_overpay_a, "joint over-payment Discard 1 -> 2")
+        # 6c. Non-bool paid=[1], forged payment source/meta, unknown out-of-range UID
+        _check_rejected(lambda tx, r: tx.__setitem__("paid", [1]), "non-bool paid=[1]")
+        _check_rejected(lambda tx, r: tx["requests"][0].__setitem__("source", 999), "forged payment request source")
+        _check_rejected(lambda tx, r: tx["requests"][0].__setitem__("meta", "Pay Discard 2 IsEvent?"), "mismatched payment meta")
+        def _inject_unknown_uid_a(tx, r):
+            tx["before"]["memory"].append(999)
+            tx["after"]["memory"].append(999)
+        _check_rejected(_inject_unknown_uid_a, "unknown out-of-range UID 999 in before/after")
         # 7. Illegal climax cleanup (wrong seat / wrong uid / forged climax when empty)
         _check_rejected(lambda tx, r: r[0].__setitem__("seat", 2), "climax wrong seat")
         _check_rejected(lambda tx, r: r[2]["moves"].__setitem__(-2, [999, "climax", "wr"]), "climax wrong uid")
@@ -340,10 +377,41 @@ class TestR143EncoreL1(unittest.TestCase):
             tx["moves"].append([94, "deck", "effect"])
             tx["cmd_windows"][1]["end"] = 2
         _check_rejected(_forged_reveal, "forged reveal move when declined")
-        # 4. Forged deck top / extra draw / missing draw
+        # 4. Forged deck top / extra draw / missing draw / missing draw + turn_draw + bad mask
         _check_rejected(lambda tx, r: r[2]["moves"].__setitem__(-1, [90, "deck", "hand"]), "forged deck top")
         _check_rejected(lambda tx, r: r[2]["moves"].append([90, "deck", "hand"]), "extra draw")
         _check_rejected(lambda tx, r: r[2]["moves"].pop(), "missing draw")
+        def _strip_draw_and_proof(tx, r):
+            r[2]["moves"].pop()
+            del r[2]["turn_draw"]
+        _check_rejected(_strip_draw_and_proof, "missing draw + deleted turn_draw")
+        def _strip_draw_proof_bad_mask(tx, r):
+            r[2]["moves"].pop()
+            del r[2]["turn_draw"]
+            r[3]["mask"][0] = False
+        _check_rejected(_strip_draw_proof_bad_mask, "missing draw + deleted turn_draw + bad clock mask")
+        # 4b. Joint over-payment: PayCost Discard 1 IsEvent, actually discard 2 cards consistently
+        def _joint_overpay_b(tx, r):
+            pay2 = [[92, "hand", "wr"], [80, "hand", "wr"]]
+            tx["moves"] = list(pay2)
+            tx["cmd_windows"][0]["end"] = 2
+            tx["cmd_windows"][1]["start"] = tx["cmd_windows"][1]["end"] = 2
+            tx["cmd_windows"][2]["start"] = tx["cmd_windows"][2]["end"] = 2
+            tx["after"]["hand"] = []
+            tx["after"]["wr"] = [70, 71, 92, 80]
+            r[1]["moves"] = list(pay2)
+            r[2]["turn_draw"]["before"] = []
+            r[2]["turn_draw"]["after"] = [94]
+            r[3]["menu"] = [["clock", None, None, None, None, None, 94, 1], ["skip", None, None, None, None, None, None, 0]]
+            r[3]["mask"] = [True, True]
+        _check_rejected(_joint_overpay_b, "joint over-payment Discard 1 -> 2")
+        # 4c. Non-bool paid=[1], forged payment source, unknown out-of-range UID
+        _check_rejected(lambda tx, r: tx.__setitem__("paid", [1]), "non-bool paid=[1]")
+        _check_rejected(lambda tx, r: tx["requests"][0].__setitem__("source", 999), "forged payment request source")
+        def _inject_unknown_uid_b(tx, r):
+            tx["before"]["memory"].append(999)
+            tx["after"]["memory"].append(999)
+        _check_rejected(_inject_unknown_uid_b, "unknown out-of-range UID 999 in before/after")
         # 5. Illegal climax cleanup
         _check_rejected(lambda tx, r: r[0].__setitem__("seat", 2), "climax wrong seat")
         _check_rejected(lambda tx, r: r[2]["moves"].__setitem__(0, [999, "climax", "wr"]), "climax wrong uid")

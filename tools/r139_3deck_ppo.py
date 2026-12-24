@@ -651,6 +651,18 @@ def check_round_dir_safe_to_start(round_dir: Path) -> None:
     round_dir.rmdir()
 
 
+def verify_init_gate_decision(init_ckpt: Path, init_sha: str) -> None:
+    """If a sibling gate_decision.json exists alongside --init-ckpt, enforce admitted_for_downstream_ppo=True."""
+    gd_path = init_ckpt.parent / "gate_decision.json"
+    if not gd_path.is_file():
+        return
+    gd = json.loads(gd_path.read_text(encoding="utf-8"))
+    if gd.get("candidate_sha256") != init_sha:
+        raise ValueError(f"gate_decision.json sha mismatch: {gd.get('candidate_sha256')} != {init_sha}")
+    if gd.get("admitted_for_downstream_ppo") is not True:
+        raise ValueError(f"Refusing PPO from gate-rejected checkpoint {init_ckpt.name}: {gd.get('rejection_reasons')}")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--skip-holdout", action="store_true")
@@ -676,9 +688,17 @@ def main():
 
     seed_bases = [193910000 + args.seed_offset + 10000 * i for i in range(args.rounds)]
     ppo_seeds = [139101 + (args.seed_offset % 1000) + i for i in range(args.rounds)]
+    seed_sets = {
+        "dev_holdout": set(range(193950001, 193950577)),
+        "confirm_holdout": set(range(194400001, 194400577)),
+    }
+    for i, sb in enumerate(seed_bases, start=1):
+        seed_sets[f"round_{i}_rollout"] = set(range(sb + 1, sb + 1153))
+    verify_disjoint_seed_sets(seed_sets)
     if args.init_ckpt:
         parent_p = Path(args.init_ckpt)
         parent_s = sha(parent_p)
+        verify_init_gate_decision(parent_p, parent_s)
     else:
         parent_p, parent_s = B3_PATH, B3_SHA
     round_summaries = {}

@@ -43,7 +43,7 @@ import ppo_trainer as ppo  # noqa: E402
 import training_gate as g  # noqa: E402
 import yesno_policy as yn  # noqa: E402
 from r139_3deck_ppo import (  # noqa: E402
-    DECK_POOL, B3_PATH, B3_SHA, compute_pool_signature, run_holdout_3x3_576, sha,
+    DECK_POOL, B3_PATH, B3_SHA, compute_pool_signature, run_holdout_3x3_576, sha, verify_disjoint_seed_sets,
 )
 from r141_tactical_anchor import _collate_anchor, _collate_cf, strict_kl_loss, probe_cf_split  # noqa: E402
 from critic_study_v2 import load_manifests, load_r129_val, eval_critic  # noqa: E402
@@ -139,6 +139,21 @@ def main():
                 idx += 1
                 anc_specs.append((194700000 + idx, d1, d2))
     assert len(anc_specs) == 576
+    cf_sources = {int(r["ep_seed"]) for r in all_cf}
+    cf_branches = {
+        194520000 + int(r["ep_idx"]) * 512 + w_i * 16 + k
+        for r in all_cf for w_i in range(5) for k in range(int(r.get("k_pairs", 8)))
+    }
+    anc_game_seeds = {s for s, _, _ in anc_specs}
+    anc_sample_seeds = {s + 777 for s in anc_game_seeds}
+    verify_disjoint_seed_sets({
+        "cf_source": cf_sources,
+        "cf_branches": cf_branches,
+        "anchor_game_rng": anc_game_seeds,
+        "anchor_sample_rng": anc_sample_seeds,
+        "dev_holdout": set(range(193950001, 193950577)),
+        "confirm_holdout": set(range(194400001, 194400577)),
+    })
 
     print(f"[R142-Stage2] Collecting {len(anc_specs)} 3-deck P1 non-ACT anchor games...", flush=True)
     anchor_samples = []

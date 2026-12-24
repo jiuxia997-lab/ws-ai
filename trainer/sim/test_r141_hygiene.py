@@ -97,6 +97,37 @@ class TestR141Hygiene(unittest.TestCase):
         with self.assertRaises(ValueError):
             r139.verify_disjoint_seed_sets({"cf_branch": {10, 20, 30}, "anchor_sample": {30, 40}})
 
+    def test_verify_init_gate_decision(self):
+        with tempfile.TemporaryDirectory() as td:
+            ckpt = Path(td) / "cand.pt"
+            ckpt.write_bytes(b"fake")
+            # No gate_decision.json -> allowed
+            r139.verify_init_gate_decision(ckpt, "sha_ok")
+            gd = Path(td) / "gate_decision.json"
+            # Rejected candidate -> must fail closed
+            gd.write_text(json.dumps({
+                "candidate_sha256": "sha_ok",
+                "admitted_for_downstream_ppo": False,
+                "rejection_reasons": ["xingta_regression"],
+            }), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                r139.verify_init_gate_decision(ckpt, "sha_ok")
+            # SHA mismatch -> must fail closed
+            gd.write_text(json.dumps({
+                "candidate_sha256": "sha_other",
+                "admitted_for_downstream_ppo": True,
+                "rejection_reasons": [],
+            }), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                r139.verify_init_gate_decision(ckpt, "sha_ok")
+            # Matching SHA + admitted -> passes
+            gd.write_text(json.dumps({
+                "candidate_sha256": "sha_ok",
+                "admitted_for_downstream_ppo": True,
+                "rejection_reasons": [],
+            }), encoding="utf-8")
+            r139.verify_init_gate_decision(ckpt, "sha_ok")
+
     def test_check_round_dir_never_deletes_failed_run_evidence(self):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td) / "T1"
