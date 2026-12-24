@@ -445,7 +445,17 @@ class NativeVerifyTests(unittest.TestCase):
         self.assertEqual(run_trace([reset, fb_clock], {("s1", 1, 5): (0, 5, True, {"kind": "use_act"}, 1)}), "unexpected_model_delegation")
         # Inside non-HandClock paid=True 4-tuple -> rejected (P1-03)
         self.assertEqual(run_trace([reset, fb_clock], {("s1", 1, 5): (1, 10, True, False)}), "unexpected_model_delegation")
-        # Inside active HandClock paid=True settlement -> allowed
+        # Outer HandClock + inner non-HandClock paid settlement -> innermost is non-HandClock -> rejected (P1-03)
+        self.assertEqual(
+            run_trace([reset, fb_clock], {("s1", 1, 5): (1, 10, True, True), ("s1", 1, 6): (1, 11, True, False)}),
+            "unexpected_model_delegation",
+        )
+        # Outer HandClock + inner ACT 5-tuple -> innermost is ACT -> rejected (P1-03)
+        self.assertEqual(
+            run_trace([reset, fb_clock], {("s1", 1, 5): (1, 10, True, True), ("s1", 1, 6): (0, 6, True, {"kind": "use_act"}, 1)}),
+            "unexpected_model_delegation",
+        )
+        # Inside active HandClock paid=True settlement (top of stack) -> allowed
         self.assertIsNone(run_trace([reset, fb_clock], {("s1", 1, 5): (1, 10, True, True)}))
         # Wrong reason even inside HandClock paid settlement -> rejected
         fb_bad = dict(fb_clock, reason="policy_rejected")
@@ -471,6 +481,38 @@ class NativeVerifyTests(unittest.TestCase):
         # Injected clock fallback outside HandClock window fails closed
         with self.assertRaisesRegex(ValueError, "unexpected model delegation fallback"):
             nv.verify_trace_integrity([reset, dec, ex, fb_clock, term], [dec], [pred], [ex], [], seat=1, end_lines=end)
+
+        # P1-03 offline nested payment: outer HandClock + inner PayCost 1 + clock fallback inside inner -> MUST reject
+        a_dec = {"kind": "decline", "target": None, "skip": True}
+        a_acc = {"kind": "accept", "target": None, "skip": False}
+        dec1 = {"event": "decision", "session": "s1", "episode": 1, "decision": 1, "p": 1,
+                "t": "yesno", "actions": [a_dec, a_acc],
+                "sync": {"effect": {"parent": 10, "route": "payment", "pc": 1,
+                                    "lines": ["{", "PayCost HandClock Any", "}"]}}}
+        dec2 = {"event": "decision", "session": "s1", "episode": 1, "decision": 2, "p": 1,
+                "t": "yesno", "actions": [a_dec, a_acc],
+                "sync": {"effect": {"parent": 11, "route": "payment", "pc": 1,
+                                    "lines": ["{", "PayCost 1", "}"]}}}
+        p1 = {"identity": ["s1", 1, 1], "index": 1, "action": a_acc}
+        p2 = {"identity": ["s1", 1, 2], "index": 1, "action": a_acc}
+        ex1 = {"event": "execution", "session": "s1", "episode": 1, "decision": 1, "seat": 1,
+               "index": 1, "action": a_acc, "source": "model"}
+        ex2 = {"event": "execution", "session": "s1", "episode": 1, "decision": 2, "seat": 1,
+               "index": 1, "action": a_acc, "source": "model"}
+        sr2 = {"event": "sync_return", "session": "s1", "episode": 1, "decision": 2, "seat": 1,
+               "index": 1, "parent": 11, "paid": True, "state": [0, 0, 5, 0, 40, 0]}
+        sr1 = {"event": "sync_return", "session": "s1", "episode": 1, "decision": 1, "seat": 1,
+               "index": 1, "parent": 10, "paid": True, "state": [0, 1, 4, 0, 40, 0]}
+        # Clean nested trace (no clock fallback inside inner PayCost 1) passes
+        self.assertEqual(
+            nv.verify_trace_integrity([reset, dec1, ex1, dec2, ex2, sr2, sr1, term],
+                                      [dec1, dec2], [p1, p2], [ex1, ex2], [sr2, sr1], seat=1, end_lines=end),
+            "p1",
+        )
+        # Clock fallback inside inner PayCost 1 (even though outer HandClock is open) MUST fail closed
+        with self.assertRaisesRegex(ValueError, "unexpected model delegation fallback"):
+            nv.verify_trace_integrity([reset, dec1, ex1, dec2, ex2, fb_clock, sr2, sr1, term],
+                                      [dec1, dec2], [p1, p2], [ex1, ex2], [sr2, sr1], seat=1, end_lines=end)
 
         # P1-04: _attack_cross_turn_draw must reject silent_clock
         tx = {"id": 29, "owner": 2, "source_owner": 2, "kind": "Auto", "from_auto": True,

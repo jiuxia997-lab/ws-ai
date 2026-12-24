@@ -176,8 +176,12 @@ class NativeEpisode:
                     elif "act" in row:
                         return self._stop("unexpected_act_return")
                 elif event == "fallback" and row["decision"] == 0:
-                    in_handclock_settlement = any(
-                        len(v) == 4 and v[2] is True and v[3] is True for v in self.settlements.values()
+                    top_settlement = next(reversed(self.settlements.values()), None)
+                    in_handclock_settlement = (
+                        top_settlement is not None
+                        and len(top_settlement) == 4
+                        and top_settlement[2] is True
+                        and top_settlement[3] is True
                     )
                     if self.sync_a2 and row["kind"] in (*wire.DECISION_TYPES, "yesno", "use_effect"):
                         if not (row["kind"] == "clock" and row.get("reason") == "teacher_unsupported"

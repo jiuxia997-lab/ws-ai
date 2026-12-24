@@ -272,7 +272,7 @@ class SyncTests(unittest.TestCase):
                 if kind == "choose" and args.get("count") == 2:
                     for group in ("actions", "cards"):
                         frame[group][:2] = reversed(frame[group][:2])
-                    for group in ("pool", "ids"):
+                    for group in ("pool", "ids", "tokens", "uids"):
                         frame["sync"]["effect"][group].reverse()
                     for i in range(2):
                         frame["cards"][i]["i"] = i

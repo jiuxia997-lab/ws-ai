@@ -118,30 +118,51 @@ def verify_trace_integrity(trace, frames, valid_preds, execs, sync_returns, *, s
     _require(set(exec_by_dec.keys()) == seen_decs, "unexpected extra execution")
     _require(set(sr_by_dec.keys()) == expected_sr_decs, "unexpected extra sync_return")
 
-    # P1-03: Offline verification of teacher fallbacks — model-owned kinds are strictly forbidden
-    # except PayCost HandClock clock fallback occurring strictly inside an active paid HandClock window.
-    handclock_windows = []
+    # P1-03: Offline verification of teacher fallbacks — enforce strict LIFO settlement nesting.
+    # Model-owned fallback kinds are forbidden except PayCost HandClock clock fallback when the
+    # innermost (top-of-stack) active settlement is an accepted PayCost HandClock payment.
+    settlement_meta = {}
     for frame in frames:
-        if frame.get("t") != "yesno":
-            continue
         dec_id = frame["decision"]
         ex = exec_by_dec[dec_id]
-        sr = sr_by_dec.get(dec_id)
-        ctx = (frame.get("sync") or {}).get("effect") or {}
-        lines = ctx.get("lines") or []
-        pc = ctx.get("pc")
-        cmd_line = lines[pc] if isinstance(pc, int) and 0 <= pc < len(lines) and isinstance(lines[pc], str) else ""
-        if (ctx.get("route") == "payment" and ex.get("index") == 1 and sr is not None
-                and cmd_line.strip().startswith("PayCost ") and "HandClock" in cmd_line.split()):
-            handclock_windows.append((pos[id(ex)], pos[id(sr)]))
+        action = frame["actions"][ex["index"]]
+        needs_act_sr = action.get("kind") == "use_act"
+        needs_sync_sr = frame.get("t") in ("yesno", "choose")
+        if needs_act_sr or needs_sync_sr:
+            is_hc = False
+            if frame.get("t") == "yesno":
+                ctx = (frame.get("sync") or {}).get("effect") or {}
+                lines = ctx.get("lines") or []
+                pc = ctx.get("pc")
+                cmd_line = lines[pc] if isinstance(pc, int) and 0 <= pc < len(lines) and isinstance(lines[pc], str) else ""
+                is_hc = (
+                    ctx.get("route") == "payment"
+                    and ex.get("index") == 1
+                    and cmd_line.strip().startswith("PayCost ")
+                    and "HandClock" in cmd_line.split()
+                )
+            settlement_meta[dec_id] = is_hc
+
+    open_settlements = []
     for row in trace:
-        if row.get("event") == "fallback" and row.get("seat") == seat and row.get("decision") == 0:
+        ev = row.get("event")
+        if ev == "execution" and row.get("seat") == seat:
+            dec_id = row.get("decision")
+            if dec_id in settlement_meta:
+                open_settlements.append((dec_id, settlement_meta[dec_id]))
+        elif ev == "sync_return" and row.get("seat") == seat:
+            dec_id = row.get("decision")
+            if dec_id in settlement_meta:
+                match_idx = next((i for i, item in enumerate(open_settlements) if item[0] == dec_id), None)
+                _require(match_idx is not None, "unopened sync_return settlement")
+                open_settlements.pop(match_idx)
+        elif ev == "fallback" and row.get("seat") == seat and row.get("decision") == 0:
             kind = row.get("kind")
             if kind in (*wire.DECISION_TYPES, "yesno", "use_effect"):
-                rpos = pos[id(row)]
-                in_hc = any(lo < rpos < hi for lo, hi in handclock_windows)
-                _require(kind == "clock" and row.get("reason") == "teacher_unsupported" and in_hc,
+                top_is_hc = bool(open_settlements) and open_settlements[-1][1] is True
+                _require(kind == "clock" and row.get("reason") == "teacher_unsupported" and top_is_hc,
                          "unexpected model delegation fallback")
+    _require(not open_settlements, "unclosed settlement stack")
 
     return winner_str
 
