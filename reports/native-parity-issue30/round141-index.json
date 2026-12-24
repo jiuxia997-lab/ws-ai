@@ -1,0 +1,72 @@
+{
+  "round": "R141",
+  "title": "airen_v2 ACT counterfactual tactical anchor (A2->C1), audited 3-deck PPO (C1->P1), dual 576-pair Python holdouts, and CH-0.7 192-game breakthrough (57.81% airen_v2, +23.81 pp vs A2 p=0.0041; 71.67% seen mirrors)",
+  "branch": "feat/issue30-r141-act-counterfactual-tactical-ppo",
+  "baseline_commit": "ddc6c8830b62b57af43861bcd17e28acf9b48a4d",
+  "deck_pool": ["tuizi", "xingta", "airen_v2"],
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "seed_bands": {
+    "stage1_cf_source": [194110001, 194110192],
+    "stage1_cf_branch_base": 194120000,
+    "stage2_airen_non_act_anchor": [194130001, 194130256],
+    "stage2_seen_b3_anchor": [194131001, 194131384],
+    "stage3_ppo_P1": [194300001, 194301152],
+    "stage3_ppo_P2_aborted": [194310001, 194311152],
+    "python_dev_holdout": [193950001, 193950576],
+    "python_confirm_holdout": [194400001, 194400576],
+    "ch07_game_seeds": [1841124001, 1841124164],
+    "ch07_sample_seeds": [1841125001, 1841125164]
+  },
+  "stage1_act_counterfactual": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r141/stage1_cf/airen_v2_act_cf_summary.json",
+    "total_windows": 1058,
+    "train": {"n": 792, "pos": 210, "neg": 181, "amb": 401},
+    "test": {"n": 266, "pos": 79, "neg": 63, "amb": 124},
+    "by_card": {
+      "SFN/S108-017": {"n": 398, "pos": 142, "neg": 50, "mean_delta_wr": 0.1281, "mean_a2_p_act": 0.00061},
+      "SFN/S136-001": {"n": 264, "pos": 77, "neg": 60, "mean_delta_wr": 0.026, "mean_a2_p_act": 0.000203},
+      "SFN/S136-005": {"n": 396, "pos": 70, "neg": 134, "mean_delta_wr": -0.0802, "mean_a2_p_act": 0.000503}
+    }
+  },
+  "stage2_tactical_anchor_C1": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r141/stage2_anchor/r141_stage2_summary.json",
+    "output_checkpoint": "D:/temp/ws-d11-native-9bfda18/r141/stage2_anchor/r141_v2_C1.pt",
+    "output_sha256": "550834ce393b4efcb003d147c198d42824e6c0ddc04b09e83ed43f2d76971b3f",
+    "test_probe_pos_p": 0.41852,
+    "test_probe_neg_p": 0.32293,
+    "test_probe_gap": 0.09559,
+    "final_kl_airen": 0.00244,
+    "final_kl_seen": 0.00518,
+    "r113_ev": 0.1446
+  },
+  "stage3_ppo_P1": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r141/ppo_from_C1/P1/ppo_summary.json",
+    "output_checkpoint": "D:/temp/ws-d11-native-9bfda18/r141/ppo_from_C1/r139_v2_P1.pt",
+    "output_sha256": "255081da0c0770771ca124f0fb6248e9254fe6f5e154dd948085eedf9e7bba61",
+    "audit_sha256": "28a66f0f693e2e19",
+    "episodes": 1152,
+    "transitions": 103779,
+    "updates": 406,
+    "kl_mean": 0.00042,
+    "kl_max": 0.00395,
+    "r113_ev": 0.1452,
+    "p2_aborted_note": "seed=194310718 (airen_v2 mirror vs P6) rejected by L1 RevealUpTo SFN/S136-002#42; fail-closed preserved without skipping"
+  },
+  "dual_python_holdouts": {
+    "dev_artifact": "D:/temp/ws-d11-native-9bfda18/r141/dual_holdout/holdout576_dev_summary.json",
+    "confirm_artifact": "D:/temp/ws-d11-native-9bfda18/r141/dual_holdout/holdout576_confirm_summary.json",
+    "P1_dev": {"overall": "370/576 (0.6424)", "tuizi": "120/192 (0.6250)", "xingta": "134/192 (0.6979)", "airen_v2": "116/192 (0.6042)", "vs_A2_overall_pp": 7.47, "vs_A2_overall_p": 0.002287, "vs_A2_airen_pp": 15.1, "vs_A2_airen_p": 0.001263},
+    "P1_confirm": {"overall": "357/575 (0.6209)", "tuizi": "116/192 (0.6042)", "xingta": "125/192 (0.6510)", "airen_v2": "116/191 (0.6073)", "vs_B3_overall_pp": 9.57, "vs_B3_overall_p": 0.000173, "vs_A2_airen_pp": 12.57, "vs_A2_airen_p": 0.01602}
+  },
+  "ch07_eval_192": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r141/eval_ch07_192/eval_r141_ch07_summary.json",
+    "plugin_dll_sha256": "235859d7ed7ce1d111782aa02772b552a3b83761e8117b86ef5653c01e215796",
+    "A2_airen_v2_64": {"valid": "63/64", "wr": "22/63 (0.3492)", "act": "0/737", "max_logp_err": 0.0},
+    "P1_airen_v2_64": {"valid": "64/64", "wr": "37/64 (0.5781)", "act": "142/592 (142 closures)", "max_logp_err": 0.0},
+    "paired_P1_vs_A2_airen_v2": {"pairs": 63, "diff_pp": 23.81, "b_over_a": 20, "a_over_b": 5, "p": 0.004077},
+    "P1_seen_mirror_64": {"valid": "60/64", "overall": "43/60 (0.7167, p=0.001066)", "tuizi_mirror": "21/30 (0.7000, p=0.042774)", "xingta_mirror": "22/30 (0.7333, p=0.016125)", "max_logp_err": 0.0}
+  },
+  "regressions": {"test_engine": "98/98 PASS", "unit_and_e2e_cli": "36/36 PASS", "test_native_sync_frozen_a2": "6/6 PASS", "test_r141_hygiene": "6/6 PASS"}
+}

@@ -397,6 +397,8 @@ def run_ppo_round(
         "tag": tag,
         "deck_pool": DECK_POOL,
         "deck_signature": pool_sig,
+        "seed_range": [seed_base + 1, seed_base + len(trajs)],
+        "ppo_seed": ppo_seed,
         "actor_lr": actor_lr,
         "critic_lr": critic_lr,
         "parent_sha256": parent_sha,
@@ -478,7 +480,13 @@ def _eval_holdout_one(task):
     }
 
 
-def run_holdout_3x3_576(model_specs: list[tuple[str, Path, str]], out_dir: Path, seed_base: int) -> dict:
+def run_holdout_3x3_576(
+    model_specs: list[tuple[str, Path, str]],
+    out_dir: Path,
+    seed_base: int,
+    *,
+    file_prefix: str = "holdout576_3x3",
+) -> dict:
     """576 matched pairs across ALL 9 ordered matchups (9 x 64 games, balanced seat & first)."""
     t0 = time.perf_counter()
     strata_defs = [(f"{m_dk}_vs_{o_dk}" if m_dk != o_dk else f"{m_dk}_mirror", m_dk, o_dk)
@@ -498,7 +506,7 @@ def run_holdout_3x3_576(model_specs: list[tuple[str, Path, str]], out_dir: Path,
 
     model_items = [(tag, str(p), s) for tag, p, s in model_specs]
     rows_by_tag: dict[str, dict[int, dict]] = {tag: {} for tag, _, _ in model_specs}
-    jsonl_p = out_dir / "holdout576_3x3.jsonl"
+    jsonl_p = out_dir / f"{file_prefix}.jsonl"
     with ProcessPoolExecutor(12, initializer=_init_holdout_worker, initargs=(model_items,)) as pool, jsonl_p.open("x", encoding="utf-8") as fh:
         for r in pool.map(_eval_holdout_one, tasks):
             assert r["replay_ok"], f"holdout replay failed: {r}"
@@ -525,30 +533,76 @@ def run_holdout_3x3_576(model_specs: list[tuple[str, Path, str]], out_dir: Path,
             "act_used_total": sum(r["act_used"] for r in rs),
             "act_games": sum(1 for r in rs if r["act_used"] > 0),
         }
-    for tag, _, _ in model_specs:
-        if tag == "B3":
-            continue
-        def _pair(flt=None):
-            ids = [i for i in range(1, 577) if flt is None or flt(rows_by_tag["B3"][i])]
-            b_over_a = sum(1 for i in ids if rows_by_tag[tag][i]["won"] and not rows_by_tag["B3"][i]["won"])
-            a_over_b = sum(1 for i in ids if rows_by_tag["B3"][i]["won"] and not rows_by_tag[tag][i]["won"])
-            return {
-                "pairs": len(ids),
-                "diff_pp": round(100.0 * (b_over_a - a_over_b) / len(ids), 2),
-                "b_over_a": b_over_a, "a_over_b": a_over_b,
-                "mcnemar_p": exact_mcnemar_p(b_over_a, a_over_b),
+    base_tags = [t for t in ("B3", "A2") if t in rows_by_tag]
+    for base_tag in base_tags:
+        key = f"paired_vs_{base_tag}"
+        summary[key] = {}
+        for tag, _, _ in model_specs:
+            if tag == base_tag:
+                continue
+            def _pair(flt=None, _base=base_tag, _tag=tag):
+                ids = [i for i in range(1, 577) if flt is None or flt(rows_by_tag[_base][i])]
+                b_over_a = sum(1 for i in ids if rows_by_tag[_tag][i]["won"] and not rows_by_tag[_base][i]["won"])
+                a_over_b = sum(1 for i in ids if rows_by_tag[_base][i]["won"] and not rows_by_tag[_tag][i]["won"])
+                return {
+                    "pairs": len(ids),
+                    "diff_pp": round(100.0 * (b_over_a - a_over_b) / len(ids), 2),
+                    "b_over_a": b_over_a, "a_over_b": a_over_b,
+                    "mcnemar_p": exact_mcnemar_p(b_over_a, a_over_b),
+                }
+            summary[key][tag] = {
+                "overall": _pair(),
+                "tuizi": _pair(lambda r: r["model_deck"] == "tuizi"),
+                "xingta": _pair(lambda r: r["model_deck"] == "xingta"),
+                "airen_v2": _pair(lambda r: r["model_deck"] == "airen_v2"),
+                "airen_v2_mirror": _pair(lambda r: r["stratum"] == "airen_v2_mirror"),
             }
-        summary["paired_vs_B3"][tag] = {
-            "overall": _pair(),
-            "tuizi": _pair(lambda r: r["model_deck"] == "tuizi"),
-            "xingta": _pair(lambda r: r["model_deck"] == "xingta"),
-            "airen_v2": _pair(lambda r: r["model_deck"] == "airen_v2"),
-            "airen_v2_mirror": _pair(lambda r: r["stratum"] == "airen_v2_mirror"),
-        }
-    (out_dir / "holdout576_3x3_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    print("=== R139 3x3 PYTHON 576-PAIR HOLDOUT SUMMARY ===")
+    (out_dir / f"{file_prefix}_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    print(f"=== 3x3 PYTHON 576-PAIR HOLDOUT ({file_prefix}) SUMMARY ===")
     print(json.dumps(summary, indent=2), flush=True)
     return summary
+
+
+def validate_resume_round(
+    summ: dict,
+    *,
+    expected_parent_sha: str,
+    expected_output_sha: str,
+    expected_actor_lr: float,
+    expected_critic_lr: float,
+    expected_pool_sig: str,
+    expected_seed_range: list[int] | None = None,
+    expected_ppo_seed: int | None = None,
+) -> None:
+    """Fail-closed validation before reusing an already-completed round directory."""
+    if summ.get("output_sha256") != expected_output_sha:
+        raise ValueError(f"resume mismatch: output_sha256 {summ.get('output_sha256')} != {expected_output_sha}")
+    if summ.get("parent_sha256") != expected_parent_sha:
+        raise ValueError(f"resume mismatch: parent_sha256 {summ.get('parent_sha256')} != {expected_parent_sha}")
+    if summ.get("deck_signature") != expected_pool_sig:
+        raise ValueError(f"resume mismatch: deck_signature {summ.get('deck_signature')} != {expected_pool_sig}")
+    if abs(float(summ.get("actor_lr", -1.0)) - float(expected_actor_lr)) > 1e-12:
+        raise ValueError(f"resume mismatch: actor_lr {summ.get('actor_lr')} != {expected_actor_lr}")
+    if abs(float(summ.get("critic_lr", -1.0)) - float(expected_critic_lr)) > 1e-12:
+        raise ValueError(f"resume mismatch: critic_lr {summ.get('critic_lr')} != {expected_critic_lr}")
+    if expected_seed_range is not None and "seed_range" in summ:
+        if list(summ["seed_range"]) != list(expected_seed_range):
+            raise ValueError(f"resume mismatch: seed_range {summ['seed_range']} != {expected_seed_range}")
+    if expected_ppo_seed is not None and "ppo_seed" in summ:
+        if int(summ["ppo_seed"]) != int(expected_ppo_seed):
+            raise ValueError(f"resume mismatch: ppo_seed {summ['ppo_seed']} != {expected_ppo_seed}")
+
+
+def check_round_dir_safe_to_start(round_dir: Path) -> None:
+    """Never delete or overwrite a round directory containing failure evidence or existing artifacts."""
+    if not round_dir.exists():
+        return
+    if (round_dir / "failed_run_evidence.json").exists():
+        raise FileExistsError(f"Refusing to touch directory with failed_run_evidence.json: {round_dir}")
+    entries = list(round_dir.iterdir())
+    if entries:
+        raise FileExistsError(f"Refusing to overwrite non-empty incomplete round directory: {round_dir}")
+    round_dir.rmdir()
 
 
 def main():
@@ -589,15 +643,23 @@ def main():
         summ_p = run_dir / tag / "ppo_summary.json"
         if dest_ckpt.is_file() and summ_p.is_file():
             summ = json.loads(summ_p.read_text(encoding="utf-8"))
-            parent_p, parent_s = dest_ckpt, sha(dest_ckpt)
-            assert parent_s == summ["output_sha256"]
+            actual_out_sha = sha(dest_ckpt)
+            validate_resume_round(
+                summ,
+                expected_parent_sha=parent_s,
+                expected_output_sha=actual_out_sha,
+                expected_actor_lr=args.actor_lr,
+                expected_critic_lr=1.5e-5,
+                expected_pool_sig=pool_sig,
+                expected_seed_range=[seed_bases[k - 1] + 1, seed_bases[k - 1] + 1152],
+                expected_ppo_seed=ppo_seeds[k - 1],
+            )
+            parent_p, parent_s = dest_ckpt, actual_out_sha
             round_summaries[tag] = summ
             checkpoints.append((tag, parent_p, parent_s))
             print(f"[{tag}] LOADED ALREADY-COMPLETED ROUND READ-ONLY: sha={parent_s[:16]}...", flush=True)
             continue
-        if (run_dir / tag).is_dir() and not summ_p.exists() and not list((run_dir / tag).glob("shards/shard_*.pt")):
-            import shutil
-            shutil.rmtree(run_dir / tag)
+        check_round_dir_safe_to_start(run_dir / tag)
         parent_p, parent_s, summ = run_ppo_round(
             run_dir, tag, parent_p, parent_s, pool_sig,
             seed_base=seed_bases[k - 1],
