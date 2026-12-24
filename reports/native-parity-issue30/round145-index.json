@@ -1,0 +1,28 @@
+{
+  "round": "R145",
+  "title": "Zero-training CH-0.7 root-cause diagnosis: 64-game Guarded V6-vs-V6 structural baseline and 187-game P1 real-machine decision telemetry",
+  "branch": "feat/issue30-r145-airenv2-cross-ch07-diagnosis",
+  "baseline_commit": "93cfd1db83bdee9d5985c8326f7bdf0452d97405",
+  "zero_training": true,
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "active_benchmark_retained": "R141_v2_P1",
+  "v6_vs_v6_64": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r145/v6_vs_v6_64/v6_vs_v6_summary.json",
+    "plugin_dll_sha256": "235859d7ed7ce1d111782aa02772b552a3b83761e8117b86ef5653c01e215796",
+    "valid_games": 56,
+    "ai_nre_excluded": [8, 11, 12, 20, 21, 22, 26, 31],
+    "airen_v2_vs_tuizi": {"n": 24, "v6_wins": 4, "v6_wr": 0.1667, "p1_wins": 7, "p1_wr": 0.2917, "p1_minus_v6_pp": 12.5, "mcnemar_p": 0.548828},
+    "airen_v2_vs_xingta": {"n": 32, "v6_wins": 3, "v6_wr": 0.0938, "p1_wins": 10, "p1_wr": 0.3125, "p1_minus_v6_pp": 21.88, "mcnemar_p": 0.092285},
+    "overall": {"n": 56, "v6_wins": 7, "v6_wr": 0.125, "p1_wins": 17, "p1_wr": 0.3036, "p1_minus_v6_pp": 17.86, "mcnemar_p": 0.063915}
+  },
+  "p1_ch07_187game_diagnosis": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r145/p1_ch07_diagnosis/p1_ch07_diagnosis.json",
+    "level3_clock_skip": "0/247 (0.0%)",
+    "play_event_rate": "8/269 (3.0%)",
+    "move_rate": "7/4121 (0.17%)",
+    "sfn_s108_t13_handclock_accept": "276/276 (100.0%)"
+  },
+  "regressions": {"test_engine": "98/98 PASS", "nine_unittest_suites": "55/55 PASS", "total": "153/153 PASS"}
+}
