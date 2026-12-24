@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R150　4 牌组 `ArenaNetV3` 词表无损扩容与全链路训练/评测管线建设（零训练工程里程碑）
+
+[报告](reports/native-parity-issue30/round150.md) · [索引](reports/native-parity-issue30/round150-index.json)。纯工程开发、零训练、零参数更新（未启动任何训练或 CH-0.7 评测）。在 `arena.py` 为 `ArenaNetV3.from_v2_checkpoint` 新增 `extra_vocab` 无损扩容能力（`R141_v2_P1` `79 → 101` 词表实测旧卡输出漂移 `< 1e-6`、新增 embedding 严格全 `0.0`）。开发并接线 4 阶段 4 牌组（`tuizi + xingta + airen_v2 + hyj`）全套工具：`tools/r150_hyj_bc_kl_anchor.py`（Stage 1 `P1 → V3_H0` BC+KL 锚定）、`tools/r150_4deck_ppo.py`（Stage 2 4×4 平衡 1,024 局受控 PPO + 32 分片独立 CLI 审计 + 5 项失败回滚取证）、`tools/r150_eval_4deck_holdout.py`（Stage 3 全新 4×4 512 对 + 旧 3×3 Dev 576 对双留出）、`tools/r150_eval_ch07_4deck.py`（Stage 4 192 局 CH-0.7 4 牌组镜像配对实机评估）。新增 `test_r150_4deck_pipeline.py`（5/5 PASS），全量 **169/169 回归零跳过**（`test_engine.py` 103/103 + 11 组 `unittest` 66/66）、**85/85 保护资产零变动**，未推送，Gate E HOLD，#30 OPEN，待授权后启动训练。
+
 ## R149　第 4 副牌组 `hyj`（`CPK/WE53`）接入、通用 WS 规则补齐、64/64 Python 闭环与 CH-0.7 实机探针（零训练）
 
 [报告](reports/native-parity-issue30/round149.md) · [索引](reports/native-parity-issue30/round149-index.json)。零训练、零参数更新、未修改 C# 插件。正式落盘 `decks/ch07/hyj.txt`（50 张、22 种 `CPK/WE53-*`，0 缺失、0 `HandAction`）。在 `rules.py` 与 `effects.py` 补齐 8 项通用 WS 规则原语（`Experience`/`GiveSelfInLevel`、`PayCost SendSelf Hand`、`HasSpecificMarker`、`Refresh`、`TargetFacing`、`LoadTargets`、`ScheduleEffectForTargets EndOfMyTurn`、`Sunder`），新增 5 项正式单测（`test_engine.py` **103/103 PASS**）。64 局 `hyj` Python Layered-v2 扫雷由 `1/12` 跃升至 **`64/64 (100%)` 准入且 `64/64` 完整 `replay=True` PASS（零拒收、`max_logp_err=3.81e-6`，零样本 `P1` 胜 `27/64=42.19%`）**。在 `native_sync.py`/`native_sync_cost.py` 补齐对应通用 ACT 费用正则后，CH-0.7 实机 32 局 `hyj` 镜像探针（原冻结 R138 DLL `235859d7...`）由 `6/32` 升至 **`18/32` 有效（`max_logp_err=0.0`，`5/5` ACT 闭合，零样本 `P1` 胜 `11/18=61.11%`）**，其余 12 局为冻结 C# 插件自身 ACT 费用白名单。164/164 回归零跳过、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。

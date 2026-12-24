@@ -177,6 +177,15 @@ class TestArenaNetV3(unittest.TestCase):
             with self.assertRaises(ValueError):
                 a.load_checkpoint(p_bad)
 
+        # Vocab expansion preserves exact 0.0 equivalence on original cards and zero-inits new rows
+        v3_exp = a.ArenaNetV3.from_v2_checkpoint(ckpt, extra_vocab=["NEW-1", "NEW-2"]).eval()
+        self.assertEqual(len(v3_exp.card_vocab), 5)
+        self.assertEqual(float(v3_exp.card_embedding.weight[4:].abs().max().item()), 0.0)
+        with torch.inference_mode():
+            lp_exp, _, _, val_exp = v3_exp.policy_distribution(s, c, ids, categories=cats, mask=mask4, yesno_v1=yn4)
+        self.assertLess(float((lp2[mask4] - lp_exp[mask4]).abs().max().item()), 1e-6)
+        self.assertLess(float((val2 - val_exp).abs().max().item()), 1e-6)
+
     def test_card_id_dropout_only_in_train_mode(self):
         torch.manual_seed(14704)
         m = _make_v3(dropout=0.5)

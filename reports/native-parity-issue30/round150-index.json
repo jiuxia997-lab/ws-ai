@@ -1,0 +1,32 @@
+{
+  "round": "R150",
+  "title": "4-deck ArenaNetV3 (tuizi + xingta + airen_v2 + hyj) lossless vocab expansion and 4-stage training/evaluation pipeline (zero training)",
+  "branch": "feat/issue30-r150-4deck-arenanet-v3-hyj-training",
+  "baseline_commit": "cbcd749923e90dd82c4bf4eda101eb23e3f9728a",
+  "zero_training": true,
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "deliverables": {
+    "arena_vocab_expansion": "trainer/sim/arena.py (ArenaNetV3.from_v2_checkpoint extra_vocab, 79 -> 101)",
+    "stage1_bc_kl_anchor": "tools/r150_hyj_bc_kl_anchor.py (not executed)",
+    "stage2_4deck_ppo": "tools/r150_4deck_ppo.py (not executed)",
+    "stage3_holdout_eval": "tools/r150_eval_4deck_holdout.py (not executed)",
+    "stage4_ch07_eval": "tools/r150_eval_ch07_4deck.py (not executed)",
+    "pipeline_unit_tests": "trainer/sim/test_r150_4deck_pipeline.py (5/5 PASS)"
+  },
+  "seed_bands": {
+    "r150_hyj_bc": [197210001, 197210256],
+    "r150_seen3_kl": [197220001, 197220144],
+    "r150_ppo_r1": [197310001, 197311024],
+    "r150_ppo_r2": [197320001, 197321024],
+    "r150_4deck_holdout": [197400001, 197400512],
+    "r150_ch07_game_seeds": [1850124001, 1850124096],
+    "r150_ch07_sample_seeds": [1850125001, 1850125096]
+  },
+  "regressions": {
+    "test_engine": "103/103 PASS",
+    "eleven_unittest_suites": "66/66 PASS",
+    "total": "169/169 PASS"
+  }
+}

@@ -766,13 +766,23 @@ class ArenaNetV3(ArenaNetV2):
         return fused, score.masked_fill(~mask, -torch.inf)
 
     @classmethod
-    def from_v2_checkpoint(cls, checkpoint, *, card_id_dropout_p: float = 0.0):
-        """Warm-start an ArenaNetV3 with exact 0.0 initial policy equivalence to a v2 checkpoint."""
+    def from_v2_checkpoint(cls, checkpoint, *, card_id_dropout_p: float = 0.0, extra_vocab=()):
+        """Warm-start an ArenaNetV3 with exact 0.0 initial policy equivalence to a v2 checkpoint.
+
+        Optional extra_vocab appends new unseen card IDs (zero-initialized embedding rows) while
+        preserving exact 1:1 embedding indices and 0.0 initial output drift on all original cards.
+        """
         v2 = build_model_from_checkpoint(checkpoint)
         if getattr(v2, "network_version", 1) != 2:
             raise ValueError("from_v2_checkpoint requires an ArenaNetV2 checkpoint")
+        old_vocab = list(checkpoint.get("card_vocab", ()))
+        old_set = set(old_vocab)
+        added = [cid for cid in extra_vocab if cid not in old_set]
+        if len(set(added)) != len(added):
+            raise ValueError("duplicate entries in extra_vocab")
+        full_vocab = old_vocab + added
         v3 = cls(
-            card_vocab=checkpoint.get("card_vocab", ()),
+            card_vocab=full_vocab,
             card_id_dropout_p=card_id_dropout_p,
             action_encoding=checkpoint_action_encoding(checkpoint),
             feature_schema_version=checkpoint_feature_schema(checkpoint),
@@ -791,7 +801,13 @@ class ArenaNetV3(ArenaNetV2):
         if dcv:
             v3.direct_clock_version = dcv
             v3.register_buffer("direct_clock_pin", torch.tensor([dcv]))
-        missing, unexpected = v3.load_state_dict(v2.state_dict(), strict=False)
+        sd = dict(v2.state_dict())
+        if added and "card_embedding.weight" in sd:
+            old_emb = sd["card_embedding.weight"]
+            new_emb = torch.zeros(len(full_vocab) + 1, old_emb.shape[1], dtype=old_emb.dtype)
+            new_emb[:old_emb.shape[0]].copy_(old_emb)
+            sd["card_embedding.weight"] = new_emb
+        missing, unexpected = v3.load_state_dict(sd, strict=False)
         if unexpected:
             raise ValueError(f"unexpected keys loading v2 into v3: {unexpected}")
         allowed_prefixes = ("group_adapters.", "card_id_gate.")
