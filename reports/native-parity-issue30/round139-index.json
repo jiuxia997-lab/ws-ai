@@ -1,0 +1,41 @@
+{
+  "round": "R139",
+  "title": "3-Deck Mixed Controlled PPO (tuizi + xingta + airen_v2, B3->T1->T2->T3), 576-pair 3x3 Python holdout, and 128-game CH-0.7 real-machine eval",
+  "branch": "feat/issue30-r139-3deck-ppo-tuizi-xingta-airenv2",
+  "baseline_commit": "5378bee1430415f603512acae58fd175ec96cc66",
+  "deck_pool": ["tuizi", "xingta", "airen_v2"],
+  "preflight_3x3_18": "18/18 PASS",
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "initial_16e5_t1_rollback": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r139/ppo_3deck/T1/failed_run_evidence.json",
+    "reason": "PPOUpdateGateError: ratio_min below bound: 0.054522 < 0.1 at step 184",
+    "rollback_verified": true,
+    "completed_steps_logged": 183
+  },
+  "ppo_lr1e5_rounds": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r139/ppo_3deck_lr1e5_v4/r139_3deck_summary.json",
+    "actor_lr": 1e-05,
+    "critic_lr": 1.5e-05,
+    "T1": {"output_sha256": "b41b97ca709a0ab4795431a85a19e96e71c02fbfa416cbc95e6268384271245b", "audit_sha256": "66e8a62d91bb21ee", "episodes": 1152, "transitions": 97977, "updates": 383, "kl_mean": 0.00056, "r113_ev": 0.145},
+    "T2": {"output_sha256": "cddf0751fbc5940c95560b9e2751a136c6537e7d95fccdf8e5f4f5129bf095d2", "audit_sha256": "b90b64990b68922e", "episodes": 1152, "transitions": 98710, "updates": 386, "kl_mean": 0.00043, "r113_ev": 0.143},
+    "T3": {"output_sha256": "3b6624916275ef6b6dda50519ce3a23b56cce4fcd33c3bb11a94452dcfe688de", "audit_sha256": "d96098db4d440ea3", "episodes": 1152, "transitions": 98243, "updates": 384, "kl_mean": 0.0005, "r113_ev": 0.1414}
+  },
+  "python_holdout_3x3_576": {
+    "seed_range": "193950001..193950576",
+    "B3": {"overall": "315/576 (0.5469)", "tuizi": "113/192 (0.5885)", "xingta": "137/192 (0.7135)", "airen_v2": "65/192 (0.3385)", "mirrors": "94/192 (0.4896)"},
+    "T1": {"overall": "324/576 (0.5625)", "diff_pp_vs_B3": 1.56, "p_vs_B3": 0.335558},
+    "T2": {"overall": "330/576 (0.5729)", "tuizi": "124/192 (0.6458)", "xingta": "139/192 (0.7240)", "airen_v2": "67/192 (0.3490)", "mirrors": "107/192 (0.5573)", "diff_pp_vs_B3": 2.6, "p_vs_B3": 0.163279},
+    "T3": {"overall": "317/576 (0.5503)", "diff_pp_vs_B3": 0.35, "p_vs_B3": 0.931708}
+  },
+  "ch07_eval_128": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r139/eval_ch07_128/eval_r139_ch07_summary.json",
+    "plugin_dll_sha256": "235859d7ed7ce1d111782aa02772b552a3b83761e8117b86ef5653c01e215796",
+    "B3_airen_v2_32": {"valid": "30/32", "wr": "8/30 (0.2667)", "act_closures": "15/15", "searches": 73, "max_logp_err": 0.0},
+    "T2_airen_v2_32": {"valid": "32/32", "wr": "9/32 (0.2812)", "act_closures": "14/14", "searches": 83, "max_logp_err": 0.0},
+    "paired_T2_vs_B3_airen_v2": {"pairs": 30, "diff_pp": 3.33, "b_over_a": 2, "a_over_b": 1, "p": 1.0},
+    "T2_seen_mirror_64": {"valid": "61/64", "overall": "36/61 (0.5902)", "tuizi_mirror": "19/31 (0.6129)", "xingta_mirror": "17/30 (0.5667)", "max_logp_err": 0.0}
+  },
+  "regressions": {"test_engine": "98/98 PASS", "unit_and_e2e_cli": "36/36 PASS", "test_native_sync_frozen_a2": "6/6 PASS"}
+}
