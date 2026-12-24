@@ -1,0 +1,36 @@
+{
+  "round": "R143",
+  "title": "Zero-training closure of Path A & Path B public Encore L1 proofs, R141/R142 hygiene items (P1-01/02, P2-01/02/03), 4/4 repro replay verification, and bit-exact 36-shard P1 re-audit",
+  "branch": "feat/issue30-r143-encore-l1-and-hygiene-closure",
+  "baseline_commit": "d1ca7a8026d789b653c91f36548acf9b51ee77fc",
+  "zero_training": true,
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "new_admission_fingerprint": "4756c4a43340b5bd06daeb39f5e6bbe35f9ff6dedf5ba7d5bf53fb8cc44d9661",
+  "repro_seeds_replay_verified": {
+    "P2_194310718": {"path": "A_with_climax", "admitted": true, "actors": 96, "max_prob_err": 0.0, "max_logp_err": 2.86102294921875e-06},
+    "Q1_194800705": {"path": "A_no_climax", "admitted": true, "actors": 113, "max_prob_err": 0.0, "max_logp_err": 1.430511474609375e-06},
+    "C1_194400436": {"path": "B_paid_decline", "admitted": true, "actors": 70, "max_prob_err": 0.0, "max_logp_err": 1.9371509552001953e-06},
+    "P1_194400436": {"path": "B_paid_decline", "admitted": true, "actors": 70, "max_prob_err": 0.0, "max_logp_err": 1.9073486328125e-06}
+  },
+  "historical_p1_36shard_reaudit": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r143/p1_reaudit/audit_manifest_r143.json",
+    "audit_sha256": "4cee20039c21c3b48d2789c043c6e5f798b2cf408bc9688adcfa7a8d3fb19264",
+    "episodes": 1152,
+    "transitions": 103779,
+    "trajectories_digest": "a8b2aa05658dc796476a2473ab2208d1f7b8ce0a914c8ebbc74d4801b2d1e706",
+    "trajectories_file_sha256": "4c249c8fba218b8a63de49547a79f1fbaabc8e53158db41c30e4bff6c0443652",
+    "max_prob_err": 0.0,
+    "max_logp_err": 7.62939453125e-06,
+    "diff_keys_vs_r141": ["audit_fingerprint", "manifest_sha256"]
+  },
+  "hygiene_closures": {
+    "P1-01": "validate_resume_round enforces required seed_range/ppo_seed/deck_pool, finite LR, strict int seeds",
+    "P1-02": "verify_disjoint_seed_sets expanded collision checker + round141.md erratum",
+    "P2-01": "strict_kl_loss independent teacher distribution + all p_ref>0 student finiteness checks",
+    "P2-02": "round142.md & PROJECT_STATE.md combined McNemar p=0.000606 + dual-path L1 wording",
+    "P2-03": "r142_tactical_anchor.py machine-verifiable gate_decision.json"
+  },
+  "regressions": {"test_engine": "98/98 PASS", "nine_unittest_suites": "53/53 PASS", "total": "151/151 PASS"}
+}

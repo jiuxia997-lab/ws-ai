@@ -19,6 +19,7 @@ class TestR141Hygiene(unittest.TestCase):
             "output_sha256": "out123",
             "parent_sha256": "par456",
             "deck_signature": "sig789",
+            "deck_pool": list(r139.DECK_POOL),
             "actor_lr": 1e-5,
             "critic_lr": 1.5e-5,
             "seed_range": [101, 1252],
@@ -35,11 +36,12 @@ class TestR141Hygiene(unittest.TestCase):
             expected_ppo_seed=42,
         )
 
-    def test_validate_resume_round_rejects_mismatches(self):
+    def test_validate_resume_round_rejects_mismatches_and_adversarial_types(self):
         base = {
             "output_sha256": "out123",
             "parent_sha256": "par456",
             "deck_signature": "sig789",
+            "deck_pool": list(r139.DECK_POOL),
             "actor_lr": 1e-5,
             "critic_lr": 1.5e-5,
             "seed_range": [101, 1252],
@@ -49,14 +51,21 @@ class TestR141Hygiene(unittest.TestCase):
             ("output_sha256", "wrong"),
             ("parent_sha256", "wrong"),
             ("deck_signature", "wrong"),
+            ("deck_pool", list(reversed(r139.DECK_POOL))),
             ("actor_lr", 1.6e-5),
+            ("actor_lr", float("nan")),
+            ("actor_lr", float("inf")),
             ("critic_lr", 2e-5),
+            ("critic_lr", "NaN"),
             ("seed_range", [201, 1352]),
+            ("seed_range", [101.0, 1252]),
             ("ppo_seed", 99),
+            ("ppo_seed", 42.9),
+            ("ppo_seed", True),
         ]:
             s = dict(base)
             s[key] = bad
-            with self.assertRaises(ValueError):
+            with self.assertRaises(ValueError, msg=f"Should reject {key}={bad!r}"):
                 r139.validate_resume_round(
                     s,
                     expected_parent_sha="par456",
@@ -67,6 +76,26 @@ class TestR141Hygiene(unittest.TestCase):
                     expected_seed_range=[101, 1252],
                     expected_ppo_seed=42,
                 )
+        # Missing required seed/pool fields must fail closed
+        for missing_key in ("seed_range", "ppo_seed", "deck_pool"):
+            s = dict(base)
+            del s[missing_key]
+            with self.assertRaises(ValueError, msg=f"Should reject missing {missing_key}"):
+                r139.validate_resume_round(
+                    s,
+                    expected_parent_sha="par456",
+                    expected_output_sha="out123",
+                    expected_actor_lr=1e-5,
+                    expected_critic_lr=1.5e-5,
+                    expected_pool_sig="sig789",
+                    expected_seed_range=[101, 1252],
+                    expected_ppo_seed=42,
+                )
+
+    def test_verify_disjoint_seed_sets(self):
+        r139.verify_disjoint_seed_sets({"a": {1, 2, 3}, "b": {4, 5, 6}, "c": {7, 8}})
+        with self.assertRaises(ValueError):
+            r139.verify_disjoint_seed_sets({"cf_branch": {10, 20, 30}, "anchor_sample": {30, 40}})
 
     def test_check_round_dir_never_deletes_failed_run_evidence(self):
         with tempfile.TemporaryDirectory() as td:
@@ -92,6 +121,20 @@ class TestR141Hygiene(unittest.TestCase):
         w = torch.tensor([1.0], dtype=torch.float32)
         with self.assertRaises(FloatingPointError):
             r141_s2.strict_kl_loss(lp, p_ref, mask, w)
+
+        # Tiny strictly-positive teacher prob (1e-13) with NaN student must ALSO be rejected
+        lp_tiny = torch.tensor([[-0.5, float("nan")]], dtype=torch.float32)
+        p_tiny = torch.tensor([[1.0 - 1e-13, 1e-13]], dtype=torch.float32)
+        with self.assertRaises(FloatingPointError):
+            r141_s2.strict_kl_loss(lp_tiny, p_tiny, mask, w)
+
+        # NaN or unnormalized teacher prob must be rejected
+        p_nan = torch.tensor([[0.5, float("nan")]], dtype=torch.float32)
+        with self.assertRaises(FloatingPointError):
+            r141_s2.strict_kl_loss(torch.tensor([[-0.5, -0.5]]), p_nan, mask, w)
+        p_unnorm = torch.tensor([[0.5, 0.2]], dtype=torch.float32)
+        with self.assertRaises(ValueError):
+            r141_s2.strict_kl_loss(torch.tensor([[-0.5, -0.5]]), p_unnorm, mask, w)
 
     def test_strict_kl_loss_allows_masked_or_zero_teacher_prob(self):
         lp = torch.tensor([[-0.5, float("-inf")]], dtype=torch.float32)

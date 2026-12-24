@@ -244,6 +244,25 @@ def main():
         [("B3", B3_PATH, B3_SHA), ("A2", A2_PATH, A2_SHA), ("P1", P1_PATH, P1_SHA), ("D1", dest, d1_sha)],
         out_dir, 193950000, file_prefix="holdout576_dev_D1",
     )
+    gate_reasons = []
+    p1_overall = ho_dev["models"]["P1"]["overall"]["wr"]
+    d1_overall = ho_dev["models"]["D1"]["overall"]["wr"]
+    if d1_overall < p1_overall - 0.01:
+        gate_reasons.append(f"overall_regression: D1={d1_overall:.4f} < P1={p1_overall:.4f}")
+    for dk in DECK_POOL:
+        p1_dk = ho_dev["models"]["P1"][f"{dk}_all"]["wr"]
+        d1_dk = ho_dev["models"]["D1"][f"{dk}_all"]["wr"]
+        if d1_dk < p1_dk - 0.05:
+            gate_reasons.append(f"{dk}_regression: D1={d1_dk:.4f} < P1={p1_dk:.4f}")
+    gate_decision = {
+        "candidate_tag": "D1",
+        "candidate_checkpoint": str(dest),
+        "candidate_sha256": d1_sha,
+        "parent_sha256": P1_SHA,
+        "admitted_for_downstream_ppo": len(gate_reasons) == 0,
+        "rejection_reasons": gate_reasons,
+    }
+    (out_dir / "gate_decision.json").write_text(json.dumps(gate_decision, indent=2) + "\n", encoding="utf-8")
 
     summ = {
         "parent_checkpoint": str(P1_PATH),

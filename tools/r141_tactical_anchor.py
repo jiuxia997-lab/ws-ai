@@ -171,13 +171,23 @@ def _collate_cf(batch):
 
 
 def strict_kl_loss(lp_student: torch.Tensor, p_ref: torch.Tensor, mask: torch.Tensor, weights: torch.Tensor) -> torch.Tensor:
-    """Weighted KL(p_ref || p_student) with explicit finiteness assertion on all positive-prob legal actions."""
-    pos_legal = mask & (p_ref > 1e-12)
-    if pos_legal.any():
-        if not torch.isfinite(lp_student[pos_legal]).all():
+    """Weighted KL(p_ref || p_student) with independent teacher distribution and student finiteness checks."""
+    if not torch.isfinite(weights).all() or (weights < 0).any():
+        raise FloatingPointError("Invalid non-finite or negative KL row weights")
+    legal_p = p_ref[mask]
+    if legal_p.numel():
+        if not torch.isfinite(legal_p).all() or (legal_p < 0).any():
+            raise FloatingPointError("Invalid non-finite or negative legal teacher probability")
+        row_sums = torch.where(mask, p_ref, torch.zeros_like(p_ref)).sum(dim=-1)
+        if not torch.all((row_sums - 1.0).abs() <= 1e-4):
+            raise ValueError(f"Unnormalized legal teacher probabilities: sums={row_sums.tolist()}")
+    strictly_pos = mask & (p_ref > 0.0)
+    if strictly_pos.any():
+        if not torch.isfinite(lp_student[strictly_pos]).all():
             raise FloatingPointError("Non-finite student log-prob on positive-probability legal teacher action")
+    calc_mask = mask & (p_ref > 1e-12)
     per_elem = torch.where(
-        pos_legal,
+        calc_mask,
         p_ref * (p_ref.clamp_min(1e-12).log() - lp_student.clamp_min(-50.0)),
         torch.zeros_like(p_ref),
     )

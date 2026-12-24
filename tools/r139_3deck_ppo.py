@@ -563,6 +563,28 @@ def run_holdout_3x3_576(
     return summary
 
 
+def _is_strict_int(val) -> bool:
+    return type(val) is int
+
+
+def _is_finite_number(val) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val))
+
+
+def verify_disjoint_seed_sets(named_seed_sets: dict[str, set[int]]) -> None:
+    """Fail-closed pairwise disjointness check over expanded RNG seed sets."""
+    names = list(named_seed_sets.keys())
+    for i in range(len(names)):
+        for j in range(i + 1, len(names)):
+            a_name, b_name = names[i], names[j]
+            overlap = named_seed_sets[a_name].intersection(named_seed_sets[b_name])
+            if overlap:
+                sample = sorted(overlap)[:5]
+                raise ValueError(
+                    f"seed overlap between {a_name} and {b_name}: {len(overlap)} collisions (e.g. {sample})"
+                )
+
+
 def validate_resume_round(
     summ: dict,
     *,
@@ -571,8 +593,9 @@ def validate_resume_round(
     expected_actor_lr: float,
     expected_critic_lr: float,
     expected_pool_sig: str,
-    expected_seed_range: list[int] | None = None,
-    expected_ppo_seed: int | None = None,
+    expected_seed_range: list[int],
+    expected_ppo_seed: int,
+    expected_deck_pool: list[str] | None = None,
 ) -> None:
     """Fail-closed validation before reusing an already-completed round directory."""
     if summ.get("output_sha256") != expected_output_sha:
@@ -581,16 +604,39 @@ def validate_resume_round(
         raise ValueError(f"resume mismatch: parent_sha256 {summ.get('parent_sha256')} != {expected_parent_sha}")
     if summ.get("deck_signature") != expected_pool_sig:
         raise ValueError(f"resume mismatch: deck_signature {summ.get('deck_signature')} != {expected_pool_sig}")
-    if abs(float(summ.get("actor_lr", -1.0)) - float(expected_actor_lr)) > 1e-12:
-        raise ValueError(f"resume mismatch: actor_lr {summ.get('actor_lr')} != {expected_actor_lr}")
-    if abs(float(summ.get("critic_lr", -1.0)) - float(expected_critic_lr)) > 1e-12:
-        raise ValueError(f"resume mismatch: critic_lr {summ.get('critic_lr')} != {expected_critic_lr}")
-    if expected_seed_range is not None and "seed_range" in summ:
-        if list(summ["seed_range"]) != list(expected_seed_range):
-            raise ValueError(f"resume mismatch: seed_range {summ['seed_range']} != {expected_seed_range}")
-    if expected_ppo_seed is not None and "ppo_seed" in summ:
-        if int(summ["ppo_seed"]) != int(expected_ppo_seed):
-            raise ValueError(f"resume mismatch: ppo_seed {summ['ppo_seed']} != {expected_ppo_seed}")
+    exp_pool = list(DECK_POOL if expected_deck_pool is None else expected_deck_pool)
+    if not isinstance(summ.get("deck_pool"), list) or summ.get("deck_pool") != exp_pool:
+        raise ValueError(f"resume mismatch: deck_pool {summ.get('deck_pool')} != {exp_pool}")
+
+    alr = summ.get("actor_lr")
+    clr = summ.get("critic_lr")
+    if not _is_finite_number(alr) or not _is_finite_number(expected_actor_lr):
+        raise ValueError(f"resume invalid non-finite actor_lr: {alr!r}")
+    if abs(float(alr) - float(expected_actor_lr)) > 1e-12:
+        raise ValueError(f"resume mismatch: actor_lr {alr} != {expected_actor_lr}")
+    if not _is_finite_number(clr) or not _is_finite_number(expected_critic_lr):
+        raise ValueError(f"resume invalid non-finite critic_lr: {clr!r}")
+    if abs(float(clr) - float(expected_critic_lr)) > 1e-12:
+        raise ValueError(f"resume mismatch: critic_lr {clr} != {expected_critic_lr}")
+
+    sr = summ.get("seed_range")
+    if (
+        not isinstance(sr, list)
+        or len(sr) != 2
+        or not _is_strict_int(sr[0])
+        or not _is_strict_int(sr[1])
+        or not _is_strict_int(expected_seed_range[0])
+        or not _is_strict_int(expected_seed_range[1])
+    ):
+        raise ValueError(f"resume invalid or missing seed_range: {sr!r}")
+    if sr != list(expected_seed_range):
+        raise ValueError(f"resume mismatch: seed_range {sr} != {expected_seed_range}")
+
+    ps = summ.get("ppo_seed")
+    if not _is_strict_int(ps) or not _is_strict_int(expected_ppo_seed):
+        raise ValueError(f"resume invalid or missing ppo_seed: {ps!r}")
+    if ps != expected_ppo_seed:
+        raise ValueError(f"resume mismatch: ppo_seed {ps} != {expected_ppo_seed}")
 
 
 def check_round_dir_safe_to_start(round_dir: Path) -> None:

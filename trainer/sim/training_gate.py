@@ -1488,6 +1488,103 @@ def _silent_clock_main(tx, rows, seq):
                 "silent clock zones")
 
 
+def _verify_encore_climax_cleanup(rows, seq, row, forbidden_uids):
+    """Return proven end-of-turn Climax cleanup moves ([] if proven empty, [[uid, 'climax', 'wr']] if played)."""
+    plays = [(w, m) for w in rows[:seq] if w["turn"] == row["turn"]
+             for m in w["moves"] if "climax" in m[1:]]
+    if not plays:
+        _empty_climax_before_encore(rows, seq)
+        return []
+    require(len(plays) == 1, "encore cleanup count")
+    play, move = plays[0]
+    uid = move[0]
+    if play["source"] == "model":
+        idx, menu, mask = play.get("index"), play.get("menu"), play.get("mask")
+        expected = ["climax_play", None, None, None, None, None, uid, 1]
+        require((play.get("seat_role"), row.get("seat_role")) in
+                (("opponent_model", "learner"), ("learner", "opponent_model"))
+                and type(idx) is int and isinstance(menu, list) and isinstance(mask, list)
+                and 0 <= idx < len(menu) == len(mask) and mask[idx] is True
+                and canonical(menu[idx]) == canonical(play.get("selected")) == canonical(expected)
+                and canonical(play.get("answer")) == canonical([idx]),
+                "encore selfplay climax")
+    else:
+        require(play["source"] == "opponent", "encore opponent climax")
+    require(play["episode"] == row["episode"] and play["seat"] == 3 - row["seat"]
+            and play["phase"] == "Climax" and play["t"] == "climax_play"
+            and play["receipt"] is True
+            and type(uid) is int and uid not in forbidden_uids
+            and move == [uid, "hand", "climax"],
+            "encore cleanup origin")
+    return [[uid, "climax", "wr"]]
+
+
+def _paid_decline_encore_cleanup(tx, rows, seq):
+    """Paid root Auto in Encore where PayCost succeeded and RevealUpTo was declined before next-turn draw."""
+    require(seq > 0 and seq + 1 < len(rows), "paid decline bounds")
+    row, prev, nxt = rows[seq], rows[seq - 1], rows[seq + 1]
+    proof = row["turn_draw"]
+    seat, turn = row["seat"], row["turn"]
+    require(type(seat) is int and seat in (1, 2) and type(turn) is int
+            and prev["phase"] == row["phase"] == "Encore" and prev["turn"] == turn
+            and prev["seq"] == seq - 1 and row["seq"] == seq and nxt["seq"] == seq + 1
+            and prev["episode"] == row["episode"] == nxt["episode"] == tx["episode"]
+            and prev["seat"] == seat == tx["owner"] == tx["source_owner"] == proof["seat"]
+            and prev["after"] == row["before"] and row["after"] and row["after"] == nxt["before"]
+            and prev["parent"] == row["parent"] == tx["id"]
+            and prev["receipt"] is True and prev["answer"] is True and _yesno_receipt(prev)
+            and row["receipt"] is True and row["answer"] is False and _yesno_receipt(row)
+            and tx["kind"] == "Auto" and tx["from_auto"] is True and tx["parent"] is None
+            and not tx["children"] and tx["returned"] is True
+            and not tx["payment_moves"] and tx["paid"] == [True]
+            and len(tx["requests"]) == 2 and [q["seq"] for q in tx["requests"]] == [seq - 1, seq],
+            "paid decline origin")
+    q_pay, q_rev = tx["requests"]
+    require(q_pay["t"] == "yesno" and q_pay["answer"] is True
+            and q_pay["seat"] == seat and q_pay["tx"] == tx["id"]
+            and tx["body"][q_pay["pc"]].strip().startswith("PayCost ")
+            and q_rev["t"] == "yesno" and q_rev["answer"] is False
+            and q_rev["meta"] == _REVEAL_PROMPT and q_rev["seat"] == seat and q_rev["tx"] == tx["id"]
+            and tx["body"][q_rev["pc"]].strip().startswith("RevealUpTo Deck "),
+            "paid decline requests")
+    windows = _validate_cmd_windows(tx)
+    moved = [(w["pc"], tx["moves"][w["start"]:w["end"]]) for w in windows if w["end"] > w["start"]]
+    require(len(moved) == 1 and moved[0][0] == q_pay["pc"], "paid decline windows")
+    pay_moves = moved[0][1]
+    require(pay_moves and canonical(tx["moves"]) == canonical(pay_moves)
+            and canonical(prev["moves"]) == canonical(pay_moves),
+            "paid decline payment moves")
+    before, after = tx["before"], tx["after"]
+    b_ids = [uid for zone in before.values() for uid in zone]
+    a_ids = [uid for zone in after.values() for uid in zone]
+    require(all(type(u) is int for u in b_ids) and len(b_ids) == len(set(b_ids))
+            and all(type(u) is int for u in a_ids) and len(a_ids) == len(set(a_ids))
+            and set(b_ids) == set(a_ids),
+            "paid decline card identity")
+    pay_uids = [m[0] for m in pay_moves]
+    require(all(m[1:] == ["hand", "wr"] and type(m[0]) is int and m[0] in before["hand"] for m in pay_moves)
+            and len(set(pay_uids)) == len(pay_uids),
+            "paid decline payment zone")
+    expected_hand = [u for u in before["hand"] if u not in pay_uids]
+    require(canonical(after) == canonical(dict(before, hand=expected_hand, wr=before["wr"] + pay_uids)),
+            "paid decline zones")
+    deck = after["deck"]
+    require(len(deck) >= 2 and type(deck[-1]) is int and deck[-1] not in expected_hand,
+            "paid decline deck")
+    draw_uid = deck[-1]
+    require(canonical(proof["before"]) == canonical(expected_hand) and proof["top"] == draw_uid,
+            "paid decline proof")
+    cx_moves = _verify_encore_climax_cleanup(rows, seq, row, set(b_ids))
+    require(canonical(row["moves"]) == canonical(cx_moves + [[draw_uid, "deck", "hand"]]),
+            "paid decline row moves")
+    clock_hand = expected_hand + [draw_uid]
+    menu = [["clock", None, None, None, None, None, u, 1] for u in clock_hand]
+    menu.append(["skip", None, None, None, None, None, None, 0])
+    require(canonical(nxt["menu"]) == canonical(menu)
+            and canonical(nxt["mask"]) == canonical([True] * len(menu)),
+            "paid decline clock menu")
+
+
 def _decline_draw_suffix(tx, rows, seq):
     """Verify the next Draw phase separately from the declined prompt."""
     row, nxt = rows[seq], rows[seq + 1]
@@ -1496,7 +1593,10 @@ def _decline_draw_suffix(tx, rows, seq):
             and row["receipt"] is True and _yesno_receipt(row)
             and tx["returned"] is True and not tx["children"], "declined reveal boundary")
     if tx["moves"] and len(tx["requests"]) == 2:
-        _settled_reveal_cleanup(tx, rows, seq)
+        if tx["paid"] == [True]:
+            _paid_decline_encore_cleanup(tx, rows, seq)
+        else:
+            _settled_reveal_cleanup(tx, rows, seq)
     else:
         require(tx["moves"] == [] and len(tx["requests"]) == 1, "declined reveal boundary")
     require(nxt["episode"] == row["episode"] and nxt["seq"] == seq + 1
@@ -1686,6 +1786,97 @@ def _empty_climax_before_encore(rows, seq):
             "decision cleanup transition")
 
 
+def _paid_encore_draw_suffix(tx, rows, seq):
+    """Paid root Auto in Encore where 1-card RevealUpTo triggers deck refresh + penalty before next-turn draw."""
+    require(seq > 0 and seq + 1 < len(rows), "paid encore bounds")
+    row, prev, nxt = rows[seq], rows[seq - 1], rows[seq + 1]
+    seat, turn = row["seat"], row["turn"]
+    require(type(seat) is int and seat in (1, 2) and type(turn) is int
+            and prev["phase"] == row["phase"] == "Encore" and prev["turn"] == turn
+            and prev["seq"] == seq - 1 and row["seq"] == seq and nxt["seq"] == seq + 1
+            and prev["episode"] == row["episode"] == nxt["episode"] == tx["episode"]
+            and prev["seat"] == seat == tx["owner"] == tx["source_owner"]
+            and prev["after"] == row["before"] and row["after"] and row["after"] == nxt["before"]
+            and prev["parent"] == row["parent"] == tx["id"]
+            and prev["receipt"] is True and prev["answer"] is True and _yesno_receipt(prev)
+            and row["receipt"] is True and row["answer"] is True and _yesno_receipt(row)
+            and tx["kind"] == "Auto" and tx["from_auto"] is True and tx["parent"] is None
+            and not tx["children"] and tx["returned"] is True
+            and not tx["payment_moves"] and tx["paid"] == [True]
+            and not any(m[1:] == ["deck", "hand"] for m in tx["moves"])
+            and len(tx["requests"]) == 2 and [q["seq"] for q in tx["requests"]] == [seq - 1, seq],
+            "paid encore origin")
+    q_pay, q_rev = tx["requests"]
+    require(q_pay["t"] == "yesno" and q_pay["answer"] is True
+            and q_pay["seat"] == seat and q_pay["tx"] == tx["id"]
+            and tx["body"][q_pay["pc"]].strip().startswith("PayCost ")
+            and q_rev["t"] == "yesno" and q_rev["answer"] is True
+            and q_rev["meta"] == _REVEAL_PROMPT and q_rev["seat"] == seat and q_rev["tx"] == tx["id"]
+            and tx["body"][q_rev["pc"]].strip().startswith("RevealUpTo Deck "),
+            "paid encore requests")
+    windows = _validate_cmd_windows(tx)
+    moved = [(w["pc"], tx["moves"][w["start"]:w["end"]]) for w in windows if w["end"] > w["start"]]
+    require(len(moved) == 3 and moved[0][0] == q_pay["pc"] and moved[1][0] == q_rev["pc"]
+            and tx["body"][moved[2][0]].strip() == "PutTheRestIntoTheWaitingRoom",
+            "paid encore windows")
+    pay_moves, rev_moves, cleanup_moves = moved[0][1], moved[1][1], moved[2][1]
+    require(pay_moves and canonical(prev["moves"]) == canonical(pay_moves), "paid encore payment moves")
+    before, after = tx["before"], tx["after"]
+    b_ids = [uid for zone in before.values() for uid in zone]
+    a_ids = [uid for zone in after.values() for uid in zone]
+    require(all(type(u) is int for u in b_ids) and len(b_ids) == len(set(b_ids))
+            and all(type(u) is int for u in a_ids) and len(a_ids) == len(set(a_ids))
+            and set(b_ids) == set(a_ids),
+            "paid encore card identity")
+    pay_uids = [m[0] for m in pay_moves]
+    require(all(m[1:] == ["hand", "wr"] and type(m[0]) is int and m[0] in before["hand"] for m in pay_moves)
+            and len(set(pay_uids)) == len(pay_uids),
+            "paid encore payment zone")
+    require(len(before["deck"]) == 1 and len(before["wr"]) >= 1 and len(before["clock"]) < 6,
+            "paid encore refresh precondition")
+    reveal_uid = before["deck"][0]
+    expected_hand = [u for u in before["hand"] if u not in pay_uids]
+    pool = before["wr"] + pay_uids + [reveal_uid]
+    require(len(after["clock"]) == len(before["clock"]) + 1
+            and after["clock"][:-1] == before["clock"]
+            and type(after["clock"][-1]) is int,
+            "paid encore refresh penalty")
+    penalty_uid = after["clock"][-1]
+    shuffled = after["deck"] + [penalty_uid]
+    require(len(shuffled) == len(pool) and sorted(shuffled) == sorted(pool)
+            and len(set(shuffled)) == len(shuffled)
+            and canonical(after) == canonical(dict(before, deck=after["deck"], hand=expected_hand,
+                                                   wr=[], clock=before["clock"] + [penalty_uid])),
+            "paid encore refresh zones")
+    expected_rev = [[reveal_uid, "deck", "effect"]]
+    expected_cleanup = ([[reveal_uid, "effect", "wr"]]
+                        + [[x, None, "deck"] for x in pool]
+                        + [[penalty_uid, "deck", "clock"]])
+    require(canonical(rev_moves) == canonical(expected_rev)
+            and canonical(cleanup_moves) == canonical(expected_cleanup)
+            and canonical(tx["moves"]) == canonical(pay_moves + expected_rev + expected_cleanup),
+            "paid encore moves")
+    deck = after["deck"]
+    require(len(deck) >= 2 and type(deck[-1]) is int and deck[-1] not in expected_hand,
+            "paid encore draw deck")
+    draw_uid = deck[-1]
+    draw = [draw_uid, "deck", "hand"]
+    cx_moves = _verify_encore_climax_cleanup(rows, seq, row, set(b_ids))
+    post_tx = expected_rev + expected_cleanup
+    require(canonical(row["moves"]) == canonical(post_tx + cx_moves + [draw])
+            and sum(m[1:] == ["deck", "hand"] for m in row["moves"]) == 1,
+            "paid encore row moves")
+    require(nxt["turn"] == turn + 1 and nxt["seat"] == seat
+            and nxt["phase"] == "Clock" and nxt["t"] == "clock" and nxt["receipt"] is True,
+            "paid encore successor")
+    clock_hand = expected_hand + [draw_uid]
+    menu = [["clock", None, None, None, None, None, u, 1] for u in clock_hand]
+    menu.append(["skip", None, None, None, None, None, None, 0])
+    require(canonical(nxt["menu"]) == canonical(menu)
+            and canonical(nxt["mask"]) == canonical([True] * len(menu)),
+            "paid encore clock menu")
+
+
 def _encore_draw_suffix(tx, rows, seq):
     """Verify a full root transaction followed by end cleanup and next-turn draw.
 
@@ -1693,6 +1884,9 @@ def _encore_draw_suffix(tx, rows, seq):
     transaction, a witnessed Climax play or proven empty zone, and an empty
     hand becoming the singleton Clock choice of the new turn player.
     """
+    if len(tx.get("requests", ())) == 2 and tx.get("paid") == [True]:
+        _paid_encore_draw_suffix(tx, rows, seq)
+        return
     row, nxt = rows[seq], rows[seq + 1]
     seat, turn = row["seat"], row["turn"]
     require(row["phase"] == "Encore" and row["receipt"] is True
@@ -1948,7 +2142,7 @@ def _reveal_boundary(tx, rows, next_tx=None):
                             _attack_cross_turn_draw(tx, rows, seq)
                         else:
                             _cross_seat_draw(tx, rows, seq)
-                    elif post_draws and not allowed_draws and "turn_draw" in row:
+                    elif "turn_draw" in row and not allowed_draws:
                         _decline_draw_suffix(tx, rows, seq)
                     elif post_draws and not allowed_draws and row.get("phase") == "Encore":
                         _encore_draw_suffix(tx, rows, seq)

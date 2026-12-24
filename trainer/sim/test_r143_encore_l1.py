@@ -1,0 +1,365 @@
+"""R143 Positive & Adversarial Unit Tests for Public Encore L1 Proofs (Path A & Path B)."""
+import copy
+import os
+from pathlib import Path
+import sys
+import unittest
+
+REPO = Path(__file__).resolve().parents[2]
+for p in (str(REPO / "trainer" / "sim"), str(REPO / "tools")):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+import training_gate as g  # noqa: E402
+
+
+def _make_path_a_case(*, with_climax: bool = True):
+    """Build a canonical Path A (paid Encore RevealUpTo answer=True -> 1-card refresh -> next-turn Clock) fixture."""
+    before_zones = {
+        "deck": [96],
+        "hand": [86, 87, 91],
+        "wr": [100, 93, 76],
+        "clock": [51, 52],
+        "level": [53],
+        "stock": [54],
+        "memory": [],
+        "climax": [],
+        "stage": [82, 77],
+    }
+    pool = [100, 93, 76, 91, 96]
+    penalty = 76
+    after_deck = [100, 93, 91, 96]
+    draw_uid = after_deck[-1]  # 96
+    after_zones = {
+        "deck": after_deck,
+        "hand": [86, 87],
+        "wr": [],
+        "clock": [51, 52, penalty],
+        "level": [53],
+        "stock": [54],
+        "memory": [],
+        "climax": [],
+        "stage": [82, 77],
+    }
+    pay_moves = [[91, "hand", "wr"]]
+    rev_moves = [[96, "deck", "effect"]]
+    cleanup_moves = [[96, "effect", "wr"]] + [[x, None, "deck"] for x in pool] + [[penalty, "deck", "clock"]]
+    tx_moves = pay_moves + rev_moves + cleanup_moves
+
+    body = [
+        "PayCost Discard 1 IsEvent",
+        "{",
+        "RevealUpTo Deck 5",
+        "AIChoice AddToHand",
+        "ChooseCardsFromTargets 0 1 HasTrait 冒険者|魔法 && IsCharacter",
+        "RevealTargets",
+        "MoveCard Hand",
+        "PutTheRestIntoTheWaitingRoom",
+        "}",
+    ]
+    rows = []
+    if with_climax:
+        cx_uid = 50
+        rows.append({
+            "seq": 0, "episode": "ep-a", "seat": 1, "turn": 6, "phase": "Climax", "t": "climax_play",
+            "source": "model", "seat_role": "opponent_model", "receipt": True,
+            "index": 0, "answer": [0],
+            "menu": [["climax_play", None, None, None, None, None, cx_uid, 1]],
+            "mask": [True],
+            "selected": ["climax_play", None, None, None, None, None, cx_uid, 1],
+            "moves": [[cx_uid, "hand", "climax"]], "before": "b0", "after": "a0",
+        })
+        cx_cleanup = [[cx_uid, "climax", "wr"]]
+        seq_pay, seq_rev, seq_clk = 1, 2, 3
+    else:
+        rows.append({
+            "seq": 0, "episode": "ep-a", "seat": 1, "turn": 6, "phase": "Main", "t": "main_action",
+            "source": "opponent", "receipt": True, "index": 0, "answer": [0],
+            "menu": [["pass", None, None, None, None, None, None, 0]], "mask": [True],
+            "selected": ["pass", None, None, None, None, None, None, 0],
+            "moves": [], "before": "b0", "after": "a0",
+        })
+        rows.append({
+            "seq": 1, "episode": "ep-a", "seat": 1, "turn": 6, "phase": "Attack", "t": "attack_choice",
+            "source": "opponent", "receipt": True, "moves": [], "before": "a0", "after": "s_pay",
+        })
+        cx_cleanup = []
+        seq_pay, seq_rev, seq_clk = 2, 3, 4
+
+    tx = {
+        "id": 42, "episode": "ep-a", "owner": 2, "source": 59, "source_owner": 2,
+        "card": "TEST/S01-001", "kind": "Auto", "from_auto": True,
+        "parent": None, "children": [], "payment_moves": [], "paid": [True], "returned": True,
+        "body": body, "path": [0, 2, 3, 4, 5, 6, 7],
+        "requests": [
+            {"tx": 42, "episode": "ep-a", "seq": seq_pay, "seat": 2, "pc": 0, "t": "yesno",
+             "meta": "Pay Discard 1 IsEvent?", "source": 59, "answer": True},
+            {"tx": 42, "episode": "ep-a", "seq": seq_rev, "seat": 2, "pc": 2, "t": "yesno",
+             "meta": g._REVEAL_PROMPT, "source": None, "answer": True},
+        ],
+        "cmd_windows": [
+            {"pc": 0, "start": 0, "end": 1},
+            {"pc": 2, "start": 1, "end": 2, "deck_before": [96]},
+            {"pc": 3, "start": 2, "end": 2},
+            {"pc": 4, "start": 2, "end": 2},
+            {"pc": 5, "start": 2, "end": 2},
+            {"pc": 6, "start": 2, "end": 2},
+            {"pc": 7, "start": 2, "end": len(tx_moves)},
+        ],
+        "before": before_zones, "after": after_zones, "moves": tx_moves,
+        "unsupported": [], "unknown_conditions": [], "unknown_control_flows": [],
+    }
+    row_pay = {
+        "seq": seq_pay, "episode": "ep-a", "seat": 2, "turn": 6, "phase": "Encore", "t": "yesno",
+        "source": "model", "seat_role": "learner", "receipt": True, "answer": True, "parent": 42,
+        "index": 1, "selected": ["accept", None, None, None, None, None, None, 1],
+        "categories": [18, 17], "category": 17,
+        "menu": [["decline", None, None, None, None, None, None, 0], ["accept", None, None, None, None, None, None, 1]],
+        "mask": [True, True],
+        "yesno_request": {"t": "yesno", "p": 2, "opt": 1, "meta": "Pay Discard 1 IsEvent?"},
+        "yesno_return": {"request": {"t": "yesno", "p": 2, "opt": 1, "meta": "Pay Discard 1 IsEvent?"}, "answer": True, "parent": 42},
+        "effect_input": {"parent": 42, "source_uid": 59, "pc": 0, "seat": 2, "t": "yesno", "meta": "Pay Discard 1 IsEvent?"},
+        "moves": list(pay_moves), "before": "s_pay", "after": "s_rev",
+    }
+    row_rev = {
+        "seq": seq_rev, "episode": "ep-a", "seat": 2, "turn": 6, "phase": "Encore", "t": "yesno",
+        "source": "model", "seat_role": "learner", "receipt": True, "answer": True, "parent": 42,
+        "index": 1, "selected": ["accept", None, None, None, None, None, None, 1],
+        "categories": [18, 17], "category": 17,
+        "menu": [["decline", None, None, None, None, None, None, 0], ["accept", None, None, None, None, None, None, 1]],
+        "mask": [True, True],
+        "yesno_request": {"t": "yesno", "p": 2, "opt": 1, "meta": g._REVEAL_PROMPT},
+        "yesno_return": {"request": {"t": "yesno", "p": 2, "opt": 1, "meta": g._REVEAL_PROMPT}, "answer": True, "parent": 42},
+        "effect_input": {"parent": 42, "source_uid": 59, "pc": 2, "seat": 2, "t": "yesno", "meta": g._REVEAL_PROMPT},
+        "moves": rev_moves + cleanup_moves + cx_cleanup + [[draw_uid, "deck", "hand"]],
+        "before": "s_rev", "after": "s_clk",
+    }
+    clock_hand = [86, 87, draw_uid]
+    row_clk = {
+        "seq": seq_clk, "episode": "ep-a", "seat": 2, "turn": 7, "phase": "Clock", "t": "clock",
+        "source": "model", "seat_role": "learner", "receipt": True,
+        "menu": [["clock", None, None, None, None, None, u, 1] for u in clock_hand] + [["skip", None, None, None, None, None, None, 0]],
+        "mask": [True] * (len(clock_hand) + 1),
+        "before": "s_clk", "after": "s_end", "moves": [],
+    }
+    rows.extend([row_pay, row_rev, row_clk])
+    return tx, rows
+
+
+def _make_path_b_case(*, with_climax: bool = True):
+    """Build a canonical Path B (paid Encore RevealUpTo answer=False -> next-turn Clock) fixture."""
+    before_zones = {
+        "deck": [90, 94],
+        "hand": [80, 92],
+        "wr": [70, 71],
+        "clock": [51],
+        "level": [],
+        "stock": [],
+        "memory": [],
+        "climax": [],
+        "stage": [55],
+    }
+    after_zones = {
+        "deck": [90, 94],
+        "hand": [80],
+        "wr": [70, 71, 92],
+        "clock": [51],
+        "level": [],
+        "stock": [],
+        "memory": [],
+        "climax": [],
+        "stage": [55],
+    }
+    pay_moves = [[92, "hand", "wr"]]
+    draw_uid = 94
+    body = [
+        "PayCost Discard 1 IsEvent",
+        "{",
+        "RevealUpTo Deck 5",
+        "PutTheRestIntoTheWaitingRoom",
+        "}",
+    ]
+    rows = []
+    if with_climax:
+        cx_uid = 48
+        rows.append({
+            "seq": 0, "episode": "ep-b", "seat": 1, "turn": 2, "phase": "Climax", "t": "climax_play",
+            "source": "opponent", "receipt": True, "answer": [0],
+            "moves": [[cx_uid, "hand", "climax"]], "before": "b0", "after": "a0",
+        })
+        cx_cleanup = [[cx_uid, "climax", "wr"]]
+        seq_pay, seq_rev, seq_clk = 1, 2, 3
+    else:
+        rows.append({
+            "seq": 0, "episode": "ep-b", "seat": 1, "turn": 2, "phase": "Main", "t": "main_action",
+            "source": "opponent", "receipt": True, "index": 0, "answer": [0],
+            "menu": [["pass", None, None, None, None, None, None, 0]], "mask": [True],
+            "selected": ["pass", None, None, None, None, None, None, 0],
+            "moves": [], "before": "b0", "after": "a0",
+        })
+        rows.append({
+            "seq": 1, "episode": "ep-b", "seat": 1, "turn": 2, "phase": "Attack", "t": "attack_choice",
+            "source": "opponent", "receipt": True, "moves": [], "before": "a0", "after": "s_pay",
+        })
+        cx_cleanup = []
+        seq_pay, seq_rev, seq_clk = 2, 3, 4
+
+    tx = {
+        "id": 12, "episode": "ep-b", "owner": 2, "source": 61, "source_owner": 2,
+        "card": "TEST/S01-002", "kind": "Auto", "from_auto": True,
+        "parent": None, "children": [], "payment_moves": [], "paid": [True], "returned": True,
+        "body": body, "path": [0, 2, 3],
+        "requests": [
+            {"tx": 12, "episode": "ep-b", "seq": seq_pay, "seat": 2, "pc": 0, "t": "yesno",
+             "meta": "Pay Discard 1 IsEvent?", "source": 61, "answer": True},
+            {"tx": 12, "episode": "ep-b", "seq": seq_rev, "seat": 2, "pc": 2, "t": "yesno",
+             "meta": g._REVEAL_PROMPT, "source": None, "answer": False},
+        ],
+        "cmd_windows": [
+            {"pc": 0, "start": 0, "end": 1},
+            {"pc": 2, "start": 1, "end": 1, "deck_before": [90, 94]},
+            {"pc": 3, "start": 1, "end": 1},
+        ],
+        "before": before_zones, "after": after_zones, "moves": list(pay_moves),
+        "unsupported": [], "unknown_conditions": [], "unknown_control_flows": [],
+    }
+    row_pay = {
+        "seq": seq_pay, "episode": "ep-b", "seat": 2, "turn": 2, "phase": "Encore", "t": "yesno",
+        "source": "model", "seat_role": "learner", "receipt": True, "answer": True, "parent": 12,
+        "index": 1, "selected": ["accept", None, None, None, None, None, None, 1],
+        "categories": [18, 17], "category": 17,
+        "menu": [["decline", None, None, None, None, None, None, 0], ["accept", None, None, None, None, None, None, 1]],
+        "mask": [True, True],
+        "yesno_request": {"t": "yesno", "p": 2, "opt": 1, "meta": "Pay Discard 1 IsEvent?"},
+        "yesno_return": {"request": {"t": "yesno", "p": 2, "opt": 1, "meta": "Pay Discard 1 IsEvent?"}, "answer": True, "parent": 12},
+        "effect_input": {"parent": 12, "source_uid": 61, "pc": 0, "seat": 2, "t": "yesno", "meta": "Pay Discard 1 IsEvent?"},
+        "moves": list(pay_moves), "before": "s_pay", "after": "s_rev",
+    }
+    rev_moves = cx_cleanup + [[draw_uid, "deck", "hand"]]
+    row_rev = {
+        "seq": seq_rev, "episode": "ep-b", "seat": 2, "turn": 2, "phase": "Encore", "t": "yesno",
+        "source": "model", "seat_role": "learner", "receipt": True, "answer": False, "parent": 12,
+        "index": 0, "selected": ["decline", None, None, None, None, None, None, 0],
+        "categories": [18, 17], "category": 18,
+        "menu": [["decline", None, None, None, None, None, None, 0], ["accept", None, None, None, None, None, None, 1]],
+        "mask": [True, True],
+        "yesno_request": {"t": "yesno", "p": 2, "opt": 1, "meta": g._REVEAL_PROMPT},
+        "yesno_return": {"request": {"t": "yesno", "p": 2, "opt": 1, "meta": g._REVEAL_PROMPT}, "answer": False, "parent": 12},
+        "effect_input": {"parent": 12, "source_uid": 61, "pc": 2, "seat": 2, "t": "yesno", "meta": g._REVEAL_PROMPT},
+        "turn_draw": {
+            "start": len(rev_moves) - 1, "seat": 2, "turn": 3, "top": draw_uid,
+            "before": [80], "after": [80, draw_uid], "moves": [[draw_uid, "deck", "hand"]],
+            "clock": "s_clk",
+        },
+        "moves": rev_moves, "before": "s_rev", "after": "s_clk",
+    }
+    clock_hand = [80, draw_uid]
+    row_clk = {
+        "seq": seq_clk, "episode": "ep-b", "seat": 2, "turn": 3, "phase": "Clock", "t": "clock",
+        "source": "model", "seat_role": "learner", "receipt": True,
+        "menu": [["clock", None, None, None, None, None, u, 1] for u in clock_hand] + [["skip", None, None, None, None, None, None, 0]],
+        "mask": [True] * (len(clock_hand) + 1),
+        "before": "s_clk", "after": "s_end", "moves": [],
+    }
+    rows.extend([row_pay, row_rev, row_clk])
+    return tx, rows
+
+
+class TestR143EncoreL1(unittest.TestCase):
+    def test_path_a_positive_with_and_without_climax(self):
+        for cx in (True, False):
+            tx, rows = _make_path_a_case(with_climax=cx)
+            self.assertEqual(g.l1_violations({}, [tx], rows), {}, f"Path A cx={cx} should pass")
+
+    def test_path_b_positive_with_and_without_climax(self):
+        for cx in (True, False):
+            tx, rows = _make_path_b_case(with_climax=cx)
+            self.assertEqual(g.l1_violations({}, [tx], rows), {}, f"Path B cx={cx} should pass")
+
+    def test_path_a_adversarial_counterexamples_all_rejected(self):
+        base_tx, base_rows = _make_path_a_case(with_climax=True)
+
+        def _check_rejected(mutate, label):
+            tx = copy.deepcopy(base_tx)
+            rows = copy.deepcopy(base_rows)
+            mutate(tx, rows)
+            vio = g.l1_violations({}, [tx], rows)
+            self.assertTrue(bool(vio), f"Path A counterexample MUST be rejected: {label}")
+
+        # 1. Duplicate payment / wrong payment card
+        _check_rejected(lambda tx, r: r[1]["moves"].append([86, "hand", "wr"]), "duplicate payment in prev row")
+        _check_rejected(lambda tx, r: tx["moves"].__setitem__(0, [999, "hand", "wr"]), "forged payment card not in hand")
+        # 2. Unpaid claiming settled
+        _check_rejected(lambda tx, r: tx.__setitem__("paid", [False]), "paid=[False]")
+        _check_rejected(lambda tx, r: tx.__setitem__("paid", []), "paid=[]")
+        # 3. Forged reveal answer
+        _check_rejected(lambda tx, r: r[2].__setitem__("answer", False), "forged reveal answer")
+        # 4. Missing or duplicate refresh penalty
+        _check_rejected(lambda tx, r: tx["after"]["clock"].pop(), "missing refresh penalty")
+        _check_rejected(lambda tx, r: tx["after"]["clock"].append(93), "duplicate refresh penalty")
+        # 5. Forged deck top draw
+        _check_rejected(lambda tx, r: r[2]["moves"].__setitem__(-1, [93, "deck", "hand"]), "forged deck top draw")
+        # 6. Extra draw or missing climax cleanup
+        _check_rejected(lambda tx, r: r[2]["moves"].append([93, "deck", "hand"]), "extra draw")
+        _check_rejected(lambda tx, r: r[2]["moves"].pop(-2), "missing climax cleanup when played")
+        # 7. Illegal climax cleanup (wrong seat / wrong uid / forged climax when empty)
+        _check_rejected(lambda tx, r: r[0].__setitem__("seat", 2), "climax wrong seat")
+        _check_rejected(lambda tx, r: r[2]["moves"].__setitem__(-2, [999, "climax", "wr"]), "climax wrong uid")
+        # 8. Duplicate / cross-zone UID
+        _check_rejected(lambda tx, r: tx["after"]["hand"].append(96), "duplicate uid across hand and deck")
+        # 9. Wrong seat / turn / phase
+        _check_rejected(lambda tx, r: r[3].__setitem__("turn", 8), "wrong successor turn")
+        _check_rejected(lambda tx, r: r[3].__setitem__("seat", 1), "wrong successor seat")
+        _check_rejected(lambda tx, r: r[2].__setitem__("phase", "Main"), "wrong phase")
+        # 10. Clock menu missing card / extra action / bad mask
+        _check_rejected(lambda tx, r: r[3]["menu"].pop(0), "clock menu missing card")
+        _check_rejected(lambda tx, r: r[3]["menu"].insert(0, ["clock", None, None, None, None, None, 999, 1]), "clock menu extra card")
+        _check_rejected(lambda tx, r: r[3]["mask"].__setitem__(0, False), "clock menu bad mask")
+        # 11. Missing receipt / returned=False
+        _check_rejected(lambda tx, r: tx.__setitem__("returned", False), "tx returned=False")
+        _check_rejected(lambda tx, r: r[2].__setitem__("receipt", False), "row receipt=False")
+
+    def test_path_b_adversarial_counterexamples_all_rejected(self):
+        base_tx, base_rows = _make_path_b_case(with_climax=True)
+
+        def _check_rejected(mutate, label):
+            tx = copy.deepcopy(base_tx)
+            rows = copy.deepcopy(base_rows)
+            mutate(tx, rows)
+            vio = g.l1_violations({}, [tx], rows)
+            self.assertTrue(bool(vio), f"Path B counterexample MUST be rejected: {label}")
+
+        # 1. Forged / wrong payment
+        _check_rejected(lambda tx, r: tx["moves"].__setitem__(0, [999, "hand", "wr"]), "wrong payment card")
+        _check_rejected(lambda tx, r: r[1]["moves"].append([80, "hand", "wr"]), "duplicate payment in prev row")
+        # 2. Unpaid claiming settled
+        _check_rejected(lambda tx, r: tx.__setitem__("paid", []), "unpaid claiming settled")
+        _check_rejected(lambda tx, r: tx.__setitem__("paid", [False]), "paid=[False]")
+        # 3. Forged reveal move when declined
+        def _forged_reveal(tx, r):
+            tx["moves"].append([94, "deck", "effect"])
+            tx["cmd_windows"][1]["end"] = 2
+        _check_rejected(_forged_reveal, "forged reveal move when declined")
+        # 4. Forged deck top / extra draw / missing draw
+        _check_rejected(lambda tx, r: r[2]["moves"].__setitem__(-1, [90, "deck", "hand"]), "forged deck top")
+        _check_rejected(lambda tx, r: r[2]["moves"].append([90, "deck", "hand"]), "extra draw")
+        _check_rejected(lambda tx, r: r[2]["moves"].pop(), "missing draw")
+        # 5. Illegal climax cleanup
+        _check_rejected(lambda tx, r: r[0].__setitem__("seat", 2), "climax wrong seat")
+        _check_rejected(lambda tx, r: r[2]["moves"].__setitem__(0, [999, "climax", "wr"]), "climax wrong uid")
+        # 6. Wrong hand after payment / duplicate UID
+        _check_rejected(lambda tx, r: tx["after"]["hand"].append(92), "payment card still in hand")
+        # 7. Wrong seat / turn / phase
+        _check_rejected(lambda tx, r: r[3].__setitem__("turn", 4), "wrong successor turn")
+        _check_rejected(lambda tx, r: r[3].__setitem__("seat", 1), "wrong successor seat")
+        _check_rejected(lambda tx, r: r[2].__setitem__("phase", "Attack"), "wrong phase")
+        # 8. Clock menu / mask tampered
+        _check_rejected(lambda tx, r: r[3]["menu"].pop(0), "clock menu missing card")
+        _check_rejected(lambda tx, r: r[3]["mask"].__setitem__(0, False), "clock menu bad mask")
+        # 9. Missing receipt / unbound decision
+        _check_rejected(lambda tx, r: tx.__setitem__("returned", False), "tx returned=False")
+        _check_rejected(lambda tx, r: r[2].__setitem__("receipt", False), "row receipt=False")
+
+
+if __name__ == "__main__":
+    unittest.main()

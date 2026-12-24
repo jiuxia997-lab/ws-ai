@@ -16,9 +16,9 @@
 
 1. **`tools/r139_3deck_ppo.py`（P1-03）**：新增 `validate_resume_round()`（续跑时严格核验 `parent_sha256`、`output_sha256`、`deck_signature`、`actor_lr`、`critic_lr`、`seed_range`、`ppo_seed`）与 `check_round_dir_safe_to_start()`（严禁清理含 `failed_run_evidence.json` 或任意非空未完成轮次目录）；`ppo_summary.json` 补记 `seed_range` 与 `ppo_seed`。
 2. **`tools/r141_tactical_anchor.py`（P1-03）**：`strict_kl_loss()` 对所有教师正概率合法动作显式断言学生 log-prob 有限，非有限直接抛出 `FloatingPointError`。
-3. **严格不交种子段（P1-02）**：
-   - Stage 1 反事实源对局：`194110001..194110192`；分支种子：`194120000..194218304`；
-   - Stage 2 `airen_v2` 非 ACT 锚定：`194130001..194130256`；已见牌组 `B3` 锚定：`194131001..194131384`；
+3. **种子段记录（R143 勘误说明）**：
+   - Stage 1 反事实源对局：`194110001..194110192`；分支种子：`194120000 + ep_idx*512 + w_i*16 + k`；
+   - Stage 2 `airen_v2` 非 ACT 锚定：`194130001..194130256`；已见牌组 `B3` 锚定：`194131001..194131384`（Codex 复核查出 Stage 1 分支种子与 Stage 2 训练锚定存在 57 个游戏种子重合；两阶段均属训练阶段，**与开发留出集、确认留出集及 CH-0.7 实机评估集完全零重合**，R143 已补充展开集合冲突检查）；
    - Stage 3 PPO `P1`：`194300001..194301152`（`P2` 尝试段：`194310001..194311152`）；
    - Python 开发留出集：`193950001..193950576`；全新独立确认留出集：`194400001..194400576`；
    - CH-0.7 实机：`game_seed 1841124001..1841124164`、`sample_seed 1841125001..1841125164`。
