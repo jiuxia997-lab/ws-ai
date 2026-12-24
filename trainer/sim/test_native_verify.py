@@ -410,12 +410,14 @@ class NativeVerifyTests(unittest.TestCase):
              "amount": 1, "optional": True, "options": [15], "selected": [15]},
         ]
         self.assertEqual(npg.audit_search_tokens(trace, tx), 1)
-        # Missing tx_token_v1 must fail closed
+        # Missing ALL three (identity, tokens, uids) must fail closed BOTH online and offline (P1-02)
         bad_frame = json.loads(json.dumps(frame))
         bad_frame["sync"]["effect"].pop("identity")
         bad_frame["sync"]["effect"].pop("tokens")
         bad_frame["sync"]["effect"].pop("uids")
-        with self.assertRaisesRegex(ValueError, "missing search object identity"):
+        with self.assertRaisesRegex(ValueError, "search tokens"):
+            ns.effect(bad_frame)
+        with self.assertRaisesRegex(ValueError, r"sync: search tokens|missing search object identity"):
             npg.audit_search_tokens([bad_frame, trace[1]], tx)
 
     def test_r138_handclock_fallback_requires_paid_settlement(self):
@@ -438,12 +440,52 @@ class NativeVerifyTests(unittest.TestCase):
         # Outside paid settlement -> rejected
         self.assertEqual(run_trace([reset, fb_clock], {}), "unexpected_model_delegation")
         # Inside unpaid (paid=False) settlement -> rejected
-        self.assertEqual(run_trace([reset, fb_clock], {("s1", 1, 5): (0, 10, False)}), "unexpected_model_delegation")
-        # Inside active paid=True settlement -> allowed
-        self.assertIsNone(run_trace([reset, fb_clock], {("s1", 1, 5): (1, 10, True)}))
-        # Wrong reason even inside paid settlement -> rejected
+        self.assertEqual(run_trace([reset, fb_clock], {("s1", 1, 5): (0, 10, False, False)}), "unexpected_model_delegation")
+        # Inside unrelated ACT paid=True 5-tuple -> rejected (P1-03)
+        self.assertEqual(run_trace([reset, fb_clock], {("s1", 1, 5): (0, 5, True, {"kind": "use_act"}, 1)}), "unexpected_model_delegation")
+        # Inside non-HandClock paid=True 4-tuple -> rejected (P1-03)
+        self.assertEqual(run_trace([reset, fb_clock], {("s1", 1, 5): (1, 10, True, False)}), "unexpected_model_delegation")
+        # Inside active HandClock paid=True settlement -> allowed
+        self.assertIsNone(run_trace([reset, fb_clock], {("s1", 1, 5): (1, 10, True, True)}))
+        # Wrong reason even inside HandClock paid settlement -> rejected
         fb_bad = dict(fb_clock, reason="policy_rejected")
-        self.assertEqual(run_trace([reset, fb_bad], {("s1", 1, 5): (1, 10, True)}), "unexpected_model_delegation")
+        self.assertEqual(run_trace([reset, fb_bad], {("s1", 1, 5): (1, 10, True, True)}), "unexpected_model_delegation")
+
+    def test_r138_fix_offline_clock_fallback_and_attack_silent_clock_rejected(self):
+        # P1-03 offline: injecting an unbacked clock fallback into a valid trace must fail verify_trace_integrity
+        import native_sync as ns, training_gate as tg
+        reset = {"event": "reset", "session": "s1", "episode": 1, "controlled_seat": 1,
+                 "isolated_probe": True, "sync": ns.VERSION}
+        act = {"kind": "skip", "target": None, "skip": True}
+        dec = {"event": "decision", "session": "s1", "episode": 1, "decision": 1, "p": 1,
+               "t": "clock", "actions": [act]}
+        pred = {"identity": ["s1", 1, 1], "index": 0, "action": act}
+        ex = {"event": "execution", "session": "s1", "episode": 1, "decision": 1, "seat": 1,
+              "index": 0, "action": act, "source": "forced"}
+        fb_clock = {"event": "fallback", "session": "s1", "episode": 1, "seat": 1,
+                    "decision": 0, "kind": "clock", "reason": "teacher_unsupported"}
+        term = {"event": "terminal", "session": "s1", "episode": 1, "winner": "p1"}
+        end = ["GAME_END n=1 winner=p1"]
+        # Clean trace passes
+        self.assertEqual(nv.verify_trace_integrity([reset, dec, ex, term], [dec], [pred], [ex], [], seat=1, end_lines=end), "p1")
+        # Injected clock fallback outside HandClock window fails closed
+        with self.assertRaisesRegex(ValueError, "unexpected model delegation fallback"):
+            nv.verify_trace_integrity([reset, dec, ex, fb_clock, term], [dec], [pred], [ex], [], seat=1, end_lines=end)
+
+        # P1-04: _attack_cross_turn_draw must reject silent_clock
+        tx = {"id": 29, "owner": 2, "source_owner": 2, "kind": "Auto", "from_auto": True,
+              "parent": None, "returned": True, "children": [], "moves": [], "episode": "ep1",
+              "requests": [{"seq": 0, "answer": True, "seat": 2}]}
+        row = {"seq": 0, "phase": "Attack", "seat": 2, "turn": 9, "episode": "ep1", "parent": 29,
+               "answer": True, "receipt": True, "effect_input": {"meta": tg._REVEAL_PROMPT},
+               "moves": [[1, "deck", "hand"]], "after": "h_after",
+               "turn_draw": {"seat": 1, "turn": 10, "start": 0, "top": 1, "prior_deck": [2, 1],
+                             "before": [], "after": [1], "moves": [[1, "deck", "hand"]],
+                             "clock": "h_clk", "draw_layout": [], "silent_clock": [[], 0, 10, "Clock", None]}}
+        nxt = {"seq": 1, "turn": 10, "seat": 1, "episode": "ep1", "receipt": True,
+               "before": "h_after", "phase": "Main", "t": "main_action", "menu": [], "mask": []}
+        with self.assertRaisesRegex(ValueError, "attack cross draw clock"):
+            tg._attack_cross_turn_draw(tx, [row, nxt], 0)
 
 
 if __name__ == "__main__":

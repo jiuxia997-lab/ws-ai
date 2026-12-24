@@ -317,14 +317,30 @@ def run_ppo_round(
             formal_save=False,
         )
     except Exception as exc:
+        def _sd_eq(a_obj, b_obj):
+            if type(a_obj) is not type(b_obj):
+                return False
+            if isinstance(a_obj, torch.Tensor):
+                return torch.equal(a_obj, b_obj)
+            if isinstance(a_obj, dict):
+                return a_obj.keys() == b_obj.keys() and all(_sd_eq(a_obj[k], b_obj[k]) for k in a_obj)
+            if isinstance(a_obj, (list, tuple)):
+                return len(a_obj) == len(b_obj) and all(_sd_eq(x, y) for x, y in zip(a_obj, b_obj))
+            return a_obj == b_obj
+
         params_ok = all(torch.equal(p0.detach(), p1.detach()) for p0, p1 in zip(m0.parameters(), m.parameters()))
+        ao_ok = _sd_eq(ao_snap, ao.state_dict())
+        co_ok = _sd_eq(co_snap, co.state_dict())
         cnt_ok = (upd.total_updates_executed == pre_updates)
-        rb_ok = bool(params_ok and cnt_ok and not dest_ckpt.exists())
+        rb_ok = bool(params_ok and ao_ok and co_ok and cnt_ok and not dest_ckpt.exists())
         partial_logs = getattr(exc, "step_logs", None) or getattr(upd, "last_step_logs", None) or []
         save_failed_run_evidence(
             out_dir, error=exc, step_logs=list(partial_logs), rollback_verified=rb_ok,
-            extra={"tag": tag, "parent_sha256": parent_sha, "actual_sha_now": actual_sha_now, "audit_sha256": audit_sha,
-                   "pre_updates": pre_updates, "post_updates": upd.total_updates_executed},
+            extra={
+                "tag": tag, "parent_sha256": parent_sha, "actual_sha_now": actual_sha_now, "audit_sha256": audit_sha,
+                "pre_updates": pre_updates, "post_updates": upd.total_updates_executed,
+                "rollback_checks": {"params": params_ok, "actor_opt": ao_ok, "critic_opt": co_ok, "update_count": cnt_ok, "no_dest_ckpt": not dest_ckpt.exists()},
+            },
         )
         raise
 

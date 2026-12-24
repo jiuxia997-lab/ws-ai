@@ -1011,6 +1011,8 @@ class PPOUpdater:
         saved_py_rng = random.getstate()
         saved_np_rng = np.random.get_state()
         saved_total_updates = self.total_updates_executed
+        step_logs = []
+        self.last_step_logs = []
 
         try:
             # Gate 10: Checkpoint identity check when provided
@@ -1097,7 +1099,6 @@ class PPOUpdater:
 
             updates = 0
             early_stopped_kl = False
-            step_logs = []
 
             for ep in range(1, cfg.ppo_epochs + 1):
                 order = list(range(len(transitions)))
@@ -1331,12 +1332,6 @@ class PPOUpdater:
             self.last_step_logs = list(step_logs)
             return result
         except BaseException as exc:
-            self.last_step_logs = list(step_logs)
-            if isinstance(exc, Exception):
-                try:
-                    exc.step_logs = list(step_logs)
-                except Exception:
-                    pass
             self.model.load_state_dict(rollback_state)
             for name, p in self.model.named_parameters():
                 p.grad = None if orig_grads[name] is None else orig_grads[name].clone()
@@ -1358,6 +1353,13 @@ class PPOUpdater:
             np.random.set_state(saved_np_rng)
             for mod, mode in orig_module_modes:
                 mod.training = mode
+            try:
+                logs_copy = list(step_logs)
+                self.last_step_logs = logs_copy
+                if isinstance(exc, Exception):
+                    exc.step_logs = logs_copy
+            except Exception:
+                pass
             raise
         finally:
             for name, p in self.model.named_parameters():

@@ -71,7 +71,19 @@ class NativeEpisode:
             self.settlements[key] = (index, frame["decision"], True, frame["actions"][index], frame["me"]["stk"])
         if self.sync_a2 and index is not None and frame["t"] in ("yesno", "choose"):
             ctx = frame["sync"]["effect"]
-            self.settlements[key] = (index, ctx["parent"], bool(index) if ctx["route"] == "payment" else None)
+            lines = ctx.get("lines") or []
+            pc = ctx.get("pc")
+            cmd_line = lines[pc] if isinstance(pc, int) and 0 <= pc < len(lines) and isinstance(lines[pc], str) else ""
+            is_hand_clock_pay = (
+                frame["t"] == "yesno"
+                and ctx.get("route") == "payment"
+                and bool(index)
+                and cmd_line.strip().startswith("PayCost ")
+                and "HandClock" in cmd_line.split()
+            )
+            self.settlements[key] = (
+                index, ctx["parent"], bool(index) if ctx["route"] == "payment" else None, is_hand_clock_pay
+            )
         reply = "reject {} {} {}".format(*key) if index is None else "pick {} {} {} {}".format(*key, index)
         try:
             if self.sync_a2 and index is not None:
@@ -164,10 +176,12 @@ class NativeEpisode:
                     elif "act" in row:
                         return self._stop("unexpected_act_return")
                 elif event == "fallback" and row["decision"] == 0:
-                    in_paid_settlement = any(len(v) >= 3 and v[2] is True for v in self.settlements.values())
+                    in_handclock_settlement = any(
+                        len(v) == 4 and v[2] is True and v[3] is True for v in self.settlements.values()
+                    )
                     if self.sync_a2 and row["kind"] in (*wire.DECISION_TYPES, "yesno", "use_effect"):
                         if not (row["kind"] == "clock" and row.get("reason") == "teacher_unsupported"
-                                and in_paid_settlement):
+                                and in_handclock_settlement):
                             return self._stop("unexpected_model_delegation")
                     if not isinstance(row["kind"], str) or not row["kind"]:
                         return self._stop("invalid_handoff")

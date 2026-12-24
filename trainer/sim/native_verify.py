@@ -117,6 +117,32 @@ def verify_trace_integrity(trace, frames, valid_preds, execs, sync_returns, *, s
 
     _require(set(exec_by_dec.keys()) == seen_decs, "unexpected extra execution")
     _require(set(sr_by_dec.keys()) == expected_sr_decs, "unexpected extra sync_return")
+
+    # P1-03: Offline verification of teacher fallbacks — model-owned kinds are strictly forbidden
+    # except PayCost HandClock clock fallback occurring strictly inside an active paid HandClock window.
+    handclock_windows = []
+    for frame in frames:
+        if frame.get("t") != "yesno":
+            continue
+        dec_id = frame["decision"]
+        ex = exec_by_dec[dec_id]
+        sr = sr_by_dec.get(dec_id)
+        ctx = (frame.get("sync") or {}).get("effect") or {}
+        lines = ctx.get("lines") or []
+        pc = ctx.get("pc")
+        cmd_line = lines[pc] if isinstance(pc, int) and 0 <= pc < len(lines) and isinstance(lines[pc], str) else ""
+        if (ctx.get("route") == "payment" and ex.get("index") == 1 and sr is not None
+                and cmd_line.strip().startswith("PayCost ") and "HandClock" in cmd_line.split()):
+            handclock_windows.append((pos[id(ex)], pos[id(sr)]))
+    for row in trace:
+        if row.get("event") == "fallback" and row.get("seat") == seat and row.get("decision") == 0:
+            kind = row.get("kind")
+            if kind in (*wire.DECISION_TYPES, "yesno", "use_effect"):
+                rpos = pos[id(row)]
+                in_hc = any(lo < rpos < hi for lo, hi in handclock_windows)
+                _require(kind == "clock" and row.get("reason") == "teacher_unsupported" and in_hc,
+                         "unexpected model delegation fallback")
+
     return winner_str
 
 

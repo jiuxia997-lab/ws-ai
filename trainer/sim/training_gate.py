@@ -1555,18 +1555,11 @@ def _attack_cross_turn_draw(tx, rows, seq):
             "attack cross draw moves")
     layout = proof["draw_layout"]
     require(proof["turn"] == turn == nxt["turn"] and nxt["seat"] == seat and nxt["seq"] == seq + 1
-            and nxt["receipt"] is True and row["after"] == nxt["before"],
-            "attack cross draw successor")
-    if "silent_clock" in proof:
-        ev = proof["silent_clock"]
-        require(digest(ev) == proof["clock"]
-                and digest([ev[0], seat - 1, turn, "Main", None]) == row["after"]
-                and nxt["phase"] == "Main" and nxt["t"] == "main_action",
-                "attack cross draw silent clock")
-    else:
-        require(nxt["t"] == "clock" and nxt["phase"] == "Clock"
-                and digest([layout, seat - 1, turn, "Clock", None]) == proof["clock"] == row["after"],
-                "attack cross draw clock")
+            and nxt["receipt"] is True and row["after"] == nxt["before"]
+            and "silent_clock" not in proof
+            and nxt["t"] == "clock" and nxt["phase"] == "Clock"
+            and digest([layout, seat - 1, turn, "Clock", None]) == proof["clock"] == row["after"],
+            "attack cross draw clock")
     cards = [c[0] for _, zone in layout for c in zone]
     require(len(cards) == len(set(cards)) == 100 and all(type(i) is int for i in cards),
             "attack cross draw identity")
@@ -1577,11 +1570,10 @@ def _attack_cross_turn_draw(tx, rows, seq):
             require(copies[seat - 1] + [top] == proof["prior_deck"], "attack cross draw deck")
         if zone == "hand":
             require(canonical(copies[seat - 1]) == canonical(proof["after"]), "attack cross draw hand")
-    if "silent_clock" not in proof:
-        menu = [["clock", None, None, None, None, None, uid, 1] for uid in proof["after"]]
-        menu.append(["skip", None, None, None, None, None, None, 0])
-        require(canonical(nxt["menu"]) == canonical(menu)
-                and canonical(nxt["mask"]) == canonical([True] * len(menu)), "attack cross draw menu")
+    menu = [["clock", None, None, None, None, None, uid, 1] for uid in proof["after"]]
+    menu.append(["skip", None, None, None, None, None, None, 0])
+    require(canonical(nxt["menu"]) == canonical(menu)
+            and canonical(nxt["mask"]) == canonical([True] * len(menu)), "attack cross draw menu")
 
 
 def _cross_seat_draw(tx, rows, seq):

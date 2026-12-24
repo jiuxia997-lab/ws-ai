@@ -181,8 +181,9 @@ def effect(frame):
             and e["ids"] == [c["id"] for c in frame["cards"] if c is not None], "pool order")
     deck_search = (cmd[0] == "SearchDeck"
                    or (cmd[0] == "SearchLocationForTargets" and len(cmd) > 1 and cmd[1] == "Deck"))
-    if {"identity", "tokens", "uids"}.intersection(e):
+    if deck_search or {"identity", "tokens", "uids"}.intersection(e):
         require(deck_search and e.get("identity") == "tx_token_v1"
+                and isinstance(e.get("tokens"), list) and isinstance(e.get("uids"), list)
                 and [integer(v, 1) for v in e["tokens"]] == e["pool"]
                 and len(e["uids"]) == len(e["pool"]) <= me["dk"], "search tokens")
         assigned = [u for u in e["uids"] if integer(u)]

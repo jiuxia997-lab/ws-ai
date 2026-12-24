@@ -165,6 +165,45 @@ class TestR130ArenaNetV2RollbackAndIsolation(unittest.TestCase):
             self.assertEqual(asched.state_dict(), asched_snap)
             self.assertEqual(csched.state_dict(), csched_snap)
 
+    def test_r138_fix_early_exception_preserves_original_error_and_clears_stale_logs(self):
+        """P0-01: early exception before step loop must raise original PPOUpdateGateError, rollback cleanly, and clear stale last_step_logs."""
+        m = _make_v2_model(138001)
+        trajs = _make_synthetic_trajectories(m, n_episodes=4, steps_per_ep=4, seed=138001)
+        ao, co = ppo.build_dual_optimizers(m, actor_lr=1e-3, critic_lr=1e-3)
+        cfg = ppo.PPOConfig(
+            min_episodes=4, ppo_epochs=1, batch_size=8,
+            max_updates=10, target_kl=10.0, category_mix_eps=0.10, seed=138001,
+            max_clip_fraction=1.0, ratio_min_bound=0.0, ratio_max_bound=100.0,
+            max_value_loss=100.0, max_actor_grad_norm_gate=100.0, max_critic_grad_norm_gate=100.0,
+            max_actor_param_delta=1.0, max_critic_param_delta=1.0,
+            require_explicit_gates=True,
+        )
+        upd = ppo.PPOUpdater(m, cfg)
+        sd0 = copy.deepcopy(m.state_dict())
+
+        # Case 1: Pre-first-update failure (checkpoint identity mismatch) -> must NOT raise UnboundLocalError
+        with self.assertRaisesRegex(ppo.PPOUpdateGateError, "checkpoint identity mismatch") as cm1:
+            upd.update(
+                trajs, actor_optimizer=ao, critic_optimizer=co,
+                expected_checkpoint_sha="a" * 64, actual_checkpoint_sha="b" * 64,
+            )
+        self.assertEqual(getattr(cm1.exception, "step_logs", None), [])
+        self.assertEqual(upd.last_step_logs, [])
+        self.assertEqual(upd.total_updates_executed, 0)
+        for k, v in sd0.items():
+            self.assertTrue(torch.equal(m.state_dict()[k], v))
+
+        # Case 2: Early failure AFTER prior history must clear stale last_step_logs
+        upd.last_step_logs = [{"stale": True}]
+        with self.assertRaisesRegex(ppo.PPOUpdateGateError, "checkpoint identity mismatch") as cm2:
+            upd.update(
+                trajs, actor_optimizer=ao, critic_optimizer=co,
+                expected_checkpoint_sha="a" * 64, actual_checkpoint_sha="c" * 64,
+            )
+        self.assertEqual(getattr(cm2.exception, "step_logs", None), [])
+        self.assertEqual(upd.last_step_logs, [])
+        self.assertEqual(upd.total_updates_executed, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,7 +19,7 @@
 4. **`Attack` 阶段跨席 `RevealUpTo` 抽牌 L1 公共审计修复（Python）**
    - [training_gate.py](file:///D:/Weiss%20Schwarz%20CH-0.6/trainer/trainer/sim/training_gate.py)：`draw_phase` 扩展监听 `Attack` 阶段（含启发式对手席）跨席下回合抽牌，新增严格 `_attack_cross_turn_draw()`（核验单抽牌、100 卡唯一身份、牌库/手牌/下回合 Clock 菜单与摘要绑定）。R137 暴露的 `airen vs bd2` slot 461（`BRD/W139-002#29`）现已完整通过 `verify_layered_v2(..., replay=True)`（`max_logp_err = 7.15e-07`）。
 
-> **关于 `bd2` 的架构级边界说明（如实披露）**：`bd2` 含 `BRD/W139-088`（4 张），在手牌 ≥2 张时通过 `Cont InHand` 授予 `HandAction`。现有 `action_encoding_version = 2`（`A2`、`P3`、`B3`）不包含 `hand_action` 动作维度（`arena.py:364` 仅编码版本 3 支持）。因此本轮不伪造或隐藏 `HandAction`，而是以不含 `HandAction` 的 **`airen`** 作为第 3 副 CH-0.7 实机验证牌组。
+> **关于 `bd2` 的架构级边界说明（如实披露）**：`bd2` 含 `BRD/W139-088`（1 张），在手牌 ≥2 张时通过 `Cont InHand` 授予 `HandAction`。现有 `action_encoding_version = 2`（`A2`、`P3`、`B3`）不包含 `hand_action` 动作维度（`arena.py:364` 仅编码版本 3 支持）。因此本轮不伪造或隐藏 `HandAction`，而是以不含 `HandAction` 的 **`airen`** 作为第 3 副 CH-0.7 实机验证牌组。
 
 ---
 

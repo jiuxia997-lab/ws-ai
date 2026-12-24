@@ -80,6 +80,7 @@ def fixture(kind, *, lethal=False, count=1, ordinary=False):
         pool = list(p.deck.cards)
         req.update(opt=True, meta="SearchDeck", uids=[c.uid for c in pool], ids=[c.id for c in pool])
         effect.update(command="SearchDeck", lines=["{", "SearchDeck Any", "}"], route="target",
+                      identity="tx_token_v1", tokens=list(req["uids"]), uids=list(req["uids"]),
                       zone="deck", min=0, max=1, pool=list(req["uids"]), ids=list(req["ids"]))
         frame["cards"] = [dict(arena.encode.card_json(c, i), arenaStand=True) for i, c in enumerate(pool)] + [None]
         frame["actions"] = [dict(kind="choose", skip=False, amount=1, target=c.uid, instance=None,

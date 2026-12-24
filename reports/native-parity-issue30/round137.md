@@ -58,7 +58,7 @@
 ### 3. 4×4 Python 矩阵暴露的真实规则/截断问题（如实保留，未删改）
 
 - `P3` 与 `B3` 各出现 `3/512` 局无效（`A2` `0/512`）：
-  1. **L1 规则边界（`airen vs bd2`, slot 461, seed `193750461`）**：`P3` 与 `B3` 均触发 `L1 unknown rule violation: RevealUpTo: BRD/W139-002#29 decision draw move, RevealUpTo: unbound decision`（`airen` 中 `BRD/W139-002` 的 `RevealUpTo` 抽牌窗口与 L1 审计存在真实边界缺口）。
+  1. **L1 规则边界（`airen vs bd2`, slot 461, seed `193750461`）**：`P3` 与 `B3` 均触发 `L1 unknown rule violation: RevealUpTo: BRD/W139-002#29 decision draw move, RevealUpTo: unbound decision`（`bd2` 牌组中 `BRD/W139-002`（4 张）在 `airen vs bd2` 对局中的 `RevealUpTo` 跨席抽牌窗口与 L1 审计存在真实边界缺口）。
   2. **L0 截断（`bd2` 跨牌组）**：`P3` 2 局（slots 292, 294 `bd2 vs xingta`）、`B3` 2 局（slot 292 `bd2 vs xingta`, slot 379 `bd2 vs airen`）触发 `ValueError: L0 terminal/truncation`。
 - **结构性观察**：`bd2` 与 `airen` 卡组本身强度明显弱于 `tuizi`/`xingta`（跨牌组胜率仅 `27%–39%`），因此评估未见牌组操控能力必须重点看**同牌组镜像**（`bd2` 镜像：`B3 53.12% / P3 56.25%` 明显高于 `A2 37.50%`）。
 
@@ -103,5 +103,5 @@
 
 1. **先请 Codex 对本轮 R137 提交做只读独立复核**（重点核查 Stage 1 回滚取证修复是否彻底关闭 R136 审计缺陷，以及 4×4 Python 与 64 局 CH-0.7 `bd2` 探针数据）。
 2. **R138 优先路线二选一**：
-   - **路线 A（推荐，公共机制补齐）**：先关闭本轮实测暴露的 2 个高占比公共缺口——(i) `native_sync.py` 多 ACT 块 `ordinal` 映射与 `bd2` 主阶段动作对齐（消除 CH-0.7 `bd2` 81.7% 拒收），以及 (ii) `airen` 的 `BRD/W139-002#29` `RevealUpTo` L1 审计边界，再做 `bd2` CH-0.7 实机有效率验收。
+   - **路线 A（推荐，公共机制补齐）**：先关闭本轮实测暴露的 2 个高占比公共缺口——(i) `native_sync.py` 多 ACT 块 `ordinal` 映射与 `bd2` 主阶段动作对齐（消除 CH-0.7 `bd2` 81.7% 拒收），以及 (ii) `bd2` 的 `BRD/W139-002#29`（slot 461 `airen vs bd2`）`RevealUpTo` L1 审计边界，再做 `bd2` CH-0.7 实机有效率验收。
    - **路线 B（纯 Python 多牌组 PPO 实验）**：若暂不修改 C# 插件，可先在 Python 端以 `R136_v2_B3`（`actor_lr=1.6e-5`）对 `tuizi + xingta + bd2`（0 OOV）做受控多牌组 PPO，验证多牌组混合训练是否在不损失 `tuizi/xingta` 实机胜率的前提下显著提升 `bd2` 镜像及跨牌组胜率。
