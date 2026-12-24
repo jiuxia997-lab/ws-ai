@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R149　第 4 副牌组 `hyj`（`CPK/WE53`）接入、通用 WS 规则补齐、64/64 Python 闭环与 CH-0.7 实机探针（零训练）
+
+[报告](reports/native-parity-issue30/round149.md) · [索引](reports/native-parity-issue30/round149-index.json)。零训练、零参数更新、未修改 C# 插件。正式落盘 `decks/ch07/hyj.txt`（50 张、22 种 `CPK/WE53-*`，0 缺失、0 `HandAction`）。在 `rules.py` 与 `effects.py` 补齐 8 项通用 WS 规则原语（`Experience`/`GiveSelfInLevel`、`PayCost SendSelf Hand`、`HasSpecificMarker`、`Refresh`、`TargetFacing`、`LoadTargets`、`ScheduleEffectForTargets EndOfMyTurn`、`Sunder`），新增 5 项正式单测（`test_engine.py` **103/103 PASS**）。64 局 `hyj` Python Layered-v2 扫雷由 `1/12` 跃升至 **`64/64 (100%)` 准入且 `64/64` 完整 `replay=True` PASS（零拒收、`max_logp_err=3.81e-6`，零样本 `P1` 胜 `27/64=42.19%`）**。在 `native_sync.py`/`native_sync_cost.py` 补齐对应通用 ACT 费用正则后，CH-0.7 实机 32 局 `hyj` 镜像探针（原冻结 R138 DLL `235859d7...`）由 `6/32` 升至 **`18/32` 有效（`max_logp_err=0.0`，`5/5` ACT 闭合，零样本 `P1` 胜 `11/18=61.11%`）**，其余 12 局为冻结 C# 插件自身 ACT 费用白名单。164/164 回归零跳过、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。
+
 ## R148　R147 复核 P1/P2 收口、`ArenaNetV3` 首轮生产 PPO 与首次 CH-0.7 192 局实机验证（`max_logp_err=0.0`, `airen_v2` 76.67%）
 
 [报告](reports/native-parity-issue30/round148.md) · [索引](reports/native-parity-issue30/round148-index.json)。收口独立复核全部 P1-01（`r134_independent_audit.py` `network_version>=2`）、P2-01（`training_gate.py` 早离场 `len==3` 与严格整型 `seq`）与 P2-02（`PPOUpdater` 禁止非零 `card_id_dropout_p`）。完成 `ArenaNetV3` 首轮 1,152 局受控三牌组 PPO（`V3_clk → V3_1`, `0b98541f...`，36 分片独立 CLI 审计 PASS，410 步更新、`kl=0.00063`、`R113_EV=0.1429`、零回滚）。双 576 对 Python 留出：`V3_clk` 合并 62.85%（Dev 64.41%）、`V3_1` 合并 61.89%（Confirm 62.15%）。择优以 `V3_clk` 完成 **`ArenaNetV3` 首次 CH-0.7 实机 192 局三牌组镜像配对验证**（隔离 DLL `235859d7...`，对保护版冻结 V6）：`V3_clk` **91/96 有效（`max_logp_err=0.0`, `64/64` ACT 闭合）**，总体 **`57/91 = 62.64% (p=0.0206)`**，**`airen_v2` 镜像创历史新高 `23/30 = 76.67% (p=0.0052)`（较 `P1` `+6.67 pp`）**；共同有效 89 对上 `V3_clk vs P1 = -2.25 pp (3 vs 5, p=0.7266)`（`V3_clk` 实机 Lv3 跳 Clock 达 `21.1%` vs `P1 0.0%`，但 Lv1/Lv2 残留 `12.4%/20.0%` 跳过拖累 `xingta 0 vs 3`）。继续保留 `R141_v2_P1` 为现役基准，`ArenaNetV3` 全链路生产验证正式通关。159/159 回归零跳过、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。

@@ -259,6 +259,10 @@ class EffectRuntime:
                 ok = bool(ctx.targets)
             elif head == "HasMarker":
                 ok = target is not None and target.marker_count > 0
+            elif head == "HasSpecificMarker":
+                names = [n.strip() for n in part.partition(" ")[2].split("|") if n.strip()]
+                ok = (target is not None and target.markers is not None
+                      and any(m.card.name in names for m in target.markers.cards))
             elif head == "HasTempLabel":
                 ok = target is not None and target.temp_labels.get(part.partition(" ")[2]) == self.gs.turn_no
             elif head == "Answer" and len(words) == 2:
@@ -416,6 +420,8 @@ class EffectRuntime:
             return int(word)
         if word in COUNT_ZONES:
             return ctx.owner.zones[COUNT_ZONES[word]].size
+        if word == "Experience":
+            return self.eng.experience_total(ctx.owner)
         if word == "TargetCardsLevel":
             return ctx.targets[0].level() if ctx.targets else 0
         if word in ("ThatCardsLevel", "ThatCardsCost", "ThatCardsPower") and target is not None:
@@ -553,6 +559,12 @@ class EffectRuntime:
                 attacker, defender = self.eng.attacking, self.eng.battle_defender
                 other = defender if ctx.source is attacker else attacker if ctx.source is defender else None
                 ctx.targets = [other] if other is not None and other.on_stage else []
+            elif cmd == "TargetFacing":
+                slot = self.gs.stage_slot_of(ctx.source) if ctx.source is not None else None
+                opp = self.gs.players[1 - ctx.owner.idx]
+                opp_slot = {"left": "right", "mid": "mid", "right": "left"}.get(slot)
+                facing = opp.stage[opp_slot].top if (opp_slot and opp.stage[opp_slot].size) else None
+                ctx.targets = [facing] if facing is not None else []
             elif cmd == "TargetOpponent":
                 if mode == "static":
                     continue
@@ -572,6 +584,8 @@ class EffectRuntime:
                 ctx.targets = cards[:n] if n > 0 else []
             elif cmd == "SaveTargets":
                 ctx.saved = list(ctx.targets)
+            elif cmd == "LoadTargets":
+                ctx.targets = list(ctx.saved)
             elif cmd == "AddSavedToCurrentTargets":
                 ctx.targets = list(ctx.targets) + [c for c in ctx.saved if c not in ctx.targets]
             elif cmd == "Exchange":
@@ -943,6 +957,36 @@ class EffectRuntime:
                 z = self.zone_of(ctx.owner, loc)
                 if isinstance(z, Zone):
                     self.gs.shuffle(z, self.gs.rng)
+            elif cmd == "ScheduleEffectForTargets":
+                timing = rest.split()[0] if rest else "EndOfMyTurn"
+                block = i < end and lines[i].strip() == "{"
+                j = self._find_block_end(lines, i, end) if block else i
+                if mode != "static":
+                    from cards import Block
+                    expiry = self.gs.turn_no
+                    inline_body = lines[i + 1:j] if block else []
+                    granted_blocks = list(ctx.grants.get(i - 1, ()))
+                    if not granted_blocks and inline_body:
+                        granted_blocks = [Block("Auto", timing, inline_body)]
+                    for gb in granted_blocks:
+                        sched = Block("Auto", timing, gb.body, grants=gb.grants, granted=True)
+                        for c in ctx.targets:
+                            c.timed_grants.append((sched, expiry))
+                if block:
+                    i = j + 1
+            elif cmd == "Sunder":
+                if mode != "static" and ctx.source is not None and ctx.source.on_stage and ctx.source.markers is not None:
+                    names = [n.strip() for n in rest.split("|") if n.strip()]
+                    cand = next((m for m in ctx.source.markers.cards if m.card.name in names), None)
+                    slot_z = self.gs.zone_of(ctx.source)
+                    if cand is not None and slot_z is not None:
+                        self.gs.move(cand, slot_z, face_up=True)
+                        self.gs.attach_marker(ctx.source, cand, face_up=True)
+            elif cmd == "Refresh":
+                if mode != "static":
+                    for card in list(ctx.owner.wr.cards):
+                        self.gs.move(card, ctx.owner.deck)
+                    self.gs.shuffle(ctx.owner.deck, self.gs.rng)
             elif cmd == "BlindStock":
                 if mode != "static":
                     for _ in range(self._int(rest, 1)):
@@ -1135,11 +1179,12 @@ class EffectRuntime:
                     insufficient = True
                 else:
                     plan.append(("rest", [ctx.source], 1, None))
-            elif part in ("SendSelf Memory", "SendSelf WaitingRoom"):
+            elif part in ("SendSelf Memory", "SendSelf WaitingRoom", "SendSelf Hand"):
                 if ctx.source is None or not ctx.source.on_stage:
                     insufficient = True
                 else:
-                    plan.append(("move", [ctx.source], 1, p.memory if part.endswith("Memory") else p.wr))
+                    dest = p.memory if part.endswith("Memory") else (p.hand if part.endswith("Hand") else p.wr)
+                    plan.append(("move", [ctx.source], 1, dest))
             elif part.startswith("SendClimax "):
                 loc = part.split(" ", 1)[1].strip()
                 destination = self.zone_of(p, loc)

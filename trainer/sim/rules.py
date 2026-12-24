@@ -90,7 +90,7 @@ class Engine:
                     if b.label != "Cont" or b.granted:
                         continue
                     if b.arg in ("InHand", "GiveHand", "GiveWaitingRoom", "MemoryGiveHand", "Memory",
-                                 "GiveSelfInWaitingRoom", "MarkerGiveOwner"):
+                                 "GiveSelfInWaitingRoom", "GiveSelfInLevel", "MarkerGiveOwner"):
                         continue
                     if b.arg not in ("GiveSelf", "GiveAll"):
                         if self.rule_audit is not None:
@@ -151,6 +151,14 @@ class Engine:
                 for target in targets:
                     list(self.fx.run(b.body, source, p, targets=[target], mode="static", grants=b.grants))
         return applied
+
+    def experience_total(self, p: PlayerState) -> int:
+        total = 0
+        for c in p.level_zone.cards:
+            c.static_bonus.clear()
+            self.apply_continuous(p, c, "GiveSelfInLevel", [c])
+            total += max(0, c.card.level + c.static_bonus.get("level", 0))
+        return total
 
     def hand_continuous(self, p: PlayerState):
         hand = p.hand.cards
@@ -1077,6 +1085,9 @@ class Engine:
         if p.climax.size:
             while p.climax.size:
                 self.gs.move(p.climax.top, p.wr)
+        yield from self.fire("EndOfMyTurn", p)
+        if self.gs.game_over:
+            return
         # Stand restrictions are tracked on the current turn player's cards.
         for c in p.all_stage_cards():
             c.dont_stand = False

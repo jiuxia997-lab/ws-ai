@@ -344,7 +344,7 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
                 back = event(m["id"], "return")
                 tok = root["source"]
                 require(last_tx_seq < m["seq"] < back["seq"] < done["seq"] and m["kind"] == "move"
-                        and m["source"] == tok and m["to"] in ("waiting", "memory")
+                        and m["source"] == tok and m["to"] in ("waiting", "memory", "deck", "hand")
                         and all(m[k] == back[k] for k in ("source", "uid", "template", "parent", "kind"))
                         and back["located"] is True and back["final_zone"] == m["to"], "sendself move")
                 if cur_stage is not None:

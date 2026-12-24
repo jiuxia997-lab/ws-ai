@@ -66,9 +66,10 @@ def resolve_act(template, ref, *, card_instance):
             matched.append((i, b, b_cost))
     require(len(matched) == 1, "ACT signature")
     index, block, cost = matched[0]
-    std_ok = re.fullmatch(r"(?:[1-9]\d* )?(?:Discard 1 Any (?:&&& )?)?(?:RestSelf|SendSelf (?:Memory|WaitingRoom))", cost)
-    send_ok = re.fullmatch(r"(?:[1-9]\d* )?Send 1 (?:Memory|WaitingRoom) Other(?: && [^&]+)?(?: &&& SendSelf (?:Memory|WaitingRoom))?", cost)
-    require(bool(std_ok or send_ok), "ACT payment unsupported")
+    std_ok = re.fullmatch(r"(?:[1-9]\d* )?(?:Discard 1 Any (?:&&& )?)?(?:RestSelf|SendSelf (?:Memory|WaitingRoom|BottomOfDeck|Hand))", cost)
+    send_ok = re.fullmatch(r"(?:[1-9]\d* )?Send 1 (?:Memory|WaitingRoom) Other(?: && [^&]+)?(?: &&& SendSelf (?:Memory|WaitingRoom|BottomOfDeck|Hand))?", cost)
+    wr_clk_ok = re.fullmatch(r"(?:[1-9]\d* )?SendFromWaitingRoomToBottom 1 Clock [^&]+(?: &&& SendSelf (?:Memory|WaitingRoom|BottomOfDeck|Hand))?", cost)
+    require(bool(std_ok or send_ok or wr_clk_ok), "ACT payment unsupported")
     return index
 
 
@@ -81,7 +82,8 @@ def validate_act_return(row, action, before):
             and proof["done"] is True and proof["queue"] is True and
             integer(proof["before"]) == before and integer(proof["after"]) == before-stock and
             proof["rest"] is ("RestSelf" in cost) and
-            proof["zone"] == (cost[-1] if "SendSelf" in cost else "stage") and
+            (proof["zone"] == (cost[-1] if "SendSelf" in cost else "stage")
+             or (cost[-1] == "BottomOfDeck" and proof["zone"] in ("Deck", "deck", "BottomOfDeck"))) and
             integer(proof["discard"]) == int("Discard" in cost), "ACT receipt")
 
 

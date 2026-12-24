@@ -1,0 +1,34 @@
+{
+  "round": "R149",
+  "title": "4th deck hyj (CPK/WE53) onboarding, 8 general WS engine primitives, 64/64 Python Layered-v2 closure, and 32-game CH-0.7 mirror probe",
+  "branch": "feat/issue30-r149-hyj-deck-rules-and-native-probe",
+  "baseline_commit": "e4cb550c998c9c7c1026b07d0e20025f697b54d1",
+  "zero_training": true,
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "hyj_deck": {
+    "path": "decks/ch07/hyj.txt",
+    "sha256": "b30d824586f1d35577f93ad9c4b67f2514f3397e9eb31c649d8a03d949d607b2",
+    "total_cards": 50,
+    "unique_cards": 22,
+    "missing_in_carddb": 0,
+    "hand_action_cards": 0
+  },
+  "python_64game_sweep": {
+    "admitted": "64/64",
+    "replay_ok": "64/64",
+    "zero_shot_p1_wins": "27/64 (0.4219)",
+    "max_logp_err": 3.81e-06
+  },
+  "ch07_hyj_probe_32": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r149/probe_ch07_hyj_32_v2/probe_r149_hyj_summary.json",
+    "plugin_dll_sha256": "235859d7ed7ce1d111782aa02772b552a3b83761e8117b86ef5653c01e215796",
+    "valid": "18/32",
+    "zero_shot_p1_wins": "11/18 (0.6111)",
+    "max_logp_err": 0.0,
+    "act_closures": "5/5",
+    "remaining_blocker": "frozen C# plugin ACT cost allowlist (12/32)"
+  },
+  "regressions": {"test_engine": "103/103 PASS", "ten_unittest_suites": "61/61 PASS", "total": "164/164 PASS"}
+}

@@ -1805,6 +1805,99 @@ def test_level_up():
     assert p.wr.size == 6
 
 
+def test_experience_and_give_self_in_level():
+    gs, eng, p, _ = empty_game()
+    boost = cards_db.Card("lv_boost", name="Boost", level=1, blocks=[
+        cards_db.Block("Cont", "GiveSelfInLevel", [
+            "TargetLocation Level", "NarrowTargets NameEquals KeyCard", "If HasTarget", "{",
+            "TargetLocation Memory", "NarrowTargets NameEquals KeyCard", "If HasTarget", "{",
+            "GainLevel 8000", "}", "}",
+        ]),
+    ])
+    key_lv = cards_db.Card("key_lv", name="KeyCard", level=2)
+    key_mem = cards_db.Card("key_mem", name="KeyCard", level=2)
+    put(gs, p, p.level_zone, boost)
+    put(gs, p, p.level_zone, key_lv)
+    # Without Memory copy, experience = 1 + 2 = 3
+    assert eng.experience_total(p) == 3
+    put(gs, p, p.memory, key_mem)
+    # With Memory copy, experience = (1 + 8000) + 2 = 8003
+    assert eng.experience_total(p) == 8003
+    from effects import Ctx
+    ctx = Ctx(source=None, owner=p)
+    assert eng.fx.cond("Compare Experience 8000 OrMore", ctx) is True
+    assert eng.fx.cond("Compare Experience 9000 OrMore", ctx) is False
+
+
+def test_pay_cost_send_self_hand():
+    gs, eng, p, _ = empty_game()
+    card = put(gs, p, p.stage["left"], cards_db.Card("bounce_cost", blocks=[
+        cards_db.Block("Auto", "OnClimaxPlay", [
+            "PayCost SendSelf Hand", "{", "DrawCard 1", "}",
+        ]),
+    ]))
+    put(gs, p, p.deck, cards_db.Card("top_draw"))
+    gen = eng.fire("OnClimaxPlay", p, source=card)
+    req = next(gen)
+    assert req["t"] == "yesno"
+    try:
+        gen.send(True)
+    except StopIteration:
+        pass
+    assert card.zone is p.hand
+    assert p.hand.size == 2
+
+
+def test_has_specific_marker_condition():
+    from effects import Ctx
+    gs, eng, p, _ = empty_game()
+    host = put(gs, p, p.stage["mid"], cards_db.Card("host"))
+    m1 = put(gs, p, p.wr, cards_db.Card("m1", name="AlphaMarker"))
+    gs.attach_marker(m1, host, face_up=True)
+    ctx = Ctx(source=host, owner=p)
+    assert eng.fx.cond("HasSpecificMarker AlphaMarker", ctx, host) is True
+    assert eng.fx.cond("HasSpecificMarker BetaMarker", ctx, host) is False
+    assert eng.fx.cond("HasSpecificMarker BetaMarker | AlphaMarker", ctx, host) is True
+
+
+def test_pseudo_refresh_command_moves_wr_to_deck_without_penalty():
+    gs, eng, p, _ = empty_game()
+    for i in range(4):
+        put(gs, p, p.wr, cards_db.Card(f"wr_{i}"))
+    put(gs, p, p.deck, cards_db.Card("dk_0"))
+    src = put(gs, p, p.stage["left"], cards_db.Card("refresher", blocks=[
+        cards_db.Block("Auto", "OnPlay", ["Refresh"]),
+    ]))
+    list(eng.fire("OnPlay", p, source=src))
+    assert p.wr.size == 0
+    assert p.deck.size == 5
+    assert p.clock.size == 0
+
+
+def test_target_facing_and_schedule_sunder():
+    gs, eng, p, opp = empty_game()
+    attacker = put(gs, p, p.stage["left"], cards_db.Card("att", blocks=[
+        cards_db.Block("Auto", "OnOpponentReverse", ["TargetFacing", "MoveCard OpponentDeck"]),
+    ]))
+    defender = put(gs, opp, opp.stage["right"], cards_db.Card("def"))
+    list(eng.fire("OnOpponentReverse", p, source=attacker))
+    assert defender.zone is opp.deck
+
+    host = put(gs, p, p.stage["mid"], cards_db.Card("host", name="HostCard", blocks=[
+        cards_db.Block("Auto", "OnPlay", [
+            "TargetSelf", "SaveTargets", "LoadTargets",
+            "ScheduleEffectForTargets EndOfMyTurn", "{", "Sunder InnerCard", "}",
+        ]),
+    ]))
+    inner = put(gs, p, p.wr, cards_db.Card("inner", name="InnerCard"))
+    gs.attach_marker(inner, host, face_up=True)
+    list(eng.fire("OnPlay", p, source=host))
+    assert p.stage["mid"].top is host
+    list(eng.end_phase(p))
+    assert p.stage["mid"].top is inner
+    assert host.zone is inner.markers
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--game-root", type=Path)
