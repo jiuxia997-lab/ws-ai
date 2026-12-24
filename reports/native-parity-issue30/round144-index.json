@@ -1,0 +1,71 @@
+{
+  "round": "R144",
+  "title": "Two-round 3-deck controlled PPO from P1 (P1->S1->S2), early-climax-exit Encore L1 closure, dual 576-pair Python holdouts, and 192-game CH-0.7 paired evaluation",
+  "branch": "feat/issue30-r144-3deck-ppo-from-p1",
+  "baseline_commit": "c9894383f7f38307c1bfc0b56fbefa6055e7e566",
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "active_benchmark_retained": "R141_v2_P1",
+  "promoted_candidate": null,
+  "new_admission_fingerprint": "73bf63edac70371ce77ee30abb3d842ca446963cd74de0c72019f3691abd4068",
+  "early_climax_exit_repro": {
+    "seed": 194900220,
+    "pair": ["tuizi", "airen_v2"],
+    "status": "layered_v2_admitted",
+    "actor_count": 111,
+    "max_prob_err": 0.0,
+    "max_logp_err": 1.9073486328125e-06
+  },
+  "ppo_rounds": {
+    "run_dir": "D:/temp/ws-d11-native-9bfda18/r144/ppo_from_P1_v2",
+    "S1": {
+      "parent_sha256": "255081da0c0770771ca124f0fb6248e9254fe6f5e154dd948085eedf9e7bba61",
+      "output_sha256": "580b51d54adf26935b081e519083cdc87143a0b214a2682a3c838867285aff08",
+      "audit_sha256": "79d8746bde83c96b75d2dfec204e650e7b8acd410edb8b7772d83d188a5b2bd4",
+      "seed_range": [194900145, 194901296],
+      "ppo_seed": 139245,
+      "episodes": 1152,
+      "transitions": 103334,
+      "updates": 404,
+      "mean_kl": 0.0005,
+      "r113_ev": 0.142
+    },
+    "S2": {
+      "parent_sha256": "580b51d54adf26935b081e519083cdc87143a0b214a2682a3c838867285aff08",
+      "output_sha256": "dcd9733f8798feaf690c8b623bdd0ccdc3cd747eefa3596e65fd0945f9100708",
+      "audit_sha256": "7fcccd0373972cbc1ea6ba2ba954218fdfef6a590bca756cf074b4ec7e5e3232",
+      "seed_range": [194910145, 194911296],
+      "ppo_seed": 139246,
+      "episodes": 1152,
+      "transitions": 103532,
+      "updates": 405,
+      "mean_kl": 0.0005,
+      "r113_ev": 0.1441
+    }
+  },
+  "dual_python_holdout_576": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r144/dual_holdout/r144_dual_holdout_summary.json",
+    "dev_wr": {"B3": 0.5469, "A2": 0.5677, "P1": 0.6424, "S1": 0.6233, "S2": 0.6285},
+    "confirm_wr": {"B3": 0.5243, "A2": 0.5729, "P1": 0.6198, "S1": 0.6285, "S2": 0.6302},
+    "paired_S2_vs_P1": {
+      "dev_delta_pp": -1.39, "dev_p": 0.512255,
+      "confirm_delta_pp": 1.04, "confirm_p": 0.639769,
+      "airen_v2_vs_tuizi_dev_delta_pp": 3.12,
+      "airen_v2_vs_tuizi_confirm_delta_pp": 9.38
+    }
+  },
+  "ch07_paired_192": {
+    "artifact": "D:/temp/ws-d11-native-9bfda18/r144/eval_ch07_paired_192/eval_r144_ch07_summary.json",
+    "plugin_dll_sha256": "235859d7ed7ce1d111782aa02772b552a3b83761e8117b86ef5653c01e215796",
+    "P1_valid": "91/96",
+    "S2_valid": "88/96",
+    "mutually_valid_pairs": 87,
+    "max_logp_err": 0.0,
+    "act_closures": "259/259",
+    "paired_S2_vs_P1_overall": {"P1_wr": 0.3678, "S2_wr": 0.3448, "diff_pp": -2.3, "b": 3, "c": 5, "mcnemar_p": 0.726562},
+    "paired_S2_vs_P1_airen_cross": {"pairs": 59, "P1_wr": 0.2712, "S2_wr": 0.2373, "diff_pp": -3.39, "mcnemar_p": 0.6875},
+    "paired_S2_vs_P1_seen_mirrors": {"pairs": 28, "P1_wr": 0.5714, "S2_wr": 0.5714, "diff_pp": 0.0, "mcnemar_p": 1.0}
+  },
+  "regressions": {"test_engine": "98/98 PASS", "nine_unittest_suites": "55/55 PASS", "total": "153/153 PASS"}
+}

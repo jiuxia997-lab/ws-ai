@@ -1495,7 +1495,7 @@ def _verify_encore_climax_cleanup(rows, seq, row, forbidden_uids):
     if not plays:
         _empty_climax_before_encore(rows, seq)
         return []
-    require(len(plays) == 1, "encore cleanup count")
+    require(len(plays) in (1, 2), "encore cleanup count")
     play, move = plays[0]
     uid = move[0]
     if play["source"] == "model":
@@ -1516,6 +1516,18 @@ def _verify_encore_climax_cleanup(rows, seq, row, forbidden_uids):
             and type(uid) is int and uid not in forbidden_uids
             and move == [uid, "hand", "climax"],
             "encore cleanup origin")
+    if len(plays) == 2:
+        clear_row, clear_move = plays[1]
+        require(clear_row["episode"] == row["episode"]
+                and clear_row["turn"] == row["turn"]
+                and clear_row["seq"] > play["seq"]
+                and clear_row["seat"] == play["seat"]
+                and clear_row["receipt"] is True
+                and clear_move[0] == uid
+                and clear_move[1] == "climax"
+                and clear_move[2] in ("wr", "hand", "stock", "memory", "deck"),
+                "encore cleanup early exit")
+        return []
     return [[uid, "climax", "wr"]]
 
 

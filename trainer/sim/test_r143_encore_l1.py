@@ -428,6 +428,46 @@ class TestR143EncoreL1(unittest.TestCase):
         _check_rejected(lambda tx, r: tx.__setitem__("returned", False), "tx returned=False")
         _check_rejected(lambda tx, r: r[2].__setitem__("receipt", False), "row receipt=False")
 
+    def test_early_climax_exit_before_encore_positive_and_negative(self):
+        """Climax played in Climax phase and sent to wr during Attack leaves climax empty at Encore."""
+        base_tx, base_rows = _make_path_b_case(with_climax=True)
+        cx_uid = base_rows[0]["moves"][0][0]
+        cx_turn = base_rows[0]["turn"]
+        cx_ep = base_rows[0]["episode"]
+        cx_seat = base_rows[0]["seat"]
+        # Insert an Attack-phase early climax exit between seq=0 (Climax) and seq=1 (Encore pay)
+        cx_clear = {
+            "seq": 1, "episode": cx_ep, "turn": cx_turn, "phase": "Attack", "seat": cx_seat,
+            "seat_role": base_rows[0].get("seat_role"), "source": base_rows[0]["source"], "t": "yesno", "receipt": True,
+            "answer": True, "moves": [[cx_uid, "climax", "wr"]],
+        }
+        rows = [copy.deepcopy(base_rows[0]), cx_clear]
+        for r in base_rows[1:]:
+            r2 = copy.deepcopy(r)
+            r2["seq"] += 1
+            rows.append(r2)
+        # Remove end-of-turn [cx_uid, 'climax', 'wr'] from seq=3 (formerly seq=2) since climax already exited
+        rows[3]["moves"] = [m for m in rows[3]["moves"] if m != [cx_uid, "climax", "wr"]]
+        rows[3]["turn_draw"]["start"] = len(rows[3]["moves"]) - 1
+        tx = copy.deepcopy(base_tx)
+        for q in tx["requests"]:
+            q["seq"] += 1
+        # Positive: passes full L1 entry point
+        self.assertEqual(g.l1_violations({}, [tx], rows), {})
+
+        def _check_rej(mut, label):
+            tx2, r2 = copy.deepcopy(tx), copy.deepcopy(rows)
+            mut(tx2, r2)
+            vio = g.l1_violations({}, [tx2], r2)
+            self.assertTrue(bool(vio), f"expected rejection for {label}")
+
+        # Negatives:
+        _check_rej(lambda t, r: r[1]["moves"].__setitem__(0, [cx_uid + 1, "climax", "wr"]), "early exit wrong uid")
+        _check_rej(lambda t, r: r[1].__setitem__("seat", 3 - cx_seat), "early exit wrong seat")
+        _check_rej(lambda t, r: r[1].__setitem__("receipt", False), "early exit receipt=False")
+        _check_rej(lambda t, r: r[1]["moves"].__setitem__(0, [cx_uid, "climax", "bogus"]), "early exit bogus zone")
+        _check_rej(lambda t, r: r[3]["moves"].insert(0, [cx_uid, "climax", "wr"]), "duplicate climax cleanup after early exit")
+
 
 if __name__ == "__main__":
     unittest.main()
