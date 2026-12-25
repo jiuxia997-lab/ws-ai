@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R168　12,288 局 Elo 门禁全 6 头纯零教师自博弈 PPO（`SP3→SP4→SP5` 三连晋级，`SP5` 登顶 9 模型天梯第 1）
+
+[报告](reports/native-parity-issue30/round168.md) · [索引](reports/native-parity-issue30/round168-index.json)。零修改引擎/门禁/插件代码。从 `R166_v3_SP1` 出发连续跑完 **3 轮 × 4,096 局 = 12,288 局**全 6 头纯零教师自博弈 PPO（294,910 条 GAE 转移，`fb=0`），三轮连续通过 256 局配对正面交锋门禁（`SP3 131-125 SP1`、`SP4 132-124 SP3`、`SP5 129-127 SP4`）。2,304 局 9 模型纯零教师 Elo 联赛（`fb=0`）：**`R168_v3_SP5`（`681deb51...`）以 `311/512 (60.74%)` 登顶第 1（Elo `1690.6`，领先 `ZT2` `+98.0 Elo`、领先 `E2` `+190.6 Elo`）**，`SP4` 第 2（`1688.0`），`SP1` 第 3（`1684.1`）。隔离真人对战服务已指向 `R168_v3_SP5`，85/85 保护资产零变动。
+
 ## R167　`R166_v3_SP1`（`FEATURE_SCHEMA_V3`, Elo `1728.9`）首次 128 局 8 牌组 CH-0.7 实机验货（`64.00%, p=0.0066, max_logp_err=0.0`）
 
 [报告](reports/native-parity-issue30/round167.md) · [索引](reports/native-parity-issue30/round167-index.json)。完成首份 `FEATURE_SCHEMA_V3` 权重 `R166_v3_SP1`（`8cd1cee5...`）的 128 局 8 牌组 CH-0.7 实机验证（R155 DLL `26e20a5f...`，vs Guarded V6），同步修复 `native_arena.py` 缺 `import os`、`quest_features.py` CH-0.7 原生帧整型/字符串解析及 `native_sync_cost.py` 跨席同窗号匹配（21/21 单测 PASS）。实机结果：**`100/128` 严格有效、`64/100 = 64.00%`（`p = 0.006637`, `max_logp_err = 0.0`）**，**7/8 副牌组实机 ≥ 60.0%**（`8ytjll 75.0% (+12.5 pp)`、`gay 70.0%`、`airen_v2 68.75%`、`8yfc 63.64%`、`tuizi 62.5%`、`mxd 61.54%`、`xingta 60.0%`、`hyj 45.45% (+3.8 pp)`）。隔离真人服务已指向 `R166_v3_SP1`，85/85 保护资产零变动。
