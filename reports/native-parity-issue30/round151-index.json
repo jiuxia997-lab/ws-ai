@@ -1,0 +1,15 @@
+{
+  "round": "R151",
+  "title": "General WS rules primitives for mxd and 8yfc (zero-training), 5 new engine tests, and 128-game Python Layered-v2 sweeps",
+  "branch": "feat/issue30-r151-mxd-8yfc-ws-primitives",
+  "baseline_commit": "6313cb14734633fc5647d48f6c6a79f2ee415dad",
+  "zero_training": true,
+  "protected_assets_verified": "85/85",
+  "gate_e": "HOLD",
+  "issue_30": "OPEN",
+  "sweeps_64": {
+    "mxd": {"admitted": "64/64", "replay_ok": "64/64", "l0_failures": 0, "zero_shot_p1_wins": "32/64 (0.5000)", "max_logp_err": 3.81e-06},
+    "8yfc": {"admitted": "64/64", "replay_ok": "55/64", "l0_failures": 0, "zero_shot_p1_wins": "30/64 (0.4688)", "max_logp_err": 4.77e-06, "remaining": "9/64 PRS/S138-043 RevealUpTo L1 (training_gate.py kept strict)"}
+  },
+  "regressions": {"test_engine": "108/108 PASS", "eleven_unittest_suites": "66/66 PASS", "total": "174/174 PASS"}
+}

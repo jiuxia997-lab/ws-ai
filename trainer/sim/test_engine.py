@@ -1898,6 +1898,131 @@ def test_target_facing_and_schedule_sunder():
     assert host.zone is inner.markers
 
 
+def test_stock_swap_replaces_opponent_stock_from_deck():
+    gs, eng, p, opp = empty_game()
+    old_stock = [put(gs, opp, opp.stock, cards_db.Card(f"old{i}")) for i in range(3)]
+    for i in range(6):
+        put(gs, opp, opp.deck, cards_db.Card(f"dk{i}"))
+    src = put(gs, p, p.stage["mid"], cards_db.Card("swapper", blocks=[
+        cards_db.Block("Auto", "OnPlay", ["StockSwap"]),
+    ]))
+    list(eng.fire("OnPlay", p, source=src))
+    assert opp.stock.size == 3
+    assert all(c.zone is opp.wr for c in old_stock)
+    assert opp.deck.size == 3
+
+
+def test_free_side_attack_preserves_soul():
+    gs, eng, p, opp = empty_game()
+    attacker = put(gs, p, p.stage["mid"], cards_db.Card("fsa", level=2, soul=2, power=500, blocks=[
+        cards_db.Block("Cont", "GiveSelf", ["GainSpecialEffect FreeSideAttack"]),
+    ]))
+    put(gs, opp, opp.stage["mid"], cards_db.Card("big", level=3, power=10000))
+    for _ in range(5):
+        put(gs, p, p.deck, "RZ/S55-E061")
+        put(gs, opp, opp.deck, "RZ/S55-E061")
+    eng.recompute_static()
+    assert attacker.bonus("free_side_attack")
+    atk = eng.perform_attack(p, "mid", attacker)
+    req = next(atk)
+    assert req["t"] == "attack_mode"
+    try:
+        atk.send("side")
+    except StopIteration:
+        pass
+    assert attacker.soul() == 2
+
+
+def test_targets_contain_in_saved_and_comments():
+    gs, eng, p, opp = empty_game()
+    cx = put(gs, p, p.wr, cards_db.Card("cx1", cat="Climax"))
+    ch = put(gs, p, p.wr, cards_db.Card("ch1", cat="Character"))
+    src = put(gs, p, p.stage["mid"], cards_db.Card("checker", power=1000, blocks=[
+        cards_db.Block("Auto", "OnPlay", [
+            "//PushTargets",
+            "TargetLocation WaitingRoom",
+            "SaveTargets",
+            "If TargetsContain 1 IsClimax", "{",
+            "TargetTop WaitingRoom 2",
+            "IfTarget InSavedTargets", "{",
+            "TargetSelf", "GainPower 2000",
+            "}", "}",
+            "//PopTargets",
+        ]),
+    ]))
+    list(eng.fire("OnPlay", p, source=src))
+    assert src.power() == 3000
+
+
+def test_send_self_bottom_of_stock_change_and_peek_bottom_stock():
+    gs, eng, p, opp = empty_game()
+    put(gs, p, p.stock, cards_db.Card("stk_bot"))
+    put(gs, p, p.stock, cards_db.Card("stk_top"))
+    mem_c = put(gs, p, p.memory, cards_db.Card("mem_target", name="TargetHero"))
+    src = put(gs, p, p.stage["left"], cards_db.Card("changer", blocks=[
+        cards_db.Block("Auto", "OnPlay", [
+            "PayCost SendSelf BottomOfStock", "{",
+            "SearchLocationForTargets Memory 1 1 NameEquals TargetHero",
+            "Change", "}",
+        ]),
+    ]))
+    gen = eng.fire("OnPlay", p, source=src)
+    req = next(gen)
+    assert req["t"] == "yesno"
+    try:
+        req = gen.send(True)
+        while req is not None:
+            req = gen.send(req["slots"][0] if "slots" in req else [0])
+    except StopIteration:
+        pass
+    assert src.zone is p.stock and p.stock.cards[0] is src
+    assert mem_c.on_stage
+
+    peeker = put(gs, p, p.stage["right"], cards_db.Card("peeker", blocks=[
+        cards_db.Block("Auto", "OnPlay", ["Peek BottomOfStock 1", "MoveCard Hand"]),
+    ]))
+    list(eng.fire("OnPlay", p, source=peeker))
+    assert src.zone is p.hand
+
+
+def test_mill_up_to_for_each_target_add_x_and_bottom_reorder():
+    gs, eng, p, opp = empty_game()
+    eng.deck_reorder = True
+    for i in range(4):
+        put(gs, p, p.deck, cards_db.Card(f"s{i}", trigger="Soul"))
+    src = put(gs, p, p.stage["mid"], cards_db.Card("miller", power=1000, blocks=[
+        cards_db.Block("Auto", "OnPlay", [
+            "MillUpTo Deck 3",
+            "SetXValue 0",
+            "ForEachTarget", "{",
+            "IfTarget HasTrigger Soul", "{", "AddToXValue 1", "}",
+            "}",
+            "If Compare X 3 OrMore", "{", "TargetSelf", "GainPower 3000", "}",
+        ]),
+    ]))
+    list(eng.fire("OnPlay", p, source=src))
+    assert src.power() == 4000 and p.wr.size == 3
+
+    # Bottom-of-deck reorder
+    c1 = put(gs, p, p.wr, cards_db.Card("b1"))
+    c2 = put(gs, p, p.wr, cards_db.Card("b2"))
+    ro = put(gs, p, p.stage["left"], cards_db.Card("reord", blocks=[
+        cards_db.Block("Auto", "OnPlay", [
+            "TargetTop WaitingRoom 2",
+            "MoveCardToBottom Deck",
+            "Reorder",
+        ]),
+    ]))
+    gen = eng.fire("OnPlay", p, source=ro)
+    req = next(gen)
+    assert req["t"] == "deck_reorder"
+    try:
+        gen.send([[c1.uid, c2.uid]])
+    except StopIteration:
+        pass
+    assert {p.deck.cards[0], p.deck.cards[1]} == {c1, c2}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--game-root", type=Path)

@@ -48,7 +48,7 @@ STATIC_FLAGS = {"CannotStand": "cannot_stand", "CannotAttack": "cannot_attack",
                 "IgnoreColorRequirement": "ignore_color", "NoBackupOnAttack": "no_backup",
                 "NoEventsOnAttack": "no_events",
                 "CannotBeChosen": "cannot_be_chosen", "ReceiveNoDamageFromAutoEffects": "no_auto_damage",
-                "CannotMove": "cannot_move"}
+                "CannotMove": "cannot_move", "FreeSideAttack": "free_side_attack"}
 
 
 class _UnknownCondition:
@@ -352,6 +352,22 @@ class EffectRuntime:
                 else:
                     reached = matched >= threshold
                     ok = reached if at_least else not reached
+            elif head == "InSavedTargets":
+                ok = target is not None and target in ctx.saved
+            elif head == "TargetsContain" and len(words) >= 3 and words[1].isdecimal():
+                need = int(words[1])
+                sel = part.split(None, 2)[2]
+                matched = 0
+                sub_unk = False
+                for c in ctx.targets:
+                    r = self.cond_eval(sel, ctx, c)
+                    if r is True:
+                        matched += 1
+                        if matched >= need:
+                            break
+                    elif r is UNKNOWN:
+                        sub_unk = True
+                ok = UNKNOWN if (sub_unk and matched < need) else (matched >= need)
             elif head == "Climax":
                 cx = ctx.owner.climax.top
                 ok = cx is not None and cx.card.name == part.partition(" ")[2]
@@ -372,7 +388,9 @@ class EffectRuntime:
             elif head == "HasTrigger":
                 trig = part.split()[1] if len(part.split()) > 1 else ""
                 icons = self.eng.trigger_icons(target) if target is not None else []
-                ok = trig in icons or (trig == "Soul" and any(icon in SOUL_ICONS for icon in icons))
+                ok = (trig in icons
+                      or (trig == "Soul" and any(icon in SOUL_ICONS for icon in icons))
+                      or (trig == "DoubleSoul" and icons.count("Soul") >= 2))
             elif head == "ChoiceTarget":
                 ok = target is not None and (target.static_bonus.get("choice_target", False)
                                              or target.is_character and self.cond("HasTrigger Soul", ctx, target))
@@ -485,7 +503,7 @@ class EffectRuntime:
             raw = lines[i]
             line = raw.strip()
             i += 1
-            if not line or line in ("{", "}"):
+            if not line or line in ("{", "}") or line.startswith("//"):
                 continue
             if hasattr(self, "command"):
                 self.command(i - 1)
@@ -633,14 +651,16 @@ class EffectRuntime:
                 kept = set(ctx.targets)
                 ctx.targets = [card for card in self.owned_cards(ctx.owner, rest) if card not in kept]
             elif cmd in ("ChooseCharacterFromTargets", "ChooseCharactersFromTargets",
-                         "ChooseCharacterFromTargets_Optional", "ChooseCardsFromTargets"):
+                         "ChooseCharacterFromTargets_Optional", "ChooseCardsFromTargets",
+                         "OpponentChooseCardsFromTargets"):
                 if mode == "static":
                     continue
                 limits = re.match(r"^(\d+) (\d+)(?: (.*))?$", rest)
                 lo, hi = (int(limits[1]), int(limits[2])) if limits else (int(not cmd.endswith("_Optional")), 1)
                 opts = list(ctx.targets)
-                if cmd == "ChooseCardsFromTargets" and limits:
+                if cmd in ("ChooseCardsFromTargets", "OpponentChooseCardsFromTargets") and limits:
                     opts = [c for c in opts if self.cond(limits[3] or "", ctx, c)]
+                chooser = self.gs.players[1 - ctx.owner.idx] if cmd == "OpponentChooseCardsFromTargets" else ctx.owner
                 if (cmd == "ChooseCharactersFromTargets" and ctx.source
                         and ctx.source.id == "OSK/S133-035" and (lo, hi) == (0, 2)):
                     ctx.targets = yield from self._optional_group(ctx, opts, hi, cmd)
@@ -650,7 +670,7 @@ class EffectRuntime:
                     # upper bound to ChooseEffectTargets, even with fewer choices.
                     ctx.targets = yield from self._optional_group(ctx, opts, hi, cmd)
                 else:
-                    ctx.targets = yield from self._choose(ctx, opts, lo, hi, cmd)
+                    ctx.targets = yield from self._choose(ctx, opts, lo, hi, cmd, chooser=chooser)
             elif cmd == "GainPower":
                 self._numeric(cmd, rest, ctx, mode)
             elif cmd in ("GainLevel", "LoseLevel", "GainSoul", "LoseSoul", "GainPowerAll", "ChangeCost"):
@@ -835,6 +855,41 @@ class EffectRuntime:
             elif cmd == "PlaceOnStage":
                 if mode != "static":
                     yield from self._place_on_stage(rest, ctx)
+            elif cmd == "Change":
+                if mode != "static":
+                    yield from self._place_on_stage("", ctx)
+            elif cmd == "MillUpTo":
+                if mode != "static":
+                    parts = rest.split()
+                    loc = parts[0].lower() if parts and not parts[0].isdecimal() else "deck"
+                    cnt_s = parts[1] if len(parts) > 1 else (parts[0] if parts else "0")
+                    limit = self._value(cnt_s, ctx) or 0
+                    owner = self.gs.players[1 - ctx.owner.idx] if "opponent" in loc else ctx.owner
+                    milled = []
+                    for _ in range(max(0, limit)):
+                        if not owner.deck.size:
+                            yield from self.eng.refresh(owner)
+                        if not owner.deck.size or self.gs.game_over:
+                            break
+                        card = owner.deck.top
+                        self.gs.move(card, owner.wr, face_up=True)
+                        milled.append(card)
+                        if not owner.deck.size:
+                            yield from self.eng.refresh(owner)
+                            if self.gs.game_over:
+                                break
+                    ctx.targets = milled
+            elif cmd == "ForEachTarget":
+                j = self._find_block_end(lines, i, end)
+                if mode != "static":
+                    saved_t = list(ctx.targets)
+                    for c in saved_t:
+                        if self.gs.game_over:
+                            break
+                        ctx.targets = [c]
+                        yield from self._exec(lines, i + 1, j, ctx, mode)
+                    ctx.targets = saved_t
+                i = j + 1
             elif cmd == "Revive":
                 if mode != "static":
                     yield from self._revive(ctx)
@@ -850,7 +905,7 @@ class EffectRuntime:
                     deck_loc = loc.removeprefix("bottomof").removeprefix("topof")
                     limit = self._int(count, 0) if cmd == "Peek" else 1
                     ctx.targets = []
-                    if deck_loc not in ("deck", "opponentdeck"):
+                    if deck_loc not in ("deck", "opponentdeck", "stock", "opponentstock"):
                         ctx.unsupported.append(line)
                         continue
                     deck = self.zone_of(ctx.owner, deck_loc)
@@ -859,6 +914,23 @@ class EffectRuntime:
                     for card in ctx.revealed:
                         self.gs.move(card, self.gs.effect_zone, face_up=False)
                     ctx.targets = list(ctx.revealed)
+            elif cmd == "StockSwap":
+                if mode != "static":
+                    opp = self.gs.players[1 - ctx.owner.idx]
+                    n = opp.stock.size
+                    for card in list(opp.stock.cards):
+                        self.gs.move(card, opp.wr, face_up=True)
+                    self.gs.rng.shuffle(opp.deck.cards)
+                    for _ in range(n):
+                        if not opp.deck.size:
+                            yield from self.eng.refresh(opp)
+                        if not opp.deck.size or self.gs.game_over:
+                            break
+                        self.gs.move(opp.deck.top, opp.stock, face_up=False)
+                        if not opp.deck.size:
+                            yield from self.eng.refresh(opp)
+                            if self.gs.game_over:
+                                break
             elif cmd == "EndPeek":
                 if mode != "static":
                     for card in reversed(ctx.revealed):
@@ -874,6 +946,8 @@ class EffectRuntime:
                     c.dont_stand = True
             elif cmd == "SetXValue":
                 ctx.x = self._value(rest, ctx) or 0
+            elif cmd == "AddToXValue":
+                ctx.x = (ctx.x or 0) + (self._value(rest, ctx) or 0)
             elif cmd in ("UntilEndOfOpponentsTurn", "UntilEndOfTurn"):
                 ctx.until_opponents_turn = cmd == "UntilEndOfOpponentsTurn"
             elif cmd == "TimesPerTurn":
@@ -1078,7 +1152,10 @@ class EffectRuntime:
         cards = ctx.owner.deck.cards
         before = [c.uid for c in cards]
         targets = [c.uid for c in ctx.targets]
-        if len(set(targets)) != len(targets) or set(targets) != set(before[-len(targets):]):
+        n_t = len(targets)
+        in_top = n_t > 0 and set(targets) == set(before[-n_t:])
+        in_bot = n_t > 0 and set(targets) == set(before[:n_t])
+        if len(set(targets)) != n_t or not (in_top or in_bot):
             raise ValueError("invalid reorder targets")
         pairs = [[a, b] for i, a in enumerate(targets) for b in targets[i+1:]]
         swaps = yield from self.eng.ask(dict(t="deck_reorder", p=ctx.owner.idx + 1,
@@ -1179,9 +1256,11 @@ class EffectRuntime:
                     insufficient = True
                 else:
                     plan.append(("rest", [ctx.source], 1, None))
-            elif part in ("SendSelf Memory", "SendSelf WaitingRoom", "SendSelf Hand"):
+            elif part in ("SendSelf Memory", "SendSelf WaitingRoom", "SendSelf Hand", "SendSelf BottomOfStock"):
                 if ctx.source is None or not ctx.source.on_stage:
                     insufficient = True
+                elif part.endswith("BottomOfStock"):
+                    plan.append(("move_bottom", [ctx.source], 1, p.stock))
                 else:
                     dest = p.memory if part.endswith("Memory") else (p.hand if part.endswith("Hand") else p.wr)
                     plan.append(("move", [ctx.source], 1, dest))
@@ -1277,7 +1356,7 @@ class EffectRuntime:
                         else:
                             sent_to_waiting.append(card)
                     self.gs.move(card, destination, face_up=True)
-                    if operation == "bottom":
+                    if operation in ("bottom", "move_bottom"):
                         destination.cards.insert(0, destination.cards.pop())
             if self.gs.game_over:
                 return True

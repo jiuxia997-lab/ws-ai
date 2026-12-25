@@ -779,7 +779,11 @@ class Engine:
         self.log(f"attack {card.id} {mode} face={facing.id if facing else '-'}")
         attack_zone = card.zone
         defending_zone = facing.zone if mode == "frontal" and facing is not None else None
-        soul_modifier = 1 if mode == "direct" else (-max(0, facing.level()) if mode == "side" else 0)
+        soul_modifier = (
+            1 if mode == "direct"
+            else (0 if (mode == "side" and card.bonus("free_side_attack"))
+                  else (-max(0, facing.level()) if mode == "side" else 0))
+        )
         card.pos = Pos.REST
         if self.attack_observer is not None:
             self.attack_observer(card.uid, slot, mode, card.pos)
