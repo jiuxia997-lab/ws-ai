@@ -186,6 +186,23 @@ class TestArenaNetV3(unittest.TestCase):
         self.assertLess(float((lp2[mask4] - lp_exp[mask4]).abs().max().item()), 1e-6)
         self.assertLess(float((val2 - val_exp).abs().max().item()), 1e-6)
 
+        # V3 -> V3 expand_vocab preserves exact 0.0 equivalence and rejects invalid/duplicate entries
+        ckpt3_src = copy.deepcopy(ckpt)
+        ckpt3_src["network_version"] = 3
+        ckpt3_src["d_model"] = a.ArenaNetV3.width
+        ckpt3_src["card_vocab"] = list(v3_exp.card_vocab)
+        ckpt3_src["model"] = v3_exp.state_dict()
+        v3_exp2 = a.ArenaNetV3.expand_vocab(ckpt3_src, extra_vocab=["NEW-2", "NEW-3", "NEW-4"]).eval()
+        self.assertEqual(list(v3_exp2.card_vocab), ["C1", "C2", "C3", "NEW-1", "NEW-2", "NEW-3", "NEW-4"])
+        self.assertEqual(float(v3_exp2.card_embedding.weight[6:].abs().max().item()), 0.0)
+        with torch.inference_mode():
+            lp_exp2, _, _, val_exp2 = v3_exp2.policy_distribution(s, c, ids, categories=cats, mask=mask4, yesno_v1=yn4)
+        self.assertEqual(float((lp_exp[mask4] - lp_exp2[mask4]).abs().max().item()), 0.0)
+        self.assertEqual(float((val_exp - val_exp2).abs().max().item()), 0.0)
+        for bad_ev in ([""], [None], [123], ["DUP", "DUP"]):
+            with self.assertRaises(ValueError):
+                a.ArenaNetV3.expand_vocab(ckpt3_src, extra_vocab=bad_ev)
+
     def test_card_id_dropout_only_in_train_mode(self):
         torch.manual_seed(14704)
         m = _make_v3(dropout=0.5)

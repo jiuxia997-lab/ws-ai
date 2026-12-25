@@ -1501,8 +1501,12 @@ def _verify_encore_climax_cleanup(rows, seq, row, forbidden_uids):
     if play["source"] == "model":
         idx, menu, mask = play.get("index"), play.get("menu"), play.get("mask")
         expected = ["climax_play", None, None, None, None, None, uid, 1]
-        require((play.get("seat_role"), row.get("seat_role")) in
-                (("opponent_model", "learner"), ("learner", "opponent_model"))
+        pair_roles = (play.get("seat_role"), row.get("seat_role"))
+        allowed_role = (
+            pair_roles in (("opponent_model", "learner"), ("learner", "opponent_model"))
+            or (pair_roles == ("learner", None) and row.get("source") == "opponent")
+        )
+        require(allowed_role
                 and type(idx) is int and isinstance(menu, list) and isinstance(mask, list)
                 and 0 <= idx < len(menu) == len(mask) and mask[idx] is True
                 and canonical(menu[idx]) == canonical(play.get("selected")) == canonical(expected)
@@ -1732,50 +1736,110 @@ def _cross_seat_draw(tx, rows, seq):
     row, nxt = rows[seq:seq + 2]
     proof = row["turn_draw"]
     owner, seat = tx["owner"], proof["seat"]
+    reqs = tx.get("requests") or []
     require(type(owner) is int and owner in (1, 2) and type(seat) is int and seat == 3 - owner
             and row["phase"] == "Encore" and row["seat"] == owner == tx["source_owner"]
             and tx["kind"] == "Auto" and tx["from_auto"] is True and tx["parent"] is None
             and tx["returned"] is True and not tx["children"] and not tx["paid"] and not tx["payment_moves"]
             and row["episode"] == tx["episode"] == nxt["episode"] and row["parent"] == tx["id"]
-            and len(tx["requests"]) == 1 and tx["requests"][0]["seq"] == seq
-            and row["answer"] is True and row["receipt"] is True and _yesno_receipt(row),
+            and len(reqs) >= 1 and reqs[-1].get("seq") == seq
+            and all(type(q.get("seq")) is int and q.get("t") == "yesno"
+                    and q.get("meta") == _REVEAL_PROMPT and q.get("answer") is True
+                    and q.get("seat") == owner for q in reqs)
+            and [q["seq"] for q in reqs] == list(range(seq - len(reqs) + 1, seq + 1))
+            and row["answer"] is True and row["receipt"] is True
+            and (row.get("source") == "opponent" or _yesno_receipt(row)),
             "cross draw origin")
     before, after = tx["before"], tx["after"]
-    last, = before["deck"]
-    require(row["yesno_request"]["meta"] == _REVEAL_PROMPT
-            and tx["requests"][0]["answer"] is True and row["seq"] == seq
-            and tx["requests"][0]["seat"] == owner, "cross reveal answer")
-    pool = before["wr"] + [last]
-    require(len(pool) > 1 and len(before["clock"]) < 6
-            and len(set(pool)) == len(pool)
-            and all(type(i) is int for i in pool), "cross refresh pool")
-    penalty = after["clock"][-1]
-    expected = [[last, "deck", "effect"], [last, "effect", "wr"]]
-    expected += [[i, None, "deck"] for i in pool] + [[penalty, "deck", "clock"]]
-    discarded = before["hand"]
-    if discarded:
-        # A singleton mandatory discard has no intervening prompt. Bind both windows.
-        windows = _validate_cmd_windows(tx)
-        require(len(discarded) == 1 and type(discarded[0]) is int and discarded[0] not in pool
-                and len(windows) >= 2 and tx["body"][windows[-2]["pc"]] == "PutTheRestIntoTheWaitingRoom"
-                and windows[-2]["start"] == 1 and windows[-2]["end"] == len(expected)
-                and tx["body"][windows[-1]["pc"]] == "Discard 1 Any"
-                and windows[-1]["pc"] == windows[-2]["pc"] + 1
-                and windows[-1]["end"] == len(expected) + 1, "cross forced discard")
-        expected.append([discarded[0], "hand", "wr"])
-    require(canonical(tx["moves"]) == canonical(expected)
-            and sorted(after["deck"] + [penalty]) == sorted(pool)
-            and canonical(after) == canonical(dict(before, deck=after["deck"], wr=discarded,
-                                                   hand=[], clock=before["clock"] + [penalty])), "cross refresh")
+    deck_b = before["deck"]
+    require(isinstance(deck_b, list) and len(deck_b) >= len(reqs)
+            and all(type(u) is int for u in deck_b) and len(set(deck_b)) == len(deck_b),
+            "cross reveal answer")
+    if row.get("source") != "opponent":
+        require(row["yesno_request"]["meta"] == _REVEAL_PROMPT and row["seq"] == seq,
+                "cross reveal answer")
+    rev_uids = list(reversed(deck_b[-len(reqs):]))
+    expected_rev = [[u, "deck", "effect"] for u in rev_uids]
+    expected_wr = [[u, "effect", "wr"] for u in reversed(rev_uids)]
+    if len(deck_b) == len(reqs):
+        pool = before["wr"] + list(reversed(rev_uids))
+        require(len(pool) > 1 and len(before["clock"]) < 6
+                and len(set(pool)) == len(pool)
+                and all(type(i) is int for i in pool), "cross refresh pool")
+        penalty = after["clock"][-1]
+        expected = expected_rev + expected_wr + [[i, None, "deck"] for i in pool] + [[penalty, "deck", "clock"]]
+        expected_hand = list(before["hand"])
+        expected_after_wr = []
+        if len(tx["moves"]) == len(expected) + 1 and tx["moves"][-1][1:] == ["hand", "wr"]:
+            # A singleton mandatory discard has no intervening prompt. Bind both windows.
+            discarded = before["hand"]
+            windows = _validate_cmd_windows(tx)
+            require(len(discarded) == 1 and type(discarded[0]) is int and discarded[0] not in pool
+                    and len(windows) >= 2 and tx["body"][windows[-2]["pc"]] == "PutTheRestIntoTheWaitingRoom"
+                    and windows[-2]["start"] == len(rev_uids) and windows[-2]["end"] == len(expected)
+                    and tx["body"][windows[-1]["pc"]] == "Discard 1 Any"
+                    and windows[-1]["pc"] == windows[-2]["pc"] + 1
+                    and windows[-1]["end"] == len(expected) + 1, "cross forced discard")
+            expected.append([discarded[0], "hand", "wr"])
+            expected_hand = []
+            expected_after_wr = list(discarded)
+        require(canonical(tx["moves"]) == canonical(expected)
+                and sorted(after["deck"] + [penalty]) == sorted(pool)
+                and canonical(after) == canonical(dict(before, deck=after["deck"], wr=expected_after_wr,
+                                                       hand=expected_hand, clock=before["clock"] + [penalty])),
+                "cross refresh")
+        owner_uids = set(pool)
+    else:
+        expected = expected_rev + expected_wr
+        expected_after_wr = list(before["wr"]) + list(reversed(rev_uids))
+        require(canonical(tx["moves"]) == canonical(expected)
+                and canonical(after) == canonical(dict(before, deck=deck_b[:-len(reqs)], wr=expected_after_wr)),
+                "cross refresh")
+        owner_uids = set(deck_b) | set(before["wr"])
     turn = row["turn"] + 1
     top = proof["top"]
     draw = [[top, "deck", "hand"]]
-    require(type(top) is int and type(proof["start"]) is int and proof["start"] == len(expected)
-            and top not in pool and len(proof["prior_deck"]) > 1 and "refresh" not in proof
+    row_tx_tail = expected[len(rev_uids) - 1:]
+    # Check active-player Climax cleanup (if owner played a Climax on this turn)
+    cx_plays = [(w, m) for w in rows[:seq] if w["turn"] == row["turn"]
+                for m in w["moves"] if "climax" in m[1:]]
+    cx_moves = []
+    if len(cx_plays) == 1:
+        cp, cm = cx_plays[0]
+        cuid = cm[0]
+        if (cp["episode"] == row["episode"] and cp["seat"] == owner and cp["phase"] == "Climax"
+                and cp["t"] == "climax_play" and cp["receipt"] is True
+                and type(cuid) is int and cuid not in owner_uids and cm == [cuid, "hand", "climax"]):
+            cx_moves = [[cuid, "climax", "wr"]]
+    rmoves = row["moves"]
+    end_suffix = cx_moves + draw
+    require(len(rmoves) >= len(row_tx_tail) + len(end_suffix)
+            and canonical(rmoves[:len(row_tx_tail)]) == canonical(row_tx_tail)
+            and canonical(rmoves[-len(end_suffix):]) == canonical(end_suffix),
+            "cross draw moves")
+    mid_cleanups = rmoves[len(row_tx_tail):-len(end_suffix)]
+    owner_stage_wr = []
+    seat_stage_wr = []
+    seen_stage = set()
+    for m in mid_cleanups:
+        require(isinstance(m, list) and len(m) == 3 and type(m[0]) is int
+                and m[1] in ("left", "mid", "right") and m[2] == "wr",
+                "cross draw moves")
+        u, slot = m[0], m[1]
+        if after.get(slot) == [u]:
+            require((owner, slot) not in seen_stage, "cross draw moves")
+            seen_stage.add((owner, slot))
+            owner_stage_wr.append(u)
+        else:
+            require((seat, slot) not in seen_stage, "cross draw moves")
+            seen_stage.add((seat, slot))
+            seat_stage_wr.append((u, slot))
+    require(type(top) is int and type(proof["start"]) is int
+            and proof["start"] == len(rmoves) - 1
+            and top not in owner_uids and len(proof["prior_deck"]) > 1 and "refresh" not in proof
             and isinstance(proof["before"], list)
             and canonical(proof["after"]) == canonical(proof["before"] + [top])
-            and canonical(proof["moves"]) == canonical(draw)
-            and canonical(row["moves"]) == canonical(expected + draw), "cross draw moves")
+            and canonical(proof["moves"]) == canonical(draw), "cross draw moves")
     layout = proof["draw_layout"]
     require(proof["turn"] == turn == nxt["turn"] and nxt["seat"] == seat and nxt["seq"] == seq + 1
             and nxt["t"] == "clock" and nxt["phase"] == "Clock" and nxt["receipt"] is True
@@ -1786,7 +1850,11 @@ def _cross_seat_draw(tx, rows, seq):
             "cross draw identity")
     for zone in ("deck", "hand", "wr", "clock", "level", "stock"):
         copies = [[c[0] for c in items] for name, items in layout if name == zone]
-        require(len(copies) == 2 and copies[owner - 1] == after[zone], "cross owner zones")
+        expected_owner = after[zone] + (owner_stage_wr + [m[0] for m in cx_moves] if zone == "wr" else [])
+        require(len(copies) == 2 and copies[owner - 1] == expected_owner, "cross owner zones")
+        if zone == "wr" and seat_stage_wr:
+            for su, _ in seat_stage_wr:
+                require(su in copies[seat - 1], "cross owner zones")
         if zone == "deck":
             require(copies[seat - 1] + [top] == proof["prior_deck"], "cross draw deck")
         if zone == "hand":
@@ -1824,14 +1892,38 @@ def _empty_climax_before_encore(rows, seq):
     require(not pending and row["seq"] == seq, "unclosed climax")
     current = [r for r in rows[:seq] if r["turn"] == turn]
     main = [r for r in current if r["phase"] == "Main" and r["t"] == "main_action"]
-    require(main and not any(r["phase"] == "Climax" or r["t"] == "climax_play"
-                             for r in current), "decision cleanup count")
+    cx_rows = [r for r in current if r["phase"] == "Climax" or r["t"] == "climax_play"]
+    require(bool(main), "decision cleanup count")
     last = main[-1]
-    i = last["index"]
-    attack = rows[last["seq"] + 1]
-    require(last["seat"] == active and type(i) is int and 0 <= i < len(last["menu"])
-            and last["mask"][i] is True and last["selected"][0] == "pass"
-            and canonical(last["selected"]) == canonical(last["menu"][i])
+    if cx_rows:
+        require([r["seq"] for r in cx_rows] == list(range(last["seq"] + 1, last["seq"] + 1 + len(cx_rows)))
+                and all(r["phase"] == "Climax" and r["receipt"] is True
+                        and not any("climax" in m[1:] for m in r["moves"]) for r in cx_rows),
+                "decision cleanup count")
+        for cr in cx_rows:
+            if cr["t"] == "climax_play":
+                require(cr["seat"] == active and cr["moves"] == [], "decision cleanup count")
+                if cr.get("source") == "model":
+                    ci = cr["index"]
+                    require(type(ci) is int and 0 <= ci < len(cr["menu"])
+                            and cr["mask"][ci] is True and cr["selected"][0] == "skip",
+                            "decision cleanup count")
+                else:
+                    require(cr.get("source") == "opponent" and cr.get("answer") == [],
+                            "decision cleanup count")
+        attack = rows[cx_rows[-1]["seq"] + 1]
+    else:
+        attack = rows[last["seq"] + 1]
+    if last.get("source") == "opponent" and last.get("seat_role") is None and "index" not in last:
+        require(canonical(last.get("answer")) == canonical({"kind": "pass"}),
+                "decision cleanup transition")
+    else:
+        i = last["index"]
+        require(type(i) is int and 0 <= i < len(last["menu"])
+                and last["mask"][i] is True and last["selected"][0] == "pass"
+                and canonical(last["selected"]) == canonical(last["menu"][i]),
+                "decision cleanup transition")
+    require(last["seat"] == active
             and attack["turn"] == turn and attack["seat"] == active
             and attack["phase"] == "Attack" and attack["t"] == "attack_choice",
             "decision cleanup transition")
@@ -1839,25 +1931,41 @@ def _empty_climax_before_encore(rows, seq):
 
 def _paid_encore_draw_suffix(tx, rows, seq):
     """Paid root Auto in Encore where 1-card RevealUpTo triggers deck refresh + penalty before next-turn draw."""
-    require(seq > 0 and seq + 1 < len(rows), "paid encore bounds")
-    row, prev, nxt = rows[seq], rows[seq - 1], rows[seq + 1]
+    reqs = tx.get("requests") or []
+    n_reqs = len(reqs)
+    require(n_reqs in (2, 3) and seq >= n_reqs - 1 and seq + 1 < len(rows), "paid encore bounds")
+    row, nxt = rows[seq], rows[seq + 1]
+    pay_row = rows[seq - (n_reqs - 1)]
+    move_row = rows[seq - 1]
     seat, turn = row["seat"], row["turn"]
+    is_opp = (row.get("source") == "opponent" and row.get("seat_role") is None)
     require(type(seat) is int and seat in (1, 2) and type(turn) is int
-            and prev["phase"] == row["phase"] == "Encore" and prev["turn"] == turn
-            and prev["seq"] == seq - 1 and row["seq"] == seq and nxt["seq"] == seq + 1
-            and prev["episode"] == row["episode"] == nxt["episode"] == tx["episode"]
-            and prev["seat"] == seat == tx["owner"] == tx["source_owner"]
-            and prev["after"] == row["before"] and row["after"] and row["after"] == nxt["before"]
-            and prev["parent"] == row["parent"] == tx["id"]
-            and prev["receipt"] is True and prev["answer"] is True and _yesno_receipt(prev)
-            and row["receipt"] is True and row["answer"] is True and _yesno_receipt(row)
+            and pay_row["phase"] == move_row["phase"] == row["phase"] == "Encore"
+            and pay_row["turn"] == move_row["turn"] == turn
+            and pay_row["seq"] == seq - (n_reqs - 1) and move_row["seq"] == seq - 1
+            and row["seq"] == seq and nxt["seq"] == seq + 1
+            and pay_row["episode"] == move_row["episode"] == row["episode"] == nxt["episode"] == tx["episode"]
+            and pay_row["seat"] == move_row["seat"] == seat == tx["owner"] == tx["source_owner"]
+            and move_row["after"] == row["before"] and row["after"] and row["after"] == nxt["before"]
+            and pay_row["parent"] == move_row["parent"] == row["parent"] == tx["id"]
+            and pay_row["receipt"] is True and pay_row["answer"] is True
+            and (is_opp or _yesno_receipt(pay_row))
+            and move_row["receipt"] is True
+            and row["receipt"] is True and row["answer"] is True
+            and (is_opp or _yesno_receipt(row))
             and tx["kind"] == "Auto" and tx["from_auto"] is True and tx["parent"] is None
             and not tx["children"] and tx["returned"] is True
             and not tx["payment_moves"]
             and not any(m[1:] == ["deck", "hand"] for m in tx["moves"])
-            and len(tx["requests"]) == 2 and [q["seq"] for q in tx["requests"]] == [seq - 1, seq],
+            and [q["seq"] for q in reqs] == list(range(seq - n_reqs + 1, seq + 1)),
             "paid encore origin")
-    q_pay, q_rev = tx["requests"]
+    q_pay, q_rev = reqs[0], reqs[-1]
+    if n_reqs == 3:
+        q_ch = reqs[1]
+        require(pay_row["after"] == move_row["before"]
+                and q_ch["t"] == "choose" and q_ch["pc"] == q_pay["pc"]
+                and q_ch["seat"] == seat and q_ch["tx"] == tx["id"]
+                and pay_row["moves"] == [], "paid encore choose")
     require(q_pay["t"] == "yesno" and q_pay["answer"] is True
             and q_pay["seat"] == seat and q_pay["tx"] == tx["id"]
             and q_rev["t"] == "yesno" and q_rev["answer"] is True
@@ -1870,8 +1978,15 @@ def _paid_encore_draw_suffix(tx, rows, seq):
             and tx["body"][moved[2][0]].strip() == "PutTheRestIntoTheWaitingRoom",
             "paid encore windows")
     pay_moves, rev_moves, cleanup_moves = moved[0][1], moved[1][1], moved[2][1]
-    _verify_paid_discard_cost(tx, q_pay, prev, pay_moves)
-    require(pay_moves and canonical(prev["moves"]) == canonical(pay_moves), "paid encore payment moves")
+    if not is_opp:
+        _verify_paid_discard_cost(tx, q_pay, pay_row, pay_moves)
+    else:
+        cmd = tx["body"][q_pay["pc"]].strip()
+        parts = cmd.split()
+        require(len(parts) >= 4 and parts[0] == "PayCost" and parts[1] == "Discard"
+                and parts[2].isdecimal() and len(pay_moves) == int(parts[2]),
+                "paid discard command")
+    require(pay_moves and canonical(move_row["moves"]) == canonical(pay_moves), "paid encore payment moves")
     before, after = tx["before"], tx["after"]
     b_ids = _verify_owner_uid_space(seat, before, after)
     pay_uids = [m[0] for m in pay_moves]
@@ -1918,9 +2033,17 @@ def _paid_encore_draw_suffix(tx, rows, seq):
     clock_hand = expected_hand + [draw_uid]
     menu = [["clock", None, None, None, None, None, u, 1] for u in clock_hand]
     menu.append(["skip", None, None, None, None, None, None, 0])
-    require(canonical(nxt["menu"]) == canonical(menu)
-            and canonical(nxt["mask"]) == canonical([True] * len(menu)),
-            "paid encore clock menu")
+    if is_opp:
+        ans = nxt.get("answer")
+        require(nxt.get("source") == "opponent" and nxt.get("seat_role") is None
+                and "menu" not in nxt and "mask" not in nxt
+                and isinstance(ans, list) and len(ans) == 1
+                and type(ans[0]) is int and 0 <= ans[0] < len(menu),
+                "paid encore clock menu")
+    else:
+        require(canonical(nxt["menu"]) == canonical(menu)
+                and canonical(nxt["mask"]) == canonical([True] * len(menu)),
+                "paid encore clock menu")
 
 
 def _encore_draw_suffix(tx, rows, seq):
@@ -1931,47 +2054,85 @@ def _encore_draw_suffix(tx, rows, seq):
     hand becoming the singleton Clock choice of the new turn player.
     """
     paid = tx.get("paid")
-    if len(tx.get("requests", ())) == 2 and type(paid) is list and len(paid) == 1 and paid[0] is True:
+    if len(tx.get("requests", ())) in (2, 3) and type(paid) is list and len(paid) == 1 and paid[0] is True:
         _paid_encore_draw_suffix(tx, rows, seq)
         return
+    require(not paid and not tx.get("payment_moves")
+            and not any(isinstance(line, str) and line.strip().startswith("PayCost ") for line in tx.get("body", ())),
+            "decision draw unpaid")
     row, nxt = rows[seq], rows[seq + 1]
     seat, turn = row["seat"], row["turn"]
+    reqs = tx.get("requests") or []
     require(row["phase"] == "Encore" and row["receipt"] is True
             and tx["returned"] is True and tx["parent"] is None and not tx["children"]
-            and len(tx["requests"]) == 1 and tx["kind"] == "Auto"
+            and len(reqs) >= 1 and tx["kind"] == "Auto"
+            and reqs[-1].get("seq") == seq
+            and all(type(r.get("seq")) is int and r.get("t") in ("yesno", "choose") for r in reqs)
+            and [r["seq"] for r in reqs] == list(range(seq - len(reqs) + 1, seq + 1))
             and not any(m[1:] == ["deck", "hand"] for m in tx["moves"])
             and type(turn) is int and type(seat) is int and seat in (1, 2),
             "decision draw context")
+    deck = tx["after"]["deck"]
+    hand = tx["after"]["hand"]
+    require(len(deck) > 1 and type(deck[-1]) is int
+            and isinstance(hand, list) and all(type(u) is int for u in hand)
+            and len(set(hand)) == len(hand) and deck[-1] not in hand,
+            "decision draw deck")
+    skip_clock = (
+        len(tx["after"].get("level", ())) >= 3
+        and (len(tx["after"].get("clock", ())) >= 6
+             or (len(tx["after"].get("clock", ())) == 5 and len(deck) - 1 <= 2))
+    )
     require(nxt["seq"] == seq + 1 and nxt["episode"] == row["episode"]
             and row["after"] and nxt["before"] == row["after"]
             and nxt["turn"] == turn + 1 and nxt["seat"] == seat
-            and nxt["phase"] == "Clock" and nxt["t"] == "clock"
-            and nxt["receipt"] is True, "decision draw successor")
-    deck = tx["after"]["deck"]
-    require(len(deck) > 1 and tx["after"]["hand"] == [] and type(deck[-1]) is int,
-            "decision draw deck")
+            and nxt["receipt"] is True
+            and ((nxt["phase"] == "Main" and nxt["t"] == "main_action") if skip_clock
+                 else (nxt["phase"] == "Clock" and nxt["t"] == "clock")),
+            "decision draw successor")
     draw = [deck[-1], "deck", "hand"]
-    menu = [["clock", None, None, None, None, None, deck[-1], 1],
-            ["skip", None, None, None, None, None, None, 0]]
-    require(canonical(nxt["menu"]) == canonical(menu) and canonical(nxt["mask"]) == canonical([True, True]),
-            "decision draw menu")
-    climax = [(prior, move) for prior in rows[:seq] if prior["turn"] == turn
-              for move in prior["moves"] if "climax" in move[1:]]
-    if not climax:
-        _empty_climax_before_encore(rows, seq)
-        require(canonical(row["moves"]) == canonical(tx["moves"] + [draw]),
-                "decision draw move")
-        return
-    require(len(climax) == 1, "decision cleanup count")
-    play, move = climax[0]
-    uid = move[0]
-    require(type(uid) is int and uid not in deck and play["seat"] == 3 - seat
-            and play["episode"] == row["episode"] and play["phase"] == "Climax"
-            and play["t"] == "climax_play" and play["receipt"] is True
-            and play["selected"][0] == "climax_play" and play["selected"][6] == uid
-            and move == [uid, "hand", "climax"], "decision cleanup origin")
-    require(canonical(row["moves"]) == canonical(tx["moves"] + [[uid, "climax", "wr"], draw]),
+    require(nxt.get("source") == row.get("source")
+            and nxt.get("seat_role") == row.get("seat_role"),
+            "decision draw source")
+    if not skip_clock:
+        menu = [["clock", None, None, None, None, None, u, 1] for u in list(hand) + [deck[-1]]]
+        menu.append(["skip", None, None, None, None, None, None, 0])
+        if nxt.get("source") == "model":
+            require(canonical(nxt.get("menu")) == canonical(menu)
+                    and canonical(nxt.get("mask")) == canonical([True] * len(menu)),
+                    "decision draw menu")
+        else:
+            ans = nxt.get("answer")
+            require(nxt.get("source") == "opponent" and nxt.get("seat_role") is None
+                    and "menu" not in nxt and "mask" not in nxt
+                    and isinstance(ans, list) and len(ans) == 1
+                    and type(ans[0]) is int and 0 <= ans[0] < len(menu),
+                    "decision draw opponent clock")
+    cx_moves = _verify_encore_climax_cleanup(rows, seq, row, set(deck))
+    suffix = cx_moves + [draw]
+    rmoves = row["moves"]
+    require(len(rmoves) >= len(suffix)
+            and canonical(rmoves[-len(suffix):]) == canonical(suffix)
+            and sum(m[1:] == ["deck", "hand"] for m in rmoves) == 1,
             "decision draw move")
+    prefix = rmoves[:-len(suffix)]
+    stage_cleanups = []
+    seen_slots = set()
+    while prefix and isinstance(prefix[-1], list) and len(prefix[-1]) == 3 and prefix[-1][1] in ("left", "mid", "right") and prefix[-1][2] == "wr":
+        m = prefix[-1]
+        uid, slot = m[0], m[1]
+        if type(uid) is int and slot not in seen_slots and tx["after"].get(slot) == [uid]:
+            stage_cleanups.append(m)
+            seen_slots.add(slot)
+            prefix = prefix[:-1]
+        else:
+            break
+    if len(reqs) == 1:
+        require(canonical(prefix) == canonical(tx["moves"]), "decision draw move")
+    else:
+        require(len(prefix) <= len(tx["moves"])
+                and canonical(tx["moves"][len(tx["moves"]) - len(prefix):]) == canonical(prefix),
+                "decision draw move")
 
 
 def _settled_peek_prefix(tx, row):

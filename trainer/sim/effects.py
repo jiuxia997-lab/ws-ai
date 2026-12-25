@@ -391,6 +391,10 @@ class EffectRuntime:
                 ok = (trig in icons
                       or (trig == "Soul" and any(icon in SOUL_ICONS for icon in icons))
                       or (trig == "DoubleSoul" and icons.count("Soul") >= 2))
+            elif head == "CanBeChosen":
+                ok = target is not None and (
+                    target.owner == ctx.owner.idx or not target.on_stage or not target.bonus("cannot_be_chosen")
+                )
             elif head == "ChoiceTarget":
                 ok = target is not None and (target.static_bonus.get("choice_target", False)
                                              or target.is_character and self.cond("HasTrigger Soul", ctx, target))

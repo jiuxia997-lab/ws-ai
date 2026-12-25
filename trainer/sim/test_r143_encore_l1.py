@@ -470,6 +470,99 @@ class TestR143EncoreL1(unittest.TestCase):
         _check_rej(lambda t, r: r[1].__setitem__("seq", True), "early exit bool seq")
         _check_rej(lambda t, r: r[3]["moves"].insert(0, [cx_uid, "climax", "wr"]), "duplicate climax cleanup after early exit")
 
+    def test_encore_multi_request_reveal_and_stage_cleanup_positive_and_negative(self):
+        """Unpaid multi-request Encore RevealUpTo with non-empty hand, front-row stage->wr cleanup, and opponent climax."""
+        ep = "r152-encore-multi"
+        before = {
+            "deck": [31, 7, 15, 28, 33], "hand": [20, 29], "wr": [40],
+            "clock": [1, 2], "stock": [], "memory": [], "level": [], "climax": [],
+            "left": [], "mid": [], "right": [9], "leftback": [10], "rightback": [],
+        }
+        after = dict(before, deck=[31, 7], wr=[40, 15, 28, 33])
+        tx_moves = [
+            [33, "deck", "effect"], [28, "deck", "effect"], [15, "deck", "effect"],
+            [15, "effect", "wr"], [28, "effect", "wr"], [33, "effect", "wr"],
+        ]
+        tx = {
+            "id": 6, "episode": ep, "owner": 1, "source": 17, "source_owner": 1, "card": "TEST/S01-043",
+            "kind": "Auto", "from_auto": True, "parent": None, "children": [], "returned": True,
+            "paid": [], "payment_moves": [],
+            "body": ["RevealUpTo Deck 3", "PutTheRestIntoTheWaitingRoom"],
+            "path": [0, 1],
+            "cmd_windows": [
+                {"pc": 0, "start": 0, "end": 3, "deck_before": [31, 7, 15, 28, 33]},
+                {"pc": 1, "start": 3, "end": 6, "deck_before": [31, 7]},
+            ],
+            "requests": [
+                {"tx": 6, "episode": ep, "seq": 1, "seat": 1, "pc": 0, "t": "yesno", "meta": g._REVEAL_PROMPT, "answer": True},
+                {"tx": 6, "episode": ep, "seq": 2, "seat": 1, "pc": 0, "t": "yesno", "meta": g._REVEAL_PROMPT, "answer": True},
+                {"tx": 6, "episode": ep, "seq": 3, "seat": 1, "pc": 0, "t": "yesno", "meta": g._REVEAL_PROMPT, "answer": True},
+            ],
+            "moves": tx_moves, "before": before, "after": after,
+        }
+        rows = [
+            {
+                "seq": 0, "episode": ep, "turn": 2, "phase": "Climax", "seat": 2, "seat_role": None,
+                "source": "opponent", "t": "climax_play", "receipt": True, "answer": [0],
+                "moves": [[94, "hand", "climax"]],
+            },
+            {
+                "seq": 1, "episode": ep, "turn": 2, "phase": "Encore", "seat": 1, "seat_role": "learner",
+                "source": "model", "t": "yesno", "parent": 6, "receipt": True, "answer": True,
+                "effect_input": {"parent": 6, "pc": 0, "source_uid": 17, "meta": g._REVEAL_PROMPT, "seat": 1, "t": "yesno"},
+                "moves": [[33, "deck", "effect"]],
+            },
+            {
+                "seq": 2, "episode": ep, "turn": 2, "phase": "Encore", "seat": 1, "seat_role": "learner",
+                "source": "model", "t": "yesno", "parent": 6, "receipt": True, "answer": True,
+                "effect_input": {"parent": 6, "pc": 0, "source_uid": 17, "meta": g._REVEAL_PROMPT, "seat": 1, "t": "yesno"},
+                "moves": [[28, "deck", "effect"]],
+            },
+            {
+                "seq": 3, "episode": ep, "turn": 2, "phase": "Encore", "seat": 1, "seat_role": "learner",
+                "source": "model", "t": "yesno", "parent": 6, "receipt": True, "answer": True,
+                "effect_input": {"parent": 6, "pc": 0, "source_uid": 17, "meta": g._REVEAL_PROMPT, "seat": 1, "t": "yesno"},
+                "after": "h_end",
+                "moves": [
+                    [15, "deck", "effect"], [15, "effect", "wr"], [28, "effect", "wr"], [33, "effect", "wr"],
+                    [9, "right", "wr"], [94, "climax", "wr"], [7, "deck", "hand"],
+                ],
+            },
+            {
+                "seq": 4, "episode": ep, "turn": 3, "phase": "Clock", "seat": 1, "seat_role": "learner",
+                "source": "model", "t": "clock", "receipt": True, "before": "h_end",
+                "menu": [
+                    ["clock", None, None, None, None, None, 20, 1],
+                    ["clock", None, None, None, None, None, 29, 1],
+                    ["clock", None, None, None, None, None, 7, 1],
+                    ["skip", None, None, None, None, None, None, 0],
+                ],
+                "mask": [True, True, True, True],
+            },
+        ]
+        # Positive: passes full L1 entry point
+        self.assertEqual(g.l1_violations({}, [tx], rows), {})
+
+        def _check_rej(mut, label):
+            tx2, r2 = copy.deepcopy(tx), copy.deepcopy(rows)
+            mut(tx2, r2)
+            vio = g.l1_violations({}, [tx2], r2)
+            self.assertTrue(bool(vio), f"expected rejection for {label}")
+
+        # Negatives: spoofed opponent source on model row, backrow cleanup, wrong stage uid, duplicate draw, tampered clock menu
+        def _spoof_opp_clock(t, r):
+            r[4]["source"] = "opponent"
+            r[4]["seat_role"] = None
+            del r[4]["menu"]
+            del r[4]["mask"]
+            r[4]["answer"] = [0]
+        _check_rej(_spoof_opp_clock, "spoofed opponent source on model row")
+        _check_rej(lambda t, r: r[3]["moves"].__setitem__(4, [10, "leftback", "wr"]), "illegal backrow stage cleanup")
+        _check_rej(lambda t, r: r[3]["moves"].__setitem__(4, [99, "right", "wr"]), "forged stage cleanup uid")
+        _check_rej(lambda t, r: r[3]["moves"].insert(5, [9, "right", "wr"]), "duplicate slot stage cleanup")
+        _check_rej(lambda t, r: r[3]["moves"].append([31, "deck", "hand"]), "extra draw")
+        _check_rej(lambda t, r: r[4]["menu"].pop(0), "tampered clock menu")
+
 
 if __name__ == "__main__":
     unittest.main()

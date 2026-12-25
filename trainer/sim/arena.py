@@ -818,6 +818,57 @@ class ArenaNetV3(ArenaNetV2):
             raise ValueError(f"missing core keys loading v2 into v3: {bad_missing}")
         return v3
 
+    @classmethod
+    def expand_vocab(cls, checkpoint, extra_vocab=(), *, card_id_dropout_p: float = 0.0):
+        """Expand a v2 or v3 checkpoint into an ArenaNetV3 with additional unseen card IDs.
+
+        New embedding rows are zero-initialized so all original cards keep exact 0.0 initial drift.
+        """
+        old = build_model_from_checkpoint(checkpoint)
+        nv = getattr(old, "network_version", 1)
+        if nv == 2:
+            return cls.from_v2_checkpoint(
+                checkpoint, card_id_dropout_p=card_id_dropout_p, extra_vocab=extra_vocab
+            )
+        if nv != 3:
+            raise ValueError(f"expand_vocab requires ArenaNetV2 or ArenaNetV3 checkpoint, got v{nv}")
+        old_vocab = list(checkpoint.get("card_vocab", ()))
+        old_set = set(old_vocab)
+        if any(not isinstance(cid, str) or not cid for cid in extra_vocab):
+            raise ValueError("invalid extra_vocab")
+        added = [cid for cid in extra_vocab if cid not in old_set]
+        if len(set(added)) != len(added):
+            raise ValueError("duplicate entries in extra_vocab")
+        full_vocab = old_vocab + added
+        v3 = cls(
+            card_vocab=full_vocab,
+            card_id_dropout_p=card_id_dropout_p,
+            action_encoding=checkpoint_action_encoding(checkpoint),
+            feature_schema_version=checkpoint_feature_schema(checkpoint),
+            policy_arch_version=checkpoint_policy_arch(checkpoint),
+            independent_critic_encoder=True,
+            yesno_mode=checkpoint.get("yesno_mode", "off"),
+            attack_risk_version=checkpoint.get("attack_risk_version", 0),
+            clock_isolation_version=checkpoint.get("clock_isolation_version", 0),
+            candidate_residual_version=checkpoint.get("candidate_residual_version", 0),
+        )
+        mode = getattr(old, "placement_mode", 0)
+        if mode:
+            v3.placement_mode = mode
+            v3.register_buffer("placement_pin", torch.tensor([mode]))
+        dcv = getattr(old, "direct_clock_version", 0)
+        if dcv:
+            v3.direct_clock_version = dcv
+            v3.register_buffer("direct_clock_pin", torch.tensor([dcv]))
+        sd = dict(old.state_dict())
+        if added and "card_embedding.weight" in sd:
+            old_emb = sd["card_embedding.weight"]
+            new_emb = torch.zeros(len(full_vocab) + 1, old_emb.shape[1], dtype=old_emb.dtype)
+            new_emb[:old_emb.shape[0]].copy_(old_emb)
+            sd["card_embedding.weight"] = new_emb
+        v3.load_state_dict(sd, strict=True)
+        return v3
+
 
 @dataclass
 class Decision:

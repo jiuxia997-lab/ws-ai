@@ -2026,6 +2026,20 @@ def test_mill_up_to_for_each_target_add_x_and_bottom_reorder():
     assert {p.deck.cards[0], p.deck.cards[1]} == {c1, c2}
 
 
+def test_can_be_chosen_condition():
+    from effects import Ctx
+    gs, eng, p, opp = empty_game()
+    protected = put(gs, opp, opp.stage["left"], cards_db.Card("hexproof"))
+    protected.static_bonus["cannot_be_chosen"] = True
+    normal = put(gs, opp, opp.stage["right"], cards_db.Card("normal"))
+    src = put(gs, p, p.stage["mid"], cards_db.Card("checker"))
+    ctx = Ctx(owner=p, source=src)
+    assert eng.fx.cond("CanBeChosen", ctx, normal) is True
+    assert eng.fx.cond("CanBeChosen", ctx, protected) is False
+    # Owner can always choose own card even if it has CannotBeChosen
+    assert eng.fx.cond("CanBeChosen", Ctx(owner=opp, source=protected), protected) is True
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--game-root", type=Path)

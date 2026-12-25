@@ -1,0 +1,83 @@
+{
+  "round": 152,
+  "branch": "feat/issue30-r152-6deck-arenanet-v3",
+  "base_commit": "9fe1e4aca40019bbc9dd8713e9cfc1eaed63009c",
+  "admission_fingerprint": "66979839e6993e4eeffc9be37e8cbf92de312c312dc8912713dca0b306d74089",
+  "deck_pool": ["tuizi", "xingta", "airen_v2", "hyj", "mxd", "8yfc"],
+  "deck_signature": "099696e96c5aef8f4cc2e7c5fcbab22d66ff1198dc837ef87d0fa67086c2a2f6",
+  "vocab_size": 141,
+  "eight_yfc_sweep": {
+    "episodes": 64,
+    "admitted": 64,
+    "replay_verified": 64,
+    "max_logp_err": 4.77e-06
+  },
+  "stage1_anchor": {
+    "parent_checkpoint": "D:\\temp\\ws-d11-native-9bfda18\\r150\\ppo_4deck_v3_run2\\r150_v3_H2.pt",
+    "parent_sha256": "3588ed0f1f8cf6037b0453a66e60336c68b4db771cdc151550fe7441dcf8cb7a",
+    "output_checkpoint": "D:\\temp\\ws-d11-native-9bfda18\\r152\\stage1_6deck_anchor\\r152_v3_S0.pt",
+    "output_sha256": "9c2e73402081353b46476255fbc01ee508c97d1372d6e63c5e464a5de8a4722d",
+    "summary_path": "D:\\temp\\ws-d11-native-9bfda18\\r152\\stage1_6deck_anchor\\stage1_6deck_anchor_summary.json",
+    "pre_new2_top1": 0.8445,
+    "post_new2_top1": 0.8854,
+    "post_seen4_kl": 0.010757,
+    "opponent_mirrors": {
+      "H2_141": "93c9175b92fd1646017b9634cd6fa52345351c461c455713d76830e394ba37cd",
+      "P1_141": "f85802914f54dace54ba344bd8d156d426063852c0fd1b56489fc8706c07dac8"
+    }
+  },
+  "stage2_ppo": {
+    "summary_path": "D:\\temp\\ws-d11-native-9bfda18\\r152\\ppo_6deck_v3\\r152_6deck_ppo_summary.json",
+    "S1": {
+      "checkpoint": "D:\\temp\\ws-d11-native-9bfda18\\r152\\ppo_6deck_v3\\r152_v3_S1.pt",
+      "sha256": "c71bc3deda6b1797c631b89dae838e7e6d491a9935e7af7a5436982ad2aff1f4",
+      "audit_sha256": "5aaec2d0905d89b19d33983a019bc6452097b2f0d1104cc728184f84d197b987",
+      "episodes": 1152,
+      "transitions": 93912,
+      "updates": 367,
+      "approx_kl_mean": 0.00035,
+      "r113_ev": 0.1394
+    },
+    "S2": {
+      "checkpoint": "D:\\temp\\ws-d11-native-9bfda18\\r152\\ppo_6deck_v3\\r152_v3_S2.pt",
+      "sha256": "0b3c13acda7f9b120a5066dea6a2af767e2913feeadc8d857e5f4a00ab4d54f7",
+      "audit_sha256": "b9bb9aaf91acbacc25dd617a38c5635190128e653a3d6ecc194d564052875125",
+      "episodes": 1152,
+      "transitions": 92913,
+      "updates": 363,
+      "approx_kl_mean": 0.00030,
+      "r113_ev": 0.1364
+    }
+  },
+  "stage3_holdout": {
+    "summary_path": "D:\\temp\\ws-d11-native-9bfda18\\r152\\holdout_6deck\\r152_holdout_summary.json",
+    "holdout576_6x6": {
+      "P1": 0.5469,
+      "V3_H2": 0.5781,
+      "V3_S0": 0.5833,
+      "V3_S1": 0.5747,
+      "V3_S2": 0.5851,
+      "V3_S2_vs_P1_delta_pp": 3.82,
+      "V3_S2_vs_P1_mcnemar_p": 0.187512
+    },
+    "holdout576_dev_3x3": {
+      "P1": 0.6424,
+      "V3_H2": 0.6319,
+      "V3_S0": 0.6042,
+      "V3_S1": 0.6181,
+      "V3_S2": 0.6198
+    }
+  },
+  "regressions": {
+    "test_engine": "109/109",
+    "unittest_12_suites": "72/72",
+    "total": "181/181",
+    "skipped": 0,
+    "protected_assets": "85/85"
+  },
+  "governance": {
+    "gate_e": "HOLD",
+    "issue_30": "OPEN",
+    "pushed": false
+  }
+}
