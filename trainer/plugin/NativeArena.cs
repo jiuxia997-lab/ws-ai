@@ -89,7 +89,8 @@ namespace WsTrain
         {
             bool allowedReason = reason == "teacher_unsupported"
                 || (kind == "counter" && (reason == "isolated_counter_pass" || reason == "invalid_counter_participants"))
-                || (kind == "scry" && reason == "null_scry_argument");
+                || (kind == "scry" && reason == "null_scry_argument")
+                || (kind == "slot_place" && reason == "teacher_offline_slot_patch");
             if (NativeSync.Enabled && (decision != 0 || !allowedReason ||
                 kind == "yesno" || kind == "use_effect" || kind == "main_action"))
                 throw NativeSync.Fail(kind + " " + reason);

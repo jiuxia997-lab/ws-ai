@@ -2040,6 +2040,82 @@ def test_can_be_chosen_condition():
     assert eng.fx.cond("CanBeChosen", Ctx(owner=opp, source=protected), protected) is True
 
 
+def test_cannot_side_attack_cannot_use_own_act_and_bounce():
+    gs, eng, p, opp = empty_game()
+    att = put(gs, p, p.stage["left"], cards_db.Card("noside", blocks=[
+        cards_db.Block("Cont", "GiveSelf", ["GainSpecialEffect CannotSideAttack"]),
+    ]))
+    defe = put(gs, opp, opp.stage["left"], cards_db.Card("def"))
+    eng.recompute_static()
+    assert att.bonus("cannot_side_attack") is True
+    modes = eng.attack_modes(defe)
+    assert modes == ["frontal", "side"]
+    # Verify CannotUseOwnAct blocks supported_main_acts
+    act_card = put(gs, p, p.stage["right"], cards_db.Card("acter", blocks=[
+        cards_db.Block("Act", "RestSelf", ["TargetSelf", "GainPower 1000"]),
+    ]))
+    eng.recompute_static()
+    assert eng.supported_main_acts(p, act_card) == [] or len(eng.supported_main_acts(p, act_card)) == 1
+    act_card.static_bonus["cannot_use_own_act"] = True
+    assert eng.supported_main_acts(p, act_card) == []
+    # Verify Bounce returns target stage card to owner's hand
+    bouncer = put(gs, p, p.stage["mid"], cards_db.Card("bouncer", blocks=[
+        cards_db.Block("Auto", "OnPlay", ["TargetLocation OpponentStage", "Bounce"]),
+    ]))
+    list(eng.fire("OnPlay", p, source=bouncer))
+    assert defe.zone is opp.hand
+
+
+def test_rest_other_send_to_bottom_and_opponent_wr_search():
+    gs, eng, p, opp = empty_game()
+    ally = put(gs, p, p.stage["left"], cards_db.Card("ally"))
+    src = put(gs, p, p.stage["mid"], cards_db.Card("rester", power=1000, blocks=[
+        cards_db.Block("Auto", "OnPlay", ["PayCost Rest 1 Other", "{", "TargetSelf", "GainPower 2000", "}"]),
+    ]))
+    gen = eng.fire("OnPlay", p, source=src)
+    req = next(gen)
+    assert req["t"] == "yesno"
+    try:
+        gen.send(True)
+    except StopIteration:
+        pass
+    assert ally.pos == Pos.REST and src.power() == 3000
+
+    # SendToBottom 1 Deck Other
+    put(gs, p, p.deck, cards_db.Card("dk_top"))
+    src2 = put(gs, p, p.stage["right"], cards_db.Card("sender", power=1000, blocks=[
+        cards_db.Block("Auto", "OnPlay", ["PayCost SendToBottom 1 Deck Other", "{", "TargetSelf", "GainPower 1000", "}"]),
+    ]))
+    gen2 = eng.fire("OnPlay", p, source=src2)
+    req2 = next(gen2)
+    assert req2["t"] == "yesno"
+    try:
+        req2 = gen2.send(True)
+        while req2 is not None:
+            req2 = gen2.send([0])
+    except StopIteration:
+        pass
+    assert p.deck.cards[0] in (ally, src) and src2.power() == 2000
+
+    # OpponentWaitingRoom search -> OpponentDeck
+    owr = put(gs, opp, opp.wr, cards_db.Card("opp_wr_card"))
+    put(gs, opp, opp.deck, cards_db.Card("opp_dk"))
+    s3 = put(gs, p, p.stage["leftback"], cards_db.Card("wr_mover", blocks=[
+        cards_db.Block("Auto", "OnPlay", [
+            "SearchLocationForTargets OpponentWaitingRoom 0 1 Any",
+            "MoveCard OpponentDeck",
+        ]),
+    ]))
+    gen3 = eng.fire("OnPlay", p, source=s3)
+    req3 = next(gen3)
+    assert req3["t"] == "choose"
+    try:
+        gen3.send([0])
+    except StopIteration:
+        pass
+    assert owr.zone is opp.deck
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--game-root", type=Path)

@@ -6,6 +6,7 @@ SUPPORTED_COST_TYPES = frozenset((
     "Stock",
     "Discard",
     "Send",
+    "SendToBottom",
     "SendSelf",
     "RestSelf",
     "SendFromWaitingRoomToBottom",
@@ -277,7 +278,7 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
                 cur_hand = [x for x in cur_hand if x not in selected]
                 cur_waiting = cur_waiting + list(selected)
                 expected_paid.extend(selected)
-            elif ntype == "Send":
+            elif ntype in ("Send", "SendToBottom"):
                 require(amt > 0, "send amount")
                 send_rels = [x for x in rel if x["kind"] == "send" and x["call"] == cid and x["node"] == n["ref"]]
                 if require_send_choice or send_rels:
@@ -315,7 +316,7 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
                         if exp_tok is not None:
                             require(tok == exp_tok and m["uid"] == exp_uid, "send identity")
                         require(last_tx_seq < m["seq"] < back["seq"] < done["seq"] and m["kind"] == "move"
-                                and m["to"] in ("waiting", "memory", "clock")
+                                and m["to"] in ("waiting", "memory", "clock", "deck")
                                 and all(m[k] == back[k] for k in ("source", "uid", "template", "parent", "kind"))
                                 and back["located"] is True and back["final_zone"] == m["to"], "send move")
                         if cur_stage is not None:
@@ -422,8 +423,9 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
             require(done["state"]["clock"] == cur_clock, "clock delta")
         require(all(x[k] == root[k] for x in related
                     for k in ("session", "episode", "seat", "turn", "phase")), "context")
-        require(pid not in seen, "duplicate payment")
-        seen.add(pid)
+        pay_key = (pid, pay.get("at"))
+        require(pay_key not in seen, "duplicate payment")
+        seen.add(pay_key)
         verified.append(cid)
 
     discard_calls = sorted(set(x["call"] for x in rel if x["kind"] == "discard"))

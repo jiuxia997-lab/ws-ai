@@ -486,7 +486,7 @@ namespace WsTrain
             if (name != "WsTrainP1" && name != "WsTrainP2") return true;
             // The generic AI's hypothetical stage evaluation can throw during native Standby.
             __result = choices.FirstOrDefault(slot => slot.size == 0) ?? choices[0];
-            if (Plugin.NativeProtocol.Value)
+            if (Plugin.NativeProtocol.Value && Plugin.ControlsSeat(player.isPlayer2 ? 2 : 1))
                 NativeSession.Fallback(Plugin.GameCount + 1, player.isPlayer2 ? 2 : 1,
                                        "slot_place", "teacher_offline_slot_patch");
             Plugin.Log("OFFLINE_EFFECT_SLOT game=" + (Plugin.GameCount + 1) + " player="

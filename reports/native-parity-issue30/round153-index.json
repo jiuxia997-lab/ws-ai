@@ -1,0 +1,93 @@
+{
+  "round": 153,
+  "branch": "feat/issue30-r153-8deck-native-and-matrix-ppo",
+  "base_commit": "3b6d8b6797c7c8beaf0738b3a2fb1fa258869549",
+  "deck_pool": ["tuizi", "xingta", "airen_v2", "hyj", "mxd", "8yfc", "8ytjll", "gay"],
+  "deck_signature": "23270af7048baa60c58481b383f1dd1a8524835bcf3252c39e6e1371b292db19",
+  "vocab_size": 176,
+  "new_decks": {
+    "8ytjll": {
+      "sha256": "2f1ddb57599ae97c4df7865a15873c089e2858d6325d97197b3503c9183d9476",
+      "python_64": {"admitted": 64, "replay": 64, "max_logp_err": 3.81e-06}
+    },
+    "gay": {
+      "sha256": "5c141220f0a4100222de069d04d44824a3514b6b6d3350f74fafe7e5df329cd6",
+      "python_64": {"admitted": 64, "replay": 64, "max_logp_err": 2.86e-06}
+    }
+  },
+  "ch07_native_probe": {
+    "isolated_dll_path": "D:\\temp\\ws-d11-native-9bfda18\\r153\\release\\WsTrainPlugin.dll",
+    "isolated_dll_sha256": "fdf769cf75e73cd1c1de9805d2e7326fe8b3a9596e82430f2f015166393c8366",
+    "preflight": "17/17",
+    "probe_paths": "13/13",
+    "summary_path": "D:\\temp\\ws-d11-native-9bfda18\\r153\\probe_ch07_new2_32_r153dll_v2\\probe_r153_new2_summary.json",
+    "completed_games": "27/32",
+    "strict_valid_games": "13/32",
+    "max_logp_err": 0.0
+  },
+  "stage1_anchor": {
+    "parent_checkpoint": "D:\\temp\\ws-d11-native-9bfda18\\r152\\ppo_6deck_v3\\r152_v3_S2.pt",
+    "parent_sha256": "0b3c13acda7f9b120a5066dea6a2af767e2913feeadc8d857e5f4a00ab4d54f7",
+    "output_checkpoint": "D:\\temp\\ws-d11-native-9bfda18\\r153\\stage1_8deck_anchor\\r153_v3_E0.pt",
+    "output_sha256": "984a391bf5e8a0d217777cde2099d48a38652fa8489b80bba92cc6817eb12f18",
+    "summary_path": "D:\\temp\\ws-d11-native-9bfda18\\r153\\stage1_8deck_anchor\\stage1_8deck_anchor_summary.json",
+    "pre_new2_top1": 0.8883,
+    "post_new2_top1": 0.9359,
+    "post_seen6_kl": 0.012237
+  },
+  "stage2_ppo": {
+    "summary_path": "D:\\temp\\ws-d11-native-9bfda18\\r153\\ppo_8deck_v3\\r153_8deck_ppo_summary.json",
+    "E1": {
+      "checkpoint": "D:\\temp\\ws-d11-native-9bfda18\\r153\\ppo_8deck_v3\\r153_v3_E1.pt",
+      "sha256": "53c042f68d53893be146ba4c75e31ceca11b72481c68189a36bf0703727f571f",
+      "audit_sha256": "f934f1cf7698a8a431b23ce13564b1d454431e0d063f9bc14dac13600a42c034",
+      "episodes": 1024,
+      "transitions": 81917,
+      "updates": 320,
+      "approx_kl_mean": 0.00032,
+      "r113_ev": 0.1410
+    },
+    "E2": {
+      "checkpoint": "D:\\temp\\ws-d11-native-9bfda18\\r153\\ppo_8deck_v3\\r153_v3_E2.pt",
+      "sha256": "15880409929442957b7f694b67210df4db9d05de65127211c1e68d09ead04f3b",
+      "audit_sha256": "d7b372737bf710c7ac060dd18436e30d945ed76249ce196c3cb3634076873349",
+      "episodes": 1024,
+      "transitions": 81934,
+      "updates": 321,
+      "approx_kl_mean": 0.00034,
+      "r113_ev": 0.1392
+    }
+  },
+  "stage3_holdout": {
+    "summary_path": "D:\\temp\\ws-d11-native-9bfda18\\r153\\holdout_8deck\\r153_holdout_summary.json",
+    "holdout512_8x8": {
+      "P1": 0.5137,
+      "V3_S2": 0.5215,
+      "V3_E0": 0.5391,
+      "V3_E1": 0.5312,
+      "V3_E2": 0.5449,
+      "V3_E2_vs_P1_delta_pp": 3.12,
+      "V3_E2_vs_P1_mcnemar_p": 0.305176
+    },
+    "holdout576_dev_3x3": {
+      "P1": 0.6424,
+      "V3_S2": 0.6198,
+      "V3_E0": 0.6424,
+      "V3_E1": 0.6285,
+      "V3_E2": 0.6285
+    }
+  },
+  "regressions": {
+    "test_engine": "111/111",
+    "unittest_13_suites": "76/76",
+    "total": "187/187",
+    "skipped": 0,
+    "protected_assets": "85/85",
+    "r138_workers_untouched": true
+  },
+  "governance": {
+    "gate_e": "HOLD",
+    "issue_30": "OPEN",
+    "pushed": false
+  }
+}

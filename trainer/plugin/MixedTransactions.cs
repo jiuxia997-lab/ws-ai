@@ -202,7 +202,7 @@ namespace WsTrain
                     throw NativeSync.Fail("ambiguous payment chain");
                 if (Token(n) == node) match = n;
             }
-            if (match == null || match.costType != CostType.Send || amount <= 0 ||
+            if (match == null || (match.costType != CostType.Send && match.costType != CostType.SendToBottom) || amount <= 0 ||
                 match.value1 != amount || selected == null || selected.Count != amount || !pay.Picks.Add(node) ||
                 options.Select(x => x.cardInstanceID).Distinct().Count() != options.Count ||
                 selected.Any(x => !options.Contains(x) || pay.Sends.Contains(x)))
@@ -546,7 +546,7 @@ namespace WsTrain
                 for (var n = call.Cost; n != null; n = n.and)
                 {
                     if (!visited.Add(Token(n)) || (n.costType == CostType.Discard && !call.Picks.Contains(Token(n)))
-                        || (n.costType == CostType.Send && !call.Picks.Contains(Token(n))))
+                        || ((n.costType == CostType.Send || n.costType == CostType.SendToBottom) && !call.Picks.Contains(Token(n))))
                         throw NativeSync.Fail("missing cost choice");
                 }
                 if (!call.Arrived.SequenceEqual(call.Discards) || call.Discards.Any(x =>
@@ -554,7 +554,7 @@ namespace WsTrain
                     throw NativeSync.Fail("discard receipt");
                 if (call.Sends.Any(x =>
                     !p.cardsSentToPayTheCost.Contains(x)
-                    || (x.location != p.waitingRoom && x.location != p.memory && x.location != p.clock)
+                    || (x.location != p.waitingRoom && x.location != p.memory && x.location != p.clock && x.location != p.deck)
                     || p.GetCardsInLocation(GameLocation.Stage).Contains(x)))
                     throw NativeSync.Fail("send receipt");
             }
@@ -688,8 +688,9 @@ namespace WsTrain
                                          string data, Func<int> line, Func<string> end, CardZone destination = null, CardEffect program = null, Func<bool> paymentDone = null, EffectCost costRoot = null)
         {
             var parent = current;
+            bool isPayCharge = kind == "pay" && parent?.Charge != null && !parent.Paid;
             Call mandatoryOwner = null;
-            if (kind == "pay" && parent?.Effect != null && parent.Charge == null)
+            if (kind == "pay" && parent?.Effect != null && !isPayCharge)
             {
                 int pc = parent.Line();
                 if (pc >= 0 && pc < parent.Effect.lines.Count)
@@ -702,7 +703,7 @@ namespace WsTrain
                 SourceCard = source, Effect = program, Done = paymentDone,
                 Cost = costRoot, Payer = p,
                 Debit = kind == "move" && parent?.Cost != null ? parent : null,
-                PaymentOwner = kind == "pay" && parent?.Charge != null ? parent : null,
+                PaymentOwner = isPayCharge ? parent : null,
                 MandatoryEffectOwner = mandatoryOwner,
                 Moving = destination == null ? null : source, Destination = destination };
             if (NativeSync.Enabled) BindAct(call, parent, kind, p);

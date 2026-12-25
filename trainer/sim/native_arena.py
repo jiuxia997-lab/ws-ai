@@ -345,6 +345,7 @@ ACT_DELEGATION = frozenset(("teacher_act_execution_disabled", "act_experiment_re
 TEACHER_WITHOUT_REQUEST = frozenset((
     "teacher_unsupported", "teacher_unrepresented_native_action",
     "teacher_unrepresented_attack_target", "teacher_after_incomplete_attack",
+    "teacher_offline_slot_patch",
 ))
 VALIDATION_ERRORS = (ValueError, KeyError, TypeError, IndexError, RuntimeError, OverflowError)
 

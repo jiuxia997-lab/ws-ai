@@ -483,7 +483,7 @@ class Engine:
 
     def supported_main_acts(self, p: PlayerState, source: CardInst | None):
         """Return legal (encoding identity, current block) pairs for a source."""
-        if source is None or source.owner != p.idx or not source.on_stage:
+        if source is None or source.owner != p.idx or not source.on_stage or source.bonus("cannot_use_own_act"):
             return []
         # CH-0.7 macros hoist Emilia's ACT. The source's grant requires an all-Spirit stage.
         if source.id == "RZ/S55-E065" and any("精霊" not in c.card.traits for c in p.all_stage_cards()):
@@ -763,6 +763,8 @@ class Engine:
         facing = o.facing(slot)
         self.soul_mod = {}
         modes = self.attack_modes(facing)
+        if card.bonus("cannot_side_attack"):
+            modes = [m for m in modes if m != "side"] or ["frontal"]
         if len(modes) == 1:
             mode = modes[0]
         else:
@@ -776,6 +778,12 @@ class Engine:
                 mode = modes[ans[0]]
             else:
                 mode = "frontal"
+        if (mode in ("frontal", "direct") and slot != "mid"
+                and o.stage["mid"].top is not None
+                and o.stage["mid"].top.pos != Pos.REVERSE
+                and o.stage["mid"].top.bonus("great_performance")):
+            facing = o.stage["mid"].top
+            mode = "frontal"
         self.log(f"attack {card.id} {mode} face={facing.id if facing else '-'}")
         attack_zone = card.zone
         defending_zone = facing.zone if mode == "frontal" and facing is not None else None

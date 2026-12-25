@@ -48,7 +48,9 @@ STATIC_FLAGS = {"CannotStand": "cannot_stand", "CannotAttack": "cannot_attack",
                 "IgnoreColorRequirement": "ignore_color", "NoBackupOnAttack": "no_backup",
                 "NoEventsOnAttack": "no_events",
                 "CannotBeChosen": "cannot_be_chosen", "ReceiveNoDamageFromAutoEffects": "no_auto_damage",
-                "CannotMove": "cannot_move", "FreeSideAttack": "free_side_attack"}
+                "CannotMove": "cannot_move", "FreeSideAttack": "free_side_attack",
+                "CannotSideAttack": "cannot_side_attack", "GreatPerformance": "great_performance",
+                "CannotUseOwnAct": "cannot_use_own_act"}
 
 
 class _UnknownCondition:
@@ -1085,6 +1087,11 @@ class EffectRuntime:
                             else ctx.source.previous_stage_slot)
                     if slot in ctx.owner.stage:
                         yield from self._put_on_stage(ctx.targets[0], ctx.owner, slot, rested=False)
+            elif cmd == "Bounce":
+                if mode != "static":
+                    for card in list(ctx.targets):
+                        if card.on_stage:
+                            self.gs.move(card, self.gs.players[card.owner].hand)
             else:
                 if i < end and lines[i].strip() == "{":
                     ctx.unsupported.append(line)
@@ -1282,7 +1289,10 @@ class EffectRuntime:
                 if cost == "Discard":
                     pool = [c for c in p.hand.cards if c is not resonate_reserved] if resonate_reserved is not None else p.hand.cards
                     destination = p.wr
-                elif cost in ("Send", "SendFromWaitingRoomToBottom"):
+                elif cost == "Rest":
+                    pool = [c for c in p.all_stage_cards() if c.pos == Pos.STAND]
+                    destination = None
+                elif cost in ("Send", "SendToBottom", "SendFromWaitingRoomToBottom"):
                     loc, _, selector = selector.partition(" ")
                     destination = self.zone_of(p, loc)
                     if not isinstance(destination, Zone):
@@ -1297,6 +1307,10 @@ class EffectRuntime:
                     # Preflight checks the original pool. PayCost filters the
                     # live waiting room again after earlier costs have moved.
                     plan.append(("bottom", selector, amount, destination))
+                elif cost == "Rest":
+                    plan.append(("rest", options, amount, None))
+                elif cost == "SendToBottom":
+                    plan.append(("stage_send_bottom", options, amount, destination))
                 else:
                     plan.append(("stage_send" if cost == "Send" else "move", options, amount, destination))
         if insufficient:
@@ -1342,7 +1356,8 @@ class EffectRuntime:
                     if not p.deck.size:
                         yield from self.eng.refresh(p)
             elif operation == "rest":
-                chosen[0].pos = Pos.REST
+                for card in chosen:
+                    card.pos = Pos.REST
             else:
                 for card in chosen:
                     if card.on_stage and destination is p.wr:
@@ -1351,7 +1366,7 @@ class EffectRuntime:
                         else:
                             sent_to_waiting.append(card)
                     self.gs.move(card, destination, face_up=True)
-                    if operation in ("bottom", "move_bottom"):
+                    if operation in ("bottom", "move_bottom", "stage_send_bottom"):
                         destination.cards.insert(0, destination.cards.pop())
             if self.gs.game_over:
                 return True
@@ -1389,7 +1404,9 @@ class EffectRuntime:
         command = cmd.removeprefix("Opponent")
         parts = rest.split()
         loc = "deck" if command == "SearchDeck" else "waitingroom"
-        if parts and parts[0].lower() in LOCATIONS:
+        if parts and (parts[0].lower() in LOCATIONS
+                      or (parts[0].lower().startswith("opponent")
+                          and parts[0].lower().removeprefix("opponent") in LOCATIONS)):
             loc = parts.pop(0)
         limits = []
         while parts and parts[0].isdigit() and len(limits) < 2:
