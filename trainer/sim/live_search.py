@@ -193,6 +193,19 @@ def reconstruct_game_state(
                 ci.pos = Pos.STAND
                 p_op.stage[sl].add(ci)
 
+    # Calibrate exact live opponent power from CH-0.7 arena.facing (mirror slot mapping)
+    facing_info = arena_info.get("facing") or []
+    mirror = {"left": "right", "mid": "mid", "right": "left", "leftback": "rightback", "rightback": "leftback"}
+    for s_i, f_entry in enumerate(facing_info[:len(STAGE_ORDER)]):
+        if isinstance(f_entry, (list, tuple)) and len(f_entry) >= 2:
+            op_sl = mirror[STAGE_ORDER[s_i]]
+            z = p_op.stage[op_sl]
+            if len(z):
+                c_op = z.top
+                pw_diff = int(f_entry[1]) - c_op.card.power
+                if pw_diff != 0:
+                    c_op.static_bonus["power"] = c_op.static_bonus.get("power", 0) + pw_diff
+
     rng.shuffle(op_pool)
     op_lv = int(op_pub.get("lv", 0))
     p_op.level = op_lv
@@ -307,11 +320,19 @@ class LiveWithinTurnSearcher:
         self.max_cands = max_cands
         self.total_searched = 0
         self.total_overridden = 0
+        self._last_turn = -1
+        self._moves_this_turn = 0
+        self._last_move_pair: tuple[int, int] | None = None
 
     def _propose_candidates(self, frame: dict, probs: list[float]) -> list[int]:
         t = frame.get("t")
         acts = frame.get("actions") or []
         order = sorted(range(len(probs)), key=lambda i: -probs[i])
+
+        # For attack_choice, evaluate ALL legal candidates (at most 3 attackers + skip = 4)
+        if t == "attack_choice":
+            return order[: min(4, len(order))]
+
         cands = list(order[: min(3, len(order))])
 
         # Always include pass/skip so search evaluates stopping vs continuing
@@ -320,25 +341,40 @@ class LiveWithinTurnSearcher:
                 cands.append(i)
                 break
 
-        # Anti-saturation for main_action: if front-row has < 3 chars, ensure at least 1 play_char
-        # (and 1 move into an empty front-row slot) is ALWAYS evaluated alongside pass!
+        # For main_action: ensure front-row play_char is ALWAYS evaluated alongside pass,
+        # and filter out reverse/excessive move actions to eliminate move ping-pong!
         if t == "main_action":
             stage = frame.get("me", {}).get("stage") or ["", "", "", "", ""]
             front_filled = sum(1 for x in stage[:3] if x)
+            # Ensure best front-row play_char is included when front row is not full
             if front_filled < 3:
-                if not any(acts[i].get("kind") == "play_char" for i in cands):
+                if not any(acts[i].get("kind") == "play_char" and acts[i].get("slot") in (0, 1, 2) for i in cands):
                     for i in order:
-                        if acts[i].get("kind") == "play_char":
+                        if acts[i].get("kind") == "play_char" and acts[i].get("slot") in (0, 1, 2):
                             cands.append(i)
                             break
-                if not any(acts[i].get("kind") == "move" and acts[i].get("destination") in (0, 1, 2) for i in cands):
-                    for i in order:
-                        a_n = acts[i]
-                        if a_n.get("kind") == "move" and a_n.get("slot") in (3, 4) and a_n.get("destination") in (0, 1, 2):
-                            if not stage[a_n["destination"]]:
-                                cands.append(i)
-                                break
-        return cands[: max(self.max_cands, len(cands)) if t == "main_action" else self.max_cands]
+                # Also ensure best back-to-front move into empty front slot if moves < 2
+                if self._moves_this_turn < 2:
+                    if not any(acts[i].get("kind") == "move" and acts[i].get("slot") in (3, 4) and acts[i].get("destination") in (0, 1, 2) for i in cands):
+                        for i in order:
+                            a_n = acts[i]
+                            if a_n.get("kind") == "move" and a_n.get("slot") in (3, 4) and a_n.get("destination") in (0, 1, 2):
+                                if not stage[a_n["destination"]]:
+                                    cands.append(i)
+                                    break
+            # Filter out reverse moves or excessive moves (>2 per turn)
+            filtered = []
+            for i in cands:
+                a_n = acts[i]
+                if a_n.get("kind") == "move":
+                    if self._moves_this_turn >= 2:
+                        continue
+                    pair = (a_n.get("slot"), a_n.get("destination"))
+                    if self._last_move_pair is not None and pair == (self._last_move_pair[1], self._last_move_pair[0]):
+                        continue
+                filtered.append(i)
+            cands = filtered if len(filtered) >= 1 else cands[:1]
+        return cands[: max(self.max_cands, 5) if t == "main_action" else self.max_cands]
 
     @torch.inference_mode()
     def _eval_end_of_turn_value(self, eng: rules.Engine, me_idx: int) -> float:
@@ -406,6 +442,12 @@ class LiveWithinTurnSearcher:
         t = frame.get("t")
         own_turn = frame.get("arena", {}).get("ownTurn", 1) == 1
 
+        turn = int(frame.get("turn", 0))
+        if turn != self._last_turn:
+            self._last_turn = turn
+            self._moves_this_turn = 0
+            self._last_move_pair = None
+
         if t not in PHASE_FOR_DECISION or not own_turn or len(probs) < 2:
             return prior_best, {"searched": False, "changed": False, "elapsed_ms": 0.0}
 
@@ -413,12 +455,13 @@ class LiveWithinTurnSearcher:
         if len(cands) < 2:
             return prior_best, {"searched": False, "changed": False, "elapsed_ms": 0.0}
 
-        base_seed = int(frame.get("decision", 1)) * 1009 + int(frame.get("turn", 1)) * 37
+        # Common Random Numbers (CRN): ALL candidates share the EXACT same K determinization seeds!
+        base_seed = int(frame.get("decision", 1)) * 1009 + turn * 37
         q_scores = {}
         for ci in cands:
             vals = []
             for k in range(self.k_det):
-                v = self._rollout_candidate(frame, ci, base_seed + ci * 13 + k + 1)
+                v = self._rollout_candidate(frame, ci, base_seed + k + 1)
                 if v is not None:
                     vals.append(v)
             if vals:
@@ -427,7 +470,21 @@ class LiveWithinTurnSearcher:
         if len(q_scores) < 2:
             return prior_best, {"searched": False, "changed": False, "elapsed_ms": round((time.time() - t0) * 1000, 1)}
 
+        # Require a small positive margin (+0.015) over prior_best to override, preventing noisy tie flips
         best_idx = max(q_scores, key=lambda i: q_scores[i] + 1e-3 * probs[i])
+        if prior_best in q_scores and best_idx != prior_best:
+            if q_scores[best_idx] - q_scores[prior_best] < 0.015:
+                best_idx = prior_best
+
+        # Track move actions to prevent ping-pong loops
+        chosen_act = frame["actions"][best_idx]
+        if t == "main_action":
+            if chosen_act.get("kind") == "move":
+                self._moves_this_turn += 1
+                self._last_move_pair = (chosen_act.get("slot"), chosen_act.get("destination"))
+            else:
+                self._last_move_pair = None
+
         changed = best_idx != prior_best
         self.total_searched += 1
         if changed:
