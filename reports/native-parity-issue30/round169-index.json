@@ -1,0 +1,36 @@
+{
+  "round": "R169",
+  "title": "Full-Backbone Unfrozen + Anti-Saturation Exploration Pure Zero-Teacher PPO Ablation (FB1/FB2 Gate-Rejected)",
+  "branch": "feat/r169-full-backbone-exploration-ppo",
+  "base_commit": "1a0c3450",
+  "artifact_dir": "D:\\temp\\ws-d11-native-9bfda18\\r169\\full_backbone_ppo",
+  "summary_json": "D:\\temp\\ws-d11-native-9bfda18\\r169\\full_backbone_ppo\\r169_fb_summary.json",
+  "champion_retained": {
+    "name": "R168_v3_SP5",
+    "path": "D:\\temp\\ws-d11-native-9bfda18\\r168\\elo_gated_ppo\\r168_v3_SP5.pt",
+    "sha256": "681deb51cf1bc10815b6253d6e931db12fe8791ed701431021975d3efe6a8fd8",
+    "elo": 1678.9,
+    "league_wr": "270/448 (60.27%)"
+  },
+  "candidates": [
+    {
+      "name": "R169_v3_FB1",
+      "sha256": "e730ad184db033ef6474ac2c4f1f2ad7e97fc21b9f6d9cbbd5267bd20d13154c",
+      "h2h_vs_sp5": "124-131 (48.63%, nt=1)",
+      "yesno_decline": "49/359 (13.65%)",
+      "elo": 1655.9,
+      "decision": "REJECTED"
+    },
+    {
+      "name": "R169_v3_FB2",
+      "sha256": "7ce80074b507f4f82eb494b2018d3a70095e4469366a1c96481000814f1bbe86",
+      "h2h_vs_sp5": "119-137 (46.48%, nt=0)",
+      "yesno_decline": "46/343 (13.41%)",
+      "elo": 1668.8,
+      "decision": "REJECTED"
+    }
+  ],
+  "league_games": 1792,
+  "total_teacher_fallbacks": 0,
+  "protected_assets": "85/85"
+}

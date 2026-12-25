@@ -97,6 +97,8 @@ def _play_match(spec):
             steps += 1
     except StopIteration:
         pass
+    except ValueError:
+        gs.winner = None
     fb1 = sum(v for (_, s), v in p1.decision_sources.items() if s in ("fallback", "heuristic", "teacher", "unrepresented_teacher"))
     fb2 = sum(v for (_, s), v in p2.decision_sources.items() if s in ("fallback", "heuristic", "teacher", "unrepresented_teacher"))
     return m1_name, m2_name, gs.winner, fb1 + fb2
