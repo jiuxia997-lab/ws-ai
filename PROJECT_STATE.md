@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R162　100% 零教师突破 `62.30%`（8×8）/ `66.15%`（3×3）与 `choose` 帕累托边界定位
+
+[报告](reports/native-parity-issue30/round162.md) · [索引](reports/native-parity-issue30/round162-index.json)。零修改引擎/门禁/插件代码。诊断确认 `choose` 为 100% 零教师唯一主要短板后，从 `R160_v3_ZT2` 出发冻结适配器 `0,1,2,3`（实测漂移严格 **`0.0`**），仅微调适配器 `4,5` 产出 **`R162_v3_ZT3`（`962b9d0e...`）**：**100% 零教师（全量 `teacher_fallbacks=0`）8×8 512 对跃升至 `319/512 = 62.30%`（`+6.84 pp, p=0.0142`）、旧 3×3 576 对跃升至 `381/576 = 66.15%`（`+9.55 pp, p=0.0004`）**，历史首次反超自身标准口径（`60.74%`）；同步实验 `ZT3b`（`3f3f47ed...`, `2.5 KL(F2) + 0.35 NLL`）得零教师 `59.57%` / 标准 `63.48%`，清晰刻画纯监督解耦微调的帕累托边界，门禁保留 `R160_v3_ZT2` 为标准/CH-0.7 现役冠军、`R162_v3_ZT3` 为 100% 零教师冠军。`G1` PPO 试跑前 5 分片全通后于 `seed=199610182` 留档 1 例 `PRS/S138-043#6 settled reveal zones` L1 边界（失败目录原样保留）。85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。
+
 ## R161　空牌库 `RevealUpTo` 刷新 L1 闭环与 `R160_v3_ZT2` 128 局 8 牌组 CH-0.7 实机再破新高（`65.49%, p=0.0013`）
 
 [报告](reports/native-parity-issue30/round161.md) · [索引](reports/native-parity-issue30/round161-index.json)。在 `training_gate.py` 新增 `_wr_before_at()` 并严格失败关闭地补齐空牌库 `RevealUpTo` 刷新 L1 证明（零卡号白名单，新审计指纹 `f012403e...`），真实复现 `PRS/S138-060` 零违例，新增 2 正例 + 6 项对抗反例单测（`test_r143_encore_l1` **8/8 PASS**）。使用已验收 R155 隔离 DLL（`26e20a5f...`）与同槽位 128 局 8 牌组调度完成 **`R160_v3_ZT2`（`3f713c80...`）CH-0.7 实机评测**（vs Guarded V6）：**`113/128 (88.28%)` 严格有效、`74/113 = 65.49%`（`p = 0.001278`，Wilson 95% CI `[56.34%, 73.61%]`，`max_logp_err = 0.0`，39/39 ACT 闭合）**，再度刷新项目全 8 牌组 CH-0.7 实机胜率纪录（超越 `F2 63.72%` / `E2 59.78%` / `P1 55.17%`），其中 `gay` **`9/10 = 90.00% (p=0.0215)`**、`tuizi 73.33%`、`airen_v2 68.75%`、`mxd 68.75%`、`8ytjll 62.50%`、`xingta 62.50%`、`8yfc 58.33%`（7/8 副牌组实机 ≥ 58.33%）。218/218 回归零跳过、85/85 保护资产与 `r138`/`r155` DLL 零变动，未推送，Gate E HOLD，#30 OPEN。`R161-fix` 零训练收口独立复核全部 P1/P2（`training_gate.py` `bool` 冒充与空询问封堵、新指纹 `6a467e7d...`；`audit_opponent_single_targets` 绑定 `audited_payments` 严防 `id!=0` 跳过；`ArenaDriver(model_decisions=None)` 恢复严格向后兼容；`round160-index.json` 计数更正），235/235 回归与 6/6 CH-0.7 实机抽检全通。

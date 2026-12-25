@@ -1,0 +1,40 @@
+{
+  "round": 162,
+  "branch": "feat/issue30-r162-choose-adapter-and-8deck-ppo",
+  "base_commit": "845004604a76b6880e8a0aa9f2677c0cb800d3a8",
+  "mode": "zero_teacher_choose_decoupled_training_and_pareto_frontier",
+  "parent_model": {
+    "name": "R160_v3_ZT2",
+    "path": "D:\\temp\\ws-d11-native-9bfda18\\r160\\zero_teacher_zt2\\r160_v3_ZT2.pt",
+    "sha256": "3f713c80c64f2622bfb03c375b562d16f773220326df9792352a1cf27ec17db4"
+  },
+  "zt3_model": {
+    "name": "R162_v3_ZT3",
+    "path": "D:\\temp\\ws-d11-native-9bfda18\\r162\\zt3_choose_mulligan_encore\\r162_v3_ZT3.pt",
+    "sha256": "962b9d0e14bdaaaddc39dd30d3c2a96e7a3b5b0cc30020a6a667a4ef32be1b4e",
+    "max_frozen_drift": 0.0,
+    "zt_8x8_512": "319/512 (62.30%, fb=0, +6.84 pp, p=0.0142)",
+    "zt_3x3_576": "381/576 (66.15%, fb=0, +9.55 pp, p=0.000405)",
+    "std_8x8_512": "311/512 (60.74%)",
+    "std_3x3_576": "387/576 (67.19%)",
+    "gate_admitted_for_std_ppo": false
+  },
+  "zt3b_model": {
+    "name": "R162_v3_ZT3b",
+    "path": "D:\\temp\\ws-d11-native-9bfda18\\r162\\zt3b_f2_choose_anchor\\r162_v3_ZT3b.pt",
+    "sha256": "3f3f47edd074ebca0dca0e521819823359d29a00c31384af3cd843de39ae71c4",
+    "max_frozen_drift": 0.0,
+    "zt_8x8_512": "305/512 (59.57%, fb=0)",
+    "zt_3x3_576": "358/576 (62.15%, fb=0)",
+    "std_8x8_512": "325/512 (63.48%)",
+    "std_3x3_576": "381/576 (66.15%)",
+    "gate_admitted_for_std_ppo": false
+  },
+  "g1_failure_evidence": {
+    "dir": "D:\\temp\\ws-d11-native-9bfda18\\r153\\r162_ppo_from_zt2\\G1",
+    "seed": 199610182,
+    "reason": "RevealUpTo: PRS/S138-043#6 settled reveal zones (l0=True, l2=True)"
+  },
+  "protected_assets": "85/85 SHA256 PASS",
+  "governance": {"gate_e": "HOLD", "issue_30": "OPEN", "pushed": false}
+}
