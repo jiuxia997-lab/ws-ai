@@ -38,3 +38,12 @@
 - **`test_engine.py`**：**108/108 PASS，0 skipped**
 - **11 组 `unittest` 套件**：**66/66 PASS，0 skipped**（合计 **174/174 PASS，零跳过**）
 - **历史保护资产**（`r133/before.json`）：**85/85 SHA256 一致**
+
+---
+
+## 四、R151-fix（独立复核 P1/P2 全量收口）
+
+- **P1-01（`Change` 回归与重复死分支）**：删除 `effects.py` 中 3 处重复死分支（`Change` / `StockSwap` / `AddToXValue`），通用 `Change` 改为直接无询问站立放置至 `ctx.source.zone.name` / `ctx.source.previous_stage_slot`（`self._put_on_stage(..., rested=False)`），并在 `test_engine.py` 断言零 `slot_place` 询问且严格落入原槽 `left`。
+- **P1-02（`StockSwap` 洗牌与重放钩子）**：对照 CH-0.7 `DeckCard_EffectResolution.cs` 第 2883–2891 行确认实机不预洗未空牌库，移除多余的 `self.gs.rng.shuffle`，仅在空库时通过 `eng.refresh(opp)` 洗牌。
+- **P2-01 / P2-03**：更正 `round148-index.json` 的 `audit_sha256` 抄录笔误；在 `ArenaNetV3.from_v2_checkpoint` 入口增加 `extra_vocab` 非空字符串校验。
+- **复验**：174/174 回归零跳过、`xingta` 16/16 + `mxd` 16/16 `replay=True` 全通、85/85 保护资产零变动。

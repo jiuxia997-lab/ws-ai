@@ -1969,14 +1969,17 @@ def test_send_self_bottom_of_stock_change_and_peek_bottom_stock():
     gen = eng.fire("OnPlay", p, source=src)
     req = next(gen)
     assert req["t"] == "yesno"
+    prompts = []
     try:
         req = gen.send(True)
         while req is not None:
-            req = gen.send(req["slots"][0] if "slots" in req else [0])
+            prompts.append(req["t"])
+            req = gen.send([0])
     except StopIteration:
         pass
+    assert "slot_place" not in prompts
     assert src.zone is p.stock and p.stock.cards[0] is src
-    assert mem_c.on_stage
+    assert p.stage["left"].top is mem_c and mem_c.pos == Pos.STAND
 
     peeker = put(gs, p, p.stage["right"], cards_db.Card("peeker", blocks=[
         cards_db.Block("Auto", "OnPlay", ["Peek BottomOfStock 1", "MoveCard Hand"]),

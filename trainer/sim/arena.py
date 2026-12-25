@@ -777,6 +777,8 @@ class ArenaNetV3(ArenaNetV2):
             raise ValueError("from_v2_checkpoint requires an ArenaNetV2 checkpoint")
         old_vocab = list(checkpoint.get("card_vocab", ()))
         old_set = set(old_vocab)
+        if any(not isinstance(cid, str) or not cid for cid in extra_vocab):
+            raise ValueError("invalid extra_vocab")
         added = [cid for cid in extra_vocab if cid not in old_set]
         if len(set(added)) != len(added):
             raise ValueError("duplicate entries in extra_vocab")

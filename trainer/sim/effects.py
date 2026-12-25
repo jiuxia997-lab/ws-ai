@@ -855,9 +855,6 @@ class EffectRuntime:
             elif cmd == "PlaceOnStage":
                 if mode != "static":
                     yield from self._place_on_stage(rest, ctx)
-            elif cmd == "Change":
-                if mode != "static":
-                    yield from self._place_on_stage("", ctx)
             elif cmd == "MillUpTo":
                 if mode != "static":
                     parts = rest.split()
@@ -914,23 +911,6 @@ class EffectRuntime:
                     for card in ctx.revealed:
                         self.gs.move(card, self.gs.effect_zone, face_up=False)
                     ctx.targets = list(ctx.revealed)
-            elif cmd == "StockSwap":
-                if mode != "static":
-                    opp = self.gs.players[1 - ctx.owner.idx]
-                    n = opp.stock.size
-                    for card in list(opp.stock.cards):
-                        self.gs.move(card, opp.wr, face_up=True)
-                    self.gs.rng.shuffle(opp.deck.cards)
-                    for _ in range(n):
-                        if not opp.deck.size:
-                            yield from self.eng.refresh(opp)
-                        if not opp.deck.size or self.gs.game_over:
-                            break
-                        self.gs.move(opp.deck.top, opp.stock, face_up=False)
-                        if not opp.deck.size:
-                            yield from self.eng.refresh(opp)
-                            if self.gs.game_over:
-                                break
             elif cmd == "EndPeek":
                 if mode != "static":
                     for card in reversed(ctx.revealed):
@@ -946,8 +926,6 @@ class EffectRuntime:
                     c.dont_stand = True
             elif cmd == "SetXValue":
                 ctx.x = self._value(rest, ctx) or 0
-            elif cmd == "AddToXValue":
-                ctx.x = (ctx.x or 0) + (self._value(rest, ctx) or 0)
             elif cmd in ("UntilEndOfOpponentsTurn", "UntilEndOfTurn"):
                 ctx.until_opponents_turn = cmd == "UntilEndOfOpponentsTurn"
             elif cmd == "TimesPerTurn":
@@ -1067,7 +1045,21 @@ class EffectRuntime:
                         if ctx.owner.deck.size:
                             self.gs.move(ctx.owner.deck.top, ctx.owner.stock)
             elif cmd == "StockSwap":
-                ctx.unsupported.append(line)
+                if mode != "static":
+                    opp = self.gs.players[1 - ctx.owner.idx]
+                    n = opp.stock.size
+                    for card in list(opp.stock.cards):
+                        self.gs.move(card, opp.wr, face_up=True)
+                    for _ in range(n):
+                        if not opp.deck.size:
+                            yield from self.eng.refresh(opp)
+                        if not opp.deck.size or self.gs.game_over:
+                            break
+                        self.gs.move(opp.deck.top, opp.stock, face_up=False)
+                        if not opp.deck.size:
+                            yield from self.eng.refresh(opp)
+                            if self.gs.game_over:
+                                break
             elif cmd in ("Repeat", "PerClimax"):
                 n = ctx.brainstormed_climaxes if cmd == "PerClimax" else (self._value(rest or "X", ctx) or 0)
                 j = self._find_block_end(lines, i, end)
@@ -1082,14 +1074,13 @@ class EffectRuntime:
                 if mode != "static" and ctx.targets:
                     ctx.targets = yield from self._choose(ctx, ctx.targets, 0, 1, rest or cmd)
             elif cmd == "Change":
-                # This ACT pays by leaving the stage. CH-0.7 places the selected card
-                # standing in its source's last stage slot before resolving the buff.
-                if mode != "static" and ctx.source is not None and ctx.source.id == "STS/W140-019":
-                    slot = ctx.source.previous_stage_slot
-                    if ctx.targets and slot in ctx.owner.stage:
+                # CH-0.7 places the selected card standing in its source's stage slot
+                # (or previous_stage_slot if source paid by leaving stage) without slot_place.
+                if mode != "static" and ctx.source is not None and ctx.targets:
+                    slot = (ctx.source.zone.name if ctx.source.on_stage
+                            else ctx.source.previous_stage_slot)
+                    if slot in ctx.owner.stage:
                         yield from self._put_on_stage(ctx.targets[0], ctx.owner, slot, rested=False)
-                else:
-                    ctx.unsupported.append(line)
             else:
                 if i < end and lines[i].strip() == "{":
                     ctx.unsupported.append(line)
