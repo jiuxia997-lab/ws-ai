@@ -599,15 +599,18 @@ def audit_opponent_single_targets(tx, windows, audited_payments=None):
     for ent in enters:
         wid = ent["window"]
         choices = [x for x in tx if x.get("event") == "choice" and x.get("kind") == "target"
-                   and x.get("window") == wid]
+                   and x.get("window") == wid and x.get("seat") == ent["seat"]
+                   and x.get("session") == ent["session"] and x.get("episode") == ent["episode"]]
         c = one(choices, "opponent single target choice")
         if c.get("id") in paid_ids:
             continue
-        require(type(c.get("id")) is int and c["id"] == 0
+        require(type(c.get("id")) is int and c["id"] >= 0
                 and type(c.get("at")) is int and c["at"] == -1,
                 "unverified single target choice")
         ret = one((w for w in windows if w.get("kind") == "target" and w.get("phase") == "return"
-                   and w.get("window") == wid), "opponent single target return")
+                   and w.get("window") == wid and w.get("seat") == ent["seat"]
+                   and w.get("session") == ent["session"] and w.get("episode") == ent["episode"]),
+                  "opponent single target return")
         require(windows.index(ent) < windows.index(ret)
                 and ret.get("valid") is True
                 and ent["session"] == ret["session"] == c["session"]

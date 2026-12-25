@@ -1,0 +1,22 @@
+{
+  "round": 167,
+  "branch": "feat/r167-sp1-ch07-128-eval",
+  "base_commit": "56d9788286fe0ae108ba0764bad849588838a9a2",
+  "mode": "sp1_schema_v3_ch07_128_real_machine_eval",
+  "model": {
+    "name": "R166_v3_SP1",
+    "path": "D:\\temp\\ws-d11-native-9bfda18\\r166\\selfplay_ppo\\r166_v3_SP1.pt",
+    "sha256": "8cd1cee5dda28fc9a135e4a9eaf4a6fcbc1196e4dc23d09e8a2fb29bcaf7d320",
+    "feature_schema_version": 3
+  },
+  "plugin_dll_sha256": "26e20a5f91b429294dc9d66b52afaf52a46d11133f86c6a9a5b87d7ca5cb195e",
+  "ch07_128_reverified": {
+    "summary_json": "D:\\temp\\ws-d11-native-9bfda18\\r167\\eval_ch07_sp1_128_v3\\eval_r167_ch07_sp1_reverified.json",
+    "valid": "100/128",
+    "wins": "64/100",
+    "win_rate": 0.64,
+    "exact_binom_p": 0.006637,
+    "max_logp_err": 0.0
+  },
+  "protected_assets": "85/85 SHA256 PASS"
+}

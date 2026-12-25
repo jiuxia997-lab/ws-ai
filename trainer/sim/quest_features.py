@@ -265,11 +265,16 @@ def extract_semantic_features_from_frame(frame: dict, actions, db=None) -> tuple
     meta = str(frame.get("meta") or sync_meta.get("meta") or sync_meta.get("command") or "")
     phase = str(frame.get("phase") or "")
 
-    # Collect known deck card IDs visible in the CH-0.7 frame (hand, level, clock, wr, stage, actions)
+    # Collect known deck card IDs visible in the CH-0.7 frame (hand/stage may be list[str] or list[dict])
     visible_ids: list[str] = []
     for k in ("hand", "level", "clock", "wr", "memory", "stage"):
-        for item in me.get(k) or ():
-            if isinstance(item, dict) and item.get("id"):
+        val = me.get(k)
+        if not isinstance(val, list):
+            continue
+        for item in val:
+            if isinstance(item, str) and item:
+                visible_ids.append(item)
+            elif isinstance(item, dict) and item.get("id"):
                 visible_ids.append(item["id"])
     for act in actions:
         cid = (act.card or {}).get("id")
@@ -294,12 +299,20 @@ def extract_semantic_features_from_frame(frame: dict, actions, db=None) -> tuple
         and not intent_put_level
     )
 
-    level_objs = [db.get(x["id"]) for x in (me.get("level") or ()) if isinstance(x, dict) and x.get("id") and db is not None and db.get(x["id"])]
+    raw_level = me.get("level")
+    level_objs = []
+    if isinstance(raw_level, list) and db is not None:
+        for x in raw_level:
+            cid = x if isinstance(x, str) else (x.get("id") if isinstance(x, dict) else None)
+            if cid and db.get(cid):
+                level_objs.append(db.get(cid))
     unmet_lv_reqs = qidx.unmet_level_reqs(level_objs)
     cur_exp = qidx.current_experience(level_objs)
     unmet_exp = qidx.max_exp_req > 0 and cur_exp < qidx.max_exp_req
     has_unmet_level_quest = bool(unmet_lv_reqs or unmet_exp)
-    has_unmet_memory_quest = qidx.memory_req > 0 and len(me.get("memory") or ()) < qidx.memory_req
+    raw_mem = me.get("mem", me.get("memory", 0))
+    mem_cnt = len(raw_mem) if isinstance(raw_mem, list) else (int(raw_mem) if isinstance(raw_mem, int) else 0)
+    has_unmet_memory_quest = qidx.memory_req > 0 and mem_cnt < qidx.memory_req
 
     state_extras = [
         float(intent_beneficial_gain),
@@ -314,24 +327,33 @@ def extract_semantic_features_from_frame(frame: dict, actions, db=None) -> tuple
     front_stand_insts: set[int] = set()
     front_rest_insts: set[int] = set()
     if in_attack:
-        stage_list = me.get("stage") or ()
-        for s_idx in range(min(3, len(stage_list))):
-            sc = stage_list[s_idx]
-            if isinstance(sc, dict):
-                inst_id = sc.get("instance") if sc.get("instance") is not None else sc.get("uid")
-                if inst_id is not None:
-                    pos = str(sc.get("pos") or sc.get("position") or ("Rest" if sc.get("rested") else "Stand"))
-                    if pos == "Stand":
-                        front_stand_insts.add(inst_id)
-                    elif pos == "Rest":
-                        front_rest_insts.add(inst_id)
+        stage_list = me.get("stage")
+        if isinstance(stage_list, list):
+            for s_idx in range(min(3, len(stage_list))):
+                sc = stage_list[s_idx]
+                if isinstance(sc, dict):
+                    inst_id = sc.get("instance") if sc.get("instance") is not None else sc.get("uid")
+                    if inst_id is not None:
+                        pos = str(sc.get("pos") or sc.get("position") or ("Rest" if sc.get("rested") else "Stand"))
+                        if pos == "Stand":
+                            front_stand_insts.add(inst_id)
+                        elif pos == "Rest":
+                            front_rest_insts.add(inst_id)
 
-    existing_colors = {c.color[:1] for c in level_objs}
-    hand_colors = {
-        db.get(x["id"]).color[:1]
-        for x in (me.get("hand") or ())
-        if isinstance(x, dict) and x.get("id") and db is not None and db.get(x["id"]) and db.get(x["id"]).level >= 1
-    }
+    arena_pub = frame.get("arena") or {}
+    me_colors_bits = arena_pub.get("meColors")
+    if isinstance(me_colors_bits, int):
+        existing_colors = {c for i, c in enumerate("YGRB") if me_colors_bits & (1 << i)}
+    else:
+        existing_colors = {c.color[:1] for c in level_objs}
+    hand_colors = set()
+    raw_hand = me.get("hand")
+    if isinstance(raw_hand, list) and db is not None:
+        for x in raw_hand:
+            cid = x if isinstance(x, str) else (x.get("id") if isinstance(x, dict) else None)
+            cobj = db.get(cid) if cid else None
+            if cobj is not None and cobj.level >= 1:
+                hand_colors.add(cobj.color[:1])
     missing_colors = hand_colors - existing_colors
 
     cand_extras: list[list[float]] = []
