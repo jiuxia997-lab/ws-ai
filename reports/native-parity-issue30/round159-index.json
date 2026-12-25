@@ -1,0 +1,24 @@
+{
+  "round": 159,
+  "branch": "feat/issue30-r159-zero-teacher-and-ch07-8deck-eval",
+  "base_commit": "3cabb4ed3421a2f092569469f97fc4ec1d88ffe4",
+  "mode": "zero_teacher_scope_closure_and_f2_ch07_128_eval",
+  "model": {
+    "name": "R158_v3_F2",
+    "path": "D:\\temp\\ws-d11-native-9bfda18\\r153\\r158_ppo_from_cf1\\r153_v3_F2.pt",
+    "sha256": "da1696899a26a7fb2baf9420ad50edf4b39b878b485c5692427a9d7a03d900cd"
+  },
+  "plugin_dll_sha256": "26e20a5f91b429294dc9d66b52afaf52a46d11133f86c6a9a5b87d7ca5cb195e",
+  "ch07_128_eval": {
+    "valid": "113/128",
+    "wins": "72/113",
+    "win_rate": 0.6372,
+    "exact_binom_p": 0.004554,
+    "old_3_decks": "36/47 (76.60%)",
+    "max_logp_err": 0.0,
+    "act_closures": "43/43"
+  },
+  "regressions": {"test_engine": "111/111 PASS", "unittest_16_suites": "84/84 PASS", "total": "195/195 PASS"},
+  "protected_assets": "85/85 SHA256 PASS",
+  "governance": {"gate_e": "HOLD", "issue_30": "OPEN", "pushed": false}
+}

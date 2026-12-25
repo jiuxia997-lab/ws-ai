@@ -878,6 +878,13 @@ class Decision:
     card_ids: torch.Tensor | None = None
 
 
+ZERO_TEACHER_SCOPE = frozenset((
+    "mulligan", "level", "clock", "main_action", "climax_play",
+    "attack_choice", "attack_mode", "counter", "encore", "end_discard",
+    "yesno", "choose", "choose_multi", "slot_place", "multi", "number",
+))
+
+
 class ArenaDriver:
     def __init__(self, eng, model, rng, *, record=False, greedy=False, model_decisions=None,
                  record_lookup=None, action_encoding=ACTION_ENCODING_VERSION,
@@ -984,6 +991,58 @@ class ArenaDriver:
         self.decision_sources["choose", "model"] += 1
         return picked
 
+    def _answer_counter(self, req):
+        uids = list(req.get("uids") or [])
+        if not uids:
+            self.decision_sources["counter", "forced"] += 1
+            return []
+        visible = players.uid_map(self.eng)
+        encoded = [encode.card_json(visible[u], k) for k, u in enumerate(uids)]
+        actions = [Action([k], card, None, kind="choose", target=u) for k, (card, u) in enumerate(zip(encoded, uids))]
+        actions.append(Action([], skip=True, kind="skip", amount=0))
+        sub_req = dict(req, t="choose", amt=1, opt=1, uids=uids)
+        index, state, candidates, card_ids = self._score_and_pick("choose", sub_req, actions)
+        if self.record:
+            self.trajectory.append(Decision(state, candidates, index, card_ids))
+        self.decision_sources["counter", "model"] += 1
+        return actions[index].answer
+
+    def _answer_encore(self, req):
+        actions = [Action(False, skip=True, kind="decline", amount=0), Action(True, kind="accept")]
+        sub_req = dict(req, t="yesno", amt=1, opt=1)
+        index, state, candidates, card_ids = self._score_and_pick("yesno", sub_req, actions)
+        if self.record:
+            self.trajectory.append(Decision(state, candidates, index, card_ids))
+        self.decision_sources["encore", "model"] += 1
+        return actions[index].answer
+
+    def _answer_multi_or_number(self, req):
+        t = req["t"]
+        if t == "multi":
+            choices = list(req.get("choices") or [])
+            if len(choices) <= 1:
+                self.decision_sources["multi", "forced"] += 1
+                return [0] if choices else []
+            actions = [Action([i], None, None, kind="choose", amount=i) for i in range(len(choices))]
+            sub_req = dict(req, t="choose", amt=1, opt=0, uids=[])
+            index, state, candidates, card_ids = self._score_and_pick("choose", sub_req, actions)
+            if self.record:
+                self.trajectory.append(Decision(state, candidates, index, card_ids))
+            self.decision_sources["multi", "model"] += 1
+            return [index]
+        lo, hi = int(req.get("minimum", 0)), int(req.get("maximum", 0))
+        vals = list(range(lo, hi + 1))
+        if len(vals) <= 1:
+            self.decision_sources["number", "forced"] += 1
+            return lo
+        actions = [Action(v, None, None, kind="choose", amount=v) for v in vals]
+        sub_req = dict(req, t="choose", amt=1, opt=0, uids=[])
+        index, state, candidates, card_ids = self._score_and_pick("choose", sub_req, actions)
+        if self.record:
+            self.trajectory.append(Decision(state, candidates, index, card_ids))
+        self.decision_sources["number", "model"] += 1
+        return vals[index]
+
     def answer(self, req):
         if self.model is None and not self.record:
             self.decision_sources[req["t"], "heuristic"] += 1
@@ -993,6 +1052,14 @@ class ArenaDriver:
             return self.heuristic.answer(req)
         if req["t"] == "mulligan" and self.model is not None:
             return self._answer_mulligan(req)
+        if req["t"] == "counter" and self.model is not None:
+            return self._answer_counter(req)
+        if req["t"] == "encore" and self.model is not None:
+            return self._answer_encore(req)
+        if req["t"] in ("multi", "number") and self.model is not None:
+            return self._answer_multi_or_number(req)
+        if req["t"] == "end_discard" and req.get("amt", 1) > 1 and self.model is not None:
+            return self._answer_choose_multi(dict(req, opt=0))
         if (req["t"] == "choose" and req.get("amt", 1) > 1 and self.model is not None
                 and self.model_decisions is not None and "choose_multi" in self.model_decisions):
             return self._answer_choose_multi(req)
