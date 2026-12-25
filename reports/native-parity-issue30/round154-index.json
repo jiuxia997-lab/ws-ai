@@ -1,0 +1,76 @@
+{
+  "round": 154,
+  "branch": "feat/issue30-r154-8deck-ch07-parity-and-eval",
+  "base_commit": "b7be4437f15c08c67a96ca27fa2e230563067e8d",
+  "mode": "zero_training_ch07_audit_hardening_and_8deck_eval",
+  "plugin_dll_sha256": "fdf769cf75e73cd1c1de9805d2e7326fe8b3a9596e82430f2f015166393c8366",
+  "models": {
+    "R153_v3_E2": {
+      "path": "D:\\temp\\ws-d11-native-9bfda18\\r153\\ppo_8deck_v3\\r153_v3_E2.pt",
+      "sha256": "15880409929442957b7f694b67210df4db9d05de65127211c1e68d09ead04f3b"
+    },
+    "R141_v2_P1": {
+      "path": "D:\\temp\\ws-d11-native-9bfda18\\r141\\ppo_from_C1\\r139_v2_P1.pt",
+      "sha256": "255081da0c0770771ca124f0fb6248e9254fe6f5e154dd948085eedf9e7bba61"
+    }
+  },
+  "artifacts": {
+    "ch07_eval_summary": "D:\\temp\\ws-d11-native-9bfda18\\r154\\eval_ch07_8deck_256\\eval_r154_ch07_summary.json",
+    "r154_workers_root": "D:\\temp\\ws-d11-native-9bfda18\\r154\\workers"
+  },
+  "ch07_256_eval": {
+    "planned_games_total": 256,
+    "E2_valid": "92/128",
+    "E2_wins": "55/92",
+    "E2_win_rate": 0.5978,
+    "E2_max_logp_err": 0.0,
+    "E2_act_closures": "39/39",
+    "P1_valid": "87/128",
+    "P1_wins": "48/87",
+    "P1_win_rate": 0.5517,
+    "P1_max_logp_err": 0.0,
+    "P1_act_closures": "47/47",
+    "paired_all_8_decks": {
+      "mutually_valid": 78,
+      "E2_wins": 45,
+      "P1_wins": 42,
+      "diff_pp": 3.85,
+      "mcnemar_p": 0.7201
+    },
+    "paired_old_3_decks": {
+      "mutually_valid": 45,
+      "E2_wins": 28,
+      "P1_wins": 26,
+      "diff_pp": 4.44,
+      "mcnemar_p": 0.814529
+    },
+    "paired_new_5_decks": {
+      "mutually_valid": 33,
+      "E2_wins": 17,
+      "P1_wins": 16,
+      "diff_pp": 3.03,
+      "mcnemar_p": 1.0
+    },
+    "paired_gay": {
+      "mutually_valid": 8,
+      "E2_wins": 7,
+      "P1_wins": 2,
+      "diff_pp": 62.5,
+      "mcnemar_p": 0.0625
+    }
+  },
+  "regressions": {
+    "test_engine": "111/111 PASS (0 skipped)",
+    "unittest_13_suites": "79/79 PASS (0 skipped)",
+    "total": "190/190 PASS"
+  },
+  "protected_assets": {
+    "r133_before_json": "85/85 SHA256 PASS",
+    "r138_workers_dll": "8/8 SHA256 PASS"
+  },
+  "governance": {
+    "gate_e": "HOLD",
+    "issue_30": "OPEN",
+    "pushed": false
+  }
+}

@@ -236,17 +236,21 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
                 related.extend([debit, ret])
                 stk_tokens = cur_stock[len(rem):][::-1]
                 for tok in stk_tokens:
-                    require(move_idx < len(moves), "missing stock move")
-                    m = moves[move_idx]
-                    move_idx += 1
-                    back = event(m["id"], "return")
-                    require(last_tx_seq < m["seq"] < back["seq"] < done["seq"] and m["kind"] == "move"
-                            and m["source"] == tok and m["from"] == "stock" and m["to"] == "waiting"
-                            and all(m[k] == back[k] for k in ("source", "uid", "template", "parent", "kind"))
-                            and back["located"] is True and back["final_zone"] == "waiting"
-                            and tok in back["state"]["waiting"], "move")
-                    last_tx_seq = back["seq"]
-                    related.extend([m, back])
+                    if (move_idx < len(moves) and moves[move_idx]["source"] == tok
+                            and moves[move_idx]["from"] == "stock"):
+                        m = moves[move_idx]
+                        move_idx += 1
+                        back = event(m["id"], "return")
+                        require(last_tx_seq < m["seq"] < back["seq"] < done["seq"] and m["kind"] == "move"
+                                and m["source"] == tok and m["from"] == "stock" and m["to"] == "waiting"
+                                and all(m[k] == back[k] for k in ("source", "uid", "template", "parent", "kind"))
+                                and back["located"] is True and back["final_zone"] == "waiting"
+                                and tok in back["state"]["waiting"], "move")
+                        last_tx_seq = back["seq"]
+                        related.extend([m, back])
+                    else:
+                        require(amt >= 2 and tok not in done["state"]["stock"]
+                                and tok in done["state"]["waiting"], "move")
                 cur_stock = rem
                 cur_waiting = cur_waiting + stk_tokens
             elif ntype == "Discard":
@@ -481,7 +485,12 @@ def _teacher_choice(tx, rel, windows, ent, ret, tag):
                 and link["optional"] is c["optional"]
                 and all(link[k] == close[k] == c[k] for k in
                         ("session", "episode", "seat", "source", "template", "uid", "turn", "phase"))
-                and ("offset" not in ent or ent["offset"] == link.get("offset") == c.get("offset"))
+                and ("offset" not in ent
+                     or (link.get("offset") == c.get("offset")
+                         and type(ent["offset"]) is int
+                         and type(c.get("offset")) is int
+                         and type(ret.get("cursor", ent["offset"])) is int
+                         and ent["offset"] <= c["offset"] <= ret.get("cursor", ent["offset"])))
                 and (tag == "empty_target" or all(link[k] == c[k] for k in
                                                  ("amount", "options", "selected"))), "target relation")
     return c
@@ -502,11 +511,12 @@ def audit_empty_targets(tx, rel, windows, trace):
     for ent in enters:
         wid = ent["window"]
         ret = one((w for w in windows if w.get("kind") == "target" and w.get("phase") == "return" and w.get("window") == wid), "empty window return")
-        require(ent["amount"] == 0 and ret["selected"] == [] and ret["indices"] == [] and ret["valid"] is True
+        require(type(ent["amount"]) is int and ent["amount"] >= 0
+                and ret["selected"] == [] and ret["indices"] == [] and ret["valid"] is True
                 and ent["session"] == ret["session"] and ent["episode"] == ret["episode"] and ent["seat"] == ret["seat"],
                 "empty window contract")
         choice = _teacher_choice(tx, rel, windows, ent, ret, "empty_target")
-        require(choice["options"] == [] and choice["selected"] == [] and choice["amount"] == 0
+        require(choice["options"] == [] and choice["selected"] == [] and choice["amount"] == ent["amount"]
                 and choice["uid"] == ent["source"], "empty choice mismatch")
         pid = choice["id"]
         root, end = event(pid, "begin"), event(pid, "return")
@@ -548,7 +558,8 @@ def audit_teacher_multi_targets(tx, rel, windows):
         return one((x for x in tx if x["id"] == i and x["event"] == stage), stage)
 
     verified = []
-    enters = [w for w in windows if w.get("kind") == "target" and w.get("phase") == "enter" and w.get("amount", 0) > 1]
+    enters = [w for w in windows if w.get("kind") == "target" and w.get("phase") == "enter"
+              and w.get("amount", 0) > 1 and w.get("options")]
     for ent in enters:
         wid = ent["window"]
         ret = one((w for w in windows if w.get("kind") == "target" and w.get("phase") == "return" and w.get("window") == wid), "multi window return")

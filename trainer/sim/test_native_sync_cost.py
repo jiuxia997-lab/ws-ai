@@ -294,3 +294,113 @@ class PaymentTests(unittest.TestCase):
         # Mutating turn on child Act effect must fail closed
         with self.assertRaises(ValueError):
             audit_use_act_closures([root_b, pay_b, pay_r, dict(act_b, turn=999), dict(act_r, turn=999), root_r], [], [])
+
+    def test_r154_batched_multistock_payment_contract(self):
+        # CH-0.7 batches 2nd+ stock card moves when Stock amount >= 2; audit must accept valid batched delta
+        # and reject missing move for amount == 1 or inconsistent stock/waiting delta.
+        context = dict(session="s", episode=1, seat=1, turn=3, phase="Main")
+        source = dict(source=7, uid=37, template="source")
+        lines = ["PayCost 2 Discard 1 Any"]
+        root = dict(context, **source, id=6, kind="effect", seq=1, event="begin",
+                    parent=0, at=-1, lines=lines)
+        pay = dict(context, **source, id=7, kind="pay", seq=2, event="begin", parent=6,
+                   at=0, amount=2, cost="Stock", state=dict(hand=[4], stock=[8, 9], waiting=[]))
+        nodes = [{"ref": 67, "type": "Stock", "amount": 2, "and": 66, "or": []},
+                 {"ref": 66, "type": "Discard", "amount": 1, "and": 0, "or": []}]
+        rel = [
+            dict(context, **source, kind="payment", seq=1, call=6, payment=7, nodes=nodes, line=0),
+            dict(context, kind="stock", call=7, seq=2, node=67, amount=2, stock=[8, 9]),
+            dict(context, kind="stock_return", payment=7, seq=3, node=67, stock=[]),
+            dict(context, kind="discard", seq=4, call=7, node=66, options=[4], selected=[4], uids=[22]),
+        ]
+        # Only 1st stock card (9) has explicit move; 2nd stock card (8) is batched in done["state"]
+        m_stk = dict(context, id=8, parent=7, kind="move", event="begin", source=9, uid=10,
+                     template="stock", seq=3, to="waiting", **{"from": "stock"})
+        m_stk_r = dict(m_stk, event="return", seq=4, located=True, final_zone="waiting",
+                       state=dict(waiting=[9]))
+        choice = dict(context, id=7, event="choice", kind="discard", seq=5, amount=1, window=66,
+                      optional=False, options=[4], selected=[4])
+        m_dis = dict(context, id=9, parent=7, kind="move", event="begin", source=4, uid=22,
+                     template="card", seq=6, to="waiting", **{"from": "hand"})
+        final_state = dict(hand=[], stock=[], waiting=[9, 8, 4])
+        m_dis_r = dict(m_dis, event="return", seq=7, located=True, final_zone="waiting",
+                       final_uid=52, state=final_state)
+        tx = [root, pay, m_stk, m_stk_r, choice, m_dis, m_dis_r,
+              dict(pay, event="return", seq=8, done=True, paid=[4], state=final_state),
+              dict(root, event="return", seq=9, unchanged=True)]
+        effect = dict(parent=6, source="source", uid=37, lines=lines, pc=0, route="payment")
+        key = dict(context, decision=18)
+        trace = [dict(key, event="decision", t="yesno", p=1, sync=dict(effect=effect)),
+                 dict(key, event="execution", index=1),
+                 dict(key, event="sync_return", index=1, parent=6, paid=True)]
+
+        self.assertEqual(audit_discard_payments(tx, rel, trace), [7])
+
+        # Negative 1: batched token 8 still in done["state"]["stock"] must fail closed
+        bad_tx = [dict(x) for x in tx]
+        bad_tx[-2] = dict(bad_tx[-2], state=dict(hand=[], stock=[8], waiting=[9, 4]))
+        with self.assertRaises(ValueError):
+            audit_discard_payments(bad_tx, rel, trace)
+
+        # Negative 2: amount == 1 missing its single stock move must still fail closed
+        tx1, rel1, tr1 = fixture(1)
+        tx1_no_stk_move = [x for x in tx1 if x.get("id") != 8]
+        with self.assertRaises(ValueError):
+            audit_discard_payments(tx1_no_stk_move, rel1, tr1)
+
+    def test_r154_teacher_choice_cursor_advance_and_empty_multi_target(self):
+        # Case A: _teacher_choice allows cursor advance between ent["offset"] and ret["cursor"]
+        # (e.g., add_hand inside teacher window) when link["offset"] == choice["offset"].
+        context = dict(session="s", episode=1, seat=2, turn=4, phase="Main")
+        source = dict(source=41, uid=99, template="STS/W140-035")
+        lines = ["{", "Peek Deck 2", "ChooseCardsFromTargets 0 2 Any", "}"]
+        st = dict(hand=[5], waiting=[10], deck=[15], stock=[50], scry=[], clock=[7], stage=[41])
+        root = dict(context, **source, id=15, kind="effect", seq=29, event="begin", parent=0, at=-1, lines=lines, state=st)
+        choice = dict(context, **source, id=15, event="choice", kind="target", seq=34, at=2, window=2,
+                      options=[40, 39], selected=[40, 39], amount=2, optional=True, offset=12)
+        end = dict(root, event="return", seq=39, unchanged=True, state=dict(st))
+        rel = [dict(context, **source, kind="teacher_multi_target", seq=137, call=15, window=2,
+                    command="ChooseCardsFromTargets", amount=2, optional=True, options=[40, 39], selected=[40, 39], offset=12),
+               dict(context, **source, kind="teacher_multi_target_return", seq=138, call=15, window=2, clean=True)]
+        windows = [
+            dict(session="s", episode=1, seat=2, window=2, kind="target", phase="enter",
+                 options=[100, 101], amount=2, optional=True, source=99, offset=10),
+            dict(session="s", episode=1, seat=2, window=2, kind="target", phase="return",
+                 selected=[100, 101], indices=[0, 1], valid=True, cursor=13),
+        ]
+        self.assertEqual(audit_teacher_multi_targets([root, choice, end], rel, windows), [2])
+
+        # Negative: choice offset > ret["cursor"] must fail closed
+        with self.assertRaises(ValueError):
+            audit_teacher_multi_targets([root, dict(choice, offset=14), end],
+                                        [dict(rel[0], offset=14), rel[1]], windows)
+        # Negative: link offset != choice offset must fail closed
+        with self.assertRaises(ValueError):
+            audit_teacher_multi_targets([root, choice, end],
+                                        [dict(rel[0], offset=11), rel[1]], windows)
+        # Negative: bool offset must fail closed
+        with self.assertRaises(ValueError):
+            audit_teacher_multi_targets([root, dict(choice, offset=True), end],
+                                        [dict(rel[0], offset=True), rel[1]],
+                                        [dict(windows[0], offset=True), windows[1]])
+
+        # Case B: ChooseCardsFromTargets 0 2 with options=[] (amount=2, empty pool) is audited by
+        # audit_empty_targets and skipped by audit_teacher_multi_targets (no double-audit).
+        e_choice = dict(context, **source, id=15, event="choice", kind="target", seq=34, at=2, window=3,
+                        options=[], selected=[], amount=2, optional=True, offset=10)
+        e_rel = [dict(context, **source, kind="empty_target", seq=137, call=15, window=3,
+                      command="ChooseCardsFromTargets", optional=True, level=0, state=st, offset=10),
+                 dict(context, **source, kind="empty_target_return", seq=138, call=15, window=3,
+                      clean=True, level=0, state=st)]
+        e_win = [
+            dict(session="s", episode=1, seat=2, window=3, kind="target", phase="enter",
+                 options=[], amount=2, optional=True, source=99, offset=10),
+            dict(session="s", episode=1, seat=2, window=3, kind="target", phase="return",
+                 selected=[], indices=[], valid=True, cursor=10),
+        ]
+        self.assertEqual(audit_empty_targets([root, e_choice, end], e_rel, e_win, []), [3])
+        self.assertEqual(audit_teacher_multi_targets([root, e_choice, end], e_rel, e_win), [])
+        # Negative: empty target with non-empty return selected must fail closed
+        with self.assertRaises(ValueError):
+            audit_empty_targets([root, e_choice, end], e_rel,
+                                [e_win[0], dict(e_win[1], selected=[100])], [])
