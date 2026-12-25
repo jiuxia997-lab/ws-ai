@@ -1,0 +1,19 @@
+{
+  "round": 163,
+  "branch": "feat/r163-semantic-features-and-selfplay-league",
+  "base_commit": "7356a6b9c2e67859a5c83e5838f782d11087b5a4",
+  "mode": "universal_semantic_features_schema_v3_and_zero_teacher_selfplay_elo_league",
+  "feature_schema_version": 3,
+  "league_summary": "D:\\temp\\ws-d11-native-9bfda18\\r163\\selfplay_league\\r163_selfplay_league_summary.json",
+  "league_games": 640,
+  "total_teacher_fallbacks": 0,
+  "elo_standings": {
+    "ZT3": {"elo": 1693.1, "wins": 180, "games": 256, "wr": 0.7031},
+    "ZT2": {"elo": 1611.9, "wins": 146, "games": 256, "wr": 0.5703},
+    "CF1": {"elo": 1539.2, "wins": 114, "games": 256, "wr": 0.4453},
+    "F2": {"elo": 1514.0, "wins": 103, "games": 256, "wr": 0.4023},
+    "E2": {"elo": 1500.0, "wins": 97, "games": 256, "wr": 0.3789}
+  },
+  "regressions": {"test_engine": "111/111 PASS", "unittest_18_suites": "127/127 PASS", "total": "238/238 PASS"},
+  "protected_assets": "85/85 SHA256 PASS"
+}

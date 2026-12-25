@@ -32,6 +32,7 @@ import cards
 import encode
 import features
 import players
+import quest_features as qf
 import selfplay
 from rules import Engine
 from state import GameState, STAGE_ORDER
@@ -43,7 +44,9 @@ LIVE_DECISIONS = frozenset(("clock", "level", "main_action", "climax_play",
 STATE_DIM = features.STATE_DIM + len(DECISIONS) + 12
 FEATURE_SCHEMA_V1 = 1
 FEATURE_SCHEMA_V2 = 2
+FEATURE_SCHEMA_V3 = 3
 STATE_DIM_V2 = STATE_DIM + 2
+STATE_DIM_V3 = STATE_DIM_V2 + qf.STATE_SEMANTIC_DIM
 LEGACY_ACTION_DIM = features.CARD_DIM + 10
 CHECKPOINT_PROTOCOL_VERSION = 1
 DECISION_PROTOCOL_VERSION = CHECKPOINT_PROTOCOL_VERSION
@@ -57,6 +60,7 @@ HAND_REPLAY_ENCODING = 3
 MAIN_ACTION_KINDS = ("play_char", "play_event", "move", "use_act", "pass")
 ACTION_DIM = LEGACY_ACTION_DIM + len(STAGE_ORDER) + len(MAIN_ACTION_KINDS) + 3
 ACTION_DIM_V2 = ACTION_DIM + 1
+ACTION_DIM_V3 = ACTION_DIM_V2 + qf.ACTION_SEMANTIC_DIM
 POLICY_ARCH_FLAT_V1 = "flat_v1"
 POLICY_ARCH_HIERARCHICAL_V1 = "hierarchical_v1"
 ACTION_CATEGORIES = (
@@ -315,6 +319,10 @@ def observe(eng, req, actions, *, action_encoding=ACTION_ENCODING_VERSION,
         is_reverse_of_last_move(action, last_move, eng.gs.turn_no, seat, stage_uids)
         for action in actions
     ] if feature_schema_version >= FEATURE_SCHEMA_V2 else None
+    semantic_state, semantic_cands = (
+        qf.extract_semantic_features(eng, req, actions)
+        if feature_schema_version >= FEATURE_SCHEMA_V3 else (None, None)
+    )
     state, choices = encode_decision(req, actions, me, op, own_turn=eng.gs.turn == seat,
                            first_turn=eng.gs.turn_no == 1, known=(known_me, known_op),
                            colors=colors, facing=[(c.level(), c.power()) if c else None for c in facing],
@@ -322,7 +330,9 @@ def observe(eng, req, actions, *, action_encoding=ACTION_ENCODING_VERSION,
                            feature_schema_version=feature_schema_version,
                            main_actions_this_turn=getattr(eng, "main_actions_this_turn", 0),
                            stage_moves_this_turn=getattr(eng, "stage_moves_this_turn", 0),
-                           reverse_flags=reverse_flags)
+                           reverse_flags=reverse_flags,
+                           semantic_state=semantic_state,
+                           semantic_cands=semantic_cands)
     # v2 ability code is otherwise non-negative. Transport the prior through
     # sampling, the audited transition and PPO without changing tensor widths.
     if req["t"] == "slot_place":
@@ -343,7 +353,8 @@ PRIOR_COLUMN = ACTION_DIM - 3
 def encode_decision(req, actions, me, op, *, own_turn, first_turn, known, colors, facing,
                     action_encoding=ACTION_ENCODING_VERSION,
                     feature_schema_version=FEATURE_SCHEMA_V1,
-                    main_actions_this_turn=0, stage_moves_this_turn=0, reverse_flags=None):
+                    main_actions_this_turn=0, stage_moves_this_turn=0, reverse_flags=None,
+                    semantic_state=None, semantic_cands=None):
     """Encode a seat-relative public frame from either environment."""
     state = features.state_features(dict(req, p=1, me=me, op=op))
     state += [float(req["t"] == kind) for kind in DECISIONS]
@@ -353,10 +364,16 @@ def encode_decision(req, actions, me, op, *, own_turn, first_turn, known, colors
     if feature_schema_version >= FEATURE_SCHEMA_V2:
         state += [min(max(int(main_actions_this_turn), 0), 60) / 60.0,
                   min(max(int(stage_moves_this_turn), 0), 10) / 10.0]
+    if feature_schema_version >= FEATURE_SCHEMA_V3:
+        sem_s = semantic_state if semantic_state is not None else [0.0] * qf.STATE_SEMANTIC_DIM
+        if len(sem_s) != qf.STATE_SEMANTIC_DIM:
+            raise ValueError("semantic_state width mismatch")
+        state += [float(v) for v in sem_s]
     slots = dict(zip(STAGE_ORDER, zip(me["stage"], facing, strict=True), strict=True))
     candidates = []
     flags = reverse_flags if reverse_flags is not None else [False] * len(actions)
-    for action, is_rev in zip(actions, flags, strict=True):
+    sem_cs = semantic_cands if semantic_cands is not None else [[0.0] * qf.ACTION_SEMANTIC_DIM for _ in actions]
+    for action, is_rev, sem_c in zip(actions, flags, sem_cs, strict=True):
         vector = features.card_features(action.card) if action.card else [0.0] * features.CARD_DIM
         extras = [float(action.skip)] + [float(action.slot == slot) for slot in STAGE_ORDER]
         occupant, defender = slots.get(action.slot, ("", None))
@@ -374,6 +391,10 @@ def encode_decision(req, actions, me, op, *, own_turn, first_turn, known, colors
             extras.append(float(action.kind == "hand_action"))
         if feature_schema_version >= FEATURE_SCHEMA_V2:
             extras.append(float(bool(is_rev)))
+        if feature_schema_version >= FEATURE_SCHEMA_V3:
+            if len(sem_c) != qf.ACTION_SEMANTIC_DIM:
+                raise ValueError("semantic_cand width mismatch")
+            extras.extend(float(v) for v in sem_c)
         candidates.append(vector + extras)
     return torch.tensor(state, dtype=torch.float32), torch.tensor(candidates, dtype=torch.float32)
 
@@ -426,7 +447,7 @@ class ArenaNet(nn.Module):
                  candidate_residual_version: int = 0, yesno_mode: str = "off",
                  attack_risk_version: int = 0, clock_isolation_version: int = 0):
         super().__init__()
-        if feature_schema_version not in (FEATURE_SCHEMA_V1, FEATURE_SCHEMA_V2):
+        if feature_schema_version not in (FEATURE_SCHEMA_V1, FEATURE_SCHEMA_V2, FEATURE_SCHEMA_V3):
             raise ValueError(f"unsupported feature_schema_version: {feature_schema_version}")
         if policy_arch_version not in (POLICY_ARCH_FLAT_V1, POLICY_ARCH_HIERARCHICAL_V1):
             raise ValueError(f"unsupported policy_arch_version: {policy_arch_version}")
@@ -441,11 +462,14 @@ class ArenaNet(nn.Module):
         self.independent_critic_encoder = bool(independent_critic_encoder)
         self.card_vocab = tuple(card_vocab)
         self.card_lookup = {cid: index for index, cid in enumerate(self.card_vocab, start=1)}
-        state_dim = STATE_DIM_V2 if feature_schema_version >= FEATURE_SCHEMA_V2 else STATE_DIM
+        state_dim = (STATE_DIM_V3 if feature_schema_version >= FEATURE_SCHEMA_V3
+                     else (STATE_DIM_V2 if feature_schema_version >= FEATURE_SCHEMA_V2 else STATE_DIM))
         base_action_dim = LEGACY_ACTION_DIM if action_encoding == LEGACY_ACTION_ENCODING else ACTION_DIM
         if action_encoding == HAND_REPLAY_ENCODING:
             base_action_dim += 1
-        action_dim = base_action_dim + (1 if feature_schema_version >= FEATURE_SCHEMA_V2 else 0)
+        action_dim = (base_action_dim
+                      + (1 if feature_schema_version >= FEATURE_SCHEMA_V2 else 0)
+                      + (qf.ACTION_SEMANTIC_DIM if feature_schema_version >= FEATURE_SCHEMA_V3 else 0))
         self.state_dim = state_dim
         self.action_dim = action_dim
         self.state_encoder = nn.Sequential(nn.Linear(state_dim, 96), nn.Tanh())
@@ -470,7 +494,7 @@ class ArenaNet(nn.Module):
             # Part of the actor's existing category head, including its optimizer and fingerprint.
             self.category_head.register_parameter("candidate_residual_v1", nn.Parameter(torch.zeros(192)))
         if yesno_mode not in yn.MODES or (yesno_mode != "off" and (
-                self.category_head is None or feature_schema_version != FEATURE_SCHEMA_V2)):
+                self.category_head is None or feature_schema_version not in (FEATURE_SCHEMA_V2, FEATURE_SCHEMA_V3))):
             raise ValueError("unsupported yesno mode")
         self.yesno_mode = yesno_mode
         if yesno_mode == "learned_v1":
@@ -596,7 +620,8 @@ class ArenaNetV2(ArenaNet):
     def __init__(self, card_vocab=(), **kwargs):
         super().__init__(card_vocab, **kwargs)
         if (not self.independent_critic_encoder or self.policy_arch_version != POLICY_ARCH_HIERARCHICAL_V1
-                or self.feature_schema_version != FEATURE_SCHEMA_V2 or self.action_encoding != ACTION_ENCODING_VERSION
+                or self.feature_schema_version not in (FEATURE_SCHEMA_V2, FEATURE_SCHEMA_V3)
+                or self.action_encoding != ACTION_ENCODING_VERSION
                 or self.attack_risk_version or self.clock_isolation_version or self.candidate_residual_version):
             raise ValueError("unsupported ArenaNet v2 configuration")
         w = self.width
@@ -868,6 +893,53 @@ class ArenaNetV3(ArenaNetV2):
             new_emb = torch.zeros(len(full_vocab) + 1, old_emb.shape[1], dtype=old_emb.dtype)
             new_emb[:old_emb.shape[0]].copy_(old_emb)
             sd["card_embedding.weight"] = new_emb
+        v3.load_state_dict(sd, strict=True)
+        return v3
+
+    @classmethod
+    def upgrade_to_schema_v3(cls, checkpoint, *, card_id_dropout_p: float = 0.0):
+        """Losslessly upgrade an ArenaNetV3 (feature_schema_version=2) checkpoint to schema v3.
+
+        Zero-pads the new semantic input columns in state_encoder, critic_encoder, and action_encoder
+        so initial policy log-probs and critic values have exact 0.0 drift vs the parent checkpoint.
+        """
+        old = build_model_from_checkpoint(checkpoint)
+        if getattr(old, "network_version", 1) != 3:
+            raise ValueError("upgrade_to_schema_v3 requires an ArenaNetV3 checkpoint")
+        if old.feature_schema_version == FEATURE_SCHEMA_V3:
+            return old
+        if old.feature_schema_version != FEATURE_SCHEMA_V2:
+            raise ValueError(f"unsupported source schema: {old.feature_schema_version}")
+        v3 = cls(
+            card_vocab=list(checkpoint.get("card_vocab", ())),
+            card_id_dropout_p=card_id_dropout_p,
+            action_encoding=checkpoint_action_encoding(checkpoint),
+            feature_schema_version=FEATURE_SCHEMA_V3,
+            policy_arch_version=checkpoint_policy_arch(checkpoint),
+            independent_critic_encoder=True,
+            yesno_mode=checkpoint.get("yesno_mode", "off"),
+            attack_risk_version=checkpoint.get("attack_risk_version", 0),
+            clock_isolation_version=checkpoint.get("clock_isolation_version", 0),
+            candidate_residual_version=checkpoint.get("candidate_residual_version", 0),
+        )
+        mode = getattr(old, "placement_mode", 0)
+        if mode:
+            v3.placement_mode = mode
+            v3.register_buffer("placement_pin", torch.tensor([mode]))
+        dcv = getattr(old, "direct_clock_version", 0)
+        if dcv:
+            v3.direct_clock_version = dcv
+            v3.register_buffer("direct_clock_pin", torch.tensor([dcv]))
+        sd = dict(old.state_dict())
+        for key, new_in in (
+            ("state_encoder.0.weight", STATE_DIM_V3),
+            ("critic_encoder.0.weight", STATE_DIM_V3),
+            ("action_encoder.0.weight", ACTION_DIM_V3),
+        ):
+            w_old = sd[key]
+            w_new = torch.zeros(w_old.shape[0], new_in, dtype=w_old.dtype)
+            w_new[:, :w_old.shape[1]].copy_(w_old)
+            sd[key] = w_new
         v3.load_state_dict(sd, strict=True)
         return v3
 
@@ -1452,13 +1524,15 @@ def load_checkpoint(path, deck_signature=None):
     if len(set(pool)) != len(pool):
         raise ValueError("checkpoint has duplicate deck selectors")
     if data["arena_version"] == HIERARCHICAL_FORMAT_VERSION:
+        schema = data.get("feature_schema_version")
         if (data.get("decision_protocol_version") != DECISION_PROTOCOL_VERSION
                 or data.get("action_encoding_version") != ACTION_ENCODING_VERSION
-                or data.get("feature_schema_version") != FEATURE_SCHEMA_V2
+                or schema not in (FEATURE_SCHEMA_V2, FEATURE_SCHEMA_V3)
                 or data.get("policy_arch_version") != POLICY_ARCH_HIERARCHICAL_V1):
             raise ValueError("hierarchical checkpoint schema or architecture version is incompatible")
+        exp_state_dim = STATE_DIM_V3 if schema == FEATURE_SCHEMA_V3 else STATE_DIM_V2
         state_w = weights.get("state_encoder.0.weight")
-        if state_w is None or tuple(state_w.shape) != (hidden, STATE_DIM_V2):
+        if state_w is None or tuple(state_w.shape) != (hidden, exp_state_dim):
             raise ValueError("hierarchical checkpoint state encoder shape mismatch")
         cat_w = weights.get("category_head.weight")
         if cat_w is None or tuple(cat_w.shape) != (NUM_ACTION_CATEGORIES, hidden):
@@ -1477,7 +1551,10 @@ def load_checkpoint(path, deck_signature=None):
             raise ValueError("legacy checkpoint must use the original action encoding")
     enc = checkpoint_action_encoding(data)
     schema = checkpoint_feature_schema(data)
-    width = (ACTION_DIM_V2 if schema >= FEATURE_SCHEMA_V2 else ACTION_DIM) if enc == ACTION_ENCODING_VERSION else LEGACY_ACTION_DIM
+    width = (
+        (ACTION_DIM_V3 if schema == FEATURE_SCHEMA_V3 else (ACTION_DIM_V2 if schema >= FEATURE_SCHEMA_V2 else ACTION_DIM))
+        if enc == ACTION_ENCODING_VERSION else LEGACY_ACTION_DIM
+    )
     action_weights = weights.get("action_encoder.0.weight")
     if action_weights is None or tuple(action_weights.shape) != (hidden, width):
         raise ValueError("checkpoint action encoder shape does not match its declared format")

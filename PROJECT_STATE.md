@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R163　AlphaZero 路线第 1 步：通用语义特征升级（`FEATURE_SCHEMA_V3`）与纯零教师自博弈 Elo 联赛基线
+
+[报告](reports/native-parity-issue30/round163.md) · [索引](reports/native-parity-issue30/round163-index.json)。新增零卡号白名单通用脚本解析模块 `trainer/sim/quest_features.py`（自动识别任意卡组的 `LocationContains Level` 特定卡名/特征任务、`Experience`/`GainLevel` 经验任务、`Memory` 任务及 `RestAndMoveToBackstage` 站立/横置前排打手状态），在 `arena.py` 实现 `FEATURE_SCHEMA_V3 = 3` 与无损热启动接口 `ArenaNetV3.upgrade_to_schema_v3()`（实测初始漂移严格 **`0.0`**，`test_r163_quest_features.py` 3/3 PASS）。建成首张 **640 局 100% 纯零教师自博弈 Elo 天梯榜**（0% 弱教师参与，`total_teacher_fallbacks == 0`）：**`ZT3` `1693.1`（`70.31%`）> `ZT2` `1611.9`（`57.03%`）> `CF1` `1539.2` > `F2` `1514.0` > `E2` `1500.0`**。238/238 回归零跳过、85/85 保护资产零变动，为 R164 前瞻搜索自博弈（AlphaZero Lookahead Self-Play）就绪。
+
 ## Gate E 正式放行 · Issue #30 结项（2026-12-25）
 
 [结项报告](reports/native-parity-issue30/gate-e-closure.md)。经 R141–R161-fix 全链路独立对抗式复核 PASS（0 P0/P1/P2，235/235 回归零跳过，85/85 保护资产零变动）及所有者本机真人实机检验，正式放行 **Gate E**、将 R141–R162 成果合入 `main` 并关闭 **Issue #30**。现役 CH-0.7/标准冠军：**`R160_v3_ZT2`**（`3f713c80...`，CH-0.7 128 局 8 牌组 **`74/113 = 65.49%, p=0.0013`**，标准 8×8 **`65.04%`**）；100% 零教师全自主冠军：**`R162_v3_ZT3`**（`962b9d0e...`，8×8 **`62.30%`** / 3×3 **`66.15%`**，`teacher_fallbacks=0`）；发布插件 DLL：R155 `26e20a5f...`。下一阶段（R163+）将独立推进 Experience 等级区任务与击倒拖后 `yesno` 战术优化。
