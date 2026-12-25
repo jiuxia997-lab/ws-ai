@@ -156,7 +156,7 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
         if r["kind"] != "payment":
             continue
         node_types = [n["type"] for n in r["nodes"]]
-        if not any(t in ("Discard", "Send", "Resonate", "SendClimax") for t in node_types):
+        if not any(t in ("Discard", "Send", "SendToBottom", "Resonate", "SendClimax") for t in node_types):
             continue
         pid, cid = r["call"], r["payment"]
         root, pay = event(pid, "begin"), event(cid, "begin")
@@ -581,5 +581,43 @@ def audit_teacher_multi_targets(tx, rel, windows):
             mt_ret = one((x for x in rel if x["kind"] == "teacher_multi_target_return" and x.get("window") == wid), "multi rel return")
             require(mt["call"] == pid and mt_ret["call"] == pid and mt_ret["clean"] is True
                     and mt["seq"] < mt_ret["seq"], "multi rel closure")
+        verified.append(wid)
+    return verified
+
+
+def audit_opponent_single_targets(tx, windows):
+    """Verify opponent-initiated single-target windows (amount=1, id=0, at=-1) closed validly."""
+    def one(items, why):
+        rows = list(items)
+        require(len(rows) == 1, why)
+        return rows[0]
+
+    verified = []
+    enters = [w for w in windows if w.get("kind") == "target" and w.get("phase") == "enter"
+              and w.get("amount") == 1 and w.get("options")]
+    for ent in enters:
+        wid = ent["window"]
+        choices = [x for x in tx if x.get("event") == "choice" and x.get("kind") == "target"
+                   and x.get("window") == wid and x.get("id") == 0 and x.get("at") == -1]
+        if not choices:
+            continue
+        c = one(choices, "opponent single target choice")
+        ret = one((w for w in windows if w.get("kind") == "target" and w.get("phase") == "return"
+                   and w.get("window") == wid), "opponent single target return")
+        require(windows.index(ent) < windows.index(ret)
+                and ret.get("valid") is True
+                and ent["session"] == ret["session"] == c["session"]
+                and ent["episode"] == ret["episode"] == c["episode"]
+                and ent["seat"] == ret["seat"] == c["seat"]
+                and c["uid"] == ent["source"] and c["amount"] == 1
+                and c["optional"] is ent["optional"]
+                and len(c["options"]) == len(ent["options"])
+                and len(ret["selected"]) <= 1
+                and (ent["optional"] or len(ret["selected"]) == 1)
+                and len(ret["indices"]) == len(ret["selected"])
+                and all(type(i) is int and 0 <= i < len(ent["options"]) for i in ret["indices"])
+                and [ent["options"][i] for i in ret["indices"]] == ret["selected"]
+                and [c["options"][i] for i in ret["indices"]] == c["selected"],
+                "opponent single target contract")
         verified.append(wid)
     return verified

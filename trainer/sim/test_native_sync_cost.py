@@ -2,6 +2,7 @@ import unittest
 from native_sync_cost import (
     audit_discard_payments,
     audit_empty_targets,
+    audit_opponent_single_targets,
     audit_teacher_multi_targets,
     audit_use_act_closures,
 )
@@ -423,3 +424,23 @@ class PaymentTests(unittest.TestCase):
             audit_teacher_multi_targets([root, dict(s_choice, selected=[]), end],
                                         [dict(s_rel[0], selected=[]), s_rel[1]],
                                         [s_win[0], dict(s_win[1], selected=[], indices=[])])
+
+    def test_r156_p2_opponent_single_target_and_send_to_bottom_entry(self):
+        # P2-01: Opponent-initiated single-target window (id=0, at=-1, amount=1) offline audit
+        ctx = dict(session="s", episode=1, seat=1, turn=3, phase="Main")
+        tx = [dict(ctx, event="choice", kind="target", id=0, at=-1, source=86, template="BDY/W135-001",
+                   uid=70, window=3, options=[87, 88], selected=[87], amount=1, optional=False)]
+        wins = [
+            dict(session="s", episode=1, seat=1, window=3, kind="target", phase="enter",
+                 options=[77, 78], amount=1, optional=False, source=70),
+            dict(session="s", episode=1, seat=1, window=3, kind="target", phase="return",
+                 selected=[77], indices=[0], valid=True),
+        ]
+        self.assertEqual(audit_opponent_single_targets(tx, wins), [3])
+        # Negative: valid=False must fail closed
+        with self.assertRaises(ValueError):
+            audit_opponent_single_targets(tx, [wins[0], dict(wins[1], valid=False)])
+        # Negative: mandatory selecting empty must fail closed
+        with self.assertRaises(ValueError):
+            audit_opponent_single_targets([dict(tx[0], selected=[])],
+                                          [wins[0], dict(wins[1], selected=[], indices=[])])

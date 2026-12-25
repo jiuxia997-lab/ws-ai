@@ -12,6 +12,7 @@ from native_sync import validate_act_return
 from native_sync_cost import (
     audit_discard_payments,
     audit_empty_targets,
+    audit_opponent_single_targets,
     audit_teacher_multi_targets,
     audit_use_act_closures,
 )
@@ -279,6 +280,7 @@ def verify_native_game(
         payments = audit_discard_payments(tx, rel, trace, require_send_choice=True)
         empty_targets = audit_empty_targets(tx, rel, win, trace)
         multi_targets = audit_teacher_multi_targets(tx, rel, win)
+        opp_single_targets = audit_opponent_single_targets(tx, win)
     except Exception as exc:
         audit_err = f"{type(exc).__name__}: {exc}"
 
