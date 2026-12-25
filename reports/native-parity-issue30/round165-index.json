@@ -1,0 +1,22 @@
+{
+  "round": 165,
+  "branch": "feat/r165-alphazero-bootstrapped-lookahead-and-ch07-s3",
+  "base_commit": "97fa454f039331f5fb7d6a9068d4c6c3a9873207",
+  "mode": "ch07_schema_v3_bridge_and_bootstrapped_lookahead_ablation",
+  "summary_json": "D:\\temp\\ws-d11-native-9bfda18\\r165\\az_bootstrapped\\r165_az2_az3_summary.json",
+  "az2_sha256": "bc3e0567cfc787b33a91c22cccf7d99d3b66f937a9dc0a62988d3a8a0ec29c26",
+  "az3_sha256": "e960302027ae17d7873f338be5616d658a14c70a57f976653411a4f7fb4b0030b",
+  "admitted": false,
+  "active_schema3_baseline": "R164_v3_AZ1 (Elo 1640.9 > ZT2 1618.8)",
+  "league_games": 1344,
+  "total_teacher_fallbacks": 0,
+  "elo_standings": {
+    "ZT3": 1672.6, "AZ1": 1640.9, "ZT2": 1618.8, "CF1": 1534.7,
+    "E2": 1500.0, "AZ2": 1486.0, "AZ3": 1440.1
+  },
+  "tactical_progression": {
+    "gay_level_quest": "ZT3 0.0% -> AZ1 15.6% -> AZ2 25.0% -> AZ3 87.5%",
+    "hyj_exp8000": "ZT3 56.2% -> AZ3 68.8%"
+  },
+  "protected_assets": "85/85 SHA256 PASS"
+}

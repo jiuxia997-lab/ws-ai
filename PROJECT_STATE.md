@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R165　CH-0.7 `FEATURE_SCHEMA_V3` 实机桥接闭环与 2 回合价值自举前瞻消融（`AZ2`/`AZ3` 门禁拒收）
+
+[报告](reports/native-parity-issue30/round165.md) · [索引](reports/native-parity-issue30/round165-index.json)。在 `quest_features.py`、`native_arena.py`、`native_sync.py` 零改 C# 插件打通 CH-0.7 原生帧 `FEATURE_SCHEMA_V3` 语义提取与加载（49/49 单测 PASS），`schema=3` 权重可直接上实机。同步开展 2 回合 Critic 价值自举前瞻消融（`AZ1 → AZ2 → AZ3`，1,344 局 7 模型纯零教师 Elo 联赛 `total_teacher_fallbacks=0`）：虽证实 `schema=3` 特征可将 `gay` 等级区特定卡任务推至 **`87.5% (28/32)`**、`hyj` 8000 经验推至 **`68.8% (22/32)`**，但因当前 Critic MSE 仍高（`0.64–0.84`）且未冻结旧输入列导致 `AZ2`（`1486.0`）/ `AZ3`（`1440.1`）Elo 退化，门禁拒收，保留真实终局续局的 **`R164_v3_AZ1`（Elo `1640.9`，超越 `ZT2 1618.8`）** 为 `schema=3` 基准。85/85 保护资产零变动。
+
 ## R164　首轮 100% 无教师 AlphaZero 前瞻自博弈（`R164_v3_AZ1` 击败父代 `ZT3` `36-28` 并自发习得 `gay` 等级区任务）
 
 [报告](reports/native-parity-issue30/round164.md) · [索引](reports/native-parity-issue30/round164-index.json)。零修改引擎/门禁/插件代码。基于 `r163_v3_ZT3_schema3_init.pt` 完成首轮 **0% 弱教师 AlphaZero 前瞻搜索 + 纯零教师自博弈训练**（160 局前瞻搜索采得 424 高信号节点 + 384 局纯自博弈联赛轨迹，放开 `schema=3` 输入层与全 6 适配器 + Critic 联合训练，Value MSE `0.873→0.515`）产出 **`R164_v3_AZ1`（`504b2343...`）**。960 局 6 模型纯零教师 Elo 联赛（`total_teacher_fallbacks=0`）：**`AZ1` 达 `1659.6`（`200/320 = 62.50%`）超越父代 `ZT3`（`1649.8`），正面交锋 `AZ1` `36-28`（`56.25%`）胜出**；在零教师标签下自发学会 `gay` 等级区特定卡任务（`0/32 → 5/32 = 15.6%`）并降低 `RestAndMoveToBackstage` 站立打手浪费率（`75% → 60%`）。85/85 保护资产零变动。

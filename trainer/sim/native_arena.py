@@ -17,6 +17,21 @@ import torch
 
 import act_map
 import native_sync as sync
+import quest_features as qf
+
+_NATIVE_CARD_DB = None
+
+
+def _get_native_card_db():
+    global _NATIVE_CARD_DB
+    if _NATIVE_CARD_DB is None:
+        root = os.environ.get("WS_GAME_ROOT")
+        if root:
+            cards_dir = Path(root) / "Weiss Schwarz_Data/StreamingAssets/Cards"
+            if cards_dir.is_dir():
+                import cards as _cards
+                _NATIVE_CARD_DB = _cards.CardDB(cards_dir)
+    return _NATIVE_CARD_DB
 import arena
 from state import STAGE_ORDER
 
@@ -228,6 +243,10 @@ def infer(model, frame):
     if active != ("sync" in frame):
         raise ValueError("native protocol mismatch")
     state, candidates, actions = _checked_projection(frame) if active else project(frame)
+    if getattr(model, "feature_schema_version", 1) >= arena.FEATURE_SCHEMA_V3:
+        s_ext, c_ext = qf.extract_semantic_features_from_frame(frame, actions, _get_native_card_db())
+        state = torch.cat([state, torch.tensor(s_ext, dtype=torch.float32)], dim=0)
+        candidates = torch.cat([candidates, torch.tensor(c_ext, dtype=torch.float32)], dim=1)
     ids = None
     if model.card_lookup:
         ids = torch.tensor([[model.card_lookup.get((a.card or {}).get("id"), 0) for a in actions]])

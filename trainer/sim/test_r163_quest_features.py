@@ -115,6 +115,38 @@ class TestR163QuestFeatures(unittest.TestCase):
             self.assertEqual(float((lp3 - lp_r).abs().max().item()), 0.0)
             self.assertEqual(float((v3 - v_r).abs().max().item()), 0.0)
 
+    def test_r165_native_frame_schema_v3_load_and_features(self):
+        """R165: native_arena.load_policy + quest_features.extract_semantic_features_from_frame support schema v3."""
+        az1_path = Path(r"D:\temp\ws-d11-native-9bfda18\r164\az1_lookahead\r164_v3_AZ1.pt")
+        if not az1_path.is_file():
+            self.skipTest("R164_v3_AZ1 checkpoint not present")
+        import hashlib
+        import native_arena as na
+        az1_sha = hashlib.sha256(az1_path.read_bytes()).hexdigest()
+        pol = na.load_policy(az1_path, sync_a2=True, v2_sha256=az1_sha)
+        self.assertEqual(pol.feature_schema_version, a.FEATURE_SCHEMA_V3)
+        # Verify frame semantic extractor detects RestAndMoveToBackstage standing vs rested
+        frame = {
+            "t": "choose", "phase": "Attack", "meta": "选择1个角色横置并移动至后列",
+            "me": {
+                "hand": [], "level": [], "clock": [], "wr": [], "memory": [],
+                "stage": [
+                    {"id": "CPK/WE53-54", "instance": 101, "pos": "Stand"},
+                    {"id": "CPK/WE53-01", "instance": 102, "pos": "Rest"},
+                ],
+            },
+        }
+        acts = [
+            a.Action(0, {"id": "CPK/WE53-54"}, None, False, kind="choose", target=101),
+            a.Action(1, {"id": "CPK/WE53-01"}, None, False, kind="choose", target=102),
+            a.Action(2, None, None, True, kind="skip"),
+        ]
+        s_ext, c_ext = qf.extract_semantic_features_from_frame(frame, acts, self.db)
+        self.assertEqual(s_ext[2], 1.0)
+        self.assertEqual(c_ext[0][3], 1.0)
+        self.assertEqual(c_ext[1][4], 1.0)
+        self.assertEqual(c_ext[2][5], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()
