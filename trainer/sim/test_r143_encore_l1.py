@@ -800,6 +800,35 @@ class TestR143EncoreL1(unittest.TestCase):
         r6[0]["moves"] = [rev_moves[0]]
         self.assertTrue(bool(g.l1_violations({}, [t6], r6)), "row[0] missing refresh prefix must reject")
 
+        # Adv 7 (R161-fix P1-01a): bool True spoofing int UID 1 in ref/pen/rev must reject
+        wr_bool = [1, 2, 3, 4, 5]
+        tb = copy.deepcopy(tx)
+        tb["before"]["wr"] = list(wr_bool)
+        tb["moves"] = [[u, None, "deck"] for u in wr_bool] + [[1, "deck", "clock"], [2, "deck", "effect"], [3, "deck", "effect"]]
+        tb["cmd_windows"][0]["end"] = len(tb["moves"])
+        rb = copy.deepcopy(rows)
+        rb[0]["moves"] = tb["moves"][:7]
+        rb[1]["moves"] = [[3, "deck", "effect"]]
+        self.assertEqual(g.l1_violations({}, [tb], rb), {}, "int UID 1 baseline must pass")
+        for idx_bad, label in ((0, "ref"), (5, "pen"), (6, "rev")):
+            t_bad, r_bad = copy.deepcopy(tb), copy.deepcopy(rb)
+            if idx_bad == 6:
+                t_bad["moves"][5][0] = 2
+                t_bad["moves"][6][0] = True
+                r_bad[0]["moves"][5][0] = 2
+                r_bad[0]["moves"][6][0] = True
+            else:
+                t_bad["moves"][idx_bad][0] = True
+                r_bad[0]["moves"][idx_bad][0] = True
+            self.assertTrue(bool(g.l1_violations({}, [t_bad], r_bad)), f"bool UID spoof in {label} must reject")
+
+        # Adv 8 (R161-fix P1-01b): deleting all prompt_reqs when wr_before is non-empty must reject
+        t8 = copy.deepcopy(tx)
+        t8["requests"] = []
+        t8["moves"] = []
+        t8["cmd_windows"][0]["end"] = 0
+        self.assertTrue(bool(g.l1_violations({}, [t8], [])), "deleted prompt_reqs with non-empty wr must reject")
+
 
 if __name__ == "__main__":
     unittest.main()

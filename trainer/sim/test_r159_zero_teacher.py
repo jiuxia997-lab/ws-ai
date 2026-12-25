@@ -61,6 +61,36 @@ class TestR159ZeroTeacher(unittest.TestCase):
             total_forced += sum(v for (_, src), v in learner.decision_sources.items() if src == "forced")
         self.assertGreater(total_model, 100)
 
+    @unittest.skipUnless(os.environ.get("WS_GAME_ROOT"), "requires WS_GAME_ROOT")
+    def test_r161_fix_default_none_scope_preserves_legacy_fallback(self):
+        """R161-fix P1-03: model_decisions=None must NOT silently route opt-in zero-teacher heads to the model."""
+        root = Path(os.environ["WS_GAME_ROOT"])
+        db = cards.CardDB(root / "Weiss Schwarz_Data/StreamingAssets/Cards")
+        decks = arena.load_decks(db, root, ["tuizi"])
+        vocab = sorted(set(decks["tuizi"]))
+        model = arena.ArenaNetV3(
+            card_vocab=vocab, action_encoding=2, feature_schema_version=2,
+            policy_arch_version=arena.POLICY_ARCH_HIERARCHICAL_V1,
+            independent_critic_encoder=True, yesno_mode="learned_v1",
+        ).eval()
+        gs = g.ObservedState(db, [decks["tuizi"], decks["tuizi"]], seed=161001)
+        gs.moves = []
+        eng = g.StrictEngine(gs, 161001, deck_reorder=True)
+        drv = arena.ArenaDriver(eng, model, torch.Generator().manual_seed(161001), greedy=True, model_decisions=None)
+        # Draw opening hand for mulligan test
+        p0 = gs.players[0]
+        for _ in range(5):
+            gs.move(p0.deck.top, p0.hand)
+        drv.answer({"t": "mulligan", "p": 1, "uids": [c.uid for c in p0.hand.cards]})
+        drv.answer({"t": "encore", "p": 1, "uid": p0.hand.cards[0].uid})
+        drv.answer({"t": "number", "p": 1, "minimum": 0, "maximum": 2})
+        self.assertEqual(drv.decision_sources[("mulligan", "fallback")], 1)
+        self.assertEqual(drv.decision_sources[("mulligan", "model")], 0)
+        self.assertEqual(drv.decision_sources[("encore", "fallback")], 1)
+        self.assertEqual(drv.decision_sources[("encore", "model")], 0)
+        self.assertEqual(drv.decision_sources[("number", "fallback")], 1)
+        self.assertEqual(drv.decision_sources[("number", "model")], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

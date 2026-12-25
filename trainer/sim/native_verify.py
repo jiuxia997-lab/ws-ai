@@ -280,7 +280,7 @@ def verify_native_game(
         payments = audit_discard_payments(tx, rel, trace, require_send_choice=True)
         empty_targets = audit_empty_targets(tx, rel, win, trace)
         multi_targets = audit_teacher_multi_targets(tx, rel, win)
-        opp_single_targets = audit_opponent_single_targets(tx, win)
+        opp_single_targets = audit_opponent_single_targets(tx, win, audited_payments=set(payments))
     except Exception as exc:
         audit_err = f"{type(exc).__name__}: {exc}"
 

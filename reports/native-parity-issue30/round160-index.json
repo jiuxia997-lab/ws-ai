@@ -27,7 +27,7 @@
     "F2_std": "406/576 (70.49%)",
     "ZT2_std": "390/576 (67.71%)"
   },
-  "regressions": {"test_engine": "111/111 PASS", "unittest_15_suites": "108/108 PASS"},
+  "regressions": {"test_engine": "111/111 PASS", "unittest_15_suites": "107/107 PASS"},
   "protected_assets": "85/85 SHA256 PASS",
   "dll_checks": "8/8 r138 + 8/8 r155 PASS",
   "governance": {"gate_e": "HOLD", "issue_30": "OPEN", "pushed": false}

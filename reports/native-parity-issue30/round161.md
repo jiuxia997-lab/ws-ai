@@ -28,3 +28,11 @@
 - `test_engine.py`：**111/111 PASS，0 skipped**；15 组 `unittest`（含 `test_r143_encore_l1` 8/8）：**107/107 PASS，0 skipped**；合计 **218/218 PASS**。
 - 保护资产（`r133/before.json`）：**85/85 SHA256 一致**；`r138`/`r155` 插件 DLL：**8/8 + 8/8 一致**。
 - 治理：仅本地提交，未触碰 `main`，未 `git push`，**Gate E HOLD，Issue #30 OPEN**。
+
+## 三、`R161-fix` 零训练增量收口（关闭 R156–R161 独立复核全部 P1/P2）
+
+- **P1-01（`training_gate.py`）**：空牌库 `RevealUpTo` 刷新分支入口强制 `isinstance(m, list) and len(m) == 3 and type(m[0]) is int`（杜绝 `bool` 冒充整型 UID `1`），且 `not win_questions` 仅在 `not wr_before and win_moves == []` 时放行（封堵非空弃牌区删空 `prompt_reqs` 绕过）；在 `test_r143_encore_l1.py` 新增 Adv 7（`ref`/`pen`/`rev` 逐位 `bool` 注入）与 Adv 8（删空 `prompt_reqs`）对抗单测。新版审计指纹：`6a467e7d5398a2542f66c822483f1fd4c3a7fdc4a47beb1f87e6312ff9fbf7da`。
+- **P1-02（`native_sync_cost.py` + `native_verify.py`）**：`audit_opponent_single_targets(tx, windows, audited_payments=set(payments))` 对非已审支付的 `amount == 1` 单选窗口强制要求 `type(id) is int and id == 0 and type(at) is int and at == -1` 与 `valid is True`，封堵 `id != 0` 静默跳过；新增 `id=5` 正反例单测，并复验 R161 6 局实机日志 6/6 零误伤。
+- **P1-03（`arena.py`）**：7 处零教师接管分支统一增加 `self.model_decisions is not None` 显式 opt-in 门卫，确保 `model_decisions=None` 与旧版严格等价；在 `test_r159_zero_teacher.py` 新增 `test_r161_fix_default_none_scope_preserves_legacy_fallback` 单测。
+- **P2-01（`round160-index.json`）**：将 `"unittest_15_suites"` 更正为 `"107/107 PASS"`。
+- **R161-fix 回归**：`test_engine.py` **111/111 PASS** + 17 组 `unittest` **124/124 PASS**（含 15 组标准 **108/108 PASS**，合计 **235/235 PASS，零跳过**），85/85 保护资产零变动。

@@ -585,23 +585,27 @@ def audit_teacher_multi_targets(tx, rel, windows):
     return verified
 
 
-def audit_opponent_single_targets(tx, windows):
+def audit_opponent_single_targets(tx, windows, audited_payments=None):
     """Verify opponent-initiated single-target windows (amount=1, id=0, at=-1) closed validly."""
     def one(items, why):
         rows = list(items)
         require(len(rows) == 1, why)
         return rows[0]
 
+    paid_ids = set(audited_payments) if audited_payments is not None else set()
     verified = []
     enters = [w for w in windows if w.get("kind") == "target" and w.get("phase") == "enter"
               and w.get("amount") == 1 and w.get("options")]
     for ent in enters:
         wid = ent["window"]
         choices = [x for x in tx if x.get("event") == "choice" and x.get("kind") == "target"
-                   and x.get("window") == wid and x.get("id") == 0 and x.get("at") == -1]
-        if not choices:
-            continue
+                   and x.get("window") == wid]
         c = one(choices, "opponent single target choice")
+        if c.get("id") in paid_ids:
+            continue
+        require(type(c.get("id")) is int and c["id"] == 0
+                and type(c.get("at")) is int and c["at"] == -1,
+                "unverified single target choice")
         ret = one((w for w in windows if w.get("kind") == "target" and w.get("phase") == "return"
                    and w.get("window") == wid), "opponent single target return")
         require(windows.index(ent) < windows.index(ret)

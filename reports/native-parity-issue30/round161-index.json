@@ -4,6 +4,12 @@
   "base_commit": "2c6a829572d1f0f5bebba19f5bb114bb9c62cabe",
   "mode": "empty_deck_reveal_l1_closure_and_zt2_ch07_128_eval",
   "new_admission_fingerprint": "f012403e9e9ad768a67b57d4ff43105154ced1d9e3efdef0831a30c524cc6076",
+  "r161_fix": {
+    "admission_fingerprint": "6a467e7d5398a2542f66c822483f1fd4c3a7fdc4a47beb1f87e6312ff9fbf7da",
+    "closed_findings": ["P1-01", "P1-02", "P1-03", "P2-01"],
+    "regressions": {"test_engine": "111/111 PASS", "unittest_15_suites": "108/108 PASS", "unittest_17_suites": "124/124 PASS", "total": "235/235 PASS"},
+    "ch07_spotcheck": "6/6 PASS"
+  },
   "model": {
     "name": "R160_v3_ZT2",
     "path": "D:\\temp\\ws-d11-native-9bfda18\\r160\\zero_teacher_zt2\\r160_v3_ZT2.pt",

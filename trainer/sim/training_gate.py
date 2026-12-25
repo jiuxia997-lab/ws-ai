@@ -2348,6 +2348,8 @@ def _reveal_boundary(tx, rows, next_tx=None):
         limit = min(len(deck), count)
         win_moves = tx_moves[w["start"]:w["end"]]
         if limit == 0:
+            require(all(isinstance(m, list) and len(m) == 3 and type(m[0]) is int for m in win_moves),
+                    "empty reveal move format")
             win_questions = []
             while req_cursor < len(prompt_reqs):
                 q = prompt_reqs[req_cursor]
@@ -2357,10 +2359,10 @@ def _reveal_boundary(tx, rows, next_tx=None):
                 req_cursor += 1
                 if q.get("answer") is False or len(win_questions) == count:
                     break
-            if not win_questions:
-                require(win_moves == [], "empty reveal moves")
-                continue
             wr_before = _wr_before_at(tx, w["start"])
+            if not win_questions:
+                require(not wr_before and win_moves == [], "missing prompt")
+                continue
             first_ans = win_questions[0].get("answer")
             require(type(first_ans) is bool, "question")
             if first_ans is False or not wr_before:

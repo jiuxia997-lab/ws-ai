@@ -1070,21 +1070,21 @@ class ArenaDriver:
         if self.model_decisions is not None and req["t"] not in self.model_decisions:
             self.decision_sources[req["t"], "fallback"] += 1
             return self.heuristic.answer(req)
-        if req["t"] == "mulligan" and self.model is not None:
-            return self._answer_mulligan(req)
-        if req["t"] == "counter" and self.model is not None:
-            return self._answer_counter(req)
-        if req["t"] == "encore" and self.model is not None:
-            return self._answer_encore(req)
-        if req["t"] == "deck_reorder" and self.model is not None:
-            return self._answer_deck_reorder(req)
-        if req["t"] in ("multi", "number") and self.model is not None:
-            return self._answer_multi_or_number(req)
-        if req["t"] == "end_discard" and req.get("amt", 1) > 1 and self.model is not None:
-            return self._answer_choose_multi(dict(req, opt=0))
-        if (req["t"] == "choose" and req.get("amt", 1) > 1 and self.model is not None
-                and self.model_decisions is not None and "choose_multi" in self.model_decisions):
-            return self._answer_choose_multi(req)
+        if self.model is not None and self.model_decisions is not None:
+            if req["t"] == "mulligan" and "mulligan" in self.model_decisions:
+                return self._answer_mulligan(req)
+            if req["t"] == "counter" and "counter" in self.model_decisions:
+                return self._answer_counter(req)
+            if req["t"] == "encore" and "encore" in self.model_decisions:
+                return self._answer_encore(req)
+            if req["t"] == "deck_reorder" and "deck_reorder" in self.model_decisions:
+                return self._answer_deck_reorder(req)
+            if req["t"] in ("multi", "number") and req["t"] in self.model_decisions:
+                return self._answer_multi_or_number(req)
+            if req["t"] == "end_discard" and req.get("amt", 1) > 1 and "end_discard" in self.model_decisions:
+                return self._answer_choose_multi(dict(req, opt=0))
+            if req["t"] == "choose" and req.get("amt", 1) > 1 and "choose_multi" in self.model_decisions:
+                return self._answer_choose_multi(req)
         actions = enumerate_actions(self.eng, req)
         if not actions:
             self.decision_sources[req["t"], "fallback"] += 1

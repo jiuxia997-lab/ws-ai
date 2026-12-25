@@ -444,3 +444,11 @@ class PaymentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit_opponent_single_targets([dict(tx[0], selected=[])],
                                           [wins[0], dict(wins[1], selected=[], indices=[])])
+        # R161-fix P1-02: id!=0 not in audited_payments must fail closed (even with valid=True or valid=False)
+        with self.assertRaises(ValueError):
+            audit_opponent_single_targets([dict(tx[0], id=5, at=0)], wins, audited_payments=set())
+        with self.assertRaises(ValueError):
+            audit_opponent_single_targets([dict(tx[0], id=5, at=0)],
+                                          [wins[0], dict(wins[1], valid=False)], audited_payments=set())
+        # Paid id in audited_payments is cleanly skipped
+        self.assertEqual(audit_opponent_single_targets([dict(tx[0], id=5, at=0)], wins, audited_payments={5}), [])
