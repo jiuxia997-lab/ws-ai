@@ -1,0 +1,23 @@
+{
+  "round": "R170",
+  "title": "Determinized Within-Turn AlphaZero Search Breakthrough (SP5_V1+Search vs SP5: 81-47 = 63.28%, +94.6 Elo, p=0.0034)",
+  "branch": "feat/r170-within-turn-alphazero-search",
+  "base_commit": "2a1a244",
+  "artifact_dir": "D:\\temp\\ws-d11-native-9bfda18\\r170\\value_and_search",
+  "value_ckpt": "D:\\temp\\ws-d11-native-9bfda18\\r170\\value_and_search\\r170_v3_V1.pt",
+  "value_ckpt_sha256": "749e2cfb0fc71c963719ed20ec90ba86f7e072571a207210e686b1f7cd319fdc",
+  "summary_json": "D:\\temp\\ws-d11-native-9bfda18\\r170\\value_and_search\\r170_search_h2h_summary.json",
+  "h2h_vs_sp5": {
+    "wins": 81,
+    "losses": 47,
+    "non_terminal": 0,
+    "win_rate": 0.6328,
+    "exact_binomial_p": 0.003374,
+    "estimated_elo_gain": 94.6,
+    "yesno_decline_rate": 0.4405,
+    "override_rate": 0.4385,
+    "avg_ms_per_decision": 665.2,
+    "total_teacher_fallbacks": 0
+  },
+  "protected_assets": "85/85"
+}
