@@ -1,0 +1,442 @@
+"""Universal Online Within-Turn AlphaZero Search for Real-Time CH-0.7 Play (R172).
+
+Reconstructs an exact, imperfect-information determinized Python `GameState` snapshot directly
+from any CH-0.7 native `decision` JSON frame (zero C# plugin changes, zero card hardcoding,
+100% universal across all decks), then runs K independent hidden-deck determinized within-turn
+rollouts via `Engine.play_turn_from(...)` and scores end-of-turn states with the neural Value
+Network (`model.critic(model.critic_encoder(s))`).
+
+Design guarantees:
+- 0% weak teacher / 0% HeuristicDriver (`ZERO_TEACHER_SCOPE`).
+- 0% hidden-deck peeking (unseen deck/stock/hand cards are freshly shuffled per determinization).
+- Anti-saturation candidate proposal: always evaluates `pass`/`skip` AND top `play_char` /
+  front-row `move` alongside policy top-K so premature `p(pass)=0.999` cannot hide from search.
+- Fail-safe fallback: any unmatched/unusual frame falls back cleanly to neural prior argmax.
+"""
+from __future__ import annotations
+
+from collections import Counter
+from pathlib import Path
+import random
+import time
+import torch
+
+import arena
+import cards
+import rules
+from state import CardInst, GameState, Pos, STAGE_ORDER
+import training_gate as g
+
+PHASE_FOR_DECISION = {
+    "clock": "Clock",
+    "main_action": "Main",
+    "climax_play": "Climax",
+    "attack_choice": "Attack",
+}
+
+FRONT_SLOTS = ("left", "mid", "right")
+COLOR_BITS = {"Y": 1, "G": 2, "R": 4, "B": 8}
+
+
+def load_deck_ids(path: Path) -> list[str]:
+    ids = []
+    for raw in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+        s = raw.strip()
+        if not s or s.startswith("#") or s.startswith("//") or s.lower() == "cards":
+            continue
+        ids.append(s)
+    return ids
+
+
+def _slot_from_index(idx) -> str | None:
+    if isinstance(idx, int) and 0 <= idx < len(STAGE_ORDER):
+        return STAGE_ORDER[idx]
+    return None
+
+
+def _pop_card_by_id(pool: list[CardInst], card_id: str, db: cards.CardDB, owner: int, next_uid: list[int]) -> CardInst | None:
+    for i, c in enumerate(pool):
+        if c.id == card_id:
+            return pool.pop(i)
+    card_obj = db.get(card_id)
+    if card_obj is None:
+        return None
+    uid = next_uid[0]
+    next_uid[0] += 1
+    return CardInst(uid=uid, card=card_obj, owner=owner)
+
+
+def _pop_n(pool: list[CardInst], n: int, pred=None) -> list[CardInst]:
+    out = []
+    if n <= 0:
+        return out
+    if pred is not None:
+        rem = []
+        for c in pool:
+            if len(out) < n and pred(c):
+                out.append(c)
+            else:
+                rem.append(c)
+        pool[:] = rem
+    while len(out) < n and pool:
+        out.append(pool.pop())
+    return out
+
+
+def _infer_stage_positions(frame: dict) -> dict[str, str]:
+    """Extract known stage positions (Stand/Rest/Reverse) from frame['cards'] metadata."""
+    pos_map = {}
+    acts = frame.get("actions") or []
+    f_cards = frame.get("cards") or []
+    for act, cinfo in zip(acts, f_cards):
+        if not isinstance(cinfo, dict):
+            continue
+        sl = _slot_from_index(act.get("slot"))
+        if sl is None:
+            continue
+        if act.get("kind") in ("move", "use_act", "attack_choice"):
+            if cinfo.get("rest") or cinfo.get("pos") == 1:
+                pos_map[sl] = Pos.REST
+            elif cinfo.get("pos") == 2:
+                pos_map[sl] = Pos.REVERSE
+            elif cinfo.get("arenaStand") == 1 or cinfo.get("pos") == 0:
+                pos_map[sl] = Pos.STAND
+    return pos_map
+
+
+def reconstruct_game_state(
+    db: cards.CardDB,
+    frame: dict,
+    me_deck_ids: list[str],
+    op_deck_ids: list[str],
+    det_seed: int,
+) -> tuple[GameState, rules.Engine, int]:
+    """Reconstruct a determinized Python GameState + Engine from a live CH-0.7 decision frame."""
+    seat = int(frame["p"])  # 1 or 2
+    me_idx = seat - 1
+    op_idx = 1 - me_idx
+    me_pub = frame["me"]
+    op_pub = frame["op"]
+    arena_info = frame.get("arena") or {}
+
+    me_cards = [cid for cid in me_deck_ids if db.get(cid) is not None]
+    op_cards = [cid for cid in op_deck_ids if db.get(cid) is not None]
+    decks_by_seat = [None, None]
+    decks_by_seat[me_idx] = me_cards
+    decks_by_seat[op_idx] = op_cards
+
+    gs = g.ObservedState(db, decks_by_seat, seed=det_seed)
+    gs.moves = []
+    rng = random.Random(det_seed)
+    next_uid = [1000]
+
+    # --- Populate ME ---
+    p_me = gs.players[me_idx]
+    me_pool = list(p_me.deck.cards)
+    p_me.deck.cards.clear()
+    for c in me_pool:
+        c.zone = None
+
+    # Exact hand
+    for cid in me_pub.get("hand") or []:
+        ci = _pop_card_by_id(me_pool, cid, db, me_idx, next_uid)
+        if ci is not None:
+            p_me.hand.add(ci)
+
+    # Exact stage + inferred Stand/Rest/Reverse
+    pos_map = _infer_stage_positions(frame)
+    for s_i, cid in enumerate(me_pub.get("stage") or []):
+        if cid:
+            sl = STAGE_ORDER[s_i]
+            ci = _pop_card_by_id(me_pool, cid, db, me_idx, next_uid)
+            if ci is not None:
+                ci.on_stage = True
+                ci.pos = pos_map.get(sl, Pos.STAND)
+                p_me.stage[sl].add(ci)
+
+    rng.shuffle(me_pool)
+    me_colors_mask = int(arena_info.get("meColors", 0))
+    lv_n = int(me_pub.get("lv", 0))
+    p_me.level = lv_n
+    for ci in _pop_n(me_pool, lv_n, pred=lambda c: bool(COLOR_BITS.get(c.card.color[:1], 0) & me_colors_mask) if me_colors_mask else None):
+        p_me.level_zone.add(ci)
+    for ci in _pop_n(me_pool, int(me_pub.get("clk", 0))):
+        p_me.clock.add(ci)
+    for ci in _pop_n(me_pool, int(me_pub.get("clx", 0)), pred=lambda c: c.is_climax):
+        p_me.climax.add(ci)
+    for ci in _pop_n(me_pool, int(me_pub.get("stk", 0))):
+        p_me.stock.add(ci)
+    for ci in _pop_n(me_pool, int(me_pub.get("mem", 0))):
+        p_me.memory.add(ci)
+    for ci in _pop_n(me_pool, int(me_pub.get("wr", 0))):
+        p_me.wr.add(ci)
+    dk_n = int(me_pub.get("dk", len(me_pool)))
+    for ci in _pop_n(me_pool, dk_n):
+        p_me.deck.add(ci)
+    # Any leftover cards go to WR to preserve conservation
+    for ci in me_pool:
+        p_me.wr.add(ci)
+
+    # --- Populate OP ---
+    p_op = gs.players[op_idx]
+    op_pool = list(p_op.deck.cards)
+    p_op.deck.cards.clear()
+    for c in op_pool:
+        c.zone = None
+
+    for s_i, cid in enumerate(op_pub.get("stage") or []):
+        if cid:
+            sl = STAGE_ORDER[s_i]
+            ci = _pop_card_by_id(op_pool, cid, db, op_idx, next_uid)
+            if ci is not None:
+                ci.on_stage = True
+                ci.pos = Pos.STAND
+                p_op.stage[sl].add(ci)
+
+    rng.shuffle(op_pool)
+    op_lv = int(op_pub.get("lv", 0))
+    p_op.level = op_lv
+    for ci in _pop_n(op_pool, op_lv):
+        p_op.level_zone.add(ci)
+    for ci in _pop_n(op_pool, int(op_pub.get("clk", 0))):
+        p_op.clock.add(ci)
+    for ci in _pop_n(op_pool, int(op_pub.get("clx", 0)), pred=lambda c: c.is_climax):
+        p_op.climax.add(ci)
+    for ci in _pop_n(op_pool, int(op_pub.get("stk", 0))):
+        p_op.stock.add(ci)
+    for ci in _pop_n(op_pool, int(op_pub.get("mem", 0))):
+        p_op.memory.add(ci)
+    for ci in _pop_n(op_pool, int(op_pub.get("hnd", 0))):
+        p_op.hand.add(ci)
+    for ci in _pop_n(op_pool, int(op_pub.get("wr", 0))):
+        p_op.wr.add(ci)
+    op_dk = int(op_pub.get("dk", len(op_pool)))
+    for ci in _pop_n(op_pool, op_dk):
+        p_op.deck.add(ci)
+    for ci in op_pool:
+        p_op.wr.add(ci)
+
+    gs.turn = me_idx
+    gs.turn_no = 1 if arena_info.get("firstTurn") else max(2, int(frame.get("turn", 2)))
+
+    eng = g.StrictEngine(gs, det_seed, deck_reorder=True)
+    eng.clock_audit = True
+    eng.slot_enabled = True
+    eng.protected_seats = {1, 2}
+    eng.rule_audit = Counter()
+    eng.episode = f"live-{det_seed}"
+    eng.rows = [{"seq": 0}]
+    eng.attack_observer = lambda *r: None
+    eng.recompute_static()
+    return gs, eng, me_idx
+
+
+def match_native_action_to_sim(frame: dict, cand_idx: int, sim_acts: list[arena.Action]) -> arena.Action | None:
+    """Map CH-0.7 frame['actions'][cand_idx] to the matching Python simulator Action."""
+    act_n = frame["actions"][cand_idx]
+    card_n = frame["cards"][cand_idx] if cand_idx < len(frame["cards"]) else None
+    kind = act_n.get("kind")
+    cid = card_n.get("id") if isinstance(card_n, dict) else None
+    slot = _slot_from_index(act_n.get("slot"))
+    dst = _slot_from_index(act_n.get("destination"))
+
+    if act_n.get("skip") or kind in ("pass", "skip"):
+        for sa in sim_acts:
+            if sa.skip or sa.kind == "pass":
+                return sa
+        return None
+
+    if kind in ("play_char", "play_event"):
+        for sa in sim_acts:
+            if sa.kind == kind and (sa.card or {}).get("id") == cid and (slot is None or sa.slot == slot):
+                return sa
+        # Relaxed fallback without slot if slot differs
+        for sa in sim_acts:
+            if sa.kind == kind and (sa.card or {}).get("id") == cid:
+                return sa
+        return None
+
+    if kind == "move":
+        for sa in sim_acts:
+            if sa.kind == "move" and sa.source == slot and sa.destination == dst:
+                return sa
+        return None
+
+    if kind == "use_act":
+        for sa in sim_acts:
+            if sa.kind == "use_act" and (sa.card or {}).get("id") == cid and (slot is None or sa.slot == slot):
+                return sa
+        return None
+
+    if kind in ("clock", "climax_play"):
+        for sa in sim_acts:
+            if not sa.skip and (sa.card or {}).get("id") == cid:
+                return sa
+        return None
+
+    if kind == "attack_choice":
+        for sa in sim_acts:
+            if not sa.skip and sa.slot == slot:
+                return sa
+        for sa in sim_acts:
+            if not sa.skip and (sa.card or {}).get("id") == cid:
+                return sa
+        return None
+
+    return None
+
+
+class LiveWithinTurnSearcher:
+    """Online AlphaZero Within-Turn Search for CH-0.7 live decision frames."""
+
+    def __init__(
+        self,
+        model,
+        db: cards.CardDB,
+        me_deck_ids: list[str],
+        op_deck_ids: list[str],
+        *,
+        k_det: int = 3,
+        max_cands: int = 4,
+    ):
+        self.model = getattr(model, "model", model)
+        self.db = db
+        self.me_deck_ids = list(me_deck_ids)
+        self.op_deck_ids = list(op_deck_ids)
+        self.k_det = k_det
+        self.max_cands = max_cands
+        self.total_searched = 0
+        self.total_overridden = 0
+
+    def _propose_candidates(self, frame: dict, probs: list[float]) -> list[int]:
+        t = frame.get("t")
+        acts = frame.get("actions") or []
+        order = sorted(range(len(probs)), key=lambda i: -probs[i])
+        cands = list(order[: min(3, len(order))])
+
+        # Always include pass/skip so search evaluates stopping vs continuing
+        for i, a_n in enumerate(acts):
+            if (a_n.get("skip") or a_n.get("kind") == "pass") and i not in cands:
+                cands.append(i)
+                break
+
+        # Anti-saturation for main_action: if front-row has < 3 chars, ensure at least 1 play_char
+        # (and 1 move into an empty front-row slot) is ALWAYS evaluated alongside pass!
+        if t == "main_action":
+            stage = frame.get("me", {}).get("stage") or ["", "", "", "", ""]
+            front_filled = sum(1 for x in stage[:3] if x)
+            if front_filled < 3:
+                if not any(acts[i].get("kind") == "play_char" for i in cands):
+                    for i in order:
+                        if acts[i].get("kind") == "play_char":
+                            cands.append(i)
+                            break
+                if not any(acts[i].get("kind") == "move" and acts[i].get("destination") in (0, 1, 2) for i in cands):
+                    for i in order:
+                        a_n = acts[i]
+                        if a_n.get("kind") == "move" and a_n.get("slot") in (3, 4) and a_n.get("destination") in (0, 1, 2):
+                            if not stage[a_n["destination"]]:
+                                cands.append(i)
+                                break
+        return cands[: max(self.max_cands, len(cands)) if t == "main_action" else self.max_cands]
+
+    @torch.inference_mode()
+    def _eval_end_of_turn_value(self, eng: rules.Engine, me_idx: int) -> float:
+        gs = eng.gs
+        if gs.winner == me_idx:
+            return 1.0
+        if gs.winner == (1 - me_idx):
+            return -1.0
+        # Evaluate from opponent's turn-start perspective and negate
+        op_idx = 1 - me_idx
+        p_op = gs.players[op_idx]
+        gs.turn = op_idx
+        gs.turn_no += 1
+        if p_op.hand.size > 0:
+            req = {
+                "t": "clock", "p": op_idx + 1, "amt": 1, "opt": 1, "meta": "",
+                "cards": [c.id for c in p_op.hand.cards], "uids": [c.uid for c in p_op.hand.cards],
+            }
+        else:
+            req = {"t": "main_action", "p": op_idx + 1}
+        acts = arena.enumerate_actions(eng, req)
+        if not acts:
+            return 0.0
+        s, _ = arena.observe(eng, req, acts, action_encoding=2, feature_schema_version=arena.FEATURE_SCHEMA_V3)
+        v_op = float(self.model.critic(self.model.critic_encoder(s.unsqueeze(0))).squeeze().item())
+        return -v_op
+
+    @torch.inference_mode()
+    def _rollout_candidate(self, frame: dict, cand_idx: int, det_seed: int) -> float | None:
+        t = frame["t"]
+        start_phase = PHASE_FOR_DECISION[t]
+        gs, eng, me_idx = reconstruct_game_state(self.db, frame, self.me_deck_ids, self.op_deck_ids, det_seed)
+        p_me = gs.players[me_idx]
+        p1 = arena.ArenaDriver(eng, self.model, torch.Generator().manual_seed(det_seed + 1),
+                               record=False, greedy=True, model_decisions=arena.ZERO_TEACHER_SCOPE)
+        p2 = arena.ArenaDriver(eng, self.model, torch.Generator().manual_seed(det_seed + 2),
+                               record=False, greedy=True, model_decisions=arena.ZERO_TEACHER_SCOPE)
+
+        gen = eng.play_turn_from(p_me, start_phase)
+        try:
+            req = next(gen)
+            if req is None or req.get("t") != t:
+                return None
+            sim_acts = arena.enumerate_actions(eng, req)
+            matched = match_native_action_to_sim(frame, cand_idx, sim_acts)
+            if matched is None:
+                return None
+            req = gen.send(matched.answer)
+            steps = 0
+            while req is not None and steps < 60 and not gs.game_over:
+                ans = p1.answer(req) if req["p"] == 1 else p2.answer(req)
+                req = gen.send(ans)
+                steps += 1
+        except StopIteration:
+            pass
+        except Exception:
+            return None
+        return self._eval_end_of_turn_value(eng, me_idx)
+
+    @torch.inference_mode()
+    def select_action(self, frame: dict, wire_res: dict) -> tuple[int, dict]:
+        t0 = time.time()
+        probs = list(wire_res["probabilities"])
+        prior_best = max(range(len(probs)), key=lambda i: probs[i])
+        t = frame.get("t")
+        own_turn = frame.get("arena", {}).get("ownTurn", 1) == 1
+
+        if t not in PHASE_FOR_DECISION or not own_turn or len(probs) < 2:
+            return prior_best, {"searched": False, "changed": False, "elapsed_ms": 0.0}
+
+        cands = self._propose_candidates(frame, probs)
+        if len(cands) < 2:
+            return prior_best, {"searched": False, "changed": False, "elapsed_ms": 0.0}
+
+        base_seed = int(frame.get("decision", 1)) * 1009 + int(frame.get("turn", 1)) * 37
+        q_scores = {}
+        for ci in cands:
+            vals = []
+            for k in range(self.k_det):
+                v = self._rollout_candidate(frame, ci, base_seed + ci * 13 + k + 1)
+                if v is not None:
+                    vals.append(v)
+            if vals:
+                q_scores[ci] = sum(vals) / len(vals)
+
+        if len(q_scores) < 2:
+            return prior_best, {"searched": False, "changed": False, "elapsed_ms": round((time.time() - t0) * 1000, 1)}
+
+        best_idx = max(q_scores, key=lambda i: q_scores[i] + 1e-3 * probs[i])
+        changed = best_idx != prior_best
+        self.total_searched += 1
+        if changed:
+            self.total_overridden += 1
+        return best_idx, {
+            "searched": True,
+            "changed": changed,
+            "n_cands": len(q_scores),
+            "q_best": round(q_scores[best_idx], 4),
+            "q_prior": round(q_scores.get(prior_best, 0.0), 4),
+            "elapsed_ms": round((time.time() - t0) * 1000, 1),
+        }
