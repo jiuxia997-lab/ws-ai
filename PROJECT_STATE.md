@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R164　首轮 100% 无教师 AlphaZero 前瞻自博弈（`R164_v3_AZ1` 击败父代 `ZT3` `36-28` 并自发习得 `gay` 等级区任务）
+
+[报告](reports/native-parity-issue30/round164.md) · [索引](reports/native-parity-issue30/round164-index.json)。零修改引擎/门禁/插件代码。基于 `r163_v3_ZT3_schema3_init.pt` 完成首轮 **0% 弱教师 AlphaZero 前瞻搜索 + 纯零教师自博弈训练**（160 局前瞻搜索采得 424 高信号节点 + 384 局纯自博弈联赛轨迹，放开 `schema=3` 输入层与全 6 适配器 + Critic 联合训练，Value MSE `0.873→0.515`）产出 **`R164_v3_AZ1`（`504b2343...`）**。960 局 6 模型纯零教师 Elo 联赛（`total_teacher_fallbacks=0`）：**`AZ1` 达 `1659.6`（`200/320 = 62.50%`）超越父代 `ZT3`（`1649.8`），正面交锋 `AZ1` `36-28`（`56.25%`）胜出**；在零教师标签下自发学会 `gay` 等级区特定卡任务（`0/32 → 5/32 = 15.6%`）并降低 `RestAndMoveToBackstage` 站立打手浪费率（`75% → 60%`）。85/85 保护资产零变动。
+
 ## R163　AlphaZero 路线第 1 步：通用语义特征升级（`FEATURE_SCHEMA_V3`）与纯零教师自博弈 Elo 联赛基线
 
 [报告](reports/native-parity-issue30/round163.md) · [索引](reports/native-parity-issue30/round163-index.json)。新增零卡号白名单通用脚本解析模块 `trainer/sim/quest_features.py`（自动识别任意卡组的 `LocationContains Level` 特定卡名/特征任务、`Experience`/`GainLevel` 经验任务、`Memory` 任务及 `RestAndMoveToBackstage` 站立/横置前排打手状态），在 `arena.py` 实现 `FEATURE_SCHEMA_V3 = 3` 与无损热启动接口 `ArenaNetV3.upgrade_to_schema_v3()`（实测初始漂移严格 **`0.0`**，`test_r163_quest_features.py` 3/3 PASS）。建成首张 **640 局 100% 纯零教师自博弈 Elo 天梯榜**（0% 弱教师参与，`total_teacher_fallbacks == 0`）：**`ZT3` `1693.1`（`70.31%`）> `ZT2` `1611.9`（`57.03%`）> `CF1` `1539.2` > `F2` `1514.0` > `E2` `1500.0`**。238/238 回归零跳过、85/85 保护资产零变动，为 R164 前瞻搜索自博弈（AlphaZero Lookahead Self-Play）就绪。
