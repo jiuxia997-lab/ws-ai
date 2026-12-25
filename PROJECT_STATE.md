@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R157　去教师第 1 步：`mulligan` 起手换牌接入 `ArenaDriver` 与全候选 `level` 反事实消融（`CF2` 门禁拒收）
+
+[报告](reports/native-parity-issue30/round157.md) · [索引](reports/native-parity-issue30/round157-index.json)。在 `arena.py` 新增序列化逐卡起手换牌自主控制（`_answer_mulligan`，零改 `rules.py` 与网络结构，对旧 `SCOPE` 100% 向后兼容，新增 `test_r157_mulligan_and_level.py` PASS），并确认 CH-0.7 `NativeArena.cs` 已原生映射 `PlayEvent`。开展 741 窗全候选 `level` 反事实搜索消融，验证 `K=8` 多臂 argmax 方差过大导致 `CF2`（`26aad448...`）8×8 留出跌至 `54.30% (-2.93 pp)` 被 `gate_decision.json` 自动拦截（`admitted=false`），继续保留 `R156_v3_CF1`（8×8 `61.91%`, 3×3 `67.88%`）为现役冠军起点。193/193 回归零跳过、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。
+
 ## R156　全 8 牌组 5 大实战恶习反事实前瞻诊断与 `ArenaNetV3` 解耦头定向强化（`R156_v3_CF1`：8×8 `61.91%`、3×3 `67.88%` 历史新高）
 
 [报告](reports/native-parity-issue30/round156.md) · [索引](reports/native-parity-issue30/round156-index.json)。顺手清零 R155 独立复核两项 P2（`native_sync_cost.py` 新增 `audit_opponent_single_targets()` 并接入 `native_verify.py`、入口补 `"SendToBottom"`，新增单测）。Stage 1 在全部 8 副牌组上完成 256 源局 × `K=8` 共 11,760 对配对反事实前瞻推演，精确证实 4 项恶习纠正均具统计显著正收益：`level_color` 升级防卡色（**`+4.38 pp, p=0.000002`**）、`clock_lv3` 3 级跳时钟（**`+4.30 pp, p=0.000010`**）、`t1_first_overplay` 先手 T1 停拍留手牌（**`+4.03 pp, p=0.0140`**）、`low_atk_climax` `t1`/`atk1` 留高潮（**`+4.73 pp, p=0.0126`**），同时自动拦截负收益假说 `attack_mode_underdog`（`-2.82 pp, p=0.0072`）。Stage 2 冻结共享骨干、`attack` 与 `yesno` 头（实测最大漂移严格 **`0.0`**），仅微调 `ArenaNetV3` 4 个解耦适配器（`0,1,2,5`）产出 **`R156_v3_CF1`（`f16d344b...`）**，留出探针 `t1_first_overplay` 纠正率由 `0%→92.66%`、`clock_lv3` `0%→49.37%`、`level_color` `54.95%→62.64%`。Stage 3 双留出集 1,088 局配对验收：**8×8 512 对由 `57.23%` 跃升至 `61.91% (+4.69 pp)`**（`mxd 45.31%→70.31% +25.0 pp`、`8ytjll 56.25%→67.19% +10.9 pp`、`tuizi 78.12%`），**旧 3×3 Dev 576 对由 `63.89%` 跃升至 `67.88% (+3.99 pp)` 刷新项目历史最高纪录**，合并 1,088 对 **`+4.32 pp (230:183, p=0.0235)`**，先手 T1 过度铺场下降 **81.8%**（`506→92`）。192/192 回归零跳过、85/85 保护资产与 `r138`/`r155` DLL 零变动，未推送，Gate E HOLD，#30 OPEN。

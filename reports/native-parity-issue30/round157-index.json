@@ -1,0 +1,24 @@
+{
+  "round": 157,
+  "branch": "feat/issue30-r157-universal-level-mulligan-and-event-sync",
+  "base_commit": "b7bf9eec654d804488050688c2422b0b66cd6804",
+  "mode": "mulligan_takeover_and_universal_level_cf_ablation",
+  "cf2_candidate": {
+    "path": "D:\\temp\\ws-d11-native-9bfda18\\r157\\distill_cf2\\r157_v3_CF2.pt",
+    "sha256": "26aad4482269a36670f903a7213d7f547822f0b092df188b10bf4bef06fda35a",
+    "admitted": false,
+    "8x8_512_wr": 0.543,
+    "3x3_576_wr": 0.6528
+  },
+  "active_champion_retained": {
+    "name": "R156_v3_CF1",
+    "sha256": "f16d344b6fe4aae569d23008bcaf551d367809eac4379841441632298f54fa51"
+  },
+  "regressions": {
+    "test_engine": "111/111 PASS (0 skipped)",
+    "unittest_14_suites": "82/82 PASS (0 skipped)",
+    "total": "193/193 PASS"
+  },
+  "protected_assets": "85/85 SHA256 PASS",
+  "governance": {"gate_e": "HOLD", "issue_30": "OPEN", "pushed": false}
+}

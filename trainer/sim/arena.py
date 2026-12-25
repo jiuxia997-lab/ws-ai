@@ -898,6 +898,58 @@ class ArenaDriver:
         )
         self.decision_sources = Counter()
 
+    def _score_and_pick(self, dec_type, sub_req, actions):
+        state, candidates = observe(
+            self.eng, sub_req, actions,
+            action_encoding=self.action_encoding,
+            feature_schema_version=self.feature_schema_version,
+        )
+        card_ids = None
+        if self.card_lookup:
+            card_ids = torch.tensor([self.card_lookup.get((action.card or {}).get("id"), 0)
+                                     for action in actions], dtype=torch.long)
+        with torch.inference_mode():
+            if getattr(self.model, "policy_arch_version", POLICY_ARCH_FLAT_V1) == POLICY_ARCH_HIERARCHICAL_V1:
+                cats = torch.tensor([action_categories(dec_type, actions)], dtype=torch.long)
+                mask = torch.ones((1, len(actions)), dtype=torch.bool)
+                logp, _, _, _ = self.model.policy_distribution(
+                    state.unsqueeze(0), candidates.unsqueeze(0),
+                    card_ids.unsqueeze(0) if card_ids is not None else None,
+                    categories=cats, mask=mask,
+                    category_mix_eps=self.category_mix_eps,
+                    yesno_v1=yn.batch([yn.live(self.model, self.eng, sub_req)]),
+                )
+                index = int(logp[0].argmax()) if self.greedy else int(torch.multinomial(logp[0].exp(), 1, generator=self.rng))
+            else:
+                encoded_state = self.model.state_encoder(state.unsqueeze(0))
+                logits = self.model.score_actions(encoded_state, candidates.unsqueeze(0),
+                                                  card_ids.unsqueeze(0) if card_ids is not None else None)
+                index = int(logits[0].argmax()) if self.greedy else int(torch.multinomial(logits[0].softmax(0), 1, generator=self.rng))
+        return index, state, candidates, card_ids
+
+    def _answer_mulligan(self, req):
+        uids = list(req.get("uids") or [])
+        if not uids:
+            self.decision_sources["mulligan", "forced"] += 1
+            return []
+        visible = players.uid_map(self.eng)
+        remaining = list(range(len(uids)))
+        discarded = []
+        while remaining:
+            sub_uids = [uids[i] for i in remaining]
+            encoded = [encode.card_json(visible[u], k) for k, u in enumerate(sub_uids)]
+            actions = [Action([k], card, None, kind="choose", target=u) for k, (card, u) in enumerate(zip(encoded, sub_uids))]
+            actions.append(Action([], skip=True, kind="skip", amount=0))
+            sub_req = dict(req, t="choose", amt=1, opt=1, meta="mulligan", uids=sub_uids)
+            index, state, candidates, card_ids = self._score_and_pick("choose", sub_req, actions)
+            if self.record:
+                self.trajectory.append(Decision(state, candidates, index, card_ids))
+            if actions[index].skip:
+                break
+            discarded.append(remaining.pop(index))
+        self.decision_sources["mulligan", "model"] += 1
+        return sorted(discarded)
+
     def answer(self, req):
         if self.model is None and not self.record:
             self.decision_sources[req["t"], "heuristic"] += 1
@@ -905,6 +957,8 @@ class ArenaDriver:
         if self.model_decisions is not None and req["t"] not in self.model_decisions:
             self.decision_sources[req["t"], "fallback"] += 1
             return self.heuristic.answer(req)
+        if req["t"] == "mulligan" and self.model is not None:
+            return self._answer_mulligan(req)
         actions = enumerate_actions(self.eng, req)
         if not actions:
             self.decision_sources[req["t"], "fallback"] += 1
