@@ -154,10 +154,12 @@ def enumerate_actions(eng, req):
         return [Action(mode, card, req["slot"], kind=mode, source=req["slot"],
                        instance=attacker.uid if attacker else None)
                 for mode, card in zip(req["modes"], req["cards"], strict=True)]
-    if kind == "slot_place" and getattr(eng, "slot_enabled", False) and "uid" in req:
-        card = eng.gs.cards_by_uid[req["uid"]]
-        return [Action(slot, encode.card_json(card), slot, kind=kind, instance=card.uid,
-                       source=card.zone.name, destination=slot) for slot in req["slots"]]
+    if kind == "slot_place" and getattr(eng, "slot_enabled", False):
+        card = eng.gs.cards_by_uid[req["uid"]] if "uid" in req else None
+        return [Action(slot, encode.card_json(card) if card is not None else None, slot, kind=kind,
+                       instance=card.uid if card is not None else None,
+                       source=card.zone.name if card is not None else None, destination=slot)
+                for slot in req["slots"]]
     if kind == "yesno":
         return [Action(False, skip=True, kind="decline", amount=0), Action(True, kind="accept")]
     if kind == "choose" and req.get("amt", 1) != 1:
@@ -881,7 +883,7 @@ class Decision:
 ZERO_TEACHER_SCOPE = frozenset((
     "mulligan", "level", "clock", "main_action", "climax_play",
     "attack_choice", "attack_mode", "counter", "encore", "end_discard",
-    "yesno", "choose", "choose_multi", "slot_place", "multi", "number",
+    "yesno", "choose", "choose_multi", "slot_place", "multi", "number", "deck_reorder",
 ))
 
 
@@ -1043,6 +1045,24 @@ class ArenaDriver:
         self.decision_sources["number", "model"] += 1
         return vals[index]
 
+    def _answer_deck_reorder(self, req):
+        uids = list(req.get("uids") or [])
+        if len(uids) <= 1:
+            self.decision_sources["deck_reorder", "forced"] += 1
+            return []
+        visible = players.uid_map(self.eng)
+        encoded = [encode.card_json(visible[u], k) for k, u in enumerate(uids)]
+        actions = [Action([k], card, None, kind="choose", target=u) for k, (card, u) in enumerate(zip(encoded, uids))]
+        actions.append(Action([], skip=True, kind="skip", amount=0))
+        sub_req = dict(req, t="choose", amt=1, opt=1, uids=uids)
+        index, state, candidates, card_ids = self._score_and_pick("choose", sub_req, actions)
+        if self.record:
+            self.trajectory.append(Decision(state, candidates, index, card_ids))
+        self.decision_sources["deck_reorder", "model"] += 1
+        if actions[index].skip or index == 0:
+            return []
+        return [[uids[0], uids[index]]]
+
     def answer(self, req):
         if self.model is None and not self.record:
             self.decision_sources[req["t"], "heuristic"] += 1
@@ -1056,6 +1076,8 @@ class ArenaDriver:
             return self._answer_counter(req)
         if req["t"] == "encore" and self.model is not None:
             return self._answer_encore(req)
+        if req["t"] == "deck_reorder" and self.model is not None:
+            return self._answer_deck_reorder(req)
         if req["t"] in ("multi", "number") and self.model is not None:
             return self._answer_multi_or_number(req)
         if req["t"] == "end_discard" and req.get("amt", 1) > 1 and self.model is not None:

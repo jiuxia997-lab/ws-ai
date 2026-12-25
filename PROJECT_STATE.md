@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R160　100.000% 零教师闭环（17/17 决策零回退）与 `R160_v3_ZT2` 解耦定向强化（零教师 `39.84%→55.47%`, 标准 8×8 新高 `65.04%`）
+
+[报告](reports/native-parity-issue30/round160.md) · [索引](reports/native-parity-issue30/round160-index.json)。在 `arena.py` 补齐最后 2 项残余回退（`deck_reorder` 加入 `ZERO_TEACHER_SCOPE` 并实现 `_answer_deck_reorder()`、修复无 `uid` 的 `slot_place` 枚举），实测 1,600+ 局 8 牌组全量 **`teacher_fallbacks == 0`**。逐头消融定位零教师 `-24.4 pp` 落差 100% 源于 `mulligan`（平均弃 `4.84/5`）与 `encore`（`100%` 盲目 3 费再演）两个语义反转头；通过 `tools/r160_zt2_mulligan_encore_cf.py` 冻结适配器 `0,1,2,3`（实测漂移严格 **`0.0`**）仅强化适配器 `4,5` 产出 **`R160_v3_ZT2`（`3f713c80...`）**。双留出集 2,176 局实测：**100% 零教师 8×8 512 对由 `39.84%` 飙升至 `55.47% (+15.62 pp, 159:79, p < 1e-6)`、3×3 576 对由 `46.53%` 升至 `56.60% (+10.07 pp, p = 0.0004)`（全量 `teacher_fallbacks=0`）**；标准口径 8×8 达 **`333/512 = 65.04%`** 刷新历史新高。复检确认 `mulligan`/`encore`/`slot_place`/`deck_reorder` 均已超越教师，并将极罕见 `PRS/S138-060` 空牌库 `RevealUpTo` L1 边界留档至 R161 收口。回归全通、85/85 保护资产与 `r138`/`r155` DLL 零变动，未推送，Gate E HOLD，#30 OPEN。
+
 ## R159　100% 零教师自主决策闭环（`ZERO_TEACHER_SCOPE`）与 `R158_v3_F2` 128 局 8 牌组 CH-0.7 实机大捷（`63.72%, p=0.0046`）
 
 [报告](reports/native-parity-issue30/round159.md) · [索引](reports/native-parity-issue30/round159-index.json)。在 `arena.py` 补齐最后 5 类残余教师决策（`counter`/`encore`/`end_discard`/`multi`/`number`）并定义 `ZERO_TEACHER_SCOPE`（全部 16 类引擎决策均由 `ArenaNetV3` 自主完成），新增 `test_r159_zero_teacher.py` 实测跨全部 8 副牌组 `fallback == 0` 且 `heuristic == 0` PASS。使用已验收 R155 隔离 DLL（`26e20a5f...`）完成 **`R158_v3_F2`（`da169689...`）128 局 8 牌组 CH-0.7 实机评测**（vs Guarded V6）：**`113/128 (88.28%)` 严格有效、`72/113 = 63.72%`（`p = 0.004554`，`max_logp_err = 0.0`，43/43 ACT 闭合）**，较 `E2` 提升 `+3.94 pp`、较 `P1` 提升 `+8.55 pp`；其中旧 3 牌组达 **`36/47 = 76.60%`** 历史新高（`tuizi 80.0%`、`xingta 75.0%`、`airen_v2 75.0% (+25.0 pp)`），`mxd 68.75% (+12.5 pp)`、`hyj 50.0% (+21.4 pp)`。195/195 回归零跳过、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。
