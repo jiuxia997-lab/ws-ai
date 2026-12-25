@@ -950,6 +950,40 @@ class ArenaDriver:
         self.decision_sources["mulligan", "model"] += 1
         return sorted(discarded)
 
+    def _answer_choose_multi(self, req):
+        uids = list(req.get("uids") or [])
+        amt = int(req.get("amt", 1))
+        opt = bool(req.get("opt", False))
+        if not uids or amt <= 0:
+            self.decision_sources["choose", "forced"] += 1
+            return []
+        max_picks = min(amt, len(uids))
+        if not opt and max_picks == len(uids):
+            self.decision_sources["choose", "forced"] += 1
+            return list(range(len(uids)))
+        visible = players.uid_map(self.eng)
+        remaining = list(range(len(uids)))
+        picked = []
+        while remaining and len(picked) < max_picks:
+            sub_uids = [uids[i] for i in remaining]
+            encoded = [encode.card_json(visible[u], k) for k, u in enumerate(sub_uids)]
+            actions = [Action([k], card, None, kind="choose", target=u) for k, (card, u) in enumerate(zip(encoded, sub_uids))]
+            if opt:
+                actions.append(Action([], skip=True, kind="skip", amount=0))
+            if len(actions) == 1:
+                if not actions[0].skip:
+                    picked.append(remaining.pop(0))
+                break
+            sub_req = dict(req, t="choose", amt=1, opt=int(opt), uids=sub_uids)
+            index, state, candidates, card_ids = self._score_and_pick("choose", sub_req, actions)
+            if self.record:
+                self.trajectory.append(Decision(state, candidates, index, card_ids))
+            if actions[index].skip:
+                break
+            picked.append(remaining.pop(index))
+        self.decision_sources["choose", "model"] += 1
+        return picked
+
     def answer(self, req):
         if self.model is None and not self.record:
             self.decision_sources[req["t"], "heuristic"] += 1
@@ -959,6 +993,9 @@ class ArenaDriver:
             return self.heuristic.answer(req)
         if req["t"] == "mulligan" and self.model is not None:
             return self._answer_mulligan(req)
+        if (req["t"] == "choose" and req.get("amt", 1) > 1 and self.model is not None
+                and self.model_decisions is not None and "choose_multi" in self.model_decisions):
+            return self._answer_choose_multi(req)
         actions = enumerate_actions(self.eng, req)
         if not actions:
             self.decision_sources[req["t"], "fallback"] += 1

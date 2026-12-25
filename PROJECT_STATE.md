@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R158　去教师第 2 步（`slot_place` + `choose_multi`）与从 `CF1` 出发两轮 8×8 PPO（`R158_v3_F2`：8×8 `64.26%`、`3×3` 首破 `70.49%`）
+
+[报告](reports/native-parity-issue30/round158.md) · [索引](reports/native-parity-issue30/round158-index.json)。在 `arena.py` 补齐序列化多目标选择 `_answer_choose_multi()` 并完成 `slot_place` 自主接管单测（`test_r158_slot_and_multichoose.py` PASS）。从 `R156_v3_CF1` 出发完成 2 轮 × 1,024 局 8×8 受控 PPO（`CF1 → F1 → F2`，2,048 局 / 64 分片独立 CLI 审计全通、零回滚，`F2 kl=0.00048/EV=0.1372`，SHA256 `da169689...`）。双留出集 4,864 局对比全面刷新历史新高：**8×8 512 对单调跃升至 `329/512 = 64.26%`**（领先 `E2` **`+7.03 pp, p=0.0141`**，`tuizi 85.94%`、`mxd 76.56% (+31.25 pp)`、`xingta 70.31%`、`airen_v2 68.75%`、`8ytjll 67.19%`），**旧 3×3 Dev 576 对首破 70% 达 `406/576 = 70.49%`**；零训练直接开启 `mulligan + slot_place + choose_multi` 的 `F2_expanded`（99.97% 模型自主决策）亦达 `58.79%` 超越 `E2`。194/194 回归零跳过、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。
+
 ## R157　去教师第 1 步：`mulligan` 起手换牌接入 `ArenaDriver` 与全候选 `level` 反事实消融（`CF2` 门禁拒收）
 
 [报告](reports/native-parity-issue30/round157.md) · [索引](reports/native-parity-issue30/round157-index.json)。在 `arena.py` 新增序列化逐卡起手换牌自主控制（`_answer_mulligan`，零改 `rules.py` 与网络结构，对旧 `SCOPE` 100% 向后兼容，新增 `test_r157_mulligan_and_level.py` PASS），并确认 CH-0.7 `NativeArena.cs` 已原生映射 `PlayEvent`。开展 741 窗全候选 `level` 反事实搜索消融，验证 `K=8` 多臂 argmax 方差过大导致 `CF2`（`26aad448...`）8×8 留出跌至 `54.30% (-2.93 pp)` 被 `gate_decision.json` 自动拦截（`admitted=false`），继续保留 `R156_v3_CF1`（8×8 `61.91%`, 3×3 `67.88%`）为现役冠军起点。193/193 回归零跳过、85/85 保护资产零变动，未推送，Gate E HOLD，#30 OPEN。
