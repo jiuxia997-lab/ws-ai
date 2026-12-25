@@ -563,6 +563,155 @@ class TestR143EncoreL1(unittest.TestCase):
         _check_rej(lambda t, r: r[3]["moves"].append([31, "deck", "hand"]), "extra draw")
         _check_rej(lambda t, r: r[4]["menu"].pop(0), "tampered clock menu")
 
+    def test_r153_fix_p1_and_p2_opponent_spoofing_and_cross_seat_bounds_rejected(self):
+        """R153-fix P1-01/P1-02/P2-01: reject opponent-row spoofing on model rows, invalid cross climax, and forged seat WR."""
+        # 1. P1-02: Path A with row/nxt spoofed to opponent while pay_row remains model with tampered receipt & q_pay
+        tx_a, rows_a = _make_path_a_case(with_climax=False)
+        tx_p12, r_p12 = copy.deepcopy(tx_a), copy.deepcopy(rows_a)
+        for idx in (2, 3):
+            r_p12[idx]["source"] = "opponent"
+            r_p12[idx]["seat_role"] = None
+            for k in ("yesno_request", "yesno_return", "menu", "mask", "selected", "index"):
+                r_p12[idx].pop(k, None)
+            if idx == 3:
+                r_p12[idx]["answer"] = [0]
+        r_p12[1]["yesno_return"] = {"answer": False}
+        r_p12[1]["mask"] = [False, False]
+        tx_p12["requests"][0]["source"] = 999
+        tx_p12["requests"][0]["meta"] = "BOGUS"
+        self.assertTrue(bool(g.l1_violations({}, [tx_p12], r_p12)), "P1-02 mixed opponent/model pay_row must reject")
+
+        # Also reject pure opponent Path A when q_pay source/meta is forged
+        tx_opp, r_opp = copy.deepcopy(tx_a), copy.deepcopy(rows_a)
+        for idx in (1, 2, 3):
+            r_opp[idx]["source"] = "opponent"
+            r_opp[idx]["seat_role"] = None
+            for k in ("yesno_request", "yesno_return", "menu", "mask", "selected", "index"):
+                r_opp[idx].pop(k, None)
+        r_opp[3]["answer"] = [0]
+        tx_opp["requests"][0]["source"] = 999
+        self.assertTrue(bool(g.l1_violations({}, [tx_opp], r_opp)), "P1-02 forged q_pay source on opponent path must reject")
+
+        # 2. P1-01 & P2-01: cross-seat draw adversarial cases
+        ep = "r153fix-cross"
+        p1_deck = list(range(1, 26))
+        p1_hand = [26, 27]
+        p1_wr = list(range(28, 45))
+        p1_clk = [45, 46]
+        p1_lvl = [47]
+        p1_stk = [48, 49, 50]
+        p2_deck = list(range(51, 76))
+        p2_hand = [76, 77]
+        p2_wr = list(range(78, 95))
+        p2_clk = [95, 96]
+        p2_lvl = [97]
+        p2_stk = [98, 99, 100]
+        top_p2 = p2_deck[-1]
+        layout = [
+            ["deck", [[u] for u in p1_deck[:-2]]], ["deck", [[u] for u in p2_deck[:-1]]],
+            ["hand", [[u] for u in p1_hand]], ["hand", [[u] for u in p2_hand + [top_p2]]],
+            ["wr", [[u] for u in p1_wr + [p1_deck[-2], p1_deck[-1]]]], ["wr", [[u] for u in p2_wr]],
+            ["clock", [[u] for u in p1_clk]], ["clock", [[u] for u in p2_clk]],
+            ["level", [[u] for u in p1_lvl]], ["level", [[u] for u in p2_lvl]],
+            ["stock", [[u] for u in p1_stk]], ["stock", [[u] for u in p2_stk]],
+            ["left", []], ["left", []], ["mid", []], ["mid", []], ["right", []], ["right", []],
+        ]
+        clock_h = g.digest([layout, 1, 3, "Clock", None])
+        before_p1 = {
+            "deck": p1_deck, "hand": p1_hand, "wr": p1_wr, "clock": p1_clk,
+            "level": p1_lvl, "stock": p1_stk, "memory": [], "climax": [],
+            "left": [], "mid": [], "right": [], "leftback": [], "rightback": [],
+        }
+        after_p1 = dict(before_p1, deck=p1_deck[:-2], wr=p1_wr + [p1_deck[-2], p1_deck[-1]])
+        tx_c = {
+            "id": 9, "episode": ep, "owner": 1, "source": 10, "source_owner": 1, "card": "TEST/S01-043",
+            "kind": "Auto", "from_auto": True, "parent": None, "children": [], "returned": True,
+            "paid": [], "payment_moves": [],
+            "body": ["RevealUpTo Deck 2", "PutTheRestIntoTheWaitingRoom"],
+            "path": [0, 1],
+            "cmd_windows": [
+                {"pc": 0, "start": 0, "end": 2, "deck_before": p1_deck},
+                {"pc": 1, "start": 2, "end": 4, "deck_before": p1_deck[:-2]},
+            ],
+            "requests": [
+                {"tx": 9, "episode": ep, "seq": 1, "seat": 1, "pc": 0, "t": "yesno", "meta": g._REVEAL_PROMPT, "answer": True},
+                {"tx": 9, "episode": ep, "seq": 2, "seat": 1, "pc": 0, "t": "yesno", "meta": g._REVEAL_PROMPT, "answer": True},
+            ],
+            "moves": [
+                [p1_deck[-1], "deck", "effect"], [p1_deck[-2], "deck", "effect"],
+                [p1_deck[-2], "effect", "wr"], [p1_deck[-1], "effect", "wr"],
+            ],
+            "before": before_p1, "after": after_p1,
+        }
+        rows_c = [
+            {
+                "seq": 0, "episode": ep, "turn": 2, "phase": "Main", "seat": 1, "seat_role": "learner",
+                "source": "model", "t": "main_action", "receipt": True, "moves": [],
+            },
+            {
+                "seq": 1, "episode": ep, "turn": 2, "phase": "Encore", "seat": 1, "seat_role": "learner",
+                "source": "model", "t": "yesno", "parent": 9, "receipt": True, "answer": True,
+                "index": 1, "selected": ["accept", None, None, None, None, None, None, 1],
+                "categories": [18, 17], "category": 17,
+                "menu": [["decline", None, None, None, None, None, None, 0], ["accept", None, None, None, None, None, None, 1]],
+                "mask": [True, True],
+                "yesno_request": {"t": "yesno", "p": 1, "opt": 1, "meta": g._REVEAL_PROMPT},
+                "yesno_return": {"request": {"t": "yesno", "p": 1, "opt": 1, "meta": g._REVEAL_PROMPT}, "answer": True, "parent": 9},
+                "effect_input": {"parent": 9, "pc": 0, "source_uid": 10, "meta": g._REVEAL_PROMPT, "seat": 1, "t": "yesno"},
+                "moves": [[p1_deck[-1], "deck", "effect"]],
+            },
+            {
+                "seq": 2, "episode": ep, "turn": 2, "phase": "Encore", "seat": 1, "seat_role": "learner",
+                "source": "model", "t": "yesno", "parent": 9, "receipt": True, "answer": True,
+                "index": 1, "selected": ["accept", None, None, None, None, None, None, 1],
+                "categories": [18, 17], "category": 17,
+                "menu": [["decline", None, None, None, None, None, None, 0], ["accept", None, None, None, None, None, None, 1]],
+                "mask": [True, True],
+                "yesno_request": {"t": "yesno", "p": 1, "opt": 1, "meta": g._REVEAL_PROMPT},
+                "yesno_return": {"request": {"t": "yesno", "p": 1, "opt": 1, "meta": g._REVEAL_PROMPT}, "answer": True, "parent": 9},
+                "effect_input": {"parent": 9, "pc": 0, "source_uid": 10, "meta": g._REVEAL_PROMPT, "seat": 1, "t": "yesno"},
+                "after": clock_h,
+                "moves": [
+                    [p1_deck[-2], "deck", "effect"], [p1_deck[-2], "effect", "wr"], [p1_deck[-1], "effect", "wr"],
+                    [top_p2, "deck", "hand"],
+                ],
+                "turn_draw": {
+                    "seat": 2, "turn": 3, "top": top_p2, "start": 3,
+                    "prior_deck": p2_deck, "before": p2_hand, "after": p2_hand + [top_p2],
+                    "moves": [[top_p2, "deck", "hand"]], "draw_layout": layout, "clock": clock_h,
+                },
+            },
+            {
+                "seq": 3, "episode": ep, "turn": 3, "phase": "Clock", "seat": 2, "seat_role": "opponent_model",
+                "source": "model", "t": "clock", "receipt": True, "before": clock_h,
+                "menu": [["clock", None, None, None, None, None, u, 1] for u in p2_hand + [top_p2]]
+                        + [["skip", None, None, None, None, None, None, 0]],
+                "mask": [True] * (len(p2_hand) + 2),
+            },
+        ]
+        self.assertEqual(g.l1_violations({}, [tx_c], rows_c), {}, "baseline cross-seat case must pass")
+
+        # P1-01: spoof source='opponent' while keeping seat_role='learner' and tampering yesno_return/mask
+        tx1, r1 = copy.deepcopy(tx_c), copy.deepcopy(rows_c)
+        r1[2]["source"] = "opponent"
+        r1[2]["yesno_return"]["answer"] = False
+        r1[2]["mask"] = [False, False]
+        self.assertTrue(bool(g.l1_violations({}, [tx1], r1)), "P1-01 spoofed opponent on learner row must reject")
+
+        # P2-01a: invalid receipt=False climax_play in same turn must reject (not silently fallback)
+        tx2, r2 = copy.deepcopy(tx_c), copy.deepcopy(rows_c)
+        r2[0]["phase"] = "Climax"
+        r2[0]["t"] = "climax_play"
+        r2[0]["receipt"] = False
+        r2[0]["moves"] = [[999, "hand", "climax"]]
+        self.assertTrue(bool(g.l1_violations({}, [tx2], r2)), "P2-01a unreceipted climax_play must reject")
+
+        # P2-01b: forged seat_stage_wr using a card already in p2_wr (never placed on left) must reject
+        tx3, r3 = copy.deepcopy(tx_c), copy.deepcopy(rows_c)
+        r3[2]["moves"].insert(3, [p2_wr[0], "left", "wr"])
+        r3[2]["turn_draw"]["start"] = 4
+        self.assertTrue(bool(g.l1_violations({}, [tx3], r3)), "P2-01b forged seat_stage_wr not on stage must reject")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,7 @@
   "round": 153,
   "branch": "feat/issue30-r153-8deck-native-and-matrix-ppo",
   "base_commit": "3b6d8b6797c7c8beaf0738b3a2fb1fa258869549",
+  "admission_fingerprint": "459d3340645134bed65b461ba0e4e4caafde86d2c10781e9b5ce0290e1cf27e1",
   "deck_pool": ["tuizi", "xingta", "airen_v2", "hyj", "mxd", "8yfc", "8ytjll", "gay"],
   "deck_signature": "23270af7048baa60c58481b383f1dd1a8524835bcf3252c39e6e1371b292db19",
   "vocab_size": 176,
@@ -33,6 +34,7 @@
     "summary_path": "D:\\temp\\ws-d11-native-9bfda18\\r153\\stage1_8deck_anchor\\stage1_8deck_anchor_summary.json",
     "pre_new2_top1": 0.8883,
     "post_new2_top1": 0.9359,
+    "val_slice_note": "R153 Stage 1 tail val slice (n=2685) covered gay only; 8ytjll trained on all 128 eps and evaluated in 8x8 512-pair holdout. Stratified split fixed in R153-fix.",
     "post_seen6_kl": 0.012237
   },
   "stage2_ppo": {

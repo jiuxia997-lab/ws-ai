@@ -16,7 +16,7 @@ R151 及 R151-fix 已通过独立技术复核（`174/174` 回归、`85/85` 保�
 ## 二、引擎与 L1 审计收口（零卡号白名单）
 
 - **`trainer/sim/effects.py`**：补齐 `CanBeChosen` 条件判断（复用 `cannot_be_chosen` 语义，自身卡牌恒可选），新增单测 `test_can_be_chosen_condition`（`test_engine.py` **109/109 PASS**）。
-- **`trainer/sim/training_gate.py`**（新 `admission_fingerprint = 66979839e6993e4eeffc9be37e8cbf92de312c312dc8912713dca0b306d74089`）：
+- **`trainer/sim/training_gate.py`**（R152 最终 `admission_fingerprint = 66979839e6993e4eeffc9be37e8cbf92de312c312dc8912713dca0b306d74089`；注：`S1` 审计清单记录的是 R152 迭代中期指纹 `838d915b...`，`S2` 审计清单记录的是 R152 最终指纹 `66979839...`）：
   - `_encore_draw_suffix` / `_paid_encore_draw_suffix`：泛化未付费多请求 `RevealUpTo` 与非空手牌、`PayCost Discard 1` 带 `choose` 选牌的 3 请求付费路径、前排（`left/mid/right`）倒置离场清理、以及 Level 3 致死跳 Clock 进入 `Main` 的严格规则证明；同时强化 `not paid` 与无 `PayCost` 指令检查，确保 `paid=[]`/`paid=[False]` 仍严格拒收。
   - `_cross_seat_draw`：支持多请求跨席位 `RevealUpTo`（含刷新与非刷新路径）、对手主阶段跳过与同回合活跃方高潮清理，并在 `draw_layout` 中严格核对双方区内容。
   - `_empty_climax_before_encore` / `_verify_encore_climax_cleanup`：兼容 `opponent`（启发式）`main_action` `pass` 与 `StartOfClimaxPhase` 无高潮移动自动触发，保持全部模型行严格 `menu/mask/selected` 校验。

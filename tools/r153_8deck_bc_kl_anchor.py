@@ -330,10 +330,11 @@ def main():
         new_ep_rows = list(pool.map(_collect_new_teacher, new_specs, chunksize=4))
         kl_ep_rows = list(pool.map(_collect_seen6_kl, kl_specs, chunksize=4))
 
-    new_train = [r for ep in new_ep_rows[:224] for r in ep]
-    new_val = [r for ep in new_ep_rows[224:] for r in ep]
-    kl_train = [r for ep in kl_ep_rows[:120] for r in ep]
-    kl_val = [r for ep in kl_ep_rows[120:] for r in ep]
+    # Stratified train/val split across both new decks (112+112 train / 16+16 val) and all 36 6x6 KL pairs
+    new_train = [r for i, ep in enumerate(new_ep_rows) if (i % 32) < 28 for r in ep]
+    new_val = [r for i, ep in enumerate(new_ep_rows) if (i % 32) >= 28 for r in ep]
+    kl_train = [r for i, ep in enumerate(kl_ep_rows) if (i % 4) < 3 for r in ep]
+    kl_val = [r for i, ep in enumerate(kl_ep_rows) if (i % 4) == 3 for r in ep]
     print(f"[R153-S1] Collected new_train={len(new_train)}, new_val={len(new_val)}, kl_train={len(kl_train)}, kl_val={len(kl_val)} in {time.perf_counter()-t0:.1f}s", flush=True)
 
     torch.manual_seed(153001)

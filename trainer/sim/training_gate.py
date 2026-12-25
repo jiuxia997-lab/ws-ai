@@ -1731,12 +1731,23 @@ def _attack_cross_turn_draw(tx, rows, seq):
             and canonical(nxt["mask"]) == canonical([True] * len(menu)), "attack cross draw menu")
 
 
+def _is_opponent_row(row) -> bool:
+    """True only for pure non-model heuristic opponent rows without model receipt fields."""
+    return (
+        isinstance(row, dict)
+        and row.get("source") == "opponent"
+        and row.get("seat_role") is None
+        and not any(k in row for k in ("yesno_request", "yesno_return", "menu", "mask", "selected", "index"))
+    )
+
+
 def _cross_seat_draw(tx, rows, seq):
     """Accepted last reveal refreshes its owner. Only the other player draws."""
     row, nxt = rows[seq:seq + 2]
     proof = row["turn_draw"]
     owner, seat = tx["owner"], proof["seat"]
     reqs = tx.get("requests") or []
+    is_opp_row = _is_opponent_row(row)
     require(type(owner) is int and owner in (1, 2) and type(seat) is int and seat == 3 - owner
             and row["phase"] == "Encore" and row["seat"] == owner == tx["source_owner"]
             and tx["kind"] == "Auto" and tx["from_auto"] is True and tx["parent"] is None
@@ -1748,14 +1759,14 @@ def _cross_seat_draw(tx, rows, seq):
                     and q.get("seat") == owner for q in reqs)
             and [q["seq"] for q in reqs] == list(range(seq - len(reqs) + 1, seq + 1))
             and row["answer"] is True and row["receipt"] is True
-            and (row.get("source") == "opponent" or _yesno_receipt(row)),
+            and (is_opp_row or _yesno_receipt(row)),
             "cross draw origin")
     before, after = tx["before"], tx["after"]
     deck_b = before["deck"]
     require(isinstance(deck_b, list) and len(deck_b) >= len(reqs)
             and all(type(u) is int for u in deck_b) and len(set(deck_b)) == len(deck_b),
             "cross reveal answer")
-    if row.get("source") != "opponent":
+    if not is_opp_row:
         require(row["yesno_request"]["meta"] == _REVEAL_PROMPT and row["seq"] == seq,
                 "cross reveal answer")
     rev_uids = list(reversed(deck_b[-len(reqs):]))
@@ -1804,12 +1815,24 @@ def _cross_seat_draw(tx, rows, seq):
     cx_plays = [(w, m) for w in rows[:seq] if w["turn"] == row["turn"]
                 for m in w["moves"] if "climax" in m[1:]]
     cx_moves = []
-    if len(cx_plays) == 1:
+    if cx_plays:
+        require(len(cx_plays) in (1, 2), "cross climax count")
         cp, cm = cx_plays[0]
         cuid = cm[0]
-        if (cp["episode"] == row["episode"] and cp["seat"] == owner and cp["phase"] == "Climax"
+        require(cp["episode"] == row["episode"] and cp["seat"] == owner and cp["phase"] == "Climax"
                 and cp["t"] == "climax_play" and cp["receipt"] is True
-                and type(cuid) is int and cuid not in owner_uids and cm == [cuid, "hand", "climax"]):
+                and type(cuid) is int and cuid not in owner_uids and cm == [cuid, "hand", "climax"],
+                "cross climax origin")
+        if len(cx_plays) == 2:
+            clear_row, clear_move = cx_plays[1]
+            require(clear_row["episode"] == row["episode"] and clear_row["turn"] == row["turn"]
+                    and type(clear_row["seq"]) is int and clear_row["seq"] > cp["seq"]
+                    and clear_row["seat"] == owner and clear_row["receipt"] is True
+                    and isinstance(clear_move, list) and len(clear_move) == 3
+                    and clear_move[0] == cuid and clear_move[1] == "climax"
+                    and clear_move[2] in ("wr", "hand", "stock", "memory", "deck"),
+                    "cross climax early exit")
+        else:
             cx_moves = [[cuid, "climax", "wr"]]
     rmoves = row["moves"]
     end_suffix = cx_moves + draw
@@ -1853,8 +1876,16 @@ def _cross_seat_draw(tx, rows, seq):
         expected_owner = after[zone] + (owner_stage_wr + [m[0] for m in cx_moves] if zone == "wr" else [])
         require(len(copies) == 2 and copies[owner - 1] == expected_owner, "cross owner zones")
         if zone == "wr" and seat_stage_wr:
-            for su, _ in seat_stage_wr:
-                require(su in copies[seat - 1], "cross owner zones")
+            for su, sslot in seat_stage_wr:
+                last_zone = None
+                for prior in rows[:seq]:
+                    for pm in prior.get("moves") or ():
+                        if isinstance(pm, list) and len(pm) == 3 and pm[0] == su:
+                            last_zone = pm[2]
+                slot_copies = [[c[0] for c in items] for name, items in layout if name == sslot]
+                require(su in copies[seat - 1] and last_zone == sslot
+                        and (not slot_copies or (len(slot_copies) == 2 and slot_copies[seat - 1] == [])),
+                        "cross owner zones")
         if zone == "deck":
             require(copies[seat - 1] + [top] == proof["prior_deck"], "cross draw deck")
         if zone == "hand":
@@ -1938,7 +1969,9 @@ def _paid_encore_draw_suffix(tx, rows, seq):
     pay_row = rows[seq - (n_reqs - 1)]
     move_row = rows[seq - 1]
     seat, turn = row["seat"], row["turn"]
-    is_opp = (row.get("source") == "opponent" and row.get("seat_role") is None)
+    is_opp = _is_opponent_row(row)
+    require(all(_is_opponent_row(r) is is_opp for r in (pay_row, move_row, row, nxt)),
+            "paid encore source consistency")
     require(type(seat) is int and seat in (1, 2) and type(turn) is int
             and pay_row["phase"] == move_row["phase"] == row["phase"] == "Encore"
             and pay_row["turn"] == move_row["turn"] == turn
@@ -1983,8 +2016,10 @@ def _paid_encore_draw_suffix(tx, rows, seq):
     else:
         cmd = tx["body"][q_pay["pc"]].strip()
         parts = cmd.split()
+        expected_meta = "Pay " + " ".join(parts[1:]) + "?"
         require(len(parts) >= 4 and parts[0] == "PayCost" and parts[1] == "Discard"
-                and parts[2].isdecimal() and len(pay_moves) == int(parts[2]),
+                and parts[2].isdecimal() and len(pay_moves) == int(parts[2])
+                and q_pay.get("source") == tx["source"] and q_pay.get("meta") == expected_meta,
                 "paid discard command")
     require(pay_moves and canonical(move_row["moves"]) == canonical(pay_moves), "paid encore payment moves")
     before, after = tx["before"], tx["after"]
