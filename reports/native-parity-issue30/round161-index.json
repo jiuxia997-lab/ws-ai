@@ -1,0 +1,29 @@
+{
+  "round": 161,
+  "branch": "feat/issue30-r161-empty-deck-reveal-l1-and-zt2-ch07",
+  "base_commit": "2c6a829572d1f0f5bebba19f5bb114bb9c62cabe",
+  "mode": "empty_deck_reveal_l1_closure_and_zt2_ch07_128_eval",
+  "new_admission_fingerprint": "f012403e9e9ad768a67b57d4ff43105154ced1d9e3efdef0831a30c524cc6076",
+  "model": {
+    "name": "R160_v3_ZT2",
+    "path": "D:\\temp\\ws-d11-native-9bfda18\\r160\\zero_teacher_zt2\\r160_v3_ZT2.pt",
+    "sha256": "3f713c80c64f2622bfb03c375b562d16f773220326df9792352a1cf27ec17db4"
+  },
+  "plugin_dll_sha256": "26e20a5f91b429294dc9d66b52afaf52a46d11133f86c6a9a5b87d7ca5cb195e",
+  "ch07_128_eval": {
+    "summary_json": "D:\\temp\\ws-d11-native-9bfda18\\r161\\eval_ch07_zt2_128\\eval_r161_ch07_zt2_summary.json",
+    "valid": "113/128 (88.28%)",
+    "wins": "74/113",
+    "win_rate": 0.6549,
+    "exact_binom_p": 0.001278,
+    "wilson_ci95": [0.5634, 0.7361],
+    "max_logp_err": 0.0,
+    "act_closures": "39/39",
+    "searches": 86,
+    "payments": 395
+  },
+  "regressions": {"test_engine": "111/111 PASS", "unittest_15_suites": "107/107 PASS", "total": "218/218 PASS"},
+  "protected_assets": "85/85 SHA256 PASS",
+  "dll_checks": "8/8 r138 + 8/8 r155 PASS",
+  "governance": {"gate_e": "HOLD", "issue_30": "OPEN", "pushed": false}
+}

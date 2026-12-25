@@ -712,6 +712,94 @@ class TestR143EncoreL1(unittest.TestCase):
         r3[2]["turn_draw"]["start"] = 4
         self.assertTrue(bool(g.l1_violations({}, [tx3], r3)), "P2-01b forged seat_stage_wr not on stage must reject")
 
+    def test_r161_empty_deck_reveal_refresh_positive_and_adversarial(self):
+        """R161: Empty-deck RevealUpTo refresh L1 proof must accept genuine refresh+reveal and reject all tampering."""
+        ep = "r161-empty-deck-reveal"
+        wr_pool = [11, 12, 13, 14, 15]
+        ref_moves = [[u, None, "deck"] for u in wr_pool]
+        pen_move = [11, "deck", "clock"]
+        rev_moves = [[12, "deck", "effect"], [13, "deck", "effect"]]
+        all_moves = ref_moves + [pen_move] + rev_moves
+        tx = {
+            "id": 7, "episode": ep, "owner": 1, "source": 50, "card": "TEST/S01-001",
+            "mode": "active", "body": ["RevealUpTo Deck 3"], "path": [0],
+            "before": {"deck": [], "wr": list(wr_pool), "hand": [], "clock": []},
+            "after": {"deck": [14, 15], "wr": [], "hand": [], "clock": [11]},
+            "cmd_windows": [{"pc": 0, "start": 0, "end": len(all_moves), "deck_before": []}],
+            "requests": [
+                {"tx": 7, "episode": ep, "seq": 0, "seat": 1, "pc": 0, "t": "yesno", "meta": g._REVEAL_PROMPT, "answer": True},
+                {"tx": 7, "episode": ep, "seq": 1, "seat": 1, "pc": 0, "t": "yesno", "meta": g._REVEAL_PROMPT, "answer": True},
+                {"tx": 7, "episode": ep, "seq": 2, "seat": 1, "pc": 0, "t": "yesno", "meta": g._REVEAL_PROMPT, "answer": False},
+            ],
+            "moves": all_moves,
+        }
+        rows = [
+            {
+                "seq": 0, "episode": ep, "turn": 4, "phase": "Main", "seat": 1, "t": "yesno",
+                "parent": 7, "answer": True,
+                "effect_input": {"parent": 7, "pc": 0, "source_uid": 50, "meta": g._REVEAL_PROMPT, "seat": 1, "t": "yesno"},
+                "moves": ref_moves + [pen_move, rev_moves[0]],
+            },
+            {
+                "seq": 1, "episode": ep, "turn": 4, "phase": "Main", "seat": 1, "t": "yesno",
+                "parent": 7, "answer": True,
+                "effect_input": {"parent": 7, "pc": 0, "source_uid": 50, "meta": g._REVEAL_PROMPT, "seat": 1, "t": "yesno"},
+                "moves": [rev_moves[1]],
+            },
+            {
+                "seq": 2, "episode": ep, "turn": 4, "phase": "Main", "seat": 1, "t": "yesno",
+                "parent": 7, "answer": False,
+                "effect_input": {"parent": 7, "pc": 0, "source_uid": 50, "meta": g._REVEAL_PROMPT, "seat": 1, "t": "yesno"},
+                "moves": [],
+            },
+        ]
+        # Positive: genuine empty-deck refresh + 2 reveals + decline
+        self.assertEqual(g.l1_violations({}, [tx], rows), {}, "valid empty-deck refresh+reveal must pass")
+
+        # Positive: immediate decline on empty deck with zero moves
+        tx_dec = copy.deepcopy(tx)
+        tx_dec["requests"] = [dict(tx["requests"][0], answer=False)]
+        tx_dec["moves"] = []
+        tx_dec["cmd_windows"][0]["end"] = 0
+        r_dec = [dict(rows[0], answer=False, moves=[])]
+        self.assertEqual(g.l1_violations({}, [tx_dec], r_dec), {}, "immediate decline on empty deck must pass")
+
+        # Adv 1: missing refresh penalty (deck->clock) must reject
+        t1, r1 = copy.deepcopy(tx), copy.deepcopy(rows)
+        t1["moves"] = ref_moves + rev_moves
+        t1["cmd_windows"][0]["end"] = len(t1["moves"])
+        r1[0]["moves"] = ref_moves + [rev_moves[0]]
+        self.assertTrue(bool(g.l1_violations({}, [t1], r1)), "missing refresh penalty must reject")
+
+        # Adv 2: forged card UID in refresh pool (not in wr_before) must reject
+        t2, r2 = copy.deepcopy(tx), copy.deepcopy(rows)
+        t2["moves"][0] = [999, None, "deck"]
+        r2[0]["moves"][0] = [999, None, "deck"]
+        self.assertTrue(bool(g.l1_violations({}, [t2], r2)), "forged refresh pool UID must reject")
+
+        # Adv 3: revealing the refresh-penalty card itself must reject
+        t3, r3 = copy.deepcopy(tx), copy.deepcopy(rows)
+        t3["moves"][-2] = [11, "deck", "effect"]
+        r3[0]["moves"][-1] = [11, "deck", "effect"]
+        self.assertTrue(bool(g.l1_violations({}, [t3], r3)), "revealing penalty card must reject")
+
+        # Adv 4: duplicate revealed UID must reject
+        t4, r4 = copy.deepcopy(tx), copy.deepcopy(rows)
+        t4["moves"][-1] = [12, "deck", "effect"]
+        r4[1]["moves"] = [[12, "deck", "effect"]]
+        self.assertTrue(bool(g.l1_violations({}, [t4], r4)), "duplicate revealed UID must reject")
+
+        # Adv 5: fabricated move on immediate decline must reject
+        t5, r5 = copy.deepcopy(tx_dec), copy.deepcopy(r_dec)
+        t5["moves"] = [[12, "deck", "effect"]]
+        t5["cmd_windows"][0]["end"] = 1
+        self.assertTrue(bool(g.l1_violations({}, [t5], r5)), "move on empty-deck decline must reject")
+
+        # Adv 6: tampered row[0] moves missing refresh prefix must reject
+        t6, r6 = copy.deepcopy(tx), copy.deepcopy(rows)
+        r6[0]["moves"] = [rev_moves[0]]
+        self.assertTrue(bool(g.l1_violations({}, [t6], r6)), "row[0] missing refresh prefix must reject")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1257,7 +1257,7 @@ def _deck_before_at(tx, windows, start):
         elif src is None and dst == "deck":
             owner_pcs = [w["pc"] for w in windows if w["start"] <= idx < w["end"]]
             require(owner_pcs and all(
-                body[pc].strip().split()[:1][0] in ("SearchDeck", "Refresh", "PutTheRestIntoTheWaitingRoom")
+                body[pc].strip().split()[:1][0] in ("SearchDeck", "Refresh", "PutTheRestIntoTheWaitingRoom", "RevealUpTo")
                 for pc in owner_pcs
             ), "unexpected prior deck shuffle")
             shuffled = True
@@ -2261,6 +2261,28 @@ def _verify_adjacent_peek(tx, nxt, rows, seq):
             "peek command order")
 
 
+def _wr_before_at(tx, start):
+    """Replay tx['before']['wr'] through tx['moves'][:start] to get exact waiting room UIDs."""
+    init_wr = tx["before"]["wr"]
+    require(isinstance(init_wr, list) and all(type(u) is int for u in init_wr)
+            and len(set(init_wr)) == len(init_wr), "initial wr")
+    wr = set(init_wr)
+    for m in tx["moves"][:start]:
+        require(isinstance(m, list) and len(m) == 3, "move format")
+        uid, src, dst = m
+        require(type(uid) is int, "move uid")
+        if src == "wr":
+            require(uid in wr, "prior wr underflow")
+            wr.remove(uid)
+        elif src is None and dst == "deck":
+            require(uid in wr, "prior wr refresh underflow")
+            wr.remove(uid)
+        if dst == "wr":
+            require(uid not in wr, "prior wr duplicate")
+            wr.add(uid)
+    return wr
+
+
 def _reveal_boundary(tx, rows, next_tx=None):
     """Verify all executed RevealUpTo command windows against deck snapshots and decision receipts."""
     body = tx.get("body", [])
@@ -2324,8 +2346,114 @@ def _reveal_boundary(tx, rows, next_tx=None):
         else:
             require(deck == expected_deck, "deck order mismatch")
         limit = min(len(deck), count)
+        win_moves = tx_moves[w["start"]:w["end"]]
         if limit == 0:
-            require(tx_moves[w["start"]:w["end"]] == [], "empty reveal moves")
+            win_questions = []
+            while req_cursor < len(prompt_reqs):
+                q = prompt_reqs[req_cursor]
+                if q["pc"] != pc:
+                    break
+                win_questions.append(q)
+                req_cursor += 1
+                if q.get("answer") is False or len(win_questions) == count:
+                    break
+            if not win_questions:
+                require(win_moves == [], "empty reveal moves")
+                continue
+            wr_before = _wr_before_at(tx, w["start"])
+            first_ans = win_questions[0].get("answer")
+            require(type(first_ans) is bool, "question")
+            if first_ans is False or not wr_before:
+                require(len(win_questions) == 1 and win_moves == [], "empty reveal moves")
+                ref_prefix = []
+                rev_moves = []
+            else:
+                n_wr = len(wr_before)
+                require(len(win_moves) > n_wr, "empty reveal refresh")
+                ref_moves = win_moves[:n_wr]
+                require(all(m[1:] == [None, "deck"] for m in ref_moves), "empty reveal refresh")
+                ref_uids = [m[0] for m in ref_moves]
+                require(len(set(ref_uids)) == n_wr and set(ref_uids) == wr_before, "empty reveal refresh pool")
+                pen_move = win_moves[n_wr]
+                require(pen_move[1:] == ["deck", "clock"] and pen_move[0] in wr_before, "empty reveal refresh penalty")
+                post_ref_pool = wr_before - {pen_move[0]}
+                eff_limit = min(len(post_ref_pool), count)
+                require(0 < len(win_questions) <= max(1, eff_limit), "prompt count")
+                accepted = [q for q in win_questions if q.get("answer") is True]
+                declined = [q for q in win_questions if q.get("answer") is False]
+                require(len(declined) <= 1 and (not declined or win_questions[-1].get("answer") is False),
+                        "continued after decline")
+                require(len(win_questions) == eff_limit or bool(declined)
+                        or (eff_limit == 0 and len(win_questions) == 1), "missing prompt")
+                rev_moves = win_moves[n_wr + 1:]
+                expected_rev_count = min(len(accepted), eff_limit)
+                require(len(rev_moves) == expected_rev_count
+                        and all(m[1:] == ["deck", "effect"] for m in rev_moves), "empty reveal moves")
+                rev_uids = [m[0] for m in rev_moves]
+                require(len(set(rev_uids)) == len(rev_uids) and set(rev_uids).issubset(post_ref_pool),
+                        "empty reveal pool")
+                ref_prefix = win_moves[:n_wr + 1]
+            for index, q in enumerate(win_questions):
+                seq, answer = q["seq"], q["answer"]
+                require(type(seq) is int and seq > last_seq and seq >= 0
+                        and type(answer) is bool and type(q["pc"]) is int
+                        and type(q["tx"]) is int and type(q["seat"]) is int
+                        and q["t"] == "yesno" and q["pc"] == pc and q["tx"] == tx["id"]
+                        and q["episode"] == tx["episode"] and q["seat"] == tx["owner"], "question")
+                last_seq = seq
+                seqs.add(seq)
+                if not answer:
+                    require(index == len(win_questions) - 1, "continued after decline")
+                if rows is not None:
+                    require(0 <= seq < len(rows), "decision row bounds")
+                    row = rows[seq]
+                    inp = row["effect_input"]
+                    require(row["seq"] == seq and row["answer"] is answer and row["episode"] == tx["episode"]
+                            and type(inp.get("parent")) is int and type(inp.get("pc")) is int
+                            and row["parent"] == inp["parent"] == tx["id"] and inp["pc"] == pc
+                            and inp["source_uid"] == tx["source"] and inp["meta"] == _REVEAL_PROMPT
+                            and row["seat"] == inp["seat"] == tx["owner"] and row["t"] == inp["t"] == "yesno",
+                            "decision link")
+                    if index == 0:
+                        exp_prefix = ref_prefix + (rev_moves[:1] if (answer and rev_moves) else [])
+                    elif answer:
+                        exp_prefix = [rev_moves[index]]
+                    else:
+                        exp_prefix = []
+                    require(canonical(row["moves"][:len(exp_prefix)]) == canonical(exp_prefix), "decision move")
+                    post_moves = row["moves"][len(exp_prefix):]
+                    adjacent_peek = (next_tx is not None
+                                     and next_tx.get("requests") and next_tx["requests"][0].get("seq") == seq + 1
+                                     and next_tx.get("moves") and next_tx["moves"][0][1:] == ["deck", "effect"]
+                                     and "PeekTop Deck" in next_tx.get("body", []))
+                    if adjacent_peek or any(m[1:] == ["deck", "effect"] for m in post_moves):
+                        require(next_tx is not None, "decision move")
+                        _verify_adjacent_peek(tx, next_tx, rows, seq)
+                    post_draws = [m for m in post_moves if m[1:] == ["deck", "hand"]]
+                    if index < len(win_questions) - 1:
+                        require(not post_draws, "decision move")
+                    else:
+                        allowed_draws = _verified_post_reveal_draws(tx, windows, w_idx, next_reveal_start, seq)
+                        encore_to_clock = (
+                            row.get("phase") == "Encore"
+                            and seq + 1 < len(rows)
+                            and type(row.get("turn")) is int
+                            and rows[seq + 1].get("turn") == row["turn"] + 1
+                            and rows[seq + 1].get("seat") == row.get("seat")
+                            and rows[seq + 1].get("phase") == "Clock"
+                        )
+                        if answer and "turn_draw" in row:
+                            require(not allowed_draws, "unexpected cross draw")
+                            if row.get("phase") == "Attack":
+                                _attack_cross_turn_draw(tx, rows, seq)
+                            else:
+                                _cross_seat_draw(tx, rows, seq)
+                        elif not allowed_draws and ("turn_draw" in row or (not answer and encore_to_clock)):
+                            _decline_draw_suffix(tx, rows, seq)
+                        elif not allowed_draws and row.get("phase") == "Encore" and (post_draws or (answer and encore_to_clock)):
+                            _encore_draw_suffix(tx, rows, seq)
+                        else:
+                            require(canonical(post_draws) == canonical(allowed_draws), "decision draw move")
             continue
 
         win_questions = []
