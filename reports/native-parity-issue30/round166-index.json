@@ -1,0 +1,19 @@
+{
+  "round": 166,
+  "branch": "feat/r166-full-head-zero-teacher-selfplay-ppo",
+  "base_commit": "84acf59fd6a049c5234ba2e2f9665f1da08e74f5",
+  "mode": "full_head_4096_pure_zero_teacher_selfplay_ppo",
+  "summary_json": "D:\\temp\\ws-d11-native-9bfda18\\r166\\selfplay_ppo\\r166_sp1_sp2_summary.json",
+  "sp1_ckpt": "D:\\temp\\ws-d11-native-9bfda18\\r166\\selfplay_ppo\\r166_v3_SP1.pt",
+  "sp2_ckpt": "D:\\temp\\ws-d11-native-9bfda18\\r166\\selfplay_ppo\\r166_v3_SP2.pt",
+  "total_ppo_games": 4096,
+  "league_games": 1344,
+  "non_terminal": 0,
+  "total_teacher_fallbacks": 0,
+  "sp1_vs_zt3_h2h": "39-25 (60.94%)",
+  "elo_standings": {
+    "SP1": 1728.9, "ZT3": 1684.7, "SP2": 1679.8,
+    "ZT2": 1643.6, "AZ1": 1635.5, "CF1": 1525.2, "E2": 1500.0
+  },
+  "protected_assets": "85/85 SHA256 PASS"
+}
