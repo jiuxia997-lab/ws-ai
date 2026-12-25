@@ -279,3 +279,81 @@ class SyncTests(unittest.TestCase):
                     other = wire.infer(model, frame)
                     torch.testing.assert_close(torch.tensor(other["probabilities"]),
                                                torch.tensor(result["probabilities"])[[1, 0, 2]], atol=1e-6, rtol=0)
+
+    def test_r155_act_macro_costs_and_choose_char_bounds(self):
+        import native_sync as ns
+        # 1. PRS/S138-001 (*Act1RestSelfSalvageBrainstorm) resolves cleanly against CommonEffects.txt
+        if os.environ.get("WS_GAME_ROOT"):
+            ref_prs = dict(
+                schema=1, kind="act", map=arena.ACT_MAP_VERSION, granted=False, origin=None, ordinal=1,
+                card=dict(template="PRS/S138-001", instance=26),
+                semantic=dict(cost="1 RestSelf",
+                              lines_sha256="00cd01da521b411876092a794470b3edb59a63c56bb6e318f56ff1f21e5b9f95"),
+            )
+            self.assertGreaterEqual(ns.resolve_act("PRS/S138-001", ref_prs, card_instance=26), 0)
+            # Wrong lines_sha256 must still fail closed
+            bad_ref = deepcopy(ref_prs)
+            bad_ref["semantic"]["lines_sha256"] = "0" * 64
+            with self.assertRaises(ValueError):
+                ns.resolve_act("PRS/S138-001", bad_ref, card_instance=26)
+
+            # 2. BDY/W135-092 (SendSelf WaitingRoom &&& Send 1 WaitingRoom Other ...)
+            blks_92 = ns._act_blocks(os.environ["WS_GAME_ROOT"], "BDY/W135-092")
+            self.assertEqual(len(blks_92), 1)
+            _, b92 = blks_92[0]
+            b92_lines = ["{"] + [" ".join(l.split()) for l in b92.body if l.strip()] + ["}"]
+            from hashlib import sha256
+            ref_92 = dict(
+                schema=1, kind="act", map=arena.ACT_MAP_VERSION, granted=False, origin=None, ordinal=1,
+                card=dict(template="BDY/W135-092", instance=40),
+                semantic=dict(cost=" ".join(b92.arg.split()),
+                              lines_sha256=sha256("\n".join(b92_lines).encode()).hexdigest()),
+            )
+            self.assertEqual(ns.resolve_act("BDY/W135-092", ref_92, card_instance=40), 0)
+            ns.validate_act_return(
+                dict(act=dict(identity="id92", dispatch=1, payment=2, effect=3, done=True, queue=True,
+                              before=2, after=2, rest=False, zone="WaitingRoom", discard=0)),
+                dict(ability=dict(id="id92", semantic=ref_92["semantic"])),
+                2,
+            )
+
+            # 3. PRS/S138-016 (SendSelf Clock)
+            blks_16 = ns._act_blocks(os.environ["WS_GAME_ROOT"], "PRS/S138-016")
+            self.assertEqual(len(blks_16), 1)
+            _, b16 = blks_16[0]
+            b16_lines = ["{"] + [" ".join(l.split()) for l in b16.body if l.strip()] + ["}"]
+            ref_16 = dict(
+                schema=1, kind="act", map=arena.ACT_MAP_VERSION, granted=False, origin=None, ordinal=1,
+                card=dict(template="PRS/S138-016", instance=41),
+                semantic=dict(cost=" ".join(b16.arg.split()),
+                              lines_sha256=sha256("\n".join(b16_lines).encode()).hexdigest()),
+            )
+            self.assertEqual(ns.resolve_act("PRS/S138-016", ref_16, card_instance=41), 0)
+            ns.validate_act_return(
+                dict(act=dict(identity="id16", dispatch=1, payment=2, effect=3, done=True, queue=True,
+                              before=1, after=1, rest=False, zone="Clock", discard=0)),
+                dict(ability=dict(id="id16", semantic=ref_16["semantic"])),
+                1,
+            )
+
+        # 4. ChooseCharactersFromTargets 1 1 accepts optional=True (min=0) from CH-0.7; ChooseCardsFromTargets 1 1 still rejects min=0
+        _, _, f = fixture("choose", count=2)
+        e = f["sync"]["effect"]
+        for k in ("identity", "tokens", "uids"):
+            e.pop(k, None)
+        e.update(command="ChooseCharactersFromTargets", lines=["{", "ChooseCharactersFromTargets 1 1 msg", "}"],
+                 zone="other", min=0, max=1)
+        ns.effect(f)
+        bad_f = deepcopy(f)
+        bad_f["sync"]["effect"].update(command="ChooseCardsFromTargets", lines=["{", "ChooseCardsFromTargets 1 1 msg", "}"])
+        with self.assertRaises(ValueError):
+            ns.effect(bad_f)
+        # 5. SearchLocationForMultipleTargets WaitingRoom 0 X (when X=1) is accepted; non-X upper bound like 2 still rejects
+        mul_f = deepcopy(f)
+        mul_f["sync"]["effect"].update(command="SearchLocationForMultipleTargets",
+                                       lines=["{", "SearchLocationForMultipleTargets WaitingRoom 0 X IsCharacter", "}"])
+        ns.effect(mul_f)
+        bad_mul = deepcopy(mul_f)
+        bad_mul["sync"]["effect"].update(lines=["{", "SearchLocationForMultipleTargets WaitingRoom 0 2 IsCharacter", "}"])
+        with self.assertRaises(ValueError):
+            ns.effect(bad_mul)

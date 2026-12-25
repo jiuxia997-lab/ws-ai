@@ -35,7 +35,15 @@ def _act_blocks(root, template):
                    for card in cards.parse_carddata(f) if card.id == template]
     require(len(definitions) == 1, "ACT definition")
     card = definitions[0]
-    cards.expand_card(card, cards.parse_macros(base/"CommonEffects.txt"))
+    macros = cards.parse_macros(base/"CommonEffects.txt")
+    cards.expand_card(card, macros)
+    # Also expand any remaining *Macro(...) keywords (e.g. Act1RestSelfSalvageBrainstorm) for native ACT signature verification.
+    supported = cards.MACROS_BY_CATEGORY.get(card.cat, ())
+    extra_calls = [f"*{kw}" for kw in card.kws
+                   if kw.partition("(")[0] not in supported and kw.partition("(")[0] in macros]
+    if extra_calls:
+        _, extra_blocks = cards._expand_body(extra_calls, macros, 0)
+        card.blocks.extend(extra_blocks)
     cards.extract_nested_blocks(card)
     cards.link_detached_grants(card)
     return [(i, b) for i, b in enumerate(card.blocks) if b.label == "Act"]
@@ -66,9 +74,15 @@ def resolve_act(template, ref, *, card_instance):
             matched.append((i, b, b_cost))
     require(len(matched) == 1, "ACT signature")
     index, block, cost = matched[0]
-    std_ok = re.fullmatch(r"(?:[1-9]\d* )?(?:Discard 1 Any (?:&&& )?)?(?:RestSelf|SendSelf (?:Memory|WaitingRoom|BottomOfDeck|Hand))", cost)
-    send_ok = re.fullmatch(r"(?:[1-9]\d* )?Send 1 (?:Memory|WaitingRoom) Other(?: && [^&]+)?(?: &&& SendSelf (?:Memory|WaitingRoom|BottomOfDeck|Hand))?", cost)
-    wr_clk_ok = re.fullmatch(r"(?:[1-9]\d* )?SendFromWaitingRoomToBottom 1 Clock [^&]+(?: &&& SendSelf (?:Memory|WaitingRoom|BottomOfDeck|Hand))?", cost)
+    std_ok = re.fullmatch(r"(?:[1-9]\d* )?(?:Discard 1 Any (?:&&& )?)?(?:RestSelf|SendSelf (?:Memory|WaitingRoom|BottomOfDeck|Hand|Clock))", cost)
+    send_ok = re.fullmatch(
+        r"(?:[1-9]\d* )?(?:"
+        r"Send 1 (?:Memory|WaitingRoom) Other(?: && [^&]+)?(?: &&& SendSelf (?:Memory|WaitingRoom|BottomOfDeck|Hand|Clock))?"
+        r"|SendSelf (?:Memory|WaitingRoom|BottomOfDeck|Hand|Clock) &&& Send 1 (?:Memory|WaitingRoom) Other(?: && [^&]+)?"
+        r")",
+        cost,
+    )
+    wr_clk_ok = re.fullmatch(r"(?:[1-9]\d* )?SendFromWaitingRoomToBottom 1 Clock [^&]+(?: &&& SendSelf (?:Memory|WaitingRoom|BottomOfDeck|Hand|Clock))?", cost)
     require(bool(std_ok or send_ok or wr_clk_ok), "ACT payment unsupported")
     return index
 
@@ -77,13 +91,14 @@ def validate_act_return(row, action, before):
     proof = row["act"]
     cost = action["ability"]["semantic"]["cost"].split()
     stock = int(cost[0]) if cost[0].isdigit() else 0
+    send_self_zone = cost[cost.index("SendSelf") + 1] if "SendSelf" in cost and cost.index("SendSelf") + 1 < len(cost) else "stage"
     require(proof["identity"] == action["ability"]["id"] and
             integer(proof["dispatch"], 1) < integer(proof["payment"], 1) < integer(proof["effect"], 1)
             and proof["done"] is True and proof["queue"] is True and
             integer(proof["before"]) == before and integer(proof["after"]) == before-stock and
             proof["rest"] is ("RestSelf" in cost) and
-            (proof["zone"] == (cost[-1] if "SendSelf" in cost else "stage")
-             or (cost[-1] == "BottomOfDeck" and proof["zone"] in ("Deck", "deck", "BottomOfDeck"))) and
+            (proof["zone"] == send_self_zone
+             or (send_self_zone == "BottomOfDeck" and proof["zone"] in ("Deck", "deck", "BottomOfDeck"))) and
             integer(proof["discard"]) == int("Discard" in cost), "ACT receipt")
 
 
@@ -184,7 +199,8 @@ def effect(frame):
     require([integer(v) for v in e["pool"]] == [a["target"] for a in frame["actions"] if not a["skip"]]
             and e["ids"] == [c["id"] for c in frame["cards"] if c is not None], "pool order")
     deck_search = (cmd[0] == "SearchDeck"
-                   or (cmd[0] == "SearchLocationForTargets" and len(cmd) > 1 and cmd[1] == "Deck"))
+                   or (cmd[0] in ("SearchLocationForTargets", "SearchLocationForMultipleTargets")
+                       and len(cmd) > 1 and cmd[1] == "Deck"))
     if deck_search or {"identity", "tokens", "uids"}.intersection(e):
         require(deck_search and e.get("identity") == "tx_token_v1"
                 and isinstance(e.get("tokens"), list) and isinstance(e.get("uids"), list)
@@ -212,9 +228,13 @@ def effect(frame):
     if cmd[0] == "ChooseCard":
         # effects._exec: a single 0..1 choice over the current target pool.
         require(minimum == 0, "ChooseCard must be optional")
-    elif cmd[0] in ("ChooseCardsFromTargets", "ChooseCharactersFromTargets", "SearchLocationForTargets"):
-        i = 2 if cmd[0] == "SearchLocationForTargets" else 1
-        require(cmd[i:i+2] == [str(minimum), "1"], "bounds disagree")
+    elif cmd[0] in ("ChooseCardsFromTargets", "ChooseCharactersFromTargets", "SearchLocationForTargets",
+                    "SearchLocationForMultipleTargets"):
+        i = 2 if cmd[0] in ("SearchLocationForTargets", "SearchLocationForMultipleTargets") else 1
+        require(cmd[i:i+2] == [str(minimum), "1"]
+                or (cmd[0] == "ChooseCharactersFromTargets" and cmd[1:3] == ["1", "1"] and minimum == 0)
+                or (cmd[0] == "SearchLocationForMultipleTargets" and cmd[i:i+2] == [str(minimum), "X"]),
+                "bounds disagree")
     else:
         require(cmd[0] in ("ChooseCharacter", "ChooseCharacterOptional", "ChooseCharacterFromTargets",
                             "ChooseCharacterFromTargets_Optional")

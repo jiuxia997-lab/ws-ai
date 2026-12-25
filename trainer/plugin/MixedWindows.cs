@@ -184,11 +184,11 @@ namespace WsTrain
             var indices = p.selectedCards.Select(c => Array.FindIndex(original, x => ReferenceEquals(x, c))).ToArray();
             bool valid = original.Distinct().Count() == original.Length && indices.All(i => i >= 0)
                 && indices.Length == indices.Distinct().Count() && indices.Length <= amount
-                && (optional || indices.Length == amount);
+                && (optional || indices.Length == Math.Min(amount, original.Length));
             Record(key, "return", ",\"selected\":" + Ids(p.selectedCards)
                 + ",\"indices\":[" + string.Join(",", indices) + "],\"valid\":" + (valid ? "true" : "false"));
             if (!valid) Plugin.Log("MIXED_REJECT invalid_target_selection");
-            if (NativeSync.Enabled && valid && original.Length == 0 && amount == 0 && p.selectedCards.Count == 0
+            if (NativeSync.Enabled && valid && original.Length == 0 && amount >= 0 && p.selectedCards.Count == 0
                 && MixedTransactions.BindEmptyTarget(p, source, window, optional))
                 return;
             if (NativeSync.Enabled && valid && MixedTransactions.InPayment
@@ -196,6 +196,9 @@ namespace WsTrain
                 return;
             if (NativeSync.Enabled && valid && amount > 1 && original.Length > 0
                 && MixedTransactions.BindTeacherMultiTarget(p, source, window, optional, amount, original, p.selectedCards))
+                return;
+            if (NativeSync.Enabled && valid && amount == 1 && original.Length > 0
+                && source != null && source.owner != p && !MixedTransactions.InEffectBody)
                 return;
             Plugin.Log("MIXED_REJECT target_effect_unverified");
         }

@@ -31,11 +31,13 @@ namespace WsTrain
             if (reason != null) throw NativeSync.Fail(reason);
             string cost = NativeActProbe.Norm(a.Effect.stringParam);
             var sigStd = Regex.Match(cost,
-                @"^(?:([1-9]\d*) )?(Discard 1 Any (?:&&& )?)?(RestSelf|SendSelf (Memory|WaitingRoom))$");
+                @"^(?:([1-9]\d*) )?(Discard 1 Any (?:&&& )?)?(RestSelf|SendSelf (Memory|WaitingRoom|Clock))$");
             var sigSend = Regex.Match(cost,
-                @"^(?:([1-9]\d*) )?Send 1 (Memory|WaitingRoom) Other(?: && [^&]+)?(?: &&& SendSelf (Memory|WaitingRoom))?$");
+                @"^(?:([1-9]\d*) )?Send 1 (Memory|WaitingRoom) Other(?: && [^&]+)?(?: &&& SendSelf (Memory|WaitingRoom|Clock))?$");
+            var sigSelfSend = Regex.Match(cost,
+                @"^(?:([1-9]\d*) )?SendSelf (Memory|WaitingRoom|Clock) &&& Send 1 (Memory|WaitingRoom) Other(?: && [^&]+)?$");
             bool selfGranted = a.Effect.originCard != null && ReferenceEquals(a.Effect.originCard, a.Card);
-            if ((!sigStd.Success && !sigSend.Success) || (a.Effect.originCard != null && !selfGranted))
+            if ((!sigStd.Success && !sigSend.Success && !sigSelfSend.Success) || (a.Effect.originCard != null && !selfGranted))
                 throw NativeSync.Fail("ACT cost or grant unsupported");
             var w = sigStd.Success ? new ActWindow {
                 Request = d, Player = p, Before = p.stock.size, StockCards = p.stock.GetContents().ToArray(),
@@ -43,11 +45,16 @@ namespace WsTrain
                 Rest = sigStd.Groups[3].Value == "RestSelf", SendSelf = sigStd.Groups[4].Success,
                 Discard = sigStd.Groups[2].Success ? 1 : 0, Send = 0,
                 Zone = sigStd.Groups[4].Success ? sigStd.Groups[4].Value : "stage"
-            } : new ActWindow {
+            } : sigSend.Success ? new ActWindow {
                 Request = d, Player = p, Before = p.stock.size, StockCards = p.stock.GetContents().ToArray(),
                 Stock = sigSend.Groups[1].Success ? int.Parse(sigSend.Groups[1].Value) : 0,
                 Rest = false, SendSelf = sigSend.Groups[3].Success, Discard = 0, Send = 1,
                 Zone = sigSend.Groups[3].Success ? sigSend.Groups[3].Value : "stage"
+            } : new ActWindow {
+                Request = d, Player = p, Before = p.stock.size, StockCards = p.stock.GetContents().ToArray(),
+                Stock = sigSelfSend.Groups[1].Success ? int.Parse(sigSelfSend.Groups[1].Value) : 0,
+                Rest = false, SendSelf = true, Discard = 0, Send = 1,
+                Zone = sigSelfSend.Groups[2].Value
             };
             if (w.Before < w.Stock || (w.Rest && a.Card.battlePosition == CardPosition.Rest))
                 throw NativeSync.Fail("ACT unavailable resources");
@@ -123,7 +130,7 @@ namespace WsTrain
                 p.cardsSentToPayTheCost.Count != w.Discard + w.Send + (w.SendSelf ? 1 : 0) ||
                 (w.Rest ? card.battlePosition != CardPosition.Rest ||
                     !p.cardsRestedToPayTheCost.Contains(card) || RemoteAI.Slots(p)[w.Request.Action.Slot].topCard != card
-                    : w.SendSelf ? card.location != (w.Zone == "Memory" ? p.memory : p.waitingRoom) ||
+                    : w.SendSelf ? card.location != (w.Zone == "Memory" ? p.memory : w.Zone == "Clock" ? p.clock : p.waitingRoom) ||
                       !p.cardsSentToPayTheCost.Contains(card)
                     : RemoteAI.Slots(p)[w.Request.Action.Slot].topCard != card))
                 throw NativeSync.Fail("ACT payment delta");

@@ -1,0 +1,51 @@
+{
+  "round": 155,
+  "branch": "feat/issue30-r155-ch07-8deck-native-closure",
+  "base_commit": "dbad38b8ac45cadedede70a250f2ab29689e15dd",
+  "mode": "zero_training_ch07_8deck_native_protocol_closure",
+  "plugin_dll": {
+    "path": "D:\\temp\\ws-d11-native-9bfda18\\r155\\release\\WsTrainPlugin.dll",
+    "sha256": "26e20a5f91b429294dc9d66b52afaf52a46d11133f86c6a9a5b87d7ca5cb195e",
+    "workers_verified": "8/8"
+  },
+  "model": {
+    "name": "R153_v3_E2",
+    "path": "D:\\temp\\ws-d11-native-9bfda18\\r153\\ppo_8deck_v3\\r153_v3_E2.pt",
+    "sha256": "15880409929442957b7f694b67210df4db9d05de65127211c1e68d09ead04f3b"
+  },
+  "artifacts": {
+    "probe_v1_diagnostic": "D:\\temp\\ws-d11-native-9bfda18\\r155\\probe_ch07_4deck_64\\probe_r155_ch07_summary.json",
+    "probe_v2_final": "D:\\temp\\ws-d11-native-9bfda18\\r155\\probe_ch07_4deck_64_v2\\probe_r155_ch07_summary.json"
+  },
+  "ch07_64_probe_v2": {
+    "planned_games": 64,
+    "valid_games": 59,
+    "valid_rate": 0.9219,
+    "wins": 36,
+    "win_rate": 0.6102,
+    "max_logp_err": 0.0,
+    "act_closures": "8/8",
+    "by_deck": {
+      "mxd": {"valid": "16/16", "wins": "9/16", "win_rate": 0.5625},
+      "8ytjll": {"valid": "16/16", "wins": "8/16", "win_rate": 0.5},
+      "8yfc": {"valid": "13/16", "wins": "8/13", "win_rate": 0.6154},
+      "gay": {"valid": "14/16", "wins": "11/14", "win_rate": 0.7857}
+    }
+  },
+  "regressions": {
+    "preflight_ps1": "17/17 PASS",
+    "probe_paths_ps1": "13/13 PASS",
+    "test_engine": "111/111 PASS (0 skipped)",
+    "unittest_13_suites": "80/80 PASS (0 skipped)",
+    "total": "221/221 PASS"
+  },
+  "protected_assets": {
+    "r133_before_json": "85/85 SHA256 PASS",
+    "r138_workers_dll": "8/8 SHA256 PASS"
+  },
+  "governance": {
+    "gate_e": "HOLD",
+    "issue_30": "OPEN",
+    "pushed": false
+  }
+}

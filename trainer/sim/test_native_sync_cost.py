@@ -404,3 +404,22 @@ class PaymentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit_empty_targets([root, e_choice, end], e_rel,
                                 [e_win[0], dict(e_win[1], selected=[100])], [])
+
+        # Case C: Mandatory multi-target with fewer options than amount (options=[100], amount=2, optional=False)
+        s_choice = dict(context, **source, id=15, event="choice", kind="target", seq=34, at=2, window=4,
+                        options=[40], selected=[40], amount=2, optional=False, offset=10)
+        s_rel = [dict(context, **source, kind="teacher_multi_target", seq=137, call=15, window=4,
+                      command="ChooseCardsFromTargets", amount=2, optional=False, options=[40], selected=[40], offset=10),
+                 dict(context, **source, kind="teacher_multi_target_return", seq=138, call=15, window=4, clean=True)]
+        s_win = [
+            dict(session="s", episode=1, seat=2, window=4, kind="target", phase="enter",
+                 options=[100], amount=2, optional=False, source=99, offset=10),
+            dict(session="s", episode=1, seat=2, window=4, kind="target", phase="return",
+                 selected=[100], indices=[0], valid=True, cursor=10),
+        ]
+        self.assertEqual(audit_teacher_multi_targets([root, s_choice, end], s_rel, s_win), [4])
+        # Negative: mandatory short pool selecting 0 cards must fail closed
+        with self.assertRaises(ValueError):
+            audit_teacher_multi_targets([root, dict(s_choice, selected=[]), end],
+                                        [dict(s_rel[0], selected=[]), s_rel[1]],
+                                        [s_win[0], dict(s_win[1], selected=[], indices=[])])

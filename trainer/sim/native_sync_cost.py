@@ -349,7 +349,7 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
                 back = event(m["id"], "return")
                 tok = root["source"]
                 require(last_tx_seq < m["seq"] < back["seq"] < done["seq"] and m["kind"] == "move"
-                        and m["source"] == tok and m["to"] in ("waiting", "memory", "deck", "hand")
+                        and m["source"] == tok and m["to"] in ("waiting", "memory", "deck", "hand", "clock")
                         and all(m[k] == back[k] for k in ("source", "uid", "template", "parent", "kind"))
                         and back["located"] is True and back["final_zone"] == m["to"], "sendself move")
                 if cur_stage is not None:
@@ -357,6 +357,8 @@ def audit_discard_payments(tx, rel, trace, *, require_send_choice=False):
                     cur_stage = [x for x in cur_stage if x != tok]
                 if m["to"] == "waiting":
                     cur_waiting = cur_waiting + [tok]
+                elif m["to"] == "clock" and cur_clock is not None:
+                    cur_clock = cur_clock + [tok]
                 last_tx_seq = back["seq"]
                 related.extend([m, back])
                 expected_paid.append(tok)
@@ -564,7 +566,7 @@ def audit_teacher_multi_targets(tx, rel, windows):
         wid = ent["window"]
         ret = one((w for w in windows if w.get("kind") == "target" and w.get("phase") == "return" and w.get("window") == wid), "multi window return")
         require(ret["valid"] is True and len(ret["selected"]) <= ent["amount"]
-                and (ent["optional"] or len(ret["selected"]) == ent["amount"])
+                and (ent["optional"] or len(ret["selected"]) == min(ent["amount"], len(ent["options"])))
                 and ent["session"] == ret["session"] and ent["episode"] == ret["episode"] and ent["seat"] == ret["seat"],
                 "multi window contract")
         choice = _teacher_choice(tx, rel, windows, ent, ret, "teacher_multi_target")
