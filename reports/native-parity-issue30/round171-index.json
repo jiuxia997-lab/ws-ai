@@ -1,0 +1,29 @@
+{
+  "round": "R171",
+  "title": "Overnight 200k AlphaZero Search Collection + Orthogonal Single-Head Distillation Champion R171c_v3_H_yn_all3 (1727.5 Elo, +75.4 vs SP5) & Paired CH-0.7 Real-Machine Validation",
+  "branch": "feat/r171-overnight-alphazero-iteration",
+  "base_commit": "4c14b3a",
+  "artifact_root": "D:\\temp\\ws-d11-native-9bfda18\\r171",
+  "total_search_decisions_collected": 200067,
+  "new_pure_neural_champion": {
+    "name": "R171c_v3_H_yn_all3",
+    "path": "D:\\temp\\ws-d11-native-9bfda18\\r171\\decoupled_heads\\r171c_v3_H_yn_all3.pt",
+    "sha256": "c52fb6a3d19868109a8e2623c1323d29ad741f36a50efb868acc7462f914ed86",
+    "elo": 1727.5,
+    "league_wr": "305/512 (59.57%)",
+    "elo_gain_vs_sp5": 75.4,
+    "ch07_128_valid": "100/128",
+    "ch07_128_wr": "56/100 (56.00%)",
+    "ch07_gay_wr": "6/12 (50.00%, +25.0pp vs SP5)",
+    "max_logp_err": 0.0
+  },
+  "sp5_ch07_benchmark": {
+    "name": "R168_v3_SP5",
+    "sha256": "681deb51cf1bc10815b6253d6e931db12fe8791ed701431021975d3efe6a8fd8",
+    "ch07_128_valid": "98/128",
+    "ch07_128_wr": "63/98 (64.29%, p=0.0061)",
+    "ch07_gay_wr": "2/8 (25.00%)",
+    "max_logp_err": 0.0
+  },
+  "protected_assets": "85/85"
+}
