@@ -1,0 +1,100 @@
+"""PERF-02 tests, using only the PERF-01 pinned development roots."""
+import copy
+import json
+import unittest
+
+import torch
+import benchmark_world_batch as b
+
+
+class SixWorldTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        b.init("AB", True)
+        cls.roots = b.bench.roots()
+
+    def test_all_windows_and_reverse_order(self):
+        for spec,event,data in self.roots[60:65]:
+            with self.subTest(kind=event["kind"]):
+                b.one((spec,event,data), "AB")
+                groups = [event["branches"][i:i+6] for i in range(0,len(event["branches"]),6)]
+                backwards = dict(event, branches=[v for g in reversed(groups) for v in g])
+                from unittest.mock import patch
+                with patch.object(b.Search, "reverse", True):
+                    b.one((spec,backwards,data), "AB")
+        self.assertFalse(b.check.errors)
+
+    def test_public_entry_and_no_mutation(self):
+        spec,event,(frame,prior,_) = self.roots[82]
+        original = copy.deepcopy(frame)
+        p = spec[4]
+        net = b.run._MODEL
+        before = {k:t.clone() for k,t in net.state_dict().items()}
+        obj = b.wb.SixWorldSearcher(net,b.run._DB,b.run._DECK_IDS[spec[p]],b.run._DECK_IDS[spec[3-p]])
+        idx,info = obj.select_action(frame,prior)
+        self.assertEqual(event["index"],idx)
+        self.assertEqual(event["info"]["scores"],json.loads(json.dumps(info["scores"])))
+        self.assertEqual(frame,original)
+        self.assertEqual(frame.stage_state,original.stage_state)
+        self.assertTrue(all(torch.equal(before[k],v) for k,v in net.state_dict().items()))
+
+    def test_actor_only_batch(self):
+        b.batch.batch_values = False
+        before = sum(n for (kind,_),n in b.batch.counts.items() if kind=="critic")
+        try:
+            b.one(self.roots[56],"A")
+            self.assertEqual(before,sum(n for (kind,_),n in b.batch.counts.items() if kind=="critic"))
+        finally:
+            b.batch.batch_values = True
+
+    def test_immediate_terminal_and_error(self):
+        def finished(value):
+            yield from ()
+            if isinstance(value,Exception):
+                raise value
+            return value
+        inputs = [1., -1., None, b.run.ls.CandidateMismatch("test"), 0., -1.]
+        before = b.batch.counts.copy()
+        self.assertEqual(inputs,b.batch.run([finished(x) for x in inputs]))
+        self.assertEqual(before,b.batch.counts)
+
+    def test_training_rejected(self):
+        with self.assertRaises(ValueError):
+            b.wb.cpu_model(copy.deepcopy(b.run._MODEL).train())
+
+    def test_wide_menus(self):
+        net = b.run._MODEL
+        requests = {}
+        with torch.inference_mode():
+            for i,width in enumerate((1, 57, 3, 57, 1, 3)):
+                requests[i] = dict(states=torch.zeros(1,net.state_dim),
+                    candidates=torch.zeros(1,width,net.action_dim),
+                    card_ids=torch.zeros(1,width,dtype=torch.long),
+                    categories=torch.zeros(1,width,dtype=torch.long),
+                    mask=torch.ones(1,width,dtype=torch.bool),
+                    yesno_v1=None, actor_only=True, category_mix_eps=0.)
+            result = b.batch.policy(requests)
+        self.assertEqual(set(result),set(requests))
+        self.assertFalse(b.check.errors)
+
+    def test_independent_rows(self):
+        # The frame contains only observer data. Verify no dependence on other rows.
+        with torch.inference_mode():
+            net = b.run._MODEL
+            g = torch.Generator().manual_seed(1749000000)
+            def request(width):
+                return dict(states=torch.rand(1,net.state_dim,generator=g),
+                    candidates=torch.rand(1,width,net.action_dim,generator=g),
+                    card_ids=torch.zeros(1,width,dtype=torch.long),
+                    categories=torch.zeros(1,width,dtype=torch.long),
+                    mask=torch.ones(1,width,dtype=torch.bool),
+                    yesno_v1=None,actor_only=True,category_mix_eps=0.)
+            fixed = request(7)
+            alone = b.batch.policy({0:fixed})[0]
+            mixed = b.batch.policy({0:request(7),1:fixed,2:request(4),3:request(7)})[1]
+            self.assertTrue(all(torch.equal(x,y) for x,y in zip(alone[:3],mixed[:3])))
+            self.assertFalse(b.check.errors)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -861,7 +861,7 @@ class LiveWithinTurnSearcher:
         return cands[: max(self.max_cands, 5) if t == "main_action" else self.max_cands]
 
     @torch.inference_mode()
-    def _eval_end_of_turn_value(self, eng: rules.Engine, me_idx: int) -> float:
+    def _eval_end_of_turn_value(self, eng: rules.Engine, me_idx: int, *, defer=False):
         gs = eng.gs
         if gs.winner == me_idx:
             return 1.0
@@ -884,11 +884,21 @@ class LiveWithinTurnSearcher:
             return 0.0
         s, _ = arena.observe(eng, req, acts, action_encoding=2, feature_schema_version=arena.FEATURE_SCHEMA_V3,
                              state_only=True)
+        if defer:
+            return s
         v_op = float(self.model.critic(self.model.critic_encoder(s.unsqueeze(0))).squeeze().item())
         return -v_op
 
     @torch.inference_mode()
     def _rollout_candidate(self, frame: dict, cand_idx: int, det_seed: int) -> float | None:
+        steps = self._branch_steps(frame, cand_idx, det_seed, getattr(self, 'branch_audit', None))
+        try:
+            next(steps)
+        except StopIteration as done:
+            return done.value
+        raise RuntimeError('unexpected suspended serial rollout')
+
+    def _branch_steps(self, frame, cand_idx, det_seed, audit, batch=None):
         t = frame["t"]
         start_phase = PHASE_FOR_DECISION[t]
         gs, eng, me_idx = reconstruct_game_state(self.db, frame, self.me_deck_ids, self.op_deck_ids, det_seed)
@@ -900,7 +910,6 @@ class LiveWithinTurnSearcher:
 
         # Only rollout drivers discard values. Keep wire, training and raw paths intact.
         p1.search_actor_only = p2.search_actor_only = type(self.model) is arena.ArenaNetV3
-        audit = getattr(self, "branch_audit", None)
         applied = False
         steps = 0
         gen = eng.play_turn_from(p_me, start_phase, resume=True)
@@ -956,7 +965,9 @@ class LiveWithinTurnSearcher:
             steps = 0
             while req is not None and steps < 60 and not gs.game_over:
                 driver = p1 if req["p"] == 1 else p2
-                if audit is None:
+                if batch is not None:
+                    ans = yield from batch.answer(driver, req, audit)
+                elif audit is None:
                     ans = driver.answer(req)
                 else:
                     ans, source = self.traced_answer(driver, req)
@@ -977,7 +988,13 @@ class LiveWithinTurnSearcher:
                 raise RuntimeError("non-model rollout decision")
         if not applied or steps >= 60 or any("safety limit" in k for k in eng.rule_audit):
             return None
+        if batch is not None and batch.batch_values:
+            return self._eval_end_of_turn_value(eng, me_idx, defer=True)
         return self._eval_end_of_turn_value(eng, me_idx)
+
+    def _candidate_values(self, frame, ci, base_seed):
+        for offset in range(1, self.k_det + 1):
+            yield self._rollout_candidate(frame, ci, base_seed + offset)
 
     def _evaluation_order(self, cands):
         return cands
@@ -1039,9 +1056,10 @@ class LiveWithinTurnSearcher:
         q_scores = {}
         for ci in self._evaluation_order(cands):
             vals = []
+            values = self._candidate_values(frame, ci, base_seed)
             for k in range(self.k_det):
                 try:
-                    v = self._rollout_candidate(frame, ci, base_seed + k + 1)
+                    v = next(values)
                 except (CandidateMismatch, PublicFrameMismatch) as reason:
                     self.frame_mismatches += int(isinstance(reason, PublicFrameMismatch))
                     self._record_move(frame, prior_best)

@@ -17,6 +17,8 @@ from hashlib import sha256
 from itertools import product, repeat
 from pathlib import Path
 
+from contextlib import nullcontext
+
 import numpy as np
 import torch
 import yesno_policy as yn
@@ -1059,13 +1061,13 @@ class ArenaDriver:
         if self.card_lookup:
             card_ids = torch.tensor([self.card_lookup.get((action.card or {}).get("id"), 0)
                                      for action in actions], dtype=torch.long)
-        with torch.inference_mode():
+        with (nullcontext() if torch.is_inference_mode_enabled() else torch.inference_mode()):
             if getattr(self.model, "policy_arch_version", POLICY_ARCH_FLAT_V1) == POLICY_ARCH_HIERARCHICAL_V1:
                 cats = torch.tensor([action_categories(dec_type, actions)], dtype=torch.long)
                 mask = torch.ones((1, len(actions)), dtype=torch.bool)
-                logp, _, _, _ = self.model.policy_distribution(
-                    state.unsqueeze(0), candidates.unsqueeze(0),
-                    card_ids.unsqueeze(0) if card_ids is not None else None,
+                logp, _, _, _ = yield dict(
+                    states=state.unsqueeze(0), candidates=candidates.unsqueeze(0),
+                    card_ids=card_ids.unsqueeze(0) if card_ids is not None else None,
                     categories=cats, mask=mask,
                     category_mix_eps=self.category_mix_eps,
                     **(dict(actor_only=True) if self.search_actor_only else {}),
@@ -1093,7 +1095,7 @@ class ArenaDriver:
             actions = [Action([k], card, None, kind="choose", target=u) for k, (card, u) in enumerate(zip(encoded, sub_uids))]
             actions.append(Action([], skip=True, kind="skip", amount=0))
             sub_req = dict(req, t="choose", amt=1, opt=1, meta="mulligan", uids=sub_uids)
-            index, state, candidates, card_ids = self._score_and_pick("choose", sub_req, actions)
+            index, state, candidates, card_ids = yield from self._score_and_pick("choose", sub_req, actions)
             if self.record:
                 self.trajectory.append(Decision(state, candidates, index, card_ids))
             if actions[index].skip:
@@ -1127,7 +1129,7 @@ class ArenaDriver:
                     picked.append(remaining.pop(0))
                 break
             sub_req = dict(req, t="choose", amt=1, opt=int(opt), uids=sub_uids)
-            index, state, candidates, card_ids = self._score_and_pick("choose", sub_req, actions)
+            index, state, candidates, card_ids = yield from self._score_and_pick("choose", sub_req, actions)
             if self.record:
                 self.trajectory.append(Decision(state, candidates, index, card_ids))
             if actions[index].skip:
@@ -1146,7 +1148,7 @@ class ArenaDriver:
         actions = [Action([k], card, None, kind="choose", target=u) for k, (card, u) in enumerate(zip(encoded, uids))]
         actions.append(Action([], skip=True, kind="skip", amount=0))
         sub_req = dict(req, t="choose", amt=1, opt=1, uids=uids)
-        index, state, candidates, card_ids = self._score_and_pick("choose", sub_req, actions)
+        index, state, candidates, card_ids = yield from self._score_and_pick("choose", sub_req, actions)
         if self.record:
             self.trajectory.append(Decision(state, candidates, index, card_ids))
         self.decision_sources["counter", "model"] += 1
@@ -1155,7 +1157,7 @@ class ArenaDriver:
     def _answer_encore(self, req):
         actions = [Action(False, skip=True, kind="decline", amount=0), Action(True, kind="accept")]
         sub_req = dict(req, t="yesno", amt=1, opt=1)
-        index, state, candidates, card_ids = self._score_and_pick("yesno", sub_req, actions)
+        index, state, candidates, card_ids = yield from self._score_and_pick("yesno", sub_req, actions)
         if self.record:
             self.trajectory.append(Decision(state, candidates, index, card_ids))
         self.decision_sources["encore", "model"] += 1
@@ -1170,7 +1172,7 @@ class ArenaDriver:
                 return [0] if choices else []
             actions = [Action([i], None, None, kind="choose", amount=i) for i in range(len(choices))]
             sub_req = dict(req, t="choose", amt=1, opt=0, uids=[])
-            index, state, candidates, card_ids = self._score_and_pick("choose", sub_req, actions)
+            index, state, candidates, card_ids = yield from self._score_and_pick("choose", sub_req, actions)
             if self.record:
                 self.trajectory.append(Decision(state, candidates, index, card_ids))
             self.decision_sources["multi", "model"] += 1
@@ -1182,7 +1184,7 @@ class ArenaDriver:
             return lo
         actions = [Action(v, None, None, kind="choose", amount=v) for v in vals]
         sub_req = dict(req, t="choose", amt=1, opt=0, uids=[])
-        index, state, candidates, card_ids = self._score_and_pick("choose", sub_req, actions)
+        index, state, candidates, card_ids = yield from self._score_and_pick("choose", sub_req, actions)
         if self.record:
             self.trajectory.append(Decision(state, candidates, index, card_ids))
         self.decision_sources["number", "model"] += 1
@@ -1198,7 +1200,7 @@ class ArenaDriver:
         actions = [Action([k], card, None, kind="choose", target=u) for k, (card, u) in enumerate(zip(encoded, uids))]
         actions.append(Action([], skip=True, kind="skip", amount=0))
         sub_req = dict(req, t="choose", amt=1, opt=1, uids=uids)
-        index, state, candidates, card_ids = self._score_and_pick("choose", sub_req, actions)
+        index, state, candidates, card_ids = yield from self._score_and_pick("choose", sub_req, actions)
         if self.record:
             self.trajectory.append(Decision(state, candidates, index, card_ids))
         self.decision_sources["deck_reorder", "model"] += 1
@@ -1207,6 +1209,18 @@ class ArenaDriver:
         return [[uids[0], uids[index]]]
 
     def answer(self, req):
+        steps = self.answer_steps(req)
+        result = None
+        while True:
+            try:
+                request = steps.send(result)
+            except StopIteration as done:
+                return done.value
+            result = self.model.policy_distribution(
+                request.pop('states'), request.pop('candidates'), request.pop('card_ids'), **request)
+
+    def answer_steps(self, req):
+        # A multi-pick answer may suspend more than once before recording its source.
         if self.model is None and not self.record:
             self.decision_sources[req["t"], "heuristic"] += 1
             return self.heuristic.answer(req)
@@ -1215,19 +1229,19 @@ class ArenaDriver:
             return self.heuristic.answer(req)
         if self.model is not None and self.model_decisions is not None:
             if req["t"] == "mulligan" and "mulligan" in self.model_decisions:
-                return self._answer_mulligan(req)
+                return (yield from self._answer_mulligan(req))
             if req["t"] == "counter" and "counter" in self.model_decisions:
-                return self._answer_counter(req)
+                return (yield from self._answer_counter(req))
             if req["t"] == "encore" and "encore" in self.model_decisions:
-                return self._answer_encore(req)
+                return (yield from self._answer_encore(req))
             if req["t"] == "deck_reorder" and "deck_reorder" in self.model_decisions:
-                return self._answer_deck_reorder(req)
+                return (yield from self._answer_deck_reorder(req))
             if req["t"] in ("multi", "number") and req["t"] in self.model_decisions:
-                return self._answer_multi_or_number(req)
+                return (yield from self._answer_multi_or_number(req))
             if req["t"] == "end_discard" and req.get("amt", 1) > 1 and "end_discard" in self.model_decisions:
-                return self._answer_choose_multi(dict(req, opt=0))
+                return (yield from self._answer_choose_multi(dict(req, opt=0)))
             if req["t"] == "choose" and req.get("amt", 1) > 1 and "choose_multi" in self.model_decisions:
-                return self._answer_choose_multi(req)
+                return (yield from self._answer_choose_multi(req))
         actions = enumerate_actions(self.eng, req)
         if not actions:
             self.decision_sources[req["t"], "fallback"] += 1
@@ -1251,13 +1265,13 @@ class ArenaDriver:
                 self.decision_sources[req["t"], "unrepresented_teacher"] += 1
                 return answer
         else:
-            with torch.inference_mode():
+            with (nullcontext() if torch.is_inference_mode_enabled() else torch.inference_mode()):
                 if getattr(self.model, "policy_arch_version", POLICY_ARCH_FLAT_V1) == POLICY_ARCH_HIERARCHICAL_V1:
                     cats = torch.tensor([action_categories(req["t"], actions)], dtype=torch.long)
                     mask = torch.ones((1, len(actions)), dtype=torch.bool)
-                    logp, _, _, _ = self.model.policy_distribution(
-                        state.unsqueeze(0), candidates.unsqueeze(0),
-                        card_ids.unsqueeze(0) if card_ids is not None else None,
+                    logp, _, _, _ = yield dict(
+                        states=state.unsqueeze(0), candidates=candidates.unsqueeze(0),
+                        card_ids=card_ids.unsqueeze(0) if card_ids is not None else None,
                         categories=cats, mask=mask,
                         category_mix_eps=self.category_mix_eps,
                         **(dict(actor_only=True) if self.search_actor_only else {}),
