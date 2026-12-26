@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## PERF-02A/B CPU 六世界合批固定根验证完成，等待复核
+
+[报告](reports/native-parity-issue30/perf02-ab.md) · [索引](reports/native-parity-issue30/perf02-ab-index.json)。PERF-01 已独立复核通过并收尾，426a1d7 为串行参考。perf/r174-cpu-02 在 a053b67 增加显式六世界入口。A 和 A+B 各 100 根严格一致。A+B 三轮吞吐单进程 1.217×、四进程 1.302×，357 项回归通过。仅固定根，未新开整局，未切换默认运行器。未启动跨候选、GPU、正式比赛或训练。以下为历史断点。
+
 ## PERF-01 CPU 串行搜索等价优化完成，性能未达预期，等待复核
 
 [报告](reports/native-parity-issue30/perf01.md) · [证据索引](reports/native-parity-issue30/perf01-index.json)。perf/r174-cpu-01 从 b1f60e7 开发。100 个开发固定根严格一致，三轮单进程 1.0985×、四进程 1.0909×，均低于 1.10× 及 1.20×。两批各 16 局开发赛程墙钟 136.94 → 135.78 秒，动作、分支和胜负一致。212 基础、111 引擎零跳过、19 Gate R、8 性能专项全部通过，85 保护资产及 291 份 R174 文件未变。新增完整开发对局额度已用完。仅本地提交，不改变 R174 状态，未启动 PERF-02 或其他实验。
