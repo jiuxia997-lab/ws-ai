@@ -980,6 +980,10 @@ class LiveWithinTurnSearcher:
         if sync.get("last"):
             self._last_move_pair = (sync["last"]["from"], sync["last"]["to"])
 
+        if sync.get("effect"):
+            # A recovered decision menu is insufficient to resume the native stack.
+            return prior_best, {"searched": False, "changed": False, "elapsed_ms": 0.0,
+                                "reason": "suspended_native_effect"}
         if t not in PHASE_FOR_DECISION or not own_turn or (len(probs) < 2 and t != "main_action"):
             return prior_best, {"searched": False, "changed": False, "elapsed_ms": 0.0}
 

@@ -854,6 +854,89 @@ class TestR172LiveSearch(unittest.TestCase):
                 with self.subTest(case=mutation, entry="audit"), self.assertRaises(ValueError):
                     audit.compare_probe(root)
 
+    def test_native_dispatch_contract(self):
+        from r174_native_windows import verify_window_sources
+        key = dict(session="fixture", episode=1, seat=2)
+        rows = [dict(event="reset", controlled_seat=2, **key)]
+        journal = [dict(event="open", seq=0, **key)]
+        service = []
+        kinds = ("mulligan", "sacrifice", "effect_order", "slot_place", "discard", "scry", "target")
+        for i, kind in enumerate(kinds, 1):
+            identity = dict(decision=i, **key)
+            menu = [{"option": k} for k in range(1 + i % 2)]
+            outcome = dict(index=0, action=menu[0], source="forced" if len(menu) == 1 else "model")
+            rows.extend([dict(event="decision", t=kind, p=2, actions=menu, **identity),
+                         dict(event="execution", **identity, **outcome)])
+            service.append(dict(idx=0, t=kind, **identity))
+            journal.extend([dict(event="enter", seq=2*i-1, kind=kind, actions=menu, **identity),
+                            dict(event="return", seq=2*i, kind=kind, **identity, **outcome)])
+        rows.append(dict(event="terminal", winner="p2", **key))
+        journal.append(dict(event="close", seq=len(journal), windows=len(kinds),
+                            teacher_calls=0, unhandled=0, **key))
+        self.assertIs(verify_window_sources(rows, journal, service), True)
+        self.assertIsNone(verify_window_sources(rows, [], service))
+        for i in range(1, len(journal)-1):
+            with self.assertRaises(ValueError):
+                verify_window_sources(rows, journal[:i]+journal[i+1:], service)
+        for field in ("teacher_calls", "unhandled"):
+            damaged = journal[:-1]+[dict(journal[-1], **{field: 1})]
+            self.assertFalse(verify_window_sources(rows, damaged, service))
+        with self.assertRaises(ValueError):
+            verify_window_sources(rows, journal, [dict(service[0], idx=1)]+service[1:])
+
+    def test_native_cursor_replay(self):
+        import r174_native_windows as w
+        from copy import deepcopy
+        for folder in ("p1_probe_1798250214188961000", "review2c_probe_1798252429678541100"):
+            root = CKPT.parents[2] / "human_play" / folder
+            report = w.inspect_probe(root)
+            self.assertEqual(report["recorded_routes"], {"payment": 7, "target": 4, "question": 1})
+            self.assertFalse(report["dispatch_contract"])
+            self.assertFalse(report["counterfactual_recovery"])
+            self.assertEqual(report["sources"]["teacher_lower_bound"], 12)
+        self.assertEqual(report["trigger"], [46])
+        self.assertEqual(report["scry"], [51])
+        rows = w.read(root, "native_policy.jsonl")
+        tx = w.read(root, "ws_train.log", " TX ")
+        for i in (51, 62, 67):
+            bad = deepcopy(tx)
+            bad[i]["state"]["hand"] = []
+            with self.assertRaises(ValueError):
+                w.replay_cursors(rows, bad)
+        for field, value in (("pc", 99), ("pool", [1, 2])):
+            bad = deepcopy(rows)
+            bad[113]["sync"]["effect"][field] = value
+            with self.assertRaises(ValueError):
+                w.replay_cursors(bad, tx)
+        searcher = ls.LiveWithinTurnSearcher(self.model, self.db, self.tuizi_ids, self.mxd_ids)
+        for f in rows:
+            if f["event"] == "decision" and f["sync"]["effect"]:
+                prior = wire.infer(self.model, f, own_deck_ids=self.tuizi_ids)
+                chosen, info = searcher.select_action(f, prior)
+                self.assertEqual(chosen, prior["probabilities"].index(max(prior["probabilities"])))
+                self.assertFalse(info["searched"])
+                self.assertEqual(info["reason"], "suspended_native_effect")
+                with self.assertRaisesRegex(ls.PublicFrameMismatch, "suspended"):
+                    ls.reconstruct_game_state(self.db, f, self.tuizi_ids, self.mxd_ids, 11)
+
+    def test_observer_permutation_undo(self):
+        import r174_observer_pairs as pairs
+        gs, p, _ = self.game()
+        eng = ls.rules.Engine(gs, None, seed=174)
+        gs.remember_position(p.deck.bottom, 0, 0)
+        other = gs.players[1]
+        gs.move(other.deck.top, other.hand)
+        gs.move(other.deck.top, other.stock)
+        def state():
+            return [[(c.uid, c.id) for c in z.cards] for player in gs.players
+                    for z in (player.deck, player.hand, player.stock)]
+        before, counts = state(), Counter()
+        with pairs.perturb(eng, {"p": 1}, counts):
+            self.assertEqual(state()[0][0], before[0][0])
+            self.assertNotEqual(before, state())
+        self.assertEqual(counts, {"deck": 2, "hand": 1, "stock": 1})
+        self.assertEqual(before, state())
+
     def test_payment_bridge_and_queue_tokens(self):
         from unittest.mock import patch
         import r174_ledger as ledger
