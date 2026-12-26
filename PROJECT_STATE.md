@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R174 工作包 A 已执行，A8 未通过，Gate R / Gate C 维持 HOLD
+
+[冻结制度](reports/native-parity-issue30/round174-gate-r-v1.md) · [报告](reports/native-parity-issue30/round174-workpackage-a.md) · [索引](reports/native-parity-issue30/round174-workpackage-a-index.json)。f4dc803 唯一 16 局冒烟中 14 局有效、6 对完整。第 9 局同分顺序与第 15 局概率校验导致中止，旧汇总统计无效。4678c3d 只做修复、两个失败前缀复测、回归与预检，不补局。212 项历史、18 项专项、111 项引擎通过，85 项保护资产一致。仅待一次冻结 Gate R 复核。SP5 冻结，正式 R174-A 未启动，R174-B 未授权，R175/R176 未启动。工作包 B、C 延期。
+
 ## R174 第十五轮整改，维持 HOLD
 
 [报告](reports/native-parity-issue30/round174-review15.md) · [证据索引](reports/native-parity-issue30/round174-review15-index.json)。1a1ddd9 验证反击子移动、后续身份和静态程序归属。新 A、B 共 234 个决策，30 个挂起窗口均搜索至效果结束，旧 B89 由定向 E 局复测。31 个窗口通过卡表顺序及实例编号置换。A95 严格失配保留。PlayEvent、完整回合恢复、全局信息隔离及全入口零教师仍未认证。等待独立复审，正式评测、晋级、重训和 R175/R176 继续暂停。

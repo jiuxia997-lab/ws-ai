@@ -1,0 +1,85 @@
+{
+  "baseline": "413ba91a29c7e266b7db6e645308db560682e1ed",
+  "smoke_commit": "f4dc8039e61388f42ec8cb426dacf6284546c58f",
+  "fix_commit": "4678c3da2f60413cd6b174e1981a426784e87e74",
+  "root": "D:\\temp\\ws-d11-native-9bfda18\\r174\\gate_r_a_413ba91",
+  "manifest": "smoke/manifest.json",
+  "status": {
+    "gate_r": "HOLD",
+    "gate_c": "HOLD",
+    "sp5": "FROZEN",
+    "smoke": "REJECTED",
+    "formal": "NOT STARTED"
+  },
+  "common_commands": [
+    "python -B -X utf8 -m unittest -v test_arena test_arenanet_v2 test_r147_arenanet_v3 test_r163_quest_features test_r172_live_search test_attack_risk test_effect_contracts test_effect_placement test_training_gate test_native_arena test_native_contracts test_native_counter_tail test_native_mixed test_native_parity test_native_sampling test_native_shadow test_native_sync test_native_sync_act test_native_sync_cost test_native_transactions test_native_verify test_native_windows",
+    "python -B -X utf8 trainer/sim/test_engine.py --game-root \"D:/CyberWS CH-0.7\"",
+    "python -B -X utf8 -m unittest -v test_r174_gate_r",
+    "python -B -X utf8 tools/r174_audit_livesearch_v4.py --group raw --dry-run",
+    "python -B -X utf8 tools/r174_audit_livesearch_v4.py --group v3 --dry-run"
+  ],
+  "original_only_already_executed": [
+    "python -B -X utf8 tools/r174_audit_livesearch_v4.py --group smoke --execute --out \"$o/smoke\"",
+    "python -B -X utf8 tools/r174_gate_recount.py --group smoke --out \"$o/smoke\"",
+    "python -B -X utf8 \"$o/prefix.py\""
+  ],
+  "fix_only": [
+    "python -B -X utf8 \"$o/target.py\"",
+    "python -B -X utf8 tools/r174_gate_recount.py --group smoke --out \"$o/smoke\" --diagnose"
+  ],
+  "nonacceptance": {
+    "strict_exit": 1,
+    "diagnostic_exit": 2,
+    "valid_games": 14,
+    "complete_pairs": 6,
+    "failed_games": [
+      9,
+      15
+    ]
+  },
+  "repo_sha256": {
+    "reports\\native-parity-issue30\\round174-gate-r-v1.md": "9aed8fbf8c700b8f309bec08245b250c93a24bc8bfdc7c06b9a89f3272ef8797",
+    "tools\\r174_audit_livesearch_v4.py": "0e2b8030d54aac0cbd4a0705b1d795cfff0c77a86becd6c7186caadebb909fa3",
+    "tools\\r174_gate_r.py": "91110d1ea5e6bd0daad055ecd2b8f7dad1d869b1e5ce09ae02bcb1e3e4ba5cbb",
+    "tools\\r174_gate_recount.py": "018e5d9731dd14a8bfd177f150e6eaff3e7b8647141104cffe81a3011620c2cf",
+    "tools\\r174_observer_pairs.py": "93e23896a3521b37f2202e185e70712c6c287307719e8664192bdce4ef8b79de",
+    "tools\\test_r174_gate_r.py": "ad411c2c2a07bebfb3c8d28793e54b2f442124e17510a00f8cbaf33c7115b330",
+    "trainer\\sim\\live_search.py": "3351edff989568c090ba8666029ca6ae6dad1b4badf063813902f6592a6f3947",
+    "trainer\\sim\\native_sync.py": "a9727f9299783965e2ef368c27ed6f49c00b3a559b65f776529ceeb68d4e5c0b",
+    "reports\\native-parity-issue30\\round174-workpackage-a.md": "82ac10fe89271fd05e067dffabf6115e9520c0b8ac67469e4b04235ef0ce9c1a",
+    "PROJECT_STATE.md": "27f02e5aac93abccd3fca7265d96377ed2a455ad4297c5b5a4229d995166db9b"
+  },
+  "external_sha256": {
+    "after.json": "22cf825eabb7e902bbe36d137f5d45dfc6a1475d750cc8f1be38ae5d519979fd",
+    "baseline.txt": "3d2b7a7de957b042f1b0ad716a4ea25a6595dc71fe58a687266aaf12bdad9258",
+    "before.json": "22cf825eabb7e902bbe36d137f5d45dfc6a1475d750cc8f1be38ae5d519979fd",
+    "engine.log": "80bc2134e428299a3e1a100118dbe3fe0f8cb0fe7b6d14f170c0421185528128",
+    "fix/diagnose.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "fix/diagnose.json": "388e617a32a1027a322bf118fa7b58a1ed404d8451e77b2b038e22be6231691f",
+    "fix/engine.log": "80bc2134e428299a3e1a100118dbe3fe0f8cb0fe7b6d14f170c0421185528128",
+    "fix/history.log": "ea827f592bc7df0020e26465536a4685ff5c43e42efc095adef568ee34c0c8c2",
+    "fix/new.log": "e3290f492b6aacc09c016cb1285e8b025e17d5bd1d45ce321719df82e9d1a221",
+    "fix/raw.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "fix/raw.json": "bcd5fff954b3be2dbeecb0c67baa80da7de1163835485f2e76d0455e720b46ad",
+    "fix/target.log": "fd8048e91b412fa9996cfdee6697479a1d1d2921d4478a8fa26a7d2136022c03",
+    "fix/v3.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "fix/v3.json": "a74183d6def5638156d72c1ac320b9914dccdc75310896cc125eb8c4c68e1e24",
+    "history.log": "0a86a696addd4549d619601c388022bfd27b605ed8882caead6f425eac1587ae",
+    "new.log": "02aedccb292d482b1a232eac865bbc1340ebe35d86ec7c627756c20554bbb44d",
+    "prefix-before.log": "80cf658f9032653cc8fbbbb6ca268de2fe0703698816742c615e6d36152644bb",
+    "prefix.py": "41b3a42fa9ca682c052d669696a319f59df4fe306b6a18cb76cc73e73439896d",
+    "preflight.json": "38fa31d6f220adaf18cf6dd230383c1690b9c8d24869f0d9959ef999dab8bc59",
+    "raw.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "raw.json": "bcd5fff954b3be2dbeecb0c67baa80da7de1163835485f2e76d0455e720b46ad",
+    "recount.err": "182b1bc73fe25cdd32c7c9a7cb353f4d0dc6c82c75ba16f7da7346bcee5267ac",
+    "recount.json": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "smoke/games.jsonl": "f281d356deadfd0ee2c48c5be2bbee6e0cd0fb9652a8ccc9b52a01790815e146",
+    "smoke/manifest.json": "8e885a47877cfed0476fe3ad732e211731063006da40772d9fd39735a72da972",
+    "smoke/plan.json": "6b04c6ff778c800e4211ad7f193b7990ba8d160f2b462b79c55e75ad64052a5c",
+    "smoke/summary.json": "6db0160f87e8d0f92d4583a7f284a341be49751f70669aa14983bb798ba08bed",
+    "smoke.log": "e308420a40047894e566ec11409213bb5f289120a3ce7f33f4d6f91f2f154b03",
+    "target.py": "cf8d4d3edd68b796258de252dd40c9a97c0e1e8dd1666820be46ad263497df70",
+    "v3.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "v3.json": "a74183d6def5638156d72c1ac320b9914dccdc75310896cc125eb8c4c68e1e24"
+  }
+}
