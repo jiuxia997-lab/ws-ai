@@ -223,6 +223,9 @@ class NativeEpisode:
                 else:
                     return self._stop("invalid_event")
 
+    def project_frame(self, frame):
+        return wire._checked_projection(frame)
+
     def _advance(self):
         deadline = monotonic() + self.timeout
         buf = bytearray()
@@ -262,7 +265,7 @@ class NativeEpisode:
                 try:
                     if ("sync" in frame) != self.sync_a2:
                         return self._stop("protocol_negotiation")
-                    state, candidates, actions = wire._checked_projection(frame)
+                    state, candidates, actions = self.project_frame(frame)
                     self.observation = state, candidates, wire.wire_mask(actions, len(actions))
                 except wire.VALIDATION_ERRORS as exc:
                     if self.sync_a2:

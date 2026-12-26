@@ -326,7 +326,11 @@ def _restore_stage(player, snapshot, *, continuous):
             c.auto_uses[c.effect_usage_key(c.timed_grants[i][0])] = used
 
 
-def _complete_public_player(gs, player, pool, pub, rng, *, own):
+def _complete_public_player(gs, player, pool, pub, rng, *, own, pending=None):
+    if pending is not None:
+        for zone, ids in ((gs.trigger_zone, pending.trigger), (gs.effect_zone, pending.peek)):
+            for cid in ids:
+                zone.add(_pop_card_by_id(pool, cid, player.idx))
     """Lock public instances first, then sample all unknown slots without replacement."""
     owner = player.idx
     player.level = pub.get("lv", len(pub.get("lv_cards", [])))
@@ -462,6 +466,10 @@ def reconstruct_game_state(
     det_seed: int,
 ) -> tuple[GameState, rules.Engine, int]:
     """Reconstruct a determinized Python GameState + Engine from a live CH-0.7 decision frame."""
+    return _restore_world(db, frame, me_deck_ids, op_deck_ids, det_seed, None)
+
+
+def _restore_world(db, frame, me_deck_ids, op_deck_ids, det_seed, pending):
     seat = int(frame["p"])  # 1 or 2
     me_idx = seat - 1
     op_idx = 1 - me_idx
@@ -469,7 +477,7 @@ def reconstruct_game_state(
     op_pub = frame["op"]
     if not isinstance(frame, SimulationFrame) and any("known_deck" in x for x in (me_pub,op_pub)):
         raise PublicFrameMismatch("unverified deck observation")
-    if (any(view.get("trigger_cards") or view.get("scry_count") for view in (me_pub, op_pub))
+    if pending is None and (any(view.get("trigger_cards") or view.get("scry_count") for view in (me_pub, op_pub))
             or (frame.get("sync") or {}).get("effect")):
         raise PublicFrameMismatch("suspended native effect is not a searchable root")
     arena_info = frame.get("arena") or {}
@@ -511,7 +519,7 @@ def reconstruct_game_state(
     # Exact public zones (Waiting Room, Clock, Level, Face-up Memory, Climax) when provided by frame!
     has_me_public = any(k in me_pub for k in ("wr_cards", "clk_cards", "lv_cards", "mem_cards", "clx_cards"))
     if has_me_public:
-        _complete_public_player(gs, p_me, me_pool, me_pub, rng, own=True)
+        _complete_public_player(gs, p_me, me_pool, me_pub, rng, own=True, pending=pending)
     else:
         rng.shuffle(me_pool)
         me_colors_mask = int(arena_info.get("meColors", 0))

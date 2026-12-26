@@ -1,0 +1,158 @@
+"""Probe-only search to the end of a supported native effect, never the enclosing turn."""
+from dataclasses import dataclass
+import json
+import math
+from pathlib import Path
+
+import torch
+import arena
+import effects
+import live_search as ls
+from r174_native_windows import Cursor, require
+
+PROGRAMS = json.loads(Path(__file__).with_name("r174_effect_programs.json").read_text("utf8"))
+
+
+@dataclass(frozen=True)
+class Pending:
+    trigger: tuple
+    peek: tuple
+
+
+def restore(frame):
+    cursor = Cursor.restore(frame)
+    e = frame["sync"]["effect"]
+    me, op = frame["me"], frame["op"]
+    require([e["source"], cursor.pc, cursor.route, list(cursor.program)] in PROGRAMS,
+            "unsupported program")
+    require(frame["p"] == 2 and not op.get("trigger_cards") and not op.get("scry_count")
+            and not e.get("identity") and e.get("zone", "other") == "other", "pending scope")
+    peek = tuple(e.get("peek_ids", []))
+    require(len(peek) == me["scry_count"] == (4 if e["command"] == "ChooseCardsFromTargets" else 0),
+            "missing observed peek")
+    require(len(me["trigger_cards"]) <= 1, "nested trigger")
+    return cursor, Pending(tuple(me["trigger_cards"]), peek)
+
+
+def branch(search, frame, cursor, pending, idx, seed):
+    gs, eng, seat = ls._restore_world(search.db, frame, search.me_deck_ids, search.op_deck_ids, seed, pending)
+    gs.turn = seat if frame["arena"]["ownTurn"] else 1-seat
+    gs.phase = frame["phase"]
+    p = gs.players[seat]
+    me, e = frame["me"], frame["sync"]["effect"]
+    bound = {}
+
+    def bind(uids, cards):
+        for uid, card in zip(uids, cards, strict=True):
+            if card is None:
+                require(uid is None, "empty slot")
+                continue
+            require(type(uid) is int and uid >= 0 and uid not in bound, "duplicate instance")
+            bound[uid] = card
+
+    bind(me["stage_uids"], [p.stage[s].top for s in ls.STAGE_ORDER])
+    bind(me["hand_uids"], p.hand.cards)
+    if "clk_uids" in me:
+        bind(me["clk_uids"], p.clock.cards)
+    bind(me["wr_uids"], p.wr.cards)
+    bind(me["trigger_uids"], gs.trigger_zone.cards)
+    bind(me["clx_uids"], p.climax.cards)
+    bind(e.get("peek_uids", []), gs.effect_zone.cards)
+    source = bound.get(cursor.source[0])
+    require(source and source.id == cursor.source[1], "unbound source")
+    cmd = e["command"]
+    clock = cursor.program[cursor.pc].startswith("SearchLocationForTargets Clock ")
+    expected = {"ChooseCharacterFromTargets": me["stage_uids"],
+                "ChooseCardsFromTargets": e.get("peek_uids"), "SearchLocationForTargets": me.get("clk_uids", []) if clock else me["wr_uids"]}
+    if cursor.route == "target":
+        require(e["min"] == int(clock or cmd == "ChooseCharacterFromTargets"), "target minimum")
+        for uid, cid in zip(e["pool"], e["ids"], strict=True):
+            require(uid in expected[cmd] and bound[uid].id == cid, "unbound target")
+    if pending.trigger:
+        require(source.zone is gs.trigger_zone and cmd == "SearchLocationForTargets", "trigger source")
+    elif cursor.source[1] in ("OSK/S133-059", "OSK/S133-060"):
+        require(source.zone is p.climax, "climax source")
+    elif cursor.source[1] == "OSK/S121-027" and cursor.route != "question":
+        require(source.zone is p.wr, "departed source")
+    else:
+        require(source.on_stage, "missing stage source")
+    answer = cursor.answer(idx)
+    lines = list(cursor.program)
+    pc = cursor.pc
+    targets = []
+    if cursor.route == "target":
+        if answer is not None:
+            targets.append(bound[answer])
+        pc += 1
+    elif cursor.route == "payment":
+        # The two attack AUTO costs start with self as the default recipient.
+        # A later GainPower must not silently target the empty set.
+        if cursor.source[1] in ("OSK/S133-063", "OSK/S133-061"):
+            targets = [source]
+    elif cursor.route == "question":
+        slot = next((s for s in ls.STAGE_ORDER[:3] if p.stage[s].top is source), None)
+        require(slot is not None, "missing battle slot")
+        facing = gs.players[1-seat].facing(slot)
+        require(facing and facing.level() <= 0 and facing.pos != ls.Pos.REVERSE, "battle opponent")
+        targets = [facing]
+    # Only the active suffix belongs here. Outer blocks were already entered.
+    body = []
+    depth = 0
+    for line in lines[pc:]:
+        if line == "}" and not depth:
+            break
+        depth += (line == "{") - (line == "}")
+        body.append(line)
+    require(depth == 0 and body, "incomplete suffix")
+    if pending.peek:
+        ctx = effects.Ctx(source, p)
+        ctx.targets = targets
+        ctx.revealed = list(gs.effect_zone.cards)
+        gen = eng.fx._exec(body, 0, len(body), ctx, "active")
+    else:
+        gen = eng.fx.run(body, source, p, targets=targets)
+    driver = arena.ArenaDriver(eng, search.model, torch.Generator().manual_seed(seed),
+                               greedy=True, model_decisions=arena.ZERO_TEACHER_SCOPE)
+    first = cursor.route != "target"
+    try:
+        req = next(gen)
+        for _ in range(40):
+            if first:
+                require(req["t"] == "yesno" and req["p"] == seat+1 and req["effect_source"] == source.uid,
+                        "wrong continuation")
+                first = False
+                value = answer
+            else:
+                value = driver.answer(req)
+            req = gen.send(value)
+        raise ValueError("continuation budget")
+    except StopIteration:
+        pass
+    require(not first and all(key.startswith(("unverified program: ", "unverified cost: "))
+                              for key in eng.rule_audit) and not gs.effect_zone.size
+            and (not pending.peek or not (ctx.unsupported or ctx.unknown_conditions or ctx.unknown_control_flows))
+            and all(src in ("model", "forced") for _, src in driver.decision_sources), "unverified effect")
+    state = [p.level, p.clock.size, p.hand.size, p.stock.size, p.deck.size, p.wr.size]
+    if gs.game_over:
+        return (1. if gs.winner == seat else -1.), state, sorted(eng.rule_audit)
+    # Value at the effect boundary. Preserve the actual turn and phase.
+    obs = dict(t="main_action", p=seat+1, acts=[dict(kind="pass")], cards=[None])
+    s, _ = arena.observe(eng, obs, arena.enumerate_actions(eng, obs), action_encoding=2,
+                         feature_schema_version=arena.FEATURE_SCHEMA_V3)
+    v = search.model.critic(search.model.critic_encoder(s[None])).item()
+    require(math.isfinite(v), "invalid value")
+    return v, state, sorted(eng.rule_audit)
+
+
+@torch.inference_mode()
+def select(search, frame, prior, k=3):
+    cursor, pending = restore(frame)
+    require(type(k) is int and k >= 2 and 2 <= len(cursor.menu) <= 64, "branch count")
+    seeds = [100003 * cursor.decision + n for n in range(k)]
+    results = [[branch(search, frame, cursor, pending, i, seed) for seed in seeds]
+               for i in range(len(cursor.menu))]
+    scores = [sum(v for v, state, audit in group)/k for group in results]
+    best = max(range(len(scores)), key=lambda i: (scores[i], i == prior))
+    return best, dict(searched=True, changed=best != prior, horizon="effect", prior=prior,
+                      unverified=sorted({x for group in results for _, _, tags in group for x in tags}),
+                      seeds=seeds, scores=scores, states=[[s for v, s, audit in group] for group in results])
