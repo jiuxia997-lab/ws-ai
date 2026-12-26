@@ -818,6 +818,65 @@ class TestR172LiveSearch(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     shards.load(candidate, directory, 1, meta)
 
+    def test_payment_object_and_filter_binding(self):
+        from unittest.mock import patch
+        import r174_ledger as ledger
+        import r174_native_audit as audit
+        read = ledger.read
+        root = CKPT.parents[2] / "human_play" / "review2c_probe_1798252429678541100"
+        rows = read(root, "native_policy.jsonl")
+        self.assertEqual(ledger.reconcile(root, rows)["source_receipts"], 94)
+
+        def damaged(folder, name, prefix=None):
+            records = read(folder, name, prefix)
+            for row in records:
+                if prefix == " TX " and row["kind"] == "move":
+                    if row["id"] == 52 and mutation == "discard_template":
+                        row["template"] = "OSK/S133-005"
+                    if row["parent"] == 10:
+                        row["uid"] = uid
+                        row["template"] = template
+                if prefix == " REL " and row["kind"] == "send" and row["call"] == 10:
+                    row["uids"] = [uid]
+                if prefix == " TX " and row["kind"] == "effect" and row.get("source") == 41:
+                    if mutation == "missing_anchor":
+                        row["source"] = 999
+            return records
+
+        for mutation, uid, template in (("discard_template", 84, "OSK/S107-070"),
+                                        ("stage_uid", 35, "OSK/S107-070"),
+                                        ("self", 32, "OSK/S133-061"),
+                                        ("other_token", 35, "OSK/S121-027"),
+                                        ("missing_anchor", 84, "OSK/S107-070")):
+            with patch.object(ledger, "read", damaged):
+                with self.subTest(case=mutation, entry="ledger"), self.assertRaises(ValueError):
+                    ledger.reconcile(root, rows)
+                with self.subTest(case=mutation, entry="audit"), self.assertRaises(ValueError):
+                    audit.compare_probe(root)
+
+    def test_payment_filter_eligibility(self):
+        from copy import deepcopy
+        import r174_ledger as ledger
+        root = CKPT.parents[2] / "human_play" / "review2c_probe_1798252429678541100"
+        frame = ledger.read(root, "native_policy.jsonl")[64]
+        start = ledger.read(root, "ws_train.log", " TX ")[18]
+        rel = next(r for r in ledger.read(root, "ws_train.log", " REL ")
+                   if r["kind"] == "send" and r["call"] == 10)
+        parts = frame["sync"]["effect"]["lines"][1].split()[1:]
+        eligible = ledger._payment_candidates(frame, start, parts, rel)
+        self.assertEqual(eligible, {84: "OSK/S107-070", 35: "OSK/S121-027", 85: "OSK/S121-027"})
+        for bad in (parts[:-1], parts + ["Unknown"], parts[:3] + ["Any"], ["Discard", "1", "Character"]):
+            with self.subTest(parts=bad), self.assertRaises(ValueError):
+                ledger._payment_candidates(frame, start, bad, rel)
+        wrong = deepcopy(frame)
+        other = next(cid for cid in self.mxd_ids if self.db.get(cid).cat == "Character"
+                     and "芸能界" not in self.db.get(cid).traits)
+        wrong["me"]["stage"][0] = other
+        with self.assertRaises(ValueError):
+            ledger._payment_candidates(wrong, start, parts, rel)
+        with self.assertRaises(ValueError):
+            ledger._payment_candidates(frame, start, parts, dict(rel, options=[2, 41, 9]))
+
     def test_native_payment_frame_binding(self):
         from unittest.mock import patch
         import r174_ledger as ledger

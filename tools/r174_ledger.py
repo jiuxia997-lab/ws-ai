@@ -97,6 +97,59 @@ def _bind_payment(frame, start, end, parent, plan, checks, settled):
     require(len(state["stage"]) == sum(bool(c) for c in me["stage"]), "native stage count")
     _tokens(me["hand_uids"])
     require(len(me["hand_uids"]) == len(state["hand"]), "native hand count")
+    return parts
+
+
+def _payment_candidates(frame, start, parts, rel):
+    """Map public UID to template for the two supported native cost forms."""
+    me = frame["me"]
+    stage = frame["sync"]["stage"]
+    # The legacy probe supplies only sync.stage.
+    mirror = me.get("stage_uids", stage)
+    require(isinstance(stage, list) and len(stage) == len(me["stage"]) == 5
+            and mirror == stage
+            and all(type(a) is type(b) for a, b in zip(stage, mirror))
+            and all(bool(cid) == (uid is not None) for uid, cid in zip(stage, me["stage"])),
+            "inconsistent payment stage")
+    _tokens(me["hand_uids"] + [u for u in stage if u is not None])
+    require(len(me["hand"]) == len(me["hand_uids"])
+            and all(isinstance(cid, str) and cid for cid in me["hand"]), "invalid native hand")
+    if rel["kind"] == "discard":
+        require(parts == ["Discard", "1", "Any"], "unsupported discard filter")
+        require(rel["options"] == start["state"]["hand"], "incomplete discard options")
+        return dict(zip(me["hand_uids"], me["hand"], strict=True))
+
+    require(parts == ["Send", "1", "WaitingRoom", "Other", "&&", "HasTrait", "芸能界"],
+            "unsupported stage payment filter")
+    from native_arena import _get_native_card_db
+    db = _get_native_card_db()
+    require(db is not None, "missing payment card database")
+    public = {uid: cid for uid, cid in zip(stage, me["stage"]) if uid is not None}
+    require(public.get(start["uid"]) == start["template"]
+            and start["source"] in start["state"]["stage"], "invalid Other source")
+    eligible = {}
+    for uid, cid in public.items():
+        card = db.get(cid)
+        require(card is not None and card.cat == "Character", "unknown stage payment card")
+        if uid != start["uid"] and parts[-1] in card.traits:
+            eligible[uid] = cid
+    require(start["source"] not in rel["options"] and len(rel["options"]) == len(eligible),
+            "invalid Other candidates")
+    return eligible
+
+
+def _stage_payment_witness(effects, end, token, uid, template):
+    # Stage tokens are not in wire slot order. Both supported probes record
+    # a subsequent waiting-room AUTO on the same persistent object.
+    witnesses = [pair for pair in effects.values() if pair[0]["seq"] > end["seq"]
+                 and pair[0]["turn"] == end["turn"] and pair[0]["phase"] == end["phase"]
+                 and pair[0].get("source") == token and token in pair[0]["state"]["waiting"]]
+    require(witnesses, "missing stage payment witness")
+    pair = witnesses[0]
+    require(len(pair) == 2 and pair[0]["event"] == "begin" and pair[1]["event"] == "return"
+            and all(_identity(r.get("source")) and r["source"] == token
+                    and _identity(r.get("uid")) and r["uid"] == uid
+                    and r["template"] == template for r in pair), "stage payment witness mismatch")
 
 
 def check_payments(tx, relations, windows):
@@ -137,7 +190,7 @@ def check_payments(tx, relations, windows):
         require(len(parent) == 2 and parent[0]["seq"] < start["seq"] < end["seq"] < parent[1]["seq"],
                 "payment outside parent effect")
         frame, settled = windows[start["offset"]]
-        _bind_payment(frame, start, end, parent, plan, checks, settled)
+        parts = _bind_payment(frame, start, end, parent, plan, checks, settled)
         for record in parent:
             _payment_context(start, record)
             require(all(record[k] == start[k] for k in ("source", "template", "uid")),
@@ -178,7 +231,7 @@ def check_payments(tx, relations, windows):
                 _payment_context(start, record)
                 require(record["offset"] == start["offset"], "stock offset mismatch")
             for _ in range(start["amount"]):
-                expected.append((state["stock"].pop(), "stock", None, None))
+                expected.append((state["stock"].pop(), "stock", None, None, None))
         last_relation = receipt["seq"] if start["amount"] else plan["seq"]
         for rel in selected.get(call, []):
             require(rel["seq"] > last_relation and rel["turn"] == start["turn"], "payment relation order")
@@ -189,24 +242,25 @@ def check_payments(tx, relations, windows):
                 _payment_context(start, record)
             require(all(decision[k] == start[k] for k in ("source", "template", "uid"))
                     and all(_identity(v) for v in rel["uids"]), "payment choice identity")
+            eligible = _payment_candidates(frame, start, parts, rel)
             zone = "stage" if rel["kind"] == "send" else "hand"
             require(set(rel["options"]) <= set(state[zone]), "payment candidates outside source")
             for token, uid in zip(rel["selected"], rel["uids"], strict=True):
-                require(token in state[zone], "payment token not present")
+                require(token in state[zone] and uid in eligible, "ineligible payment object")
                 if zone == "hand":
                     index = start["state"]["hand"].index(token)
                     require(frame["me"]["hand_uids"][index] == uid, "native discard identity")
                 else:
-                    require(uid in frame["sync"]["stage"], "native stage payment identity")
+                    _stage_payment_witness(effects, end, token, uid, eligible[uid])
                 state[zone].remove(token)
                 paid.append(token)
-                expected.append((token, "other" if zone == "stage" else zone, uid, decision))
+                expected.append((token, "other" if zone == "stage" else zone, uid, eligible[uid], decision))
                 decision = None  # One choice may authorize multiple moves.
         children = [pair for pair in moves.values() if pair[0]["parent"] == call]
         require(end.get("paid") == paid and len(children) == len(expected), "payment result mismatch")
         state = {k:list(v) for k,v in start["state"].items()}
         last, offset = start["seq"], start["offset"]
-        for pair, (token, src, uid, decision) in zip(children, expected, strict=True):
+        for pair, (token, src, uid, template, decision) in zip(children, expected, strict=True):
             if decision is not None:
                 require(decision["seq"] == last + 1 and decision["offset"] >= offset,
                         "out-of-order payment choice")
@@ -221,7 +275,7 @@ def check_payments(tx, relations, windows):
             require(before["seq"] == last + 1 and after["seq"] == last + 2 and after["seq"] < end["seq"]
                     and before["event"] == "begin" and after["event"] == "return"
                     and before["source"] == token and before["from"] == src and before["to"] == "waiting"
-                    and (uid is None or before["uid"] == uid)
+                    and (uid is None or (before["uid"] == uid and before["template"] == template))
                     and all(before[k] == after[k] for k in ("parent", "source", "uid", "template"))
                     and after["located"] is True and after["final_zone"] == "waiting", "payment move mismatch")
             require(before["state"] == state, "payment move initial state")
