@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R174 补充修复，正式验收仍为 HOLD
+
+[第四轮报告及补充验证](reports/native-parity-issue30/round174-review4.md) · [最新证据索引](reports/native-parity-issue30/round174-continuation-index.json)。模拟器搜索分支现保留观察者已知牌位、舞台临时效果及使用次数。新增零选、单选与跨回合测试，199 项回归通过，两局隔离模拟正常结束。原生客户端仍缺完整效果状态和全窗口零教师认证，正式评测、标签生产及晋级继续暂停。
+
 ## R174 第四轮复审整改，HOLD
 
 [第四轮整改记录](reports/native-parity-issue30/round174-review4.md) · [证据索引](reports/native-parity-issue30/round174-review4-index.json)。已修正展示牌顶、二选一结算、多特征筛选、攻击身份、支付结果、二元动作及续跑配置。历史 9 个窗口 47 个候选全部通过对应条件。197 项回归、111 项引擎测试通过。旧 v3 缺配置的分片不允许续跑。原生探针仍确认 12 次教师参与，完整挂起状态恢复未验收。SP5 保持冻结。正式生产、评测及晋级继续暂停，不启动 R175、R176。

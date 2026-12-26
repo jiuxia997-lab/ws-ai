@@ -260,6 +260,58 @@ def sample_replay_world(eng, req, deck_ids, seed):
         raise PublicFrameMismatch("resampled world contradicts search filter")
 
 
+class SimulationFrame(dict):
+    """Keep simulator continuations local. Never execute grants from wire JSON."""
+
+
+def _usage(card, blocks):
+    by_id = {id(b): card.auto_uses[i] for i,b in enumerate(card.usage_effects) if i in card.auto_uses}
+    return [(i, by_id[id(b)]) for i,b in enumerate(blocks) if id(b) in by_id]
+
+
+def capture_stage(player):
+    snapshot = []
+    for slot in STAGE_ORDER:
+        c = player.stage[slot].top
+        if c is None:
+            snapshot.append(None)
+            continue
+        snapshot.append(dict(cid=c.id, timed_bonuses=list(c.timed_bonuses),
+                             timed_grants=list(c.timed_grants), temp_labels=dict(c.temp_labels),
+                             played_from_hand_turn=c.played_from_hand_turn, dont_stand=c.dont_stand,
+                             last_revive_trigger_turn=c.last_revive_trigger_turn, counter_power=c.counter_power,
+                             printed=_usage(c, c.card.blocks),
+                             granted=_usage(c, [b for b,_ in c.timed_grants]),
+                             continuous=[(i, c.static_grants[i], used)
+                                         for i,used in _usage(c, c.static_grants)]))
+    return snapshot
+
+
+def _restore_stage(player, snapshot, *, continuous):
+    from copy import copy
+    for slot, saved in zip(STAGE_ORDER, snapshot, strict=True):
+        c = player.stage[slot].top
+        if saved is None and c is None:
+            continue
+        if not saved or c is None or c.id != saved["cid"]:
+            raise PublicFrameMismatch("stage continuation mismatch")
+        if continuous:
+            for i, expected, used in saved["continuous"]:
+                if i >= len(c.static_grants) or c.static_grants[i] != expected:
+                    raise PublicFrameMismatch("continuous grant mismatch")
+                c.auto_uses[c.effect_usage_key(c.static_grants[i])] = used
+            continue
+        for key in ("played_from_hand_turn", "last_revive_trigger_turn", "counter_power", "dont_stand"):
+            setattr(c, key, saved[key])
+        c.timed_bonuses = list(saved["timed_bonuses"])
+        c.temp_labels = dict(saved["temp_labels"])
+        c.timed_grants = [(copy(b), expiry) for b,expiry in saved["timed_grants"]]
+        for i, used in saved["printed"]:
+            c.auto_uses[c.effect_usage_key(c.card.blocks[i])] = used
+        for i, used in saved["granted"]:
+            c.auto_uses[c.effect_usage_key(c.timed_grants[i][0])] = used
+
+
 def _complete_public_player(gs, player, pool, pub, rng, *, own):
     """Lock public instances first, then sample all unknown slots without replacement."""
     owner = player.idx
@@ -303,6 +355,10 @@ def _complete_public_player(gs, player, pool, pub, rng, *, own):
     need = hidden + sum(c is None for _, c in slots) + reserved.count(None) + (0 if own else hand)
     if hand < 0 or need > len(pool) or pub.get("dk", len(pool)-need) != len(pool)-need:
         raise PublicFrameMismatch("deck multiset does not fit public counts")
+    positions = pub.get("known_deck", [None] * (len(pool)-need))
+    if len(positions) != len(pool)-need:
+        raise PublicFrameMismatch("deck knowledge size mismatch")
+    fixed = [_pop_card_by_id(pool, cid, owner) if cid else None for cid in positions]
     rng.shuffle(pool)
     for card in reserved:
         instance = card if card is not None else pool.pop()
@@ -319,8 +375,8 @@ def _complete_public_player(gs, player, pool, pub, rng, *, own):
             instance = pool.pop()
             instance.face_up = False
             player.hand.add(instance)
-    while pool:
-        instance = pool.pop()
+    for card in fixed:
+        instance = card if card is not None else pool.pop()
         instance.face_up = False
         player.deck.add(instance)
 
@@ -397,6 +453,8 @@ def reconstruct_game_state(
     op_idx = 1 - me_idx
     me_pub = frame["me"]
     op_pub = frame["op"]
+    if not isinstance(frame, SimulationFrame) and any("known_deck" in x for x in (me_pub,op_pub)):
+        raise PublicFrameMismatch("unverified deck observation")
     if (any(view.get("trigger_cards") or view.get("scry_count") for view in (me_pub, op_pub))
             or (frame.get("sync") or {}).get("effect")):
         raise PublicFrameMismatch("suspended native effect is not a searchable root")
@@ -561,7 +619,13 @@ def reconstruct_game_state(
         for slot, pos in zip(STAGE_ORDER, pub.get("stage_pos") or []):
             if len(player.stage[slot]) and pos in (0, 1, 2):
                 player.stage[slot].top.pos = (Pos.STAND, Pos.REST, Pos.REVERSE)[pos]
+    if isinstance(frame, SimulationFrame):
+        for player, snapshot in zip((p_me,p_op), frame.stage_state, strict=True):
+            _restore_stage(player, snapshot, continuous=False)
     eng.recompute_static()
+    if isinstance(frame, SimulationFrame):
+        for player, snapshot in zip((p_me,p_op), frame.stage_state, strict=True):
+            _restore_stage(player, snapshot, continuous=True)
     for player, pub in ((p_me, me_pub), (p_op, op_pub)):
         for slot, stats in zip(STAGE_ORDER, pub.get("stage_stats") or []):
             c = player.stage[slot].top

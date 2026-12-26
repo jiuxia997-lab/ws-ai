@@ -461,6 +461,69 @@ class TestR172LiveSearch(unittest.TestCase):
                 self.assertFalse(any(gs.known_decks[0][0]))
                 gen.close()
 
+    def test_optional_revealed_zero_or_one(self):
+        for count in (0,1):
+            gs, eng, p, decks = self.review4_game("mxd", "BDY/W135-001")
+            gs.move(p.deck.top, p.stock)
+            gen, peek = self.play_review4_card(eng,p)
+            gen.send([])
+            req = gen.send(True)
+            selected = gs.cards_by_uid[req["uids"][0]]
+            if count:
+                req = gen.send([0])
+            self.assertEqual(gen.send([])["t"], "main_action")
+            self.assertIs(selected.zone, p.wr if count else p.deck)
+            self.assertEqual((gs.effect_zone.size, p.hand.size), (0,0))
+            gen.close()
+
+    def test_stage_usage_and_known_deck_projection(self):
+        from r172_validate_live_search_ab import _synth_lossy_ch07_frame
+        gs, p, _ = self.game()
+        gs.turn_no = 4
+        gs.phase = "Main"
+        eng = ls.rules.Engine(gs, None, seed=174)
+        c = next(c for c in p.deck.cards if c.is_character and c.card.blocks)
+        gs.move(c,p.stage["mid"])
+        other = gs.players[1]
+        gs.remember_position(other.deck.top, -1, 0)
+        gs.remember_position(p.deck.bottom, 0, None)
+        gs.remember_position(p.deck.top, -1, 1)
+        printed = c.card.blocks[0]
+        c.auto_uses[c.effect_usage_key(printed)] = (4,1)
+        granted = cards.Block("Auto","ProbeTiming",["TempLabel Fired"],granted=True,uses_per_turn=1)
+        c.timed_grants.append((granted,5))
+        c.auto_uses[c.effect_usage_key(granted)] = (4,1)
+        c.timed_bonuses.extend([("power",1000,4),("soul",1,5)])
+        c.temp_labels["Turn1"] = 4
+        c.played_from_hand_turn = 4
+        c.dont_stand = True
+        eng.recompute_static()
+        frame = _synth_lossy_ch07_frame(eng,dict(t="main_action",p=1),[],7,include_public_zones=True)
+        self.assertIsNone(frame["me"]["known_deck"][-1])
+        self.assertNotIn("ProbeTiming",json.dumps(frame))
+        for seed in (100,101):
+            world, branch, _ = ls.reconstruct_game_state(self.db, frame,self.tuizi_ids,self.mxd_ids,seed)
+            me, op = world.players
+            self.assertEqual((me.deck.bottom.id,op.deck.top.id),(p.deck.bottom.id,other.deck.top.id))
+            host = me.stage["mid"].top
+            self.assertEqual(host.auto_uses[host.effect_usage_key(host.card.blocks[0])],(4,1))
+            self.assertEqual(host.played_from_hand_turn,4)
+            self.assertTrue(host.dont_stand)
+            self.assertEqual(host.timed_bonuses,c.timed_bonuses)
+            self.assertEqual(host.temp_labels, {"Turn1":4})
+            list(branch.fire("ProbeTiming",me,source=host))
+            self.assertNotIn("Fired",host.temp_labels)
+            list(branch.end_phase(me))
+            self.assertEqual(host.timed_bonuses,[("soul",1,5)])
+            world.turn_no = 5
+            list(branch.fire("ProbeTiming",me,source=host))
+            self.assertEqual(host.temp_labels["Fired"],5)
+            self.assertNotIn("Fired",c.temp_labels)
+            list(branch.end_phase(me))
+            self.assertEqual((host.timed_bonuses,host.timed_grants),([],[]))
+        with self.assertRaises(ls.PublicFrameMismatch):
+            ls.reconstruct_game_state(self.db,dict(frame),self.tuizi_ids,self.mxd_ids,100)
+
     def test_native_trait_menus(self):
         import effects
         gs, eng, p, _ = self.review4_game("mxd", "BDY/W135-001")
