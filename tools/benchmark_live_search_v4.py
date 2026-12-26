@@ -1,5 +1,4 @@
 """CPU PERF-01. Run from the trainer root with trainer/sim;tools on PYTHONPATH."""
-import argparse
 import cProfile
 import hashlib
 import json
@@ -11,6 +10,9 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import psutil
+if os.environ.get("PERF_REFERENCE"):
+    ref = Path(os.environ["PERF_REFERENCE"])
+    sys.path[:0] = [str(ref/"trainer/sim"), str(ref/"tools")]
 import r174_audit_livesearch_v4 as run
 import r174_gate_r as gate
 
@@ -130,7 +132,7 @@ def chunk(batch):
     cpu = time.process_time()
     start = clock()
     rows = [search(x) for x in batch]
-    return dict(rows=rows, wall=clock()-start, cpu=time.process_time()-cpu, **resources())
+    return dict(rows=rows, start=start, end=clock(), wall=clock()-start, cpu=time.process_time()-cpu, **resources())
 
 
 def timing(tag, workers):
@@ -211,6 +213,12 @@ def audit(tag):
 
 if __name__ == "__main__":
     mode, tag, *args = sys.argv[1:]
+    if not __debug__ or not tag.isascii() or not tag.isalnum():
+        raise SystemExit("Use normal Python and a fresh alphanumeric label")
+    if mode == "games" and tag not in ("baseline", "optimized"):
+        raise SystemExit("Only the paired development runs are supported")
+    if (OUT/(tag+".json")).exists() or (OUT/(tag+".prof")).exists():
+        raise SystemExit("Existing evidence is read-only")
     if mode == "verify":
         verify(tag)
     elif mode == "games":
@@ -221,4 +229,6 @@ if __name__ == "__main__":
         profile(tag)
     elif mode == "audit":
         audit(tag)
+    else:
+        raise SystemExit("Expected verify, games, time, profile or audit")
 
