@@ -154,28 +154,91 @@ def reconstruct_game_state(
                 ci.pos = pos_map.get(sl, Pos.STAND)
                 p_me.stage[sl].add(ci)
 
-    rng.shuffle(me_pool)
-    me_colors_mask = int(arena_info.get("meColors", 0))
-    lv_n = int(me_pub.get("lv", 0))
-    p_me.level = lv_n
-    for ci in _pop_n(me_pool, lv_n, pred=lambda c: bool(COLOR_BITS.get(c.card.color[:1], 0) & me_colors_mask) if me_colors_mask else None):
-        p_me.level_zone.add(ci)
-    for ci in _pop_n(me_pool, int(me_pub.get("clk", 0))):
-        p_me.clock.add(ci)
-    for ci in _pop_n(me_pool, int(me_pub.get("clx", 0)), pred=lambda c: c.is_climax):
-        p_me.climax.add(ci)
-    for ci in _pop_n(me_pool, int(me_pub.get("stk", 0))):
-        p_me.stock.add(ci)
-    for ci in _pop_n(me_pool, int(me_pub.get("mem", 0))):
-        p_me.memory.add(ci)
-    for ci in _pop_n(me_pool, int(me_pub.get("wr", 0))):
-        p_me.wr.add(ci)
-    dk_n = int(me_pub.get("dk", len(me_pool)))
-    for ci in _pop_n(me_pool, dk_n):
-        p_me.deck.add(ci)
-    # Any leftover cards go to WR to preserve conservation
-    for ci in me_pool:
-        p_me.wr.add(ci)
+    # Exact public zones (Waiting Room, Clock, Level, Face-up Memory, Climax) when provided by frame!
+    has_me_public = any(k in me_pub for k in ("wr_cards", "clk_cards", "lv_cards", "mem_cards", "clx_cards"))
+    if has_me_public:
+        p_me.level = int(me_pub.get("lv", len(me_pub.get("lv_cards") or [])))
+        for cid in me_pub.get("lv_cards") or []:
+            ci = _pop_card_by_id(me_pool, cid, db, me_idx, next_uid)
+            if ci is not None:
+                p_me.level_zone.add(ci)
+        for cid in me_pub.get("clk_cards") or []:
+            ci = _pop_card_by_id(me_pool, cid, db, me_idx, next_uid)
+            if ci is not None:
+                p_me.clock.add(ci)
+        for cid in me_pub.get("clx_cards") or []:
+            ci = _pop_card_by_id(me_pool, cid, db, me_idx, next_uid)
+            if ci is not None:
+                p_me.climax.add(ci)
+        for cid in me_pub.get("mem_cards") or []:
+            ci = _pop_card_by_id(me_pool, cid, db, me_idx, next_uid)
+            if ci is not None:
+                p_me.memory.add(ci)
+        for cid in me_pub.get("wr_cards") or []:
+            ci = _pop_card_by_id(me_pool, cid, db, me_idx, next_uid)
+            if ci is not None:
+                p_me.wr.add(ci)
+
+        # Legal LIFO remembered stock: list of (card_id | None) bottom->top; None = blind stock
+        rng.shuffle(me_pool)
+        known_stk = me_pub.get("known_stock")
+        if isinstance(known_stk, list):
+            for entry in known_stk:
+                if entry:
+                    ci = _pop_card_by_id(me_pool, entry, db, me_idx, next_uid)
+                    if ci is not None:
+                        p_me.stock.add(ci)
+                elif me_pool:
+                    p_me.stock.add(me_pool.pop())
+        else:
+            for ci in _pop_n(me_pool, int(me_pub.get("stk", 0))):
+                p_me.stock.add(ci)
+        dk_n = int(me_pub.get("dk", len(me_pool)))
+        for ci in _pop_n(me_pool, dk_n):
+            p_me.deck.add(ci)
+        for ci in me_pool:
+            p_me.wr.add(ci)
+    else:
+        rng.shuffle(me_pool)
+        me_colors_mask = int(arena_info.get("meColors", 0))
+        color_pred = (lambda c: bool(COLOR_BITS.get(c.card.color[:1], 0) & me_colors_mask)) if me_colors_mask else None
+        lv_n = int(me_pub.get("lv", 0))
+        clk_n = int(me_pub.get("clk", 0))
+        p_me.level = lv_n
+        # Respect exact meKnown (visible climaxes out of deck+stock) when distributing public vs deck!
+        me_known_clx = arena_info.get("meKnown")
+        hand_clx = sum(1 for c in p_me.hand.cards if c.is_climax)
+        target_pub_clx = max(0, int(me_known_clx) - hand_clx) if isinstance(me_known_clx, int) else None
+
+        # Fix Level-0 color requirement: populate BOTH level_zone AND clock with meColors!
+        for ci in _pop_n(me_pool, lv_n, pred=color_pred):
+            p_me.level_zone.add(ci)
+        for ci in _pop_n(me_pool, clk_n, pred=color_pred):
+            p_me.clock.add(ci)
+        for ci in _pop_n(me_pool, int(me_pub.get("clx", 0)), pred=lambda c: c.is_climax):
+            p_me.climax.add(ci)
+        for ci in _pop_n(me_pool, int(me_pub.get("mem", 0))):
+            p_me.memory.add(ci)
+
+        wr_n = int(me_pub.get("wr", 0))
+        if target_pub_clx is not None:
+            cur_pub_clx = sum(1 for c in (p_me.level_zone.cards + p_me.clock.cards + p_me.climax.cards + p_me.memory.cards) if c.is_climax)
+            need_wr_clx = max(0, min(wr_n, target_pub_clx - cur_pub_clx))
+            for ci in _pop_n(me_pool, need_wr_clx, pred=lambda c: c.is_climax):
+                p_me.wr.add(ci)
+            for ci in _pop_n(me_pool, wr_n - need_wr_clx, pred=lambda c: not c.is_climax):
+                p_me.wr.add(ci)
+        else:
+            for ci in _pop_n(me_pool, wr_n):
+                p_me.wr.add(ci)
+
+        for ci in _pop_n(me_pool, int(me_pub.get("stk", 0))):
+            p_me.stock.add(ci)
+        dk_n = int(me_pub.get("dk", len(me_pool)))
+        for ci in _pop_n(me_pool, dk_n):
+            p_me.deck.add(ci)
+        for ci in me_pool:
+            p_me.wr.add(ci)
 
     # --- Populate OP ---
     p_op = gs.players[op_idx]
@@ -206,28 +269,86 @@ def reconstruct_game_state(
                 if pw_diff != 0:
                     c_op.static_bonus["power"] = c_op.static_bonus.get("power", 0) + pw_diff
 
-    rng.shuffle(op_pool)
-    op_lv = int(op_pub.get("lv", 0))
-    p_op.level = op_lv
-    for ci in _pop_n(op_pool, op_lv):
-        p_op.level_zone.add(ci)
-    for ci in _pop_n(op_pool, int(op_pub.get("clk", 0))):
-        p_op.clock.add(ci)
-    for ci in _pop_n(op_pool, int(op_pub.get("clx", 0)), pred=lambda c: c.is_climax):
-        p_op.climax.add(ci)
-    for ci in _pop_n(op_pool, int(op_pub.get("stk", 0))):
-        p_op.stock.add(ci)
-    for ci in _pop_n(op_pool, int(op_pub.get("mem", 0))):
-        p_op.memory.add(ci)
-    for ci in _pop_n(op_pool, int(op_pub.get("hnd", 0))):
-        p_op.hand.add(ci)
-    for ci in _pop_n(op_pool, int(op_pub.get("wr", 0))):
-        p_op.wr.add(ci)
-    op_dk = int(op_pub.get("dk", len(op_pool)))
-    for ci in _pop_n(op_pool, op_dk):
-        p_op.deck.add(ci)
-    for ci in op_pool:
-        p_op.wr.add(ci)
+    has_op_public = any(k in op_pub for k in ("wr_cards", "clk_cards", "lv_cards", "mem_cards", "clx_cards"))
+    if has_op_public:
+        p_op.level = int(op_pub.get("lv", len(op_pub.get("lv_cards") or [])))
+        for cid in op_pub.get("lv_cards") or []:
+            ci = _pop_card_by_id(op_pool, cid, db, op_idx, next_uid)
+            if ci is not None:
+                p_op.level_zone.add(ci)
+        for cid in op_pub.get("clk_cards") or []:
+            ci = _pop_card_by_id(op_pool, cid, db, op_idx, next_uid)
+            if ci is not None:
+                p_op.clock.add(ci)
+        for cid in op_pub.get("clx_cards") or []:
+            ci = _pop_card_by_id(op_pool, cid, db, op_idx, next_uid)
+            if ci is not None:
+                p_op.climax.add(ci)
+        for cid in op_pub.get("mem_cards") or []:
+            ci = _pop_card_by_id(op_pool, cid, db, op_idx, next_uid)
+            if ci is not None:
+                p_op.memory.add(ci)
+        for cid in op_pub.get("wr_cards") or []:
+            ci = _pop_card_by_id(op_pool, cid, db, op_idx, next_uid)
+            if ci is not None:
+                p_op.wr.add(ci)
+
+        rng.shuffle(op_pool)
+        known_op_stk = op_pub.get("known_stock")
+        if isinstance(known_op_stk, list):
+            for entry in known_op_stk:
+                if entry:
+                    ci = _pop_card_by_id(op_pool, entry, db, op_idx, next_uid)
+                    if ci is not None:
+                        p_op.stock.add(ci)
+                elif op_pool:
+                    p_op.stock.add(op_pool.pop())
+        else:
+            for ci in _pop_n(op_pool, int(op_pub.get("stk", 0))):
+                p_op.stock.add(ci)
+        for ci in _pop_n(op_pool, int(op_pub.get("hnd", 0))):
+            p_op.hand.add(ci)
+        op_dk = int(op_pub.get("dk", len(op_pool)))
+        for ci in _pop_n(op_pool, op_dk):
+            p_op.deck.add(ci)
+        for ci in op_pool:
+            p_op.wr.add(ci)
+    else:
+        rng.shuffle(op_pool)
+        op_lv = int(op_pub.get("lv", 0))
+        op_clk = int(op_pub.get("clk", 0))
+        op_colors_mask = int(arena_info.get("opColors", 0))
+        op_color_pred = (lambda c: bool(COLOR_BITS.get(c.card.color[:1], 0) & op_colors_mask)) if op_colors_mask else None
+        p_op.level = op_lv
+        for ci in _pop_n(op_pool, op_lv, pred=op_color_pred):
+            p_op.level_zone.add(ci)
+        for ci in _pop_n(op_pool, op_clk, pred=op_color_pred):
+            p_op.clock.add(ci)
+        for ci in _pop_n(op_pool, int(op_pub.get("clx", 0)), pred=lambda c: c.is_climax):
+            p_op.climax.add(ci)
+        for ci in _pop_n(op_pool, int(op_pub.get("mem", 0))):
+            p_op.memory.add(ci)
+        op_wr_n = int(op_pub.get("wr", 0))
+        op_known_clx = arena_info.get("opKnown")
+        if isinstance(op_known_clx, int):
+            cur_op_clx = sum(1 for c in (p_op.level_zone.cards + p_op.clock.cards + p_op.climax.cards + p_op.memory.cards) if c.is_climax)
+            need_op_wr_clx = max(0, min(op_wr_n, op_known_clx - cur_op_clx))
+            for ci in _pop_n(op_pool, need_op_wr_clx, pred=lambda c: c.is_climax):
+                p_op.wr.add(ci)
+            for ci in _pop_n(op_pool, op_wr_n - need_op_wr_clx, pred=lambda c: not c.is_climax):
+                p_op.wr.add(ci)
+        else:
+            for ci in _pop_n(op_pool, op_wr_n):
+                p_op.wr.add(ci)
+        for ci in _pop_n(op_pool, int(op_pub.get("stk", 0))):
+            p_op.stock.add(ci)
+        for ci in _pop_n(op_pool, int(op_pub.get("hnd", 0))):
+            p_op.hand.add(ci)
+        op_dk = int(op_pub.get("dk", len(op_pool)))
+        for ci in _pop_n(op_pool, op_dk):
+            p_op.deck.add(ci)
+        for ci in op_pool:
+            p_op.wr.add(ci)
 
     gs.turn = me_idx
     gs.turn_no = 1 if arena_info.get("firstTurn") else max(2, int(frame.get("turn", 2)))
@@ -394,7 +515,7 @@ class LiveWithinTurnSearcher:
                 "cards": [c.id for c in p_op.hand.cards], "uids": [c.uid for c in p_op.hand.cards],
             }
         else:
-            req = {"t": "main_action", "p": op_idx + 1}
+            req = {"t": "main_action", "p": op_idx + 1, "acts": [{"kind": "pass"}], "cards": [None]}
         acts = arena.enumerate_actions(eng, req)
         if not acts:
             return 0.0

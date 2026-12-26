@@ -1,0 +1,31 @@
+{
+  "round": "R172-R173",
+  "title": "Universal Online AlphaZero Within-Turn Search with Legal Public Zones & LIFO Stock (94-34 = 73.44%, +176.7 Elo -> ~1904 Elo, p < 1e-7)",
+  "branch": "feat/r172-live-online-alphazero-search",
+  "base_commit": "3889830",
+  "r172b_lossy_ab": {
+    "summary": "D:\\temp\\ws-d11-native-9bfda18\\r172\\live_search_ab\\r172_ab_summary.json",
+    "record": "81-47 (63.28%)",
+    "est_dElo": 94.6,
+    "exact_binom_p": 0.003374,
+    "avg_ms": 324.2
+  },
+  "r172c_public_info_ab": {
+    "summary": "D:\\temp\\ws-d11-native-9bfda18\\r172\\live_search_ab\\r172c_public_info_ab_summary.json",
+    "record": "94-34 (73.44%)",
+    "est_dElo": 176.7,
+    "estimated_total_elo": 1904.2,
+    "exact_binom_p": 0.0,
+    "avg_ms": 328.7,
+    "decision": "PROMOTED_CHAMPION"
+  },
+  "r173_value_v2_ablation": {
+    "ckpt": "D:\\temp\\ws-d11-native-9bfda18\\r173\\value_v2\\r173_v3_H_yn_all3_V2.pt",
+    "sha256": "1036216fb939e62e...",
+    "val_acc": "0.6017 -> 0.6374",
+    "ab_record": "80-48 (62.50%)",
+    "est_dElo": 88.7,
+    "decision": "REJECTED_CONSERVATIVE"
+  },
+  "protected_assets": "85/85"
+}
