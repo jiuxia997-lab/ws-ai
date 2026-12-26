@@ -882,7 +882,8 @@ class LiveWithinTurnSearcher:
         acts = arena.enumerate_actions(eng, req)
         if not acts:
             return 0.0
-        s, _ = arena.observe(eng, req, acts, action_encoding=2, feature_schema_version=arena.FEATURE_SCHEMA_V3)
+        s, _ = arena.observe(eng, req, acts, action_encoding=2, feature_schema_version=arena.FEATURE_SCHEMA_V3,
+                             state_only=True)
         v_op = float(self.model.critic(self.model.critic_encoder(s.unsqueeze(0))).squeeze().item())
         return -v_op
 
@@ -897,6 +898,8 @@ class LiveWithinTurnSearcher:
         p2 = arena.ArenaDriver(eng, self.model, torch.Generator().manual_seed(det_seed + 2),
                                record=False, greedy=True, model_decisions=arena.ZERO_TEACHER_SCOPE)
 
+        # Only rollout drivers discard values. Keep wire, training and raw paths intact.
+        p1.search_actor_only = p2.search_actor_only = type(self.model) is arena.ArenaNetV3
         audit = getattr(self, "branch_audit", None)
         applied = False
         steps = 0

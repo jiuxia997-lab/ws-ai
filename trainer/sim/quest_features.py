@@ -192,7 +192,7 @@ def _intent(t, meta, body_txt):
     return intent_beneficial_gain, intent_cost_discard, intent_rest_back, intent_put_level
 
 
-def extract_semantic_features(eng, req, actions) -> tuple[list[float], list[list[float]]]:
+def extract_semantic_features(eng, req, actions, *, state_only=False) -> tuple[list[float], list[list[float]]]:
     """Compute universal (state_extras[6], cand_extras[N][6]) for feature_schema_version >= 3."""
     seat = req["p"] - 1
     p = eng.gs.players[seat]
@@ -219,6 +219,9 @@ def extract_semantic_features(eng, req, actions) -> tuple[list[float], list[list
         float(has_unmet_level_quest),
         float(has_unmet_memory_quest),
     ]
+
+    if state_only:
+        return state_extras, []
 
     # Map stage front-row UIDs to their Stand/Rest position
     in_attack = (getattr(eng.gs, "phase", "") == "Attack")

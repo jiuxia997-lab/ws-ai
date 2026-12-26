@@ -358,13 +358,22 @@ def hierarchical_log_probs(cat_logits: torch.Tensor, cand_logits: torch.Tensor,
 
 
 def observe(eng, req, actions, *, action_encoding=ACTION_ENCODING_VERSION,
-            feature_schema_version=FEATURE_SCHEMA_V1):
+            feature_schema_version=FEATURE_SCHEMA_V1, state_only=False):
     seat = req["p"] - 1
     p, opp = eng.gs.players[seat], eng.gs.players[1 - seat]
     me, known_me = public_snapshot(p, own=True)
     op, known_op = public_snapshot(opp, own=False)
     colors = [{c.card.color[:1] for c in player.clock.cards + player.level_zone.cards}
               for player in (p, opp)]
+    if state_only:
+        semantic = (qf.extract_semantic_features(eng, req, (), state_only=True)[0]
+                    if feature_schema_version >= FEATURE_SCHEMA_V3 else None)
+        return encode_decision(req, (), me, op, own_turn=eng.gs.turn == seat,
+                               first_turn=eng.gs.turn_no == 1, known=(known_me, known_op),
+                               colors=colors, facing=(), feature_schema_version=feature_schema_version,
+                               main_actions_this_turn=getattr(eng, 'main_actions_this_turn', 0),
+                               stage_moves_this_turn=getattr(eng, 'stage_moves_this_turn', 0),
+                               semantic_state=semantic, state_only=True)
     facing = [opp.facing(slot) for slot in STAGE_ORDER]
     stage_uids = {slot: (p.stage[slot].top.uid if p.stage[slot].size else None) for slot in STAGE_ORDER}
     last_move = getattr(eng, "last_main_move", None)
@@ -407,7 +416,7 @@ def encode_decision(req, actions, me, op, *, own_turn, first_turn, known, colors
                     action_encoding=ACTION_ENCODING_VERSION,
                     feature_schema_version=FEATURE_SCHEMA_V1,
                     main_actions_this_turn=0, stage_moves_this_turn=0, reverse_flags=None,
-                    semantic_state=None, semantic_cands=None):
+                    semantic_state=None, semantic_cands=None, state_only=False):
     """Encode a seat-relative public frame from either environment."""
     state = features.state_features(dict(req, p=1, me=me, op=op))
     state += [float(req["t"] == kind) for kind in DECISIONS]
@@ -422,6 +431,8 @@ def encode_decision(req, actions, me, op, *, own_turn, first_turn, known, colors
         if len(sem_s) != qf.STATE_SEMANTIC_DIM:
             raise ValueError("semantic_state width mismatch")
         state += [float(v) for v in sem_s]
+    if state_only:
+        return torch.tensor(state, dtype=torch.float32), None
     slots = dict(zip(STAGE_ORDER, zip(me["stage"], facing, strict=True), strict=True))
     candidates = []
     flags = reverse_flags if reverse_flags is not None else [False] * len(actions)
@@ -594,14 +605,14 @@ class ArenaNet(nn.Module):
         return (a * encoded_states.unsqueeze(1)).sum(-1) / 96 ** 0.5 + self.action_bias(a).squeeze(-1)
 
     def policy_distribution(self, states, candidates, card_ids=None, *, categories=None, mask=None,
-                            category_mix_eps: float = 0.0, yesno_v1=None):
+                            category_mix_eps: float = 0.0, yesno_v1=None, actor_only=False):
         """Return (action_log_probs, cat_log_probs, within_log_probs, values).
 
         For hierarchical_v1: P(a|s) = P_mix(c|s) * P(a|c,s), optionally conditioned on legal candidates.
         For flat_v1: standard masked log_softmax over all legal candidates.
         """
         s = self.state_encoder(states)
-        values = self.critic(self.encode_critic_state(states)).squeeze(-1)
+        values = None if actor_only else self.critic(self.encode_critic_state(states)).squeeze(-1)
         mode = getattr(self, "placement_mode", 0)
         if mode:
             prior = candidates[:, :, PRIOR_COLUMN]
@@ -749,10 +760,11 @@ class ArenaNetV2(ArenaNet):
         return compact(x), compact(ids), compact(mask), compact(categories), restore
 
     def policy_distribution(self, states, candidates, card_ids=None, *, categories=None, mask=None,
-                            category_mix_eps=0.0, yesno_v1=None):
+                            category_mix_eps=0.0, yesno_v1=None, actor_only=False):
         x, ids, valid, cats, restore = self.canonical_menu(candidates, card_ids, mask, categories)
         lp, cp, within, value = super().policy_distribution(
-            states, x, ids, categories=cats, mask=valid, category_mix_eps=category_mix_eps, yesno_v1=yesno_v1)
+            states, x, ids, categories=cats, mask=valid, category_mix_eps=category_mix_eps, yesno_v1=yesno_v1,
+            actor_only=actor_only)
         return restore(lp), cp, restore(within), value
 
     def score_actions(self, encoded_states, candidates, card_ids=None, *, mask=None):
@@ -1031,6 +1043,7 @@ class ArenaDriver:
             getattr(model, "feature_schema_version", FEATURE_SCHEMA_V1) if model is not None else FEATURE_SCHEMA_V1
         )
         self.decision_sources = Counter()
+        self.search_actor_only = False
 
     def _score_and_pick(self, dec_type, sub_req, actions):
         state, candidates = observe(
@@ -1051,6 +1064,7 @@ class ArenaDriver:
                     card_ids.unsqueeze(0) if card_ids is not None else None,
                     categories=cats, mask=mask,
                     category_mix_eps=self.category_mix_eps,
+                    **(dict(actor_only=True) if self.search_actor_only else {}),
                     yesno_v1=yn.batch([yn.live(self.model, self.eng, sub_req)]),
                 )
                 index = int(logp[0].argmax()) if self.greedy else int(torch.multinomial(logp[0].exp(), 1, generator=self.rng))
@@ -1242,6 +1256,7 @@ class ArenaDriver:
                         card_ids.unsqueeze(0) if card_ids is not None else None,
                         categories=cats, mask=mask,
                         category_mix_eps=self.category_mix_eps,
+                        **(dict(actor_only=True) if self.search_actor_only else {}),
                         yesno_v1=yn.batch([yn.live(self.model, self.eng, req)]),
                     )
                     if self.greedy:
