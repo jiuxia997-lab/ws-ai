@@ -1166,6 +1166,8 @@ class EffectRuntime:
         if self.gs.game_over or before != [c.uid for c in cards]:
             raise ValueError("stale reorder")
         cards[:] = reorder_cards(cards, before, targets, swaps)
+        if hasattr(self.gs, "remember_reorder"):
+            self.gs.remember_reorder(ctx.owner, targets)
 
     def _choose(self, ctx, options, minimum, maximum, label, *, chooser=None, refresh_options=None, replay_matches=None):
         chooser = ctx.owner if chooser is None else chooser
@@ -1421,13 +1423,18 @@ class EffectRuntime:
         lo, hi = (limits[0], limits[-1]) if limits else (0, 1)
         req = " ".join(parts)
         def matches():
-            return [card for card in self.owned_cards(chooser, loc) if self.cond(req, ctx, card)]
+            eligible = [card for card in self.owned_cards(chooser, loc) if self.cond(req, ctx, card)]
+            # Free deck search reveals membership, never physical offsets.
+            # Do not sort ordered effects (TargetTop, Peek, Reorder).
+            if any(zone is player.deck for player in self.gs.players):
+                eligible.sort(key=lambda card: (card.id, card.uid))
+            return eligible
 
+        zone = self.zone_of(chooser, loc)
         if (ctx.resonated and cmd == "SearchLocationForTargets"
                 and rest == "WaitingRoom 0 2 HasTrait 芸能界"):
             ctx.targets = yield from self._optional_group(ctx, matches(), hi, cmd, prompt_empty=bool(chooser.wr.size))
             return
-        zone = self.zone_of(chooser, loc)
         refresh_options = matches if zone is chooser.wr else None
         replay = None
         if any(zone is p.deck for p in self.gs.players):

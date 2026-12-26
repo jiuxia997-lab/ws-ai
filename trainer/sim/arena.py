@@ -136,11 +136,25 @@ def validate_attack_target(frame):
     own = (frame.get("sync") or {}).get("stage", frame.get("stage_uids"))
     if not isinstance(own, list) or len(own) != 5 or set(identities).intersection(own):
         raise ValueError("invalid attacker stage")
-    for action in frame["actions"]:
+    modes = set()
+    origin = None
+    if not frame.get("actions") or len(frame.get("cards", [])) != len(frame["actions"]):
+        raise ValueError("missing attack cards")
+    for action, card in zip(frame["actions"], frame["cards"], strict=True):
         slot = action["slot"]
         if (type(slot) is not int or not 0 <= slot < 3 or own[slot] is None
                 or own[slot] != action["instance"]):
             raise ValueError("invalid attack origin")
+        mode = action["kind"]
+        if (not card or not card.get("id") or frame["me"]["stage"][slot] != card["id"]
+                or action.get("source") != STAGE_ORDER[slot] or action.get("skip")
+                or mode not in ("direct", "side", "frontal") or mode in modes
+                or type(action["instance"]) is not int):
+            raise ValueError("invalid attack menu")
+        if origin is not None and origin != slot:
+            raise ValueError("mixed attack origins")
+        origin = slot
+        modes.add(mode)
         target = uids[2-slot]
         if (action["target"] != target or type(action["target"]) is not type(target)
                 or (action["kind"] == "direct") != (target is None)):

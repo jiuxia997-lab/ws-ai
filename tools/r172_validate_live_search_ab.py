@@ -164,6 +164,8 @@ def _synth_lossy_ch07_frame(eng, req, sim_acts, dec_no: int, *, include_public_z
                 defender = p_op.facing(action.slot)
                 target = defender.uid if defender else None
             item.update(instance=action.instance, target=target, ability_index=action.ability_index)
+            if req["t"] == "attack_mode":
+                item["source"] = action.source
         for player, view in ((p_me, "me"), (p_op, "op")):
             frame[view]["stage_uids"] = [player.stage[s].top.uid if player.stage[s].size else None
                                          for s in STAGE_ORDER]

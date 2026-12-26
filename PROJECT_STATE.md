@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R174 第三轮复审整改，HOLD
+
+[本轮报告](reports/native-parity-issue30/round174-review3.md) · [证据索引](reports/native-parity-issue30/round174-review3-index.json)。自由搜牌在菜单形成前规范排序，保留模拟器已知重排位置。新增攻击整窗、支付事务及分片内容检查。193 项回归和 111 项引擎测试通过。v1、v2 标签继续隔离，v3 仅做验证。原生探针仍确认至少 12 次教师参与，完整效果恢复及零教师正向认证未关闭。未开正式赛、重制历史标签或晋级，不启动 R175 和 R176。
+
 ## R174 第二轮复审整改，HOLD
 
 [复审整改记录](reports/native-parity-issue30/round174-review2.md) · [证据索引](reports/native-parity-issue30/round174-review2-index.json)。本节更正下方历史口径。旧隔离探针 10 次显式回退外另有两次教师支付，已确认至少 12 次。新版隔离探针登记 12 次，严格零教师验收仍失败。原生旧帧缺少防守方实例，不能证明完整覆盖。观察者采样改用 v2，旧标签不作合规输入。SP5 保留冻结基线，H_yn_all3 和 R172c 仍为候选。正式赛、晋级及部署继续暂停，未启动 R175、R176。

@@ -74,14 +74,30 @@ class TrackedState(g.ObservedState):
         self.trackers = [LegalStockTracker(), LegalStockTracker()]
         super().__init__(*args, **kwargs)
 
+        # Bottom-to-top slots, tracked independently for each observer.
+        self.known_decks = [[[None] * p.deck.size for p in self.players] for _ in self.players]
+
+    def remember_reorder(self, owner, targets):
+        for viewer, decks in enumerate(self.known_decks):
+            for i, card in enumerate(owner.deck.cards):
+                if card.uid in targets:
+                    decks[owner.idx][i] = (card.uid, card.id) if viewer == owner.idx else None
+
     def top_to_bottom(self, zone):
         super().top_to_bottom(zone)
+        if zone.name == "deck":
+            for decks in self.known_decks:
+                slots = decks[zone.owner]
+                slots.insert(0, slots.pop())
         if zone.name == "stock":
             tracker = self.trackers[zone.owner]
             tracker.entries.insert(0, tracker.pay())
 
     def shuffle(self, zone, rng):
         super().shuffle(zone, rng)
+        if zone.name == "deck":
+            for decks in self.known_decks:
+                decks[zone.owner] = [None] * zone.size
         if zone.name == "stock":
             self.trackers[zone.owner].reset(zone.size)
 
@@ -96,7 +112,24 @@ class TrackedState(g.ObservedState):
                   src in (player.wr, player.level_zone, player.clock, player.climax) or
                   (src is player.memory and card.face_up))
         known = card.id if dst is player.stock and public else None
+        if src is player.deck:
+            for decks in self.known_decks:
+                slots = decks[player.idx]
+                if src.top is card:
+                    slots.pop()
+                elif src.bottom is card:
+                    slots.pop(0)
+                else:
+                    # A removal from an unspecified interior position does
+                    # not grant the observer the removed card's offset.
+                    decks[player.idx] = [None] * (src.size - 1)
+        viewer = getattr(card, "peek_viewer", None)
+        private = src is player.hand
         result = super().move(card, dst, face_up)
+        if card.zone is player.deck:
+            for seat, decks in enumerate(self.known_decks):
+                visible = public or viewer == seat or (private and seat == player.idx)
+                decks[player.idx].append((card.uid, card.id) if visible else None)
         if leaving:
             if top:
                 tracker.pay()
@@ -168,15 +201,24 @@ def sample_replay_world(eng, req, deck_ids, seed):
                     if zone is gs.effect_zone and not visible and card.uid not in offered:
                         raise PublicFrameMismatch("unresolved private effect context")
                     allocate(card, card.id if visible else None)
-        # Shuffle opaque handles before binding card definitions. Menus retain
-        # offered instances but their original position is never preserved.
-        # Canonicalize opaque handles before the seeded permutation. No
-        # original deck offset may survive, including that of a pinned choice.
-        ranks = {uid: i for i, uid in enumerate(offered)}
-        player.deck.cards.sort(key=lambda c: (ranks.get(c.uid, len(ranks)), c.uid))
-        rng.shuffle(player.deck.cards)
-        for card in player.deck.cards:
-            allocate(card)
+        slots = gs.known_decks[observer][player.idx]
+        if len(slots) != player.deck.size:
+            raise PublicFrameMismatch("stale deck knowledge")
+        handles = {c.uid: c for c in player.deck.cards}
+        for entry in slots:
+            if entry is not None:
+                uid, cid = entry
+                if uid not in handles or handles[uid].id != cid:
+                    raise PublicFrameMismatch("missing remembered card")
+                handles.pop(uid)
+        # Neither the input deck order nor the caller's menu order may
+        # affect the seeded placement of free handles.
+        free = sorted(handles.values(), key=lambda c: c.uid)
+        rng.shuffle(free)
+        for i, entry in enumerate(slots):
+            card = free.pop() if entry is None else gs.cards_by_uid[entry[0]]
+            player.deck.cards[i] = card
+            allocate(card, None if entry is None else entry[1])
         if any(n < 0 for n in pool.values()) or sum(pool.values()) != len(unknown):
             raise PublicFrameMismatch("unaccounted replay zone or impossible visible cards")
         samples = sorted(pool.elements())
@@ -773,6 +815,7 @@ class LiveWithinTurnSearcher:
 
     @torch.inference_mode()
     def select_action(self, frame: dict, wire_res: dict) -> tuple[int, dict]:
+        arena.validate_attack_target(frame)
         t0 = time.time()
         probs = list(wire_res["probabilities"])
         prior_best = max(range(len(probs)), key=lambda i: probs[i])

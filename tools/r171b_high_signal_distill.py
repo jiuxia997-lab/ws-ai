@@ -20,8 +20,8 @@ torch.set_num_threads(1)
 
 REPO = Path(__file__).resolve().parent.parent
 BASE = Path(r"D:\temp\ws-d11-native-9bfda18")
-SHARDS_DIR = BASE / "r174" / "observer_sampling_v2" / "shards"
-OUT = BASE / "r174" / "observer_sampling_v2" / "high_signal_distill"
+SHARDS_DIR = BASE / "r174" / "observer_sampling_v3" / "shards"
+OUT = BASE / "r174" / "observer_sampling_v3" / "high_signal_distill"
 SP5_PATH = BASE / "r168" / "elo_gated_ppo" / "r168_v3_SP5.pt"
 SP1_PATH = BASE / "r166" / "selfplay_ppo" / "r166_v3_SP1.pt"
 

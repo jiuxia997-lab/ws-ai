@@ -104,7 +104,8 @@ class TestR172LiveSearch(unittest.TestCase):
                         "stage_uids": [None, None, 22, None, None]},
                  "stage_uids": [33, None, None, None, None],
                  "arena": {"facing": [[2, 100]]},
-                 "actions": [{"kind": m, "slot": 0, "instance": 33, "target": 22} for m in ("frontal", "side")]}
+                 "cards": [{"id": attacker}] * 2,
+                 "actions": [{"kind": m, "slot": 0, "instance": 33, "target": 22, "source": "left"} for m in ("frontal", "side")]}
         search = ls.LiveWithinTurnSearcher(self.model, self.db, self.tuizi_ids, self.mxd_ids, k_det=2)
         _, info = search.select_action(frame, {"probabilities": [.5, .5]})
         self.assertTrue(info["searched"])
@@ -294,6 +295,104 @@ class TestR172LiveSearch(unittest.TestCase):
         _, extra = qf.extract_semantic_features_from_frame(frame, acts, self.db, own_deck_ids=self.tuizi_ids)
         self.assertTrue(all(row[3:5] == [0., 0.] for row in extra))
 
+    def strict_effect(self, cid):
+        from collections import Counter
+        gs, p, _ = self.game()
+        eng = ls.g.StrictEngine(gs, 174, deck_reorder=True)
+        eng.episode = "review3"
+        eng.rows = [{"seq": 0}]
+        eng.rule_audit = Counter()
+        eng.attack_observer = lambda *args: None
+        src = next(c for c in p.deck.cards if c.id == cid)
+        gs.move(src, p.stage["mid"])
+        gs.move(next(c for c in p.deck.cards if c.uid != 1), p.stock)
+        for _ in range(2):
+            gs.move(next(c for c in p.deck.cards if c.is_character and c.uid != 1), p.wr)
+        for _ in range(1 if cid == "OSK/S121-065" else 2):
+            gs.move(next(c for c in p.deck.cards if c.uid != 1 and c.card.level >= 2), p.hand)
+        block = next(x for x in src.card.blocks if x.arg == "OnPlay" and x.body[0].startswith("PayCost"))
+        return gs, eng, p, src, eng.fx.run(block.body, src, p)
+
+    def test_pre_menu_rotation_and_trigger(self):
+        def branch(shift, seed):
+            gs, eng, p, src, gen = self.strict_effect("OSK/S121-065")
+            deck = p.deck.cards
+            deck[:] = deck[shift:] + deck[:shift]
+            self.assertEqual(next(gen)["t"], "yesno")
+            gen.send(True)
+            req = gen.send([0])
+            self.assertEqual(req["meta"], "SearchDeck")
+            acts = arena.enumerate_actions(eng, req)
+            state, matrix = arena.observe(eng, req, acts, action_encoding=2, feature_schema_version=3)
+            torch = ls.torch
+            with torch.inference_mode():
+                ids = torch.tensor([[self.model.card_lookup.get((a.card or {}).get("id"), 0) for a in acts]])
+                logp, *_ = self.model.policy_distribution(
+                    state[None], matrix[None], ids, categories=torch.tensor([arena.action_categories("choose", acts)]),
+                    mask=torch.ones((1,len(acts)), dtype=torch.bool), yesno_v1=arena.yn.batch([None]))
+                ranking = torch.topk(logp[0].exp(), 3).indices.tolist()
+            uid = 1
+            self.assertIn(uid, req["uids"])
+            ls.sample_replay_world(eng, req, [self.tuizi_ids, self.mxd_ids], seed)
+            order = [(c.uid,c.id) for c in deck]
+            with self.assertRaises(StopIteration):
+                gen.send([req["uids"].index(uid)])
+            self.assertEqual(p.hand.top.uid, uid)
+            post = [c.id for c in deck]
+            trigger = eng.trigger_check(p, src, gs.players[1])
+            try:
+                outcome = ("menu", next(trigger))
+            except StopIteration as stop:
+                outcome = ("soul", stop.value)
+            return (req, state.numpy().tobytes(), matrix.numpy().tobytes(), ranking,
+                    logp.numpy().tobytes(), order, post, outcome)
+        for seed in (20181, 20182):
+            reference = branch(0, seed)
+            for shift in range(1, 45):
+                self.assertEqual(branch(shift, seed), reference, (seed, shift))
+
+    def test_full_deck_menu_pre_generation_rotation(self):
+        first = None
+        for shift in range(49):
+            gs, player, _ = self.game()
+            eng = ls.rules.Engine(gs, None, seed=174)
+            src = next(c for c in player.deck.cards if c.id == "OSK/S121-065")
+            gs.move(src, player.stage["mid"])
+            deck = player.deck.cards
+            deck[:] = deck[shift:] + deck[:shift]
+            gen = eng.fx.run(["SearchDeck IsCharacter && Compare ThatCardsLevel 1 OrLess"], src, player)
+            req = next(gen)
+            ls.sample_replay_world(eng, req, [self.tuizi_ids, self.mxd_ids], 20181)
+            state = req["uids"], req["ids"], [(c.uid, c.id) for c in deck]
+            with self.assertRaises(StopIteration):
+                gen.send([0])
+            actual = state, [(c.uid, c.id) for c in deck]
+            if first is None:
+                first = actual
+            self.assertEqual(actual, first)
+
+    def test_known_top_reorder_and_shuffle(self):
+        for swap in (False, True):
+            for seed in range(2000, 2032):
+                gs, eng, p, src, gen = self.strict_effect("OSK/S133-003")
+                next(gen)
+                gen.send(True)
+                reorder = gen.send([0])
+                self.assertEqual(reorder["t"], "deck_reorder")
+                req = gen.send(reorder["pairs"] if swap else [])
+                self.assertEqual(req["meta"], "SearchLocationForTargets")
+                before = [(c.uid, c.id) for c in p.deck.cards[-2:]]
+                self.assertFalse(any(gs.known_decks[1][0]))
+                ls.sample_replay_world(eng, req, [self.tuizi_ids, self.mxd_ids], seed)
+                self.assertEqual(before, [(c.uid, c.id) for c in p.deck.cards[-2:]])
+                gs.top_to_bottom(p.deck)
+                self.assertEqual(gs.known_decks[0][0][0], before[-1])
+                gs.move(p.deck.top, p.hand)
+                self.assertEqual(gs.known_decks[0][0][0], before[-1])
+                gs.shuffle(p.deck, gs.rng)
+                self.assertFalse(any(gs.known_decks[0][0]))
+                gen.close()
+
     def test_search_order_and_peek_continuation(self):
         def search(reverse, multi=False):
             gs, p, _ = self.game()
@@ -302,13 +401,13 @@ class TestR172LiveSearch(unittest.TestCase):
             gs.move(source, p.stage["mid"])
             cmd = "SearchLocationForTargets Deck 0 2" if multi else "SearchDeck"
             gen = eng.fx.run([cmd + " IsCharacter && Compare ThatCardsLevel 1 OrLess"], source, p)
+            if reverse:
+                p.deck.cards.reverse()
             req = next(gen)
             if multi:
                 first = req["uids"][0]
                 req = gen.send([0])
                 self.assertNotIn(first, req["uids"])
-            if reverse:
-                p.deck.cards.reverse()
             ls.sample_replay_world(eng, req, [self.tuizi_ids, self.mxd_ids], 2020)
             order = [(c.uid, c.id) for c in p.deck.cards]
             with self.assertRaises(StopIteration):
@@ -349,18 +448,44 @@ class TestR172LiveSearch(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             directory = Path(folder)
             path = directory / "AZS1_search_shard.pt"
-            record = dict(gen=1, tag="AZS1", observer_protocol=2, producer=shards.producer(),
-                          search_games=1, search_decisions=1)
-            for version in (2, 1):
-                ls.torch.save([dict(observer_protocol=version, game_id=197110001)], path)
+            import numpy as np
+            from copy import deepcopy
+            record = dict(gen=1, tag="AZS1", observer_protocol=3, producer=shards.producer(),
+                          inputs=shards.inputs(CKPT), search_games=1, search_decisions=1)
+            features = np.zeros((2, arena.ACTION_DIM_V3), dtype=np.float16)
+            digest = shards.hashlib.sha256(features[0].tobytes()).hexdigest()
+            label = dict(observer_protocol=3, game_id=197110001, seat=1, t="yesno", z_term=1.,
+                         actions=[("decline", True, "", digest), ("accept", False, "", digest)],
+                         state=np.zeros(arena.STATE_DIM_V3, dtype=np.float16), candidates=features,
+                         categories=np.array([18,17], dtype=np.int16), card_ids=np.zeros(2, dtype=np.int32),
+                         yn_feat=arena.yn.UNKNOWN, p_search=np.full(2, .5, dtype=np.float32),
+                         p_ref=np.full(2, .5, dtype=np.float32), v_root=0., q_gap=0., q_values={0:0., 1:0.})
+            def publish(row):
+                ls.torch.save([row], path)
                 record["shard_sha256"] = shards.hashlib.sha256(path.read_bytes()).hexdigest()
-                if version == 2:
-                    self.assertEqual(len(shards.load(path, directory, 1, record)), 1)
-                else:
-                    with self.assertRaises(ValueError):
-                        shards.load(path, directory, 1, record)
+            publish(label)
+            self.assertEqual(len(shards.load(path, directory, 1, record)), 1)
+            shards.archive_uncommitted(path, directory)
+            self.assertFalse(path.exists())
+            self.assertEqual(len(list(directory.glob("*.orphan-*"))), 1)
+            publish(dict(observer_protocol=3, game_id=197110001))
+            with self.assertRaises(ValueError):
+                shards.load(path, directory, 1, record)
+            for field, value in (("observer_protocol", 2), ("seat", 3), ("t", "unrecognized"),
+                                 ("q_gap", 1.), ("yn_feat", None)):
+                with self.assertRaises(ValueError):
+                    shards.validate_label(dict(label, **{field:value}), {})
+            for field in ("candidates", "categories", "p_search", "p_ref", "state", "card_ids"):
+                bad = deepcopy(label)
+                bad[field].flat[0] = 9
+                if field == "state":
+                    bad[field].flat[0] = np.nan
+                with self.assertRaises(ValueError):
+                    shards.validate_label(bad, {})
+            publish(label)
             for candidate, meta in ((directory.parent / path.name, record),
                                     (path, dict(record, shard_sha256="bad")),
+                                    (path, dict(record, inputs=dict(record["inputs"], model_sha256="bad"))),
                                     (path, dict(record, producer="stale"))):
                 with self.assertRaises(ValueError):
                     shards.load(candidate, directory, 1, meta)
@@ -378,7 +503,28 @@ class TestR172LiveSearch(unittest.TestCase):
         old = root.parent / "p1_probe_1798250214188961000"
         legacy = read(old, "native_policy.jsonl")
         self.assertEqual(reconcile(old, legacy)["unregistered"]["sacrifice"], 2)
-        self.assertFalse(reconcile(old, [r for r in legacy if r["event"] != "fallback"])["zero_teacher"])
+        with self.assertRaises(ValueError):
+            reconcile(old, [r for r in legacy if r["event"] != "fallback"])
+        from unittest.mock import patch
+        import r174_ledger
+        for mutation in ("invalid", "omit", "remove", "amount", "optional"):
+            def damaged(folder, name, prefix=None):
+                tx = read(folder, name, prefix)
+                if prefix != " TX ":
+                    return tx
+                if mutation == "remove":
+                    tx = [x for x in tx if x["id"] not in (10, 42)]
+                elif mutation == "omit":
+                    tx = [x for x in tx if x["kind"] != "send"]
+                else:
+                    item = next(x for x in tx if x["kind"] == "send")
+                    item.update({"invalid": dict(selected=[999999]), "amount": dict(amount=2),
+                                 "optional": dict(optional=True)}[mutation])
+                for i, item in enumerate(tx, 1):
+                    item["seq"] = i
+                return tx
+            with patch.object(r174_ledger, "read", damaged), self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                reconcile(root, rows)
         for event in ("fallback", "execution", "decision", "sync_return", "terminal"):
             with self.subTest(event=event), self.assertRaises(ValueError):
                 reconcile(root, [x for x in rows if x["event"] != event])
@@ -405,6 +551,22 @@ class TestR172LiveSearch(unittest.TestCase):
             self.assertEqual(suspended["me"][key], expected)
             with self.assertRaisesRegex(ls.PublicFrameMismatch, "suspended"):
                 ls.reconstruct_game_state(self.db, suspended, *decks, 1)
+        for mutation in ("card", "origin", "source", "duplicate"):
+            bad = deepcopy(frame)
+            a = bad["actions"][1]
+            if mutation == "card":
+                bad["cards"][1]["id"] = "wrong"
+            elif mutation == "source":
+                a["source"] = "right"
+            elif mutation == "duplicate":
+                a["kind"] = bad["actions"][0]["kind"]
+            else:
+                a.update(slot=0, source="left", instance=bad["sync"]["stage"][0], kind="direct", target=None)
+                bad["cards"][1]["id"] = bad["me"]["stage"][0]
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                wire.infer(self.model, bad)
+            with self.assertRaises(ValueError):
+                search.select_action(bad, {"probabilities": [.01, .99]})
         frame["actions"][0]["target"] = 999999
         with self.assertRaisesRegex(ValueError, "defender"):
             wire.infer(self.model, frame)

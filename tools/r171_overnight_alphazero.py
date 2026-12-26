@@ -24,7 +24,7 @@ REPO = Path(__file__).resolve().parent.parent
 BASE = Path(r"D:\temp\ws-d11-native-9bfda18")
 import r174_shards
 
-OUT = BASE / "r174" / "observer_sampling_v2"
+OUT = BASE / "r174" / "observer_sampling_v3"
 SP5_PATH = BASE / "r168" / "elo_gated_ppo" / "r168_v3_SP5.pt"
 SP1_PATH = BASE / "r166" / "selfplay_ppo" / "r166_v3_SP1.pt"
 
@@ -218,7 +218,11 @@ def _collect_search_game(spec):
                             p_search = p_q
 
                         recs.append({
-                            "game_id": ep_seed, "observer_protocol": 2,
+                            "game_id": ep_seed, "observer_protocol": 3,
+                            "actions": [(act.kind, bool(act.skip), (act.card or {}).get("id") or "",
+                                         hashlib.sha256(c_t[i].numpy().astype(np.float16).tobytes()).hexdigest())
+                                        for i, act in enumerate(acts)],
+                            "q_values": {i: float(value) for i, value in q_vals.items()},
                             "seat": p,
                             "t": t,
                             "state": s.numpy().astype(np.float16),
@@ -491,6 +495,7 @@ def main():
 
         print(f"\n[{tag}] Gen {g_idx}/{args.max_gens} (elapsed {elapsed_h:.2f}h): Collecting {len(specs)} "
               f"both-seat WithinTurnSearch(K={args.k_det}) games with {champ_name}...", flush=True)
+        generation_inputs = r174_shards.inputs(champ_path)
         gen_recs = []
         tot_fb, tot_ns, tot_nc, tot_yn, tot_ynd, valid_g = 0, 0, 0, 0, 0, 0
         with ProcessPoolExecutor(max_workers=8, initializer=_init_search_worker, initargs=(str(champ_path),)) as ex:
@@ -507,10 +512,13 @@ def main():
             raise ValueError(f"incomplete generation: fb={tot_fb}, valid={valid_g}/{len(specs)}")
 
         shard_p = shards_dir / f"{tag}_search_shard.pt"
+        if shard_p in shard_paths:
+            raise ValueError("refusing to replace committed generation")
+        r174_shards.archive_uncommitted(shard_p, shards_dir)
         with shard_p.open("xb") as stream:
             torch.save(gen_recs, stream)
         provenance = dict(gen=g_idx, tag=tag, search_games=valid_g, search_decisions=len(gen_recs),
-                          observer_protocol=2, shard_sha256=sha(shard_p), producer=r174_shards.producer())
+                          observer_protocol=3, inputs=generation_inputs, shard_sha256=sha(shard_p), producer=r174_shards.producer())
         shard_paths.append(shard_p)
 
         # Build sliding-window replay buffer (latest 2 generations)
@@ -562,13 +570,15 @@ def main():
 
         # Save resumable state after EVERY generation!
         if not args.smoke:
-            state_path.write_text(json.dumps({
+            pending = state_path.with_suffix(".pending")
+            pending.write_text(json.dumps({
                 "champ_name": champ_name, "champ_path": str(champ_path),
                 "champ_sha256": sha(champ_path),
                 "shard_paths": [str(p) for p in shard_paths],
                 "gen_logs": gen_logs,
                 "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             }, indent=2), encoding="utf-8")
+            pending.replace(state_path)
 
     # 3. Final Full-Roster Pure Zero-Teacher Elo League
     roster = {

@@ -63,12 +63,30 @@ def reconcile(root, rows):
             raise ValueError("unexpected lifecycle event")
     require(len(frames) == len(receipts) == len(service), "missing receipt")
     require(set(sync) == {n for n,f in frames.items() if f["sync"]["effect"]}, "missing settlement")
+    relations = read(root, "ws_train.log", " REL ")
+    require(relations and relations == read(root, "unity-player.log", " REL "), "relation log mismatch")
+    plans, choices, paid, bound = {}, {}, set(), set()
+    for seq, rel in enumerate(relations, 1):
+        require((rel["session"], rel["episode"], rel["seat"], rel["seq"]) == (session, episode, 2, seq),
+                "relation continuity")
+        if rel["kind"] == "payment":
+            require(rel["payment"] not in plans, "duplicate payment plan")
+            plans[rel["payment"]] = rel
+        elif rel["kind"] in ("send", "discard"):
+            key = (rel["call"], rel["node"])
+            require(key not in choices, "duplicate payment choice")
+            choices[key] = rel
     active, begun, targets, teacher, payments = {}, set(), set(), Counter(), []
     for seq, row in enumerate(tx, 1):
         require(row["seq"] == seq and row["seat"] == 2, "transaction continuity")
         event, call, kind = row["event"], row["id"], row["kind"]
         if event == "begin":
             require(call not in begun, "duplicate transaction")
+            if kind == "pay":
+                plan = plans.get(call)
+                require(plan and row["parent"] == plan["call"] and row["parent"] in active
+                        and all(row[k] == plan[k] for k in ("turn", "uid", "template")), "payment parent")
+                paid.add(call)
             begun.add(call)
             active[call] = kind
         elif event == "return":
@@ -76,6 +94,25 @@ def reconcile(root, rows):
         elif event == "choice":
             n = row["window"]
             require(not call or call in active, "orphan choice")
+            if kind in ("send", "discard"):
+                key = call, n
+                rel = choices.pop(key, None)
+                require(call in paid and active[call] == "pay" and rel
+                        and all(rel[k] == row[k] for k in ("kind", "offset", "turn", "options", "selected")),
+                        "payment relation mismatch")
+                nodes = [v for v in plans[call]["nodes"] if v["ref"] == n]
+                amount, selected, options = row["amount"], row["selected"], row["options"]
+                require(len(nodes) == 1 and nodes[0]["type"].lower() == kind
+                        and type(amount) is int and amount > 0 and amount == nodes[0]["amount"]
+                        and row["optional"] is False and len(selected) == amount == len(rel["uids"])
+                        and len(set(selected)) == amount and len(set(options)) == len(options)
+                        and set(selected) <= set(options), "illegal payment choice")
+                offset = row["offset"]
+                label = "sacrifice" if kind == "send" else kind
+                if not legacy or kind != "send":
+                    require(0 < offset < len(rows) and offset not in bound and rows[offset]["event"] == "fallback"
+                            and rows[offset]["kind"] == label, "unbound teacher payment")
+                    bound.add(offset)
             if kind == "target" and n in sync and sync[n]["parent"] == call:
                 require(n not in targets and frames[n]["t"] == "choose", "wrong choice")
                 targets.add(n)
@@ -88,9 +125,14 @@ def reconcile(root, rows):
                 teacher["sacrifice" if kind == "send" else kind] += 1
                 if kind == "send":
                     require(active.get(call) == "pay", "missing payment")
-                    payments.append(dict(window=n, turn=row["turn"], call=call, options=len(row["options"])))
+                    payments.append(dict(window=n, turn=row["turn"], call=call, options=len(row["options"]),
+                                         relation=rel["seq"], source_offset=offset if offset in bound else None))
         else:
             raise ValueError("unknown transaction")
+    require(set(plans) == paid and not choices, "missing payment evidence")
+    if not legacy:
+        require(bound == {i for i,x in enumerate(rows) if x["event"] == "fallback"
+                          and x["kind"] in ("sacrifice", "discard")}, "unexplained teacher payment")
     require(not active and all(x["parent"] in begun for x in sync.values()), "transaction closure")
     require(targets == {n for n in sync if frames[n]["t"] == "choose"}, "missing choice")
     mirrored = read(root, "ws_train.log", " POLICY_SOURCE ")
