@@ -1,0 +1,482 @@
+{
+  "base": "b1f60e75ee021e6d1275602839add655ef94e636",
+  "branch": "perf/r174-cpu-01",
+  "root": "D:\\temp\\ws-d11-native-9bfda18\\perf01",
+  "commits": [
+    "c6f69c31e3eaf3099ea8d4ebf2d96934b5468cc6 Verify exact PERF-01 traces and compare component and worktree CPU timings",
+    "041789d7c83586fdbdf77337b75f1790379aa634 Dispatch one CPU inference row directly and reuse effect text digests per engine",
+    "0548571934c57d7511b6bb5322fbabfc325de9bd Skip discarded branch critic and encode only leaf state in serial search",
+    "69b21e1084eb42c8a42b88d731f353aaffe5b98b Capture development answers and replay stratified CPU search roots for PERF-01"
+  ],
+  "tests": {
+    "history": 212,
+    "engine": 111,
+    "skipped": 0,
+    "gate": 19,
+    "perf": 8,
+    "protected": 85,
+    "history_files": 291,
+    "formal_index": 15
+  },
+  "games": {
+    "baseline": {
+      "wall": 136.93651420000015,
+      "stats": [
+        31.255,
+        31.126,
+        47.687,
+        47.687
+      ],
+      "search_ms": [
+        486.677,
+        405.75,
+        1214.2,
+        1686.7
+      ],
+      "cpu": 3.5923353086199667,
+      "peak": 482.2578125,
+      "init": 2.3622982499999807,
+      "events": 3021,
+      "searches": 940,
+      "branches": 16734,
+      "steps": 146984,
+      "cards": 1528,
+      "quests": 7
+    },
+    "optimized": {
+      "wall": 135.78419320000012,
+      "stats": [
+        30.687,
+        31.173,
+        45.781,
+        45.781
+      ],
+      "search_ms": [
+        473.861,
+        396.35,
+        1184.1,
+        1590.9
+      ],
+      "cpu": 3.534560899095872,
+      "peak": 484.6953125,
+      "init": 2.8776437624997584,
+      "events": 3021,
+      "searches": 940,
+      "branches": 16734,
+      "steps": 146984,
+      "cards": 1634,
+      "quests": 7
+    }
+  },
+  "timing": {
+    "1A": {
+      "wall": [
+        39.006079200000386,
+        38.94084219999968,
+        36.442686200000026
+      ],
+      "rate": 2.6226158677722378,
+      "bps": 43.90258962650726,
+      "cpu": 0.9741925192162292,
+      "peak": 363.0390625,
+      "init": 2.3200068333332333,
+      "recovery": 0.5767604666668072,
+      "ms": [
+        381.208,
+        294.139,
+        1063.643,
+        1612.14
+      ],
+      "window": {
+        "attack_choice": [
+          228.154,
+          137.344,
+          675.187,
+          1063.643
+        ],
+        "attack_mode": [
+          181.947,
+          144.978,
+          336.186,
+          661.37
+        ],
+        "climax_play": [
+          280.897,
+          257.033,
+          541.923,
+          900.722
+        ],
+        "clock": [
+          586.534,
+          560.083,
+          1271.595,
+          1612.14
+        ],
+        "main_action": [
+          628.508,
+          543.004,
+          1285.479,
+          1949.778
+        ]
+      }
+    },
+    "1B": {
+      "wall": [
+        35.737415200000214,
+        35.37307890000011,
+        33.02377810000053
+      ],
+      "rate": 2.8808959208340013,
+      "bps": 48.226197714761184,
+      "cpu": 0.9723023732814755,
+      "peak": 362.56640625,
+      "init": 2.3660774999998466,
+      "recovery": 0.6183539000000261,
+      "ms": [
+        347.025,
+        271.017,
+        892.515,
+        1403.594
+      ],
+      "window": {
+        "attack_choice": [
+          208.436,
+          129.045,
+          655.905,
+          1077.984
+        ],
+        "attack_mode": [
+          165.785,
+          136.367,
+          329.843,
+          668.353
+        ],
+        "climax_play": [
+          268.9,
+          242.964,
+          555.585,
+          773.794
+        ],
+        "clock": [
+          530.253,
+          530.038,
+          1059.06,
+          1403.594
+        ],
+        "main_action": [
+          561.752,
+          493.882,
+          1107.99,
+          1934.59
+        ]
+      }
+    },
+    "4A": {
+      "wall": [
+        11.42158769999969,
+        12.647285799999736,
+        11.570710599999984
+      ],
+      "rate": 8.417606646537857,
+      "bps": 140.91073526304373,
+      "cpu": 3.7388202855038983,
+      "peak": 350.67578125,
+      "init": 2.8525113249998717,
+      "recovery": 0.5670546333334036,
+      "ms": [
+        452.787,
+        361.313,
+        1195.856,
+        1902.034
+      ],
+      "window": {
+        "attack_choice": [
+          268.67,
+          171.979,
+          792.533,
+          1077.262
+        ],
+        "attack_mode": [
+          208.957,
+          171.086,
+          381.239,
+          649.032
+        ],
+        "climax_play": [
+          338.212,
+          307.922,
+          627.729,
+          937.671
+        ],
+        "clock": [
+          706.408,
+          655.433,
+          1692.095,
+          1902.034
+        ],
+        "main_action": [
+          741.689,
+          655.34,
+          1623.516,
+          2085.87
+        ]
+      }
+    },
+    "4B": {
+      "wall": [
+        10.594387199999801,
+        10.83047549999992,
+        11.244707099999687
+      ],
+      "rate": 9.182857375734573,
+      "bps": 153.72103246979674,
+      "cpu": 3.630576580166726,
+      "peak": 349.95703125,
+      "init": 2.901158408333155,
+      "recovery": 0.5715623333332284,
+      "ms": [
+        403.225,
+        312.569,
+        1143.593,
+        1721.465
+      ],
+      "window": {
+        "attack_choice": [
+          240.829,
+          153.674,
+          770.932,
+          1076.402
+        ],
+        "attack_mode": [
+          187.083,
+          160.662,
+          353.683,
+          572.637
+        ],
+        "climax_play": [
+          299.008,
+          261.08,
+          551.909,
+          935.19
+        ],
+        "clock": [
+          640.821,
+          593.752,
+          1413.452,
+          1901.12
+        ],
+        "main_action": [
+          648.385,
+          542.279,
+          1369.277,
+          2074.536
+        ]
+      }
+    }
+  },
+  "columns": [
+    "mean",
+    "median",
+    "P95",
+    "P99"
+  ],
+  "micro": {
+    "times_us": {
+      "actor": [
+        [
+          15811.692,
+          16543.292,
+          16772.688
+        ],
+        [
+          15591.604,
+          14947.688,
+          15239.044
+        ]
+      ],
+      "leaf": [
+        [
+          844.2366666666667,
+          825.3566666666667,
+          848.4413333333333
+        ],
+        [
+          281.108,
+          288.52933333333334,
+          277.5886666666667
+        ]
+      ],
+      "adapter_interact": [
+        [
+          479.41859999999997,
+          430.644,
+          437.9348
+        ],
+        [
+          419.0788,
+          395.594,
+          366.05879999999996
+        ]
+      ],
+      "digest": [
+        [
+          33.2105,
+          31.9653,
+          31.831
+        ],
+        [
+          1.2801,
+          1.2341,
+          1.2062
+        ]
+      ],
+      "wire_prior": [
+        [
+          1541.725,
+          1528.01,
+          1642.23
+        ],
+        [
+          1665.9,
+          1701.825,
+          1599.85
+        ]
+      ],
+      "json_event": [
+        [
+          100.957,
+          103.235,
+          95.481
+        ],
+        [
+          104.377,
+          101.932,
+          94.738
+        ]
+      ],
+      "primary_reverse": [
+        [
+          439366.2,
+          446082.1,
+          435703.5
+        ],
+        [
+          437214.3,
+          457197.4,
+          453063.3
+        ]
+      ]
+    },
+    "cache": {
+      "hits": 3196,
+      "misses": 413,
+      "maximum": 12
+    },
+    "samples": 12,
+    "leaves": 6,
+    "bodies": 10
+  },
+  "external_sha256": {
+    "after.json": "a76e72096315d2c35fbeb62a70aa3e238be6791e634e1e4000de6123f4b980e4",
+    "auditA.json": "cde517ecb827ab7cc58d5e3b6e9c5ba7ec774c65c8f781bb810da41c62b5800c",
+    "auditB.json": "914c6982b91bb2f1d1413b835c329f00b1d10a3276d776f1389d408bceef31d0",
+    "baseline/1749000000-1.json": "107c992042a4ff9c907fed8bfaba3a09001e5719818b59c8f7439a1367764861",
+    "baseline/1749000000-1.pkl": "89efc4b4776fe2af2e80cda82701fa5dacfeb398764a6fa1c23c1169edb01649",
+    "baseline/1749000000-2.json": "1b0412f66a25ac4e3746cc6e155b26a43c48a02977279dec9655a7b06b30eab0",
+    "baseline/1749000000-2.pkl": "efc7b7084621ee42196c846ed2150d1654d21d2545caebe22dcf51f3e352fd4b",
+    "baseline/1749000001-1.json": "c396fd69d672c2a15632d3eb73435aa5a94e117eb95d34f813f3271d48a63ead",
+    "baseline/1749000001-1.pkl": "e2a2df49bc15f32109224f15cfd3b247575fe1f7abd316e37217983d0cf0ad7b",
+    "baseline/1749000001-2.json": "5c2f163f338220b4cbb0a9beb26ed8c2cc23bb1fdce4be1a65e77aaec90895ff",
+    "baseline/1749000001-2.pkl": "4253afc023b6a1110d27aa577bc34119d39072f6f0f02998063a504a6ca1c38c",
+    "baseline/1749000002-1.json": "2af7d359c9409aa7d16e80a200d0603c57c7de2cda360c45ace5fa04dbb3fe0f",
+    "baseline/1749000002-1.pkl": "c02db3f686f793c4b8ced98d2608c983782db6558b28b8042093642c04f580ee",
+    "baseline/1749000002-2.json": "d3e6e505f676e4a0961c5aee49a8670f432db15cbf9814c6ac4b601fd50a9c99",
+    "baseline/1749000002-2.pkl": "228a4d73db543359c8481c6824294e0a864275901dfa5ea2c30cb1cd0b31216c",
+    "baseline/1749000003-1.json": "ac2e24c8af6a74fda3c084daa460333270ac4da970599738c826bac170623f11",
+    "baseline/1749000003-1.pkl": "b845d828acfccf50bf3aac49c5298c01cd8839286d473197b96f677c9d5f1946",
+    "baseline/1749000003-2.json": "9d93a00b239a56f01d9d8bf7c20f9d2e6f744ffb691067f056220af5bcf0c48b",
+    "baseline/1749000003-2.pkl": "99ebd2b2f71cae5e8b20ef4368379c8ed56d765ed16685a4dff353f3b5f16f2b",
+    "baseline/1749000004-1.json": "6cbc4567429d1ba997482d4ea69a4cfcb9b3fa1a712befb299d57d0438b738a1",
+    "baseline/1749000004-1.pkl": "3606254f0d30be76b98be1e3ceb8f3faae1be15f5a83c370b6e6aa52d9c04b7c",
+    "baseline/1749000004-2.json": "e8596265e7ac6b1e0c5bf2a1106645216709d8188e1901a2eac1c08f982d41e5",
+    "baseline/1749000004-2.pkl": "973610cdd01c118a37ad5c5a80377ac60dd78fedf678cea589b487d213855234",
+    "baseline/1749000005-1.json": "607efefb3a030bf7ccc641dddb7c0f2511a9a43658e940de3d722986656ea54f",
+    "baseline/1749000005-1.pkl": "2789adb383c0dd71e5f9dcc4ec30aebd686a0642afd28d5800b6f69a39d12472",
+    "baseline/1749000005-2.json": "dd95e9ce12c367a624e5bfd89a6667676cb0a3805799486ad3b23a3044495fcd",
+    "baseline/1749000005-2.pkl": "4a305aeb3792b48a84f71b3b3470ea624a070f9d5ef35d0742dc805f865c5e2b",
+    "baseline/1749000006-1.json": "ecb56f6e1e9c347f25f51b29cad0b65125d642df174282153fc8e87f38ec7e90",
+    "baseline/1749000006-1.pkl": "f4c7d08c012846b993932ce0cef2d8829f3d32b76bed3d2317b4d75ab4d5cb90",
+    "baseline/1749000006-2.json": "41a8c40347f4b5f08c9ed829b036abca43c982ff8ebb64b9046c624755914828",
+    "baseline/1749000006-2.pkl": "c4bd58aecb5bd914eaf51825c0ff0d20bd478a46163dc39817a0fe0aaf6d17ee",
+    "baseline/1749000007-1.json": "97cd623a60bdeb9b020c895f3db515604fdcf24c6659be2495bede9f79c43aed",
+    "baseline/1749000007-1.pkl": "4d8c9981150a9de63d9a0d7276ddcbcf13fa429bc2cb9ee2946130de2e8ed600",
+    "baseline/1749000007-2.json": "9a07a962892e53f7ef8f839c66f68fc6535616e7065baab086438a9795bc5c45",
+    "baseline/1749000007-2.pkl": "e648b18d390fece4fb0a79185cfd1c3d716c729355029ad9f3425fcf72cea044",
+    "baseline/summary.json": "db419864958b360474c71909b17c93923f00a4990352883719f9960ed918e36c",
+    "before.json": "a76e72096315d2c35fbeb62a70aa3e238be6791e634e1e4000de6123f4b980e4",
+    "engine.log": "80bc2134e428299a3e1a100118dbe3fe0f8cb0fe7b6d14f170c0421185528128",
+    "gate.log": "11676195e8e8850cd65e3c16a0942a28579fa5880cd283967615733bc4c22129",
+    "history.log": "79d5ab63be192792049739c408fee33680cbbb80d4f0436d042f6f639c10688e",
+    "micro.json": "7c87b0bafa4f33acf279cec0282a3ec8ad68703fb53b4284d0bb677318dd30ac",
+    "micro.log": "15d5fc139b497fda599c06eb023b1188bfe6354cad55ab5a43dcc735ccd8af15",
+    "optimized/1749000000-1.json": "8acbfba646f6c7ccb8e40b1f5f0ea2d66f37c7f16fe73d529d98c1ca0b0c9f9f",
+    "optimized/1749000000-1.pkl": "89efc4b4776fe2af2e80cda82701fa5dacfeb398764a6fa1c23c1169edb01649",
+    "optimized/1749000000-2.json": "45390eaffd47a10e7e60b252267b4001d24489bcc674b25545c4d495f3290b3a",
+    "optimized/1749000000-2.pkl": "efc7b7084621ee42196c846ed2150d1654d21d2545caebe22dcf51f3e352fd4b",
+    "optimized/1749000001-1.json": "4e52e48f4db50014e012058933e77b99a41569a62906e6856a8f347296204066",
+    "optimized/1749000001-1.pkl": "e2a2df49bc15f32109224f15cfd3b247575fe1f7abd316e37217983d0cf0ad7b",
+    "optimized/1749000001-2.json": "4525bd68905156164f5fc0f6f09427daee653f59d687fa7985193e48e31d75df",
+    "optimized/1749000001-2.pkl": "4253afc023b6a1110d27aa577bc34119d39072f6f0f02998063a504a6ca1c38c",
+    "optimized/1749000002-1.json": "71510965dde8b64e4b2c60c1421303db4416a061064861a66dce51ed8f907c76",
+    "optimized/1749000002-1.pkl": "c02db3f686f793c4b8ced98d2608c983782db6558b28b8042093642c04f580ee",
+    "optimized/1749000002-2.json": "c9499ac0d2ce0dfdda10f4ffce09cbf12d029ff0c82b05a4a296c97e82a98d79",
+    "optimized/1749000002-2.pkl": "228a4d73db543359c8481c6824294e0a864275901dfa5ea2c30cb1cd0b31216c",
+    "optimized/1749000003-1.json": "919fdd8c2e28693b39cf4fb64cce4b54d269ee0184017fb79edf49a71dee335d",
+    "optimized/1749000003-1.pkl": "b845d828acfccf50bf3aac49c5298c01cd8839286d473197b96f677c9d5f1946",
+    "optimized/1749000003-2.json": "325463397218397403e321dd308e73ec1740ae2d174f7d7cc722e931cc6493ff",
+    "optimized/1749000003-2.pkl": "99ebd2b2f71cae5e8b20ef4368379c8ed56d765ed16685a4dff353f3b5f16f2b",
+    "optimized/1749000004-1.json": "258dfc6db69d0172740313873f2072280db44d6fab8b3c477dcab018b607fc16",
+    "optimized/1749000004-1.pkl": "3606254f0d30be76b98be1e3ceb8f3faae1be15f5a83c370b6e6aa52d9c04b7c",
+    "optimized/1749000004-2.json": "bae69a25d9dc0dce164d545f58ee299286fe0948e6c46772cccc722af363ed41",
+    "optimized/1749000004-2.pkl": "973610cdd01c118a37ad5c5a80377ac60dd78fedf678cea589b487d213855234",
+    "optimized/1749000005-1.json": "7b013cd5c225d93f89ce5187b44a1b2fa659843df8b08bbe0f334f24dcac3e87",
+    "optimized/1749000005-1.pkl": "2789adb383c0dd71e5f9dcc4ec30aebd686a0642afd28d5800b6f69a39d12472",
+    "optimized/1749000005-2.json": "e3aaed52a87499ab215208a9c936e69394e4cbe1e5efb66a873a33016ed2576c",
+    "optimized/1749000005-2.pkl": "4a305aeb3792b48a84f71b3b3470ea624a070f9d5ef35d0742dc805f865c5e2b",
+    "optimized/1749000006-1.json": "950b60bafec534ad60f9574abe70e22a6b748185d3a241efb9bfaf14e6aa8fc0",
+    "optimized/1749000006-1.pkl": "f4c7d08c012846b993932ce0cef2d8829f3d32b76bed3d2317b4d75ab4d5cb90",
+    "optimized/1749000006-2.json": "20e4c52476f6926bc208b392c146b86bc48ca59ddd289d4a0b033d8964358588",
+    "optimized/1749000006-2.pkl": "c4bd58aecb5bd914eaf51825c0ff0d20bd478a46163dc39817a0fe0aaf6d17ee",
+    "optimized/1749000007-1.json": "79d8ac417625bf57a3b245ecc4c3a8e5b7bdd6238f4d2be35ae6935bf0fc7a8a",
+    "optimized/1749000007-1.pkl": "4d8c9981150a9de63d9a0d7276ddcbcf13fa429bc2cb9ee2946130de2e8ed600",
+    "optimized/1749000007-2.json": "78dbbacf833025e2dbde74b7ce04684afdb6e16dff2ee2eed33f0efec8ce1c3c",
+    "optimized/1749000007-2.pkl": "e648b18d390fece4fb0a79185cfd1c3d716c729355029ad9f3425fcf72cea044",
+    "optimized/summary.json": "5b06646a94dde2574efa076d848aa327aa2b21ebbc682cea6b8dc91538c7cbe9",
+    "optimized.prof": "07a1f7005d5777434c274f4dbf300dfdeb49653bc6a66b5e04acf0e2b6db0ee5",
+    "original.json": "10d5ee99ba4df34da96c4469e4bc9e1826aeb24da43071b42ac404916d9f1986",
+    "original.prof": "a7709c5b12f0c8140a0bcccf4bb43f5dd77c34612e5b4f6e7a6c8ac2cb9cc435",
+    "perf.log": "fe2a31b3fa6757319e2e5563fd4fcbb55809c539a18af4f5f28d729274e4b04f",
+    "w1A1.json": "22d2b78afe610760d2ac0852b8c3869371c1ba65d352dbee61142ce789ca4be2",
+    "w1A2.json": "3fa9cfd81ad5394676aeb52f3a22c1155c700011334ac2faa2b836690b0a07d0",
+    "w1A3.json": "e77737d255358b07e9a9049d5ac4409d348e110d38c8d0336f10ac1ebd61bf60",
+    "w1B1.json": "de9f7bf83a8b46c7f31594c21432f65da1d9e0def9f5ff8ad994eb9dbd78c572",
+    "w1B2.json": "ccc937f29bef436ca6c54761789ed385186e198bd48eac0d504ad9e7bbba95b2",
+    "w1B3.json": "6b704e7005bc1588b2359a92c94458973c10aa80f4cdf041bf015f57cb931a98",
+    "w4A1.json": "a62b0ef378c32cb10a0726c19faa3cb259360c4185d0c16a3b0e57c153d69181",
+    "w4A2.json": "4ce356f7bff80f9be5d69b75a380d5203ea8760eac1be479423831a314b459c8",
+    "w4A3.json": "1be4bbf8e10e7b504a9f72848468dadcbeb5ca089d857f5228dd4e0b0954aede",
+    "w4B1.json": "1766ba32554773dce8968d9a36118824f08bc618e30d2727c2edc2a09b4e7e03",
+    "w4B2.json": "6acee744e4abf2515bc57c7940eececc18dfd334b92fa64921a3ab1890356d04",
+    "w4B3.json": "d47efa27e613e8542f051ee3262759a9e2c561151e1331be68b8063b6fa1372a"
+  },
+  "repo_sha256": {
+    "trainer/sim/arena.py": "c597abfffaf5385f9ec320a77051ca353019e1e3671e9ea767da7ff15e1848c6",
+    "trainer/sim/live_search.py": "06ecece89bfcf036326df74263e93023227b072fa3d30788436a2131d4b0e9e6",
+    "trainer/sim/training_gate.py": "150bb3663660f2a63a9f3828045e65426e219ad6de50566dc29c005e6bf86d84",
+    "trainer/sim/quest_features.py": "053ff59bd2a2cf8a3bfac637232f50a20eecfb190ab5d748c7d55470168110cd",
+    "tools/benchmark_live_search_v4.py": "9d81f594d685de270d0a9994c5473d96174ccf7c36fc7143786412aab269aead",
+    "tools/perf01_components.py": "02b5a1a20bdbf3455210b633028b15f7ac631458cc91cb62d389c101eb71dd22",
+    "tools/test_live_search_perf_equivalence.py": "871187666ae78bcca10cc4b194d35b7c0d4aa381bfd98c3686fc8a36f17a9668",
+    "reports/native-parity-issue30/perf01.md": "9b6978681d25f21ff76b2aa8a6b54d3f9facdea9f7c5e9ef947586da672ca92e"
+  }
+}

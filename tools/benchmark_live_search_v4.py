@@ -231,4 +231,3 @@ if __name__ == "__main__":
         audit(tag)
     else:
         raise SystemExit("Expected verify, games, time, profile or audit")
-
