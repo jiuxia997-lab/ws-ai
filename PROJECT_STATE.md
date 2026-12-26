@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R174 第十二轮原生隔离探针，维持 HOLD
+
+[探针报告](reports/native-parity-issue30/round174-review12.md) · [证据索引](reports/native-parity-issue30/round174-review12-index.json)。210600e 的两局 P2 原生探针共 244 个决策，全部重算一致，已监测入口未发现教师调用。34 个挂起窗口中 27 个搜索到效果结束，7 个保留先验。程序与费用仍有未认证标记，完整回合恢复与全入口零教师尚未通过独立复审。正式评测、重训、晋级和 R175/R176 继续冻结。
+
 ## R174 第十一轮限定验收与核心阻断项，维持 HOLD
 
 [第十一轮报告](reports/native-parity-issue30/round174-review11.md) · [证据索引](reports/native-parity-issue30/round174-review11-index.json)。支付专项限定范围通过。6380b6e 在八组成对整局的 1,288 个搜索根和 3,614 次候选对照中未发现差异。两个原生历史探针各 12 个挂起菜单及已执行路径可离线回放，仍不能恢复未选动作搜索。每份探针至少 12 次教师介入，正向调度校验仅有合成样本。正式评测、重训、晋级和 R175/R176 继续冻结。
