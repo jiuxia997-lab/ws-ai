@@ -79,7 +79,8 @@ def verify_search(e, number, k, count):
             and info["q_prior"] == round(scores.get(prior, 0.), 4), "selection drift")
 
 
-def validate(group, rows, report):
+def validate(group, rows, report, *, diagnose=False):
+    failed = []
     schedule = list(expected(group))
     require(canonical([r["spec"] for r in rows]) == canonical(schedule), "schedule mismatch")
     wins, sources, windows, isolation, zones = [], Counter(), Counter(), Counter(), Counter()
@@ -87,11 +88,18 @@ def validate(group, rows, report):
     isolated_candidates = 0
     for r in rows:
         seed, _, _, first, seat, opp = r["spec"]
-        require(r["ended"] is True and r["truncated"] is False and not r["errors"] and "trace" not in r
-                and not any("safety limit" in key for key in r["rules"])
-                and 0 < len(r["events"]) == r["steps"] <= 2048 and r["seconds"] > 0, f"invalid game {seed}")
-        require(type(r["winner"]) is int and r["winner"] in (0,1), "invalid winner")
-        wins.append(int(r["winner"]+1 == seat))
+        require(0 < len(r["events"]) == r["steps"] <= 2048 and r["seconds"] > 0, "invalid trace")
+        if diagnose and r["truncated"] is True and r["ended"] is False and r["winner"] is None:
+            require(r["errors"] and r.get("trace"), "unexplained truncation")
+            totals.update(truncated=1, unknown_winner=1, errors=len(r["errors"]))
+            failed.append(dict(game=len(wins)+1, seed=seed, steps=r["steps"],
+                               errors=r["errors"], reason=r["trace"].splitlines()[-1]))
+            wins.append(None)
+        else:
+            require(r["ended"] is True and r["truncated"] is False and not r["errors"] and "trace" not in r
+                    and not any("safety limit" in key for key in r["rules"]), f"invalid game {seed}")
+            require(type(r["winner"]) is int and r["winner"] in (0,1), "invalid winner")
+            wins.append(int(r["winner"]+1 == seat))
 
         def count(p, location, source):
             require(type(p) is int and p in (1, 2), "invalid seat")
@@ -103,13 +111,16 @@ def validate(group, rows, report):
         for e in r["events"]:
             p, kind, src = e["seat"], e["kind"], e["source"]
             count(p, "actual", src)
-            require("error" not in e and e["active"] in (1, 2) and kind, "decision error")
+            require("error" not in e and "isolation_pending" not in e and e["active"] in (1, 2) and kind, "decision error")
             k = 6 if p == seat else (4 if opp == "v3" else 0)
             eligible = k and e["active"] == p and kind in TYPES[:5 if k == 6 else 4]
             if eligible:
                 require(type(e["legal"]) is int and e["legal"] >= 1, "empty menu")
             if eligible and e["legal"] > 1:
                 number += 1
+                if diagnose and wins[-1] is None and e is r["events"][-1] and src == "search_failure":
+                    require(not e.get("branches") and "info" not in e, "unaccounted branch")
+                    continue
                 verify_search(e, number, k, count)
                 windows[kind+"/"+src] += 1
                 totals["windows"] += 1
@@ -126,6 +137,20 @@ def validate(group, rows, report):
                 require(src in ("forced", "model") and not ({"info","branches","proposed","decision"} & e.keys())
                         and (not eligible or src == "forced"), "unapproved actual source")
         require(number > 0 and {e["seat"] for e in r["events"]} == {1,2}, "missing decisions")
+    if diagnose:
+        valid_pairs = [a+b for a,b in zip(wins[::2], wins[1::2], strict=True)
+                       if a is not None and b is not None]
+        valid = [v for v in wins if v is not None]
+        require(canonical(report["sources"]) == canonical(sources) and
+                canonical(report["totals"]) == canonical(totals) and report["games"] == len(rows),
+                "raw event totals drift")
+        return dict(accepted=False, failed=failed, planned_games=len(schedule), completed_games=len(valid),
+                    valid_games=len(valid), complete_pairs=len(valid_pairs),
+                    outcomes=[sum(valid), len(valid)-sum(valid)],
+                    pair_outcomes=[valid_pairs.count(i) for i in (2,1,0)],
+                    invalid_summary_fields=[k for k in ("wins","win_rate","pairs","p") if report[k] is not None],
+                    sources=sources, totals=totals, windows=windows, isolation=isolation, zones=zones,
+                    isolated_candidates=isolated_candidates)
     pair_counts = Counter(a+b for a,b in zip(wins[::2], wins[1::2], strict=True))
     pairs = [pair_counts[i] for i in (2,1,0)]
     stats = dict(games=len(rows), wins=sum(wins), win_rate=sum(wins)/len(rows), pairs=pairs,
@@ -142,24 +167,27 @@ def validate(group, rows, report):
                 independent_recount_mismatches=0)
 
 
-def recount(group, out):
+def recount(group, out, *, diagnose=False):
     def read(name):
         return json.loads((out/name).read_text("utf8"))
 
     manifest, summary = read("manifest.json"), read("summary.json")
-    require(canonical(inputs(out, manifest["code_commit"])) == canonical(manifest), "input drift")
+    require(canonical(inputs(out, manifest["code_commit"], historical=True)) == canonical(manifest), "input drift")
     require(canonical(read("plan.json")) == canonical(plan(group)), "plan drift")
     hashes = {n: digest(out/n) for n in ("manifest.json","games.jsonl","summary.json","plan.json")}
     require(summary["manifest"] == hashes["manifest.json"] and summary["games"] == hashes["games.jsonl"]
             and summary["seconds"] > 0, "evidence drift")
     rows = [json.loads(line) for line in (out/"games.jsonl").read_text("utf8").splitlines()]
     return dict(group=group, path=str(out.resolve()), code_commit=manifest["code_commit"], hashes=hashes,
-                **validate(group, rows, summary["stats"]))
+                **validate(group, rows, summary["stats"], diagnose=diagnose))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--group", choices=["smoke","raw","v3"], required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--diagnose", action="store_true", help="non-accepting accounting of truncated runs")
     args = parser.parse_args()
-    print(json.dumps(recount(args.group, args.out), indent=2))
+    print(json.dumps(recount(args.group, args.out, diagnose=args.diagnose), indent=2))
+    if args.diagnose:
+        raise SystemExit(2)

@@ -114,6 +114,26 @@ class Gate(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rc.validate("smoke", self.rows, dict(self.summary, **{key:None}))
 
+    def test_rejected_no_statistics(self):
+        self.rows[0].update(ended=False, truncated=True, winner=None, errors=["isolation_failure"],
+                            trace="isolation_failure")
+        summary = r.summarize(self.rows)
+        self.assertTrue(all(summary[k] is None for k in ("pairs","p","wins","win_rate")))
+        self.reject(self.rows)
+        diag = rc.validate("smoke", self.rows, summary, diagnose=True)
+        self.assertFalse(diag["accepted"])
+        self.assertEqual((diag["complete_pairs"], diag["valid_games"]), (7,15))
+
+    def test_mass_scope(self):
+        from native_sync import _valid_mass
+        local = r.ls.SimulationFrame(prior_protocol="simulator_projection_native_infer")
+        near = r.torch.tensor([[-1.04e-6]], dtype=r.torch.float32)
+        self.assertFalse(_valid_mass(dict(local), near))
+        self.assertTrue(_valid_mass(local, near))
+        self.assertFalse(_valid_mass(local, near*2))
+        self.assertFalse(_valid_mass(local, near.double()))
+        self.assertFalse(_valid_mass(local, near*float("nan")))
+
     def test_prior_only_guard(self):
         e = dict(self.rows[0]["events"][1], proposed=[1], branches=[], kind="main_action", source="prior",
                  info=dict(searched=False, changed=False, elapsed_ms=0))
@@ -193,3 +213,12 @@ class Branch(unittest.TestCase):
         acts = r.a.enumerate_actions(eng,req)
         r.search_step(eng,req,acts,number,search,e,True)
         self.assertEqual(len(e["branches"]),8)
+
+    def test_equal_scores_keep_proposal_order(self):
+        search = self.args[-1]
+        frame = dict(t="attack_choice", turn=1, actions=[{}]*3)
+        with patch.object(search, "_rollout_candidate", side_effect=lambda f,i,s: float(i != 0)):
+            for search.reverse in (False, True):
+                idx, info = search.select_action(frame, dict(probabilities=[.6,.2,.2]))
+                self.assertEqual(idx, 1)
+                self.assertTrue(info["changed"])

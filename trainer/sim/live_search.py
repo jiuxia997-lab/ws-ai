@@ -1058,7 +1058,8 @@ class LiveWithinTurnSearcher:
             return prior_best, {"searched": False, "changed": False, "elapsed_ms": round((time.time() - t0) * 1000, 1)}
 
         # Require a small positive margin (+0.015) over prior_best to override, preventing noisy tie flips
-        best_idx = max(q_scores, key=lambda i: q_scores[i] + 1e-3 * probs[i])
+        # Break exact ties in proposal order, independent of evaluation order.
+        best_idx = max(cands, key=lambda i: q_scores[i] + 1e-3 * probs[i])
         if prior_best in q_scores and best_idx != prior_best:
             if q_scores[best_idx] - q_scores[prior_best] < 0.015:
                 best_idx = prior_best

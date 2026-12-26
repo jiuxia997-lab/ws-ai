@@ -263,6 +263,18 @@ def menu(frame, actions, encoded):
             encoded[-1, arena.PRIOR_COLUMN] = -2
 
 
+def _valid_mass(frame, lp):
+    if abs(lp.exp().sum().item()-1) <= 1e-6:
+        return True
+    # Only a local simulation frame can use this check. Never change wire
+    # validation or the probabilities consumed by candidate selection.
+    if lp.dtype != torch.float32 or frame.get("prior_protocol") != "simulator_projection_native_infer":
+        return False
+    from live_search import SimulationFrame
+    return (isinstance(frame, SimulationFrame)
+            and abs(lp.double().exp().sum().item()-1) <= 1e-6 + torch.finfo(lp.dtype).eps)
+
+
 def distribution(model, frame, state, candidates, actions, ids, mask):
     vector, danger = effect(frame)
     cats = arena.action_categories(frame["t"], actions)
@@ -272,7 +284,7 @@ def distribution(model, frame, state, candidates, actions, ids, mask):
     blocked = vector is not None and yn.direct_clock(vector)
     require(bool(torch.isfinite(value).all()) and torch.isfinite(lp).tolist() == [
         [not (blocked and a.kind == "accept") for a in actions]]
-        and abs(lp.exp().sum().item()-1) <= 1e-6, "policy")
+        and _valid_mass(frame, lp), "policy")
     return dict(categories=cats, log_probs=[v if torch.isfinite(x) else None for v, x in zip(lp[0].tolist(), lp[0])],
                 probabilities=lp[0].exp().tolist(), direct=blocked, last=danger, value=value.item(),
                 yesno_v1=vector)

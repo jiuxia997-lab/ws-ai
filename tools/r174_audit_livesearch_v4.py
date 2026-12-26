@@ -144,6 +144,7 @@ def search_step(eng, req, acts, number, search, event, probe):
         event["source"] = "prior"
     if probe and info["searched"]:
         counts = Counter()
+        event["isolation_pending"] = True
         require(snapshot(eng.gs) == root, "root changed")
         with perturb(eng, req, counts, include_faces=True):
             other = a.enumerate_actions(eng, req)
@@ -158,6 +159,7 @@ def search_step(eng, req, acts, number, search, event, probe):
                     and sorted(search.branches, key=key) == sorted(replica.branches, key=key),
                     "order or determinization mismatch")
         require(snapshot(eng.gs) == root, "perturbation leaked")
+        del event["isolation_pending"]
         event["isolation"] = dict(counts)
     return acts[idx].answer
 
@@ -222,7 +224,13 @@ def play(spec):
             row["errors"].append(phase)
         row["ended"] = bool(gs.game_over)
         row["winner"] = gs.winner
-    except Exception:
+    except Exception as exc:
+        if events and events[-1].get("isolation_pending"):
+            phase = "isolation_failure"
+        elif phase == "illegal_frame" and str(exc) == "sync: policy":
+            phase = "invalid_policy"
+        elif events and events[-1].get("branches") and "error" in events[-1]["branches"][-1]:
+            phase = events[-1]["branches"][-1]["error"]
         row["errors"].append(phase)
         row["trace"] = traceback.format_exc()
     if gs.turn_no > 200 or any("safety limit" in k for k in eng.rule_audit):
@@ -254,6 +262,9 @@ def summarize(rows):
                 for p, _, src in b["answers"]:
                     side = "v4" if p == seat else opp
                     sources[f"{side}/branch/{src}"] += 1
+    if (totals["unknown_winner"] or totals["errors"] or totals["truncated"]
+            or any(key.split("/")[-1] not in ("model", "forced", "prior", "searched") for key in sources)):
+        return dict(games=len(rows), wins=None, win_rate=None, pairs=None, p=None, sources=sources, totals=totals)
     pairs = Counter(results.values())
     n = pairs[0] + pairs[2]
     p = min(1., 2*sum(math.comb(n, i) for i in range(min(pairs[0], pairs[2])+1))/2**n)
@@ -279,8 +290,7 @@ def run(plan_data, out):
     save(out/"summary.json", dict(stats=summary, seconds=time.monotonic()-start,
                                   manifest=digest(out/"manifest.json"), games=digest(out/"games.jsonl")))
     print(json.dumps(summary), flush=True)
-    if summary["totals"]["errors"] or summary["totals"]["truncated"] or any(
-            s.split("/")[-1] not in ("model", "forced", "prior", "searched") for s in summary["sources"]):
+    if summary["win_rate"] is None:
         raise SystemExit(2)
 
 

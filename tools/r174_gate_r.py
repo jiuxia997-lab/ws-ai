@@ -1,4 +1,5 @@
 """Gate R v1. Read-only protocol and reproducible local fingerprints."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -68,7 +69,7 @@ def protected():
     return dict(count=85, path=str(PROTECTED), sha256=digest(PROTECTED))
 
 
-def inputs(out, commit):
+def inputs(out, commit, *, historical=False):
     env = dict(OMP_NUM_THREADS="1", MKL_NUM_THREADS="1", PYTHONUTF8="1",
                PYTHONDONTWRITEBYTECODE="1", WS_GAME_ROOT=str(GAME),
                WS_A2_CHECKPOINT=str(A2), PYTHONPATH=r"trainer\sim;tools")
@@ -76,9 +77,18 @@ def inputs(out, commit):
     require(Path.cwd() == ROOT and not sys.flags.optimize, "run at repository root without -O")
     require(git("rev-parse", commit) == commit, "unknown revision")
     paths = ["trainer/sim/*.py", "tools/*.py", "decks/ch07/*.txt"]
-    require(not git("status", "--porcelain", "--", *paths)
-            and not git("diff", "--name-only", commit, "--", *paths), "source/deck drift")
-    files = git("ls-files", "--", *paths).splitlines()
+    require(not git("status", "--porcelain", "--", *paths), "source/deck drift")
+    changed = set(git("diff", "--name-only", commit, "--", *paths).splitlines())
+    require(not changed or (historical and all(p.endswith(".py") for p in changed)), "source/deck drift")
+    files = git("ls-tree", "-r", "--name-only", commit, "--", "trainer/sim", "tools").splitlines()
+    files = [p for p in files if p.endswith(".py")]
+    sources = {}
+    for path in files:
+        if path in changed:
+            blob = subprocess.check_output(["git", "show", f"{commit}:{path}"], cwd=ROOT)
+            sources[path] = hashlib.sha256(blob).hexdigest()
+        else:
+            sources[path] = digest(ROOT/path)
     static = GAME / "Weiss Schwarz_Data/StreamingAssets"
     definitions = sorted((static/"Cards").rglob("CardData.txt"))
     require(definitions, "no card definitions")
@@ -93,5 +103,5 @@ def inputs(out, commit):
                 policies=POLICIES, weights=weights, static_version="CH-0.7",
                 definitions={str(p): digest(p) for p in definitions},
                 decks={k: digest(ROOT/f"decks/ch07/{k}.txt") for k in DECKS},
-                sources={p: digest(ROOT/p) for p in files if p.endswith(".py")},
+                sources=sources,
                 protocol_sha256=digest(out/"plan.json"), evidence=["games.jsonl", "summary.json"])
