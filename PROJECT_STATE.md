@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R174 第六轮整改，正式验收仍为 HOLD
+
+[第六轮整改报告](reports/native-parity-issue30/round174-review6.md) · [证据索引](reports/native-parity-issue30/round174-review6-index.json)。修复提交 8aa553b 校验支付因果顺序、阶段、实例与底层候选字段类型。204 项回归和 111 项引擎测试通过，85 项保护资产一致。两份原生历史探针仍分别确认至少 12 次教师介入。正式评测、标签生产和冠军晋级继续冻结，不启动 R175/R176。
+
 ## R174 第五轮整改，正式验收仍为 HOLD
 
 [第五轮报告](reports/native-parity-issue30/round174-review5.md) · [证据索引](reports/native-parity-issue30/round174-review5-index.json)。实现 8936bcf，测试修正 8c6f2fc。决策 14 旧版对照复现攻击翻转，修复后两种隐藏牌序均选正面，搜索分数一致。202 项回归、111 项引擎测试通过。两份历史原生探针仍各确认至少 12 次教师介入。正式评测、标签生产及晋级继续冻结，未启动 R175/R176。
