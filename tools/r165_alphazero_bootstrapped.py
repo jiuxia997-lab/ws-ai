@@ -29,14 +29,15 @@ torch.set_num_threads(1)
 
 REPO = Path(__file__).resolve().parent.parent
 BASE = Path(r"D:\temp\ws-d11-native-9bfda18")
-OUT = BASE / "r165" / "az_bootstrapped"
-AZ1_PATH = BASE / "r164" / "az1_lookahead" / "r164_v3_AZ1.pt"
+OUT = BASE / "r174" / "observer_sampling_v1" / "az_bootstrapped"
+AZ1_PATH = BASE / "r174" / "observer_sampling_v1" / "az1_lookahead" / "r164_v3_AZ1.pt"
 
 sys.path.insert(0, str(REPO / "tools"))
 sys.path.insert(0, str(REPO / "trainer" / "sim"))
 import arena as a  # noqa: E402
 import cards  # noqa: E402
 import quest_features as qf  # noqa: E402
+import live_search as ls
 import training_gate as g  # noqa: E402
 from r141_tactical_anchor import strict_kl_loss  # noqa: E402
 import r163_selfplay_league as league  # noqa: E402
@@ -68,7 +69,7 @@ def _init_worker(model_path: str, opp_paths: dict):
 
 
 def _make_eng(pair, seed):
-    gs = g.ObservedState(_DB, [_DECKS[pair[0]], _DECKS[pair[1]]], seed=seed)
+    gs = ls.TrackedState(_DB, [_DECKS[pair[0]], _DECKS[pair[1]]], seed=seed)
     gs.moves = []
     eng = g.StrictEngine(gs, seed, deck_reorder=True)
     eng.clock_audit = True
@@ -119,10 +120,9 @@ def _run_bootstrapped_branch(pair, ep_seed, first, prefix_answers, branch_answer
             return None
         start_turn = gs.turn_no
         eng.rows.append({"seq": step})
+        ls.sample_replay_world(eng, req, [_DECKS[k] for k in pair], cf_seed)
         req = gen.send(branch_answer)
         step += 1
-        gs.rng = random.Random(cf_seed)
-        eng.rng = random.Random(cf_seed)
         while req is not None and step < 2048:
             if gs.turn_no >= start_turn + horizon_turns and req["t"] in ("clock", "main_action", "attack_choice", "level"):
                 return _leaf_value_for_seat(eng, req, target_seat)
@@ -202,9 +202,9 @@ def _collect_bootstrapped_episode(spec):
                             if v is not None:
                                 tot_v += v
                                 cnt_v += 1
-                        if cnt_v > 0:
+                        if cnt_v == K:
                             q_vals[ci] = tot_v / cnt_v
-                    if len(q_vals) >= 2:
+                    if len(q_vals) == len(cand_idxs):
                         q_max = max(q_vals.values())
                         q_min = min(q_vals.values())
                         # Bootstrapped leaf values are lower-variance than binary terminal -> threshold 0.08

@@ -35,7 +35,7 @@ torch.set_num_threads(1)
 
 REPO = Path(__file__).resolve().parent.parent
 BASE = Path(r"D:\temp\ws-d11-native-9bfda18")
-OUT = BASE / "r164" / "az1_lookahead"
+OUT = BASE / "r174" / "observer_sampling_v1" / "az1_lookahead"
 INIT_S3 = BASE / "r163" / "selfplay_league" / "r163_v3_ZT3_schema3_init.pt"
 
 sys.path.insert(0, str(REPO / "tools"))
@@ -43,6 +43,7 @@ sys.path.insert(0, str(REPO / "trainer" / "sim"))
 import arena as a  # noqa: E402
 import cards  # noqa: E402
 import quest_features as qf  # noqa: E402
+import live_search as ls
 import training_gate as g  # noqa: E402
 from r141_tactical_anchor import strict_kl_loss  # noqa: E402
 import r163_selfplay_league as league  # noqa: E402
@@ -73,7 +74,7 @@ def _init_worker(model_path: str, opp_paths: dict):
 
 
 def _make_eng(pair, seed):
-    gs = g.ObservedState(_DB, [_DECKS[pair[0]], _DECKS[pair[1]]], seed=seed)
+    gs = ls.TrackedState(_DB, [_DECKS[pair[0]], _DECKS[pair[1]]], seed=seed)
     gs.moves = []
     eng = g.StrictEngine(gs, seed, deck_reorder=True)
     eng.clock_audit = True
@@ -107,10 +108,9 @@ def _run_selfplay_branch(pair, ep_seed, first, prefix_answers, branch_answer, cf
         if req is None:
             return None
         eng.rows.append({"seq": step})
+        ls.sample_replay_world(eng, req, [_DECKS[k] for k in pair], cf_seed)
         req = gen.send(branch_answer)
         step += 1
-        gs.rng = random.Random(cf_seed)
-        eng.rng = random.Random(cf_seed)
         while req is not None and step < 2048:
             ans = p1.answer(req) if req["p"] == 1 else p2.answer(req)
             eng.rows.append({"seq": step})
@@ -192,9 +192,9 @@ def _collect_lookahead_episode(spec):
                                 valid_c += 1
                                 if w == (seat - 1):
                                     wins_c += 1
-                        if valid_c > 0:
+                        if valid_c == K:
                             q_vals[ci] = wins_c / valid_c
-                    if len(q_vals) >= 2:
+                    if len(q_vals) == len(cand_idxs):
                         q_max = max(q_vals.values())
                         q_min = min(q_vals.values())
                         if q_max - q_min >= 0.25:

@@ -1,16 +1,4 @@
-"""WS-AI R171b: High-Signal Filtered & Decoupled AlphaZero Distillation on 200,000+ Saved Search Decisions.
-
-Fixes the two root causes diagnosed from R171's 10-shard overnight collection:
-1. Signal-to-Noise Filtering (`q_gap` gate): 50-75% of raw K=3 search decisions have `q_gap < 0.08`
-   (Monte Carlo tie noise). On high-signal states (`q_gap >= hi_gap`), distill PURE search target
-   with `kl_coef = 0.0` (so KL NEVER fights genuine tactical overrides like `yesno` declines!).
-   On low-gap states (`q_gap < lo_gap`), apply pure `KL(p_ref || p_new)` anchor so untouched states
-   and `main_action` move-loop prevention stay rock-solid (`nt == 0`).
-2. Backbone Stability: Tests adapters-only vs gentle `interact/fuse` unfreezing across 4 clean
-   configurations using ALL 10 saved shards (~200,000 pure AlphaZero search decisions, fb=0).
-
-Evaluates all 4 candidates via 256-game paired H2H vs SP5 + yesno decline rate + Final 10-Model Elo League.
-"""
+"""R171b distillation from newly sampled observer-protocol shards only."""
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 import hashlib
@@ -32,8 +20,8 @@ torch.set_num_threads(1)
 
 REPO = Path(__file__).resolve().parent.parent
 BASE = Path(r"D:\temp\ws-d11-native-9bfda18")
-SHARDS_DIR = BASE / "r171" / "overnight_alphazero" / "shards"
-OUT = BASE / "r171" / "high_signal_distill"
+SHARDS_DIR = BASE / "r174" / "observer_sampling_v1" / "shards"
+OUT = BASE / "r174" / "observer_sampling_v1" / "high_signal_distill"
 SP5_PATH = BASE / "r168" / "elo_gated_ppo" / "r168_v3_SP5.pt"
 SP1_PATH = BASE / "r166" / "selfplay_ppo" / "r166_v3_SP1.pt"
 
@@ -55,9 +43,13 @@ def sha(p: Path) -> str:
 def load_all_shards():
     shard_files = sorted(SHARDS_DIR.glob("AZS*_search_shard.pt"),
                          key=lambda p: int(p.stem.split("_")[0][3:]))
+    if not shard_files:
+        raise FileNotFoundError(f"no observer-isolated shards: {SHARDS_DIR}")
     all_recs = []
     for sp in shard_files:
         recs = torch.load(sp, weights_only=False)
+        if not recs or any(x.get("observer_protocol") != 1 for x in recs):
+            raise ValueError(f"unverified search labels in {sp}")
         all_recs.extend(recs)
     print(f"[R171b] Loaded {len(all_recs)} total search decisions from {len(shard_files)} shards", flush=True)
     return all_recs
@@ -260,7 +252,7 @@ def main():
             else:
                 non_term += 1
 
-    assert total_fb == 0
+    assert total_fb == 0 and non_term == 0
     elos = league.compute_elo(names, wins)
     standings = {
         k: {

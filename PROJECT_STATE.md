@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R174 审计修复收尾，正式评测暂停
+
+[总报告](reports/native-parity-issue30/round174-fixes.md) · [证据索引](reports/native-parity-issue30/round174-fixes-index.json)。以下旧断点以本节为准。187 项回归、111 项引擎测试通过，保护资产 85/85 一致。历史混合实机共同有效 89 局，SP5 57 胜，H_yn_all3 49 胜。新帧单局 12 列对照无差异，但另有 10 次教师回退，严格验收失败。SP5 保留为冻结基线，H_yn_all3 与 R172c 均未晋级。旧标签隔离，未重训，未重开正式赛，R175、R176 未启动。
+
 ## R174 仍暂停，独立审计裁决 FAIL
 
 [隔离复核](reports/native-parity-issue30/round174-p0.md) · [索引](reports/native-parity-issue30/round174-p0-index.json)。SP5 为冻结 PPO 基线，H_yn_all3 为带标签风险的研究候选，R172c 为实验候选。历史 94–34 有先后手混杂及种子重叠，约 1904 Elo 未经正式验收。旧 R170/R171 标签不再视为通过信息隔离。当前 R174 已做隐藏区置换和赛程、种子检查，未开赛。下方历史段落中的相关结论以本次更正为准。

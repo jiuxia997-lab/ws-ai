@@ -30,6 +30,7 @@ def recount(opp, start):
         games[key] += 1
         wins[key] += int(winner == seat-1)
         pairs[seed] += int(winner == seat-1)
+        total["search_failures"] += len(row.pop("diagnostics"))
         total.update(row)
     assert len(games) == 64 and set(games.values()) == {4}
     w = sum(wins.values())

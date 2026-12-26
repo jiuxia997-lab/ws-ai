@@ -1,17 +1,4 @@
-"""WS-AI R170 Phase 2: Determinized Within-Turn AlphaZero Search (`SP5_V1 + Search` vs `SP5`).
-
-100% Pure AlphaZero (0% human heuristics, 0% weak teacher, fb == 0, 0% deck-peeking):
-- At every key tactical decision (`main_action`, `yesno`, `clock`, `level`, `climax_play`,
-  `attack_choice`, `choose`), proposes candidate actions from `SP5` prior (ALWAYS including BOTH
-  True/False for `yesno` to obliterate saturation, and `pass`/`skip` for `main_action`/`clock`/`climax_play`).
-- Forks the game via exact prefix replay, applies candidate `a_i`, SHUFFLES both players' hidden
-  decks with K independent determinization seeds (strict imperfect-information fairness!), rolls
-  forward with greedy `SP5` until the end of the current turn (`gs.turn != start_turn` or terminal),
-  and evaluates the end-of-turn state using the calibrated Value Network `R170_v3_V1`!
-- Benchmarks `SP5_V1 + WithinTurnSearch` vs raw `R168_v3_SP5` in a paired 128-game 8-deck H2H match
-  (all 8 decks, swapped seats & first-player, 100% ZERO_TEACHER_SCOPE, fb == 0) and logs
-  yesno decline rate, attack frequency, and per-decision latency.
-"""
+"""R170 observer-conditioned replay. Compare calibrated SP5 to raw SP5 on a crossed schedule."""
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 import hashlib
@@ -34,12 +21,14 @@ REPO = Path(__file__).resolve().parent.parent
 BASE = Path(r"D:\temp\ws-d11-native-9bfda18")
 OUT = BASE / "r170" / "value_and_search"
 V1_PATH = OUT / "r170_v3_V1.pt"
+OUT = BASE / "r174" / "r170_recheck"
 SP5_PATH = BASE / "r168" / "elo_gated_ppo" / "r168_v3_SP5.pt"
 
 sys.path.insert(0, str(REPO / "tools"))
 sys.path.insert(0, str(REPO / "trainer" / "sim"))
 import arena as a  # noqa: E402
 import cards  # noqa: E402
+import live_search as ls
 import training_gate as g  # noqa: E402
 
 DECK_POOL = ["tuizi", "xingta", "airen_v2", "hyj", "mxd", "8yfc", "8ytjll", "gay"]
@@ -66,7 +55,7 @@ def _init_worker(v1_path: str, sp5_path: str):
 
 
 def _make_eng(pair, seed):
-    gs = g.ObservedState(_DB, [_DECKS[pair[0]], _DECKS[pair[1]]], seed=seed)
+    gs = ls.TrackedState(_DB, [_DECKS[pair[0]], _DECKS[pair[1]]], seed=seed)
     gs.moves = []
     eng = g.StrictEngine(gs, seed, deck_reorder=True)
     eng.clock_audit = True
@@ -105,18 +94,15 @@ def _within_turn_rollout_value(pair, ep_seed, first, prefix_answers, branch_answ
     try:
         for ans in prefix_answers:
             if req is None:
-                return 0.0
+                raise ValueError("incomplete replay")
             eng.rows.append({"seq": step})
             req = gen.send(ans)
             step += 1
         if req is None:
-            return 0.0
-        # Determinize hidden deck orders BEFORE branching so search CANNOT peek at triggers/draws!
-        rng_det = random.Random(det_seed)
-        rng_det.shuffle(gs.players[0].deck.cards)
-        rng_det.shuffle(gs.players[1].deck.cards)
-        gs.rng = random.Random(det_seed + 7)
-        eng.rng = random.Random(det_seed + 13)
+            raise ValueError("missing replay root")
+        if req["p"] != seat:
+            raise ValueError("prefix observer mismatch")
+        ls.sample_replay_world(eng, req, [_DECKS[k] for k in pair], det_seed)
 
         eng.rows.append({"seq": step})
         req = gen.send(branch_answer)
@@ -135,13 +121,13 @@ def _within_turn_rollout_value(pair, ep_seed, first, prefix_answers, branch_answ
             roll_steps += 1
     except StopIteration:
         pass
-    except ValueError:
-        return 0.0
 
     if gs.winner == (seat - 1):
         return 1.0
     if gs.winner == (1 - (seat - 1)):
         return -1.0
+    if req is not None and gs.turn == start_turn:
+        raise ValueError("rollout step limit")
     if req is not None:
         return _eval_state_value(_V1, eng, req, seat)
     return 0.0
@@ -186,7 +172,7 @@ def _search_select_action(pair, ep_seed, first, prefix_answers, eng, req, acts, 
     for ci in cand_idxs:
         q_sum = 0.0
         for k in range(k_det):
-            det_seed = ep_seed * 1000 + len(prefix_answers) * 17 + ci * 5 + k + 1
+            det_seed = (len(prefix_answers) + 1) * 1009 + start_turn * 37 + k + 1
             q_sum += _within_turn_rollout_value(
                 pair, ep_seed, first, prefix_answers, acts[ci].answer, seat, start_turn, det_seed
             )
@@ -246,8 +232,6 @@ def _play_h2h_game(spec):
             step += 1
     except StopIteration:
         pass
-    except ValueError:
-        gs.winner = None
 
     fb = (
         sum(v for (_, s), v in p1.decision_sources.items() if s in ("fallback", "heuristic", "teacher", "unrepresented_teacher"))
@@ -261,17 +245,9 @@ def main():
     assert V1_PATH.is_file(), f"Missing calibrated value checkpoint: {V1_PATH}"
     k_det = 3
 
-    # Paired 128-game 8-deck H2H (64 pairs x 2 swapped seats)
-    specs = []
-    idx = 0
-    for i in range(8):
-        for j in range(8):
-            idx += 1
-            seed_a = 197050000 + idx * 2 - 1
-            seed_b = 197050000 + idx * 2
-            first = 1 if idx % 2 else 2
-            specs.append((seed_a, DECK_POOL[i], DECK_POOL[j], first, 1, k_det))
-            specs.append((seed_b, DECK_POOL[j], DECK_POOL[i], 3 - first, 2, k_det))
+    from r174_protocol import preflight
+    specs = [(*row[:-1], k_det) for row in preflight()["suites"]["raw"]]
+    OUT.mkdir(parents=True, exist_ok=False)
 
     print(f"[R170-Search] Running {len(specs)}-game paired 8-deck H2H: SP5_V1+WithinTurnSearch(K={k_det}) vs raw SP5 (0% teacher)...", flush=True)
     s_wins, sp5_wins, non_term, total_fb = 0, 0, 0, 0
@@ -294,7 +270,7 @@ def main():
                       f"| yn_dec={tot_yn_dec}/{tot_yn} ({tot_yn_dec/max(1,tot_yn):.1%}) "
                       f"| ms/dec={1000*tot_t_search/max(1,tot_searched):.1f}ms", flush=True)
 
-    assert total_fb == 0
+    assert total_fb == 0 and non_term == 0
     decided = s_wins + sp5_wins
     wr = s_wins / max(1, decided)
     elo_diff = round(400.0 * math.log10(max(1e-4, wr) / max(1e-4, 1.0 - wr)), 1) if 0 < wr < 1 else 0.0

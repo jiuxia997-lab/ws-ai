@@ -1,21 +1,4 @@
-"""WS-AI R171: Overnight Multi-Generation AlphaZero Policy Iteration (SP5 -> AZS1 -> AZS2 -> ... -> AZS10).
-
-100% Pure AlphaZero (0% weak teacher, 0% human heuristics, 0% hidden-deck peeking, fb == 0):
-- Runs up to MAX_GENS (default 10) full AlphaZero generations within a hard time budget (default 8.2 hours):
-  1. Determinized Within-Turn Search Self-Play (both seats searching, K=3 hidden-deck shuffles per candidate):
-     Collects ~28,000+ high-signal search policy distributions `pi_search`, root search values `v_root`,
-     and true terminal outcomes `z` per generation across all 8 decks.
-  2. Sliding-Window Policy + Value Distillation (latest 2 generations' search replay buffer):
-     Trains ArenaNetV3 adapters + interact/fuse/encoders toward `pi_search` with KL trust-region anchor
-     to current champion `C_{g-1}`, and regularizes independent critic toward `0.5*z + 0.5*v_root` with
-     game-level held-out validation early stopping.
-  3. 256-Game Paired 8-Deck H2H Elo Gate (`AZS_g` vs `C_{g-1}`, pure neural greedy, fb=0):
-     Strict promotion only when `cand_wins > champ_wins`; auto-retries once with tighter KL & 0.5x LR
-     if rejected. Never regresses!
-  4. Periodic Search Headroom Check (every 2 promoted gens, 64 games `C_g+Search vs C_g`).
-- After time budget or MAX_GENS, runs a Final Full-Roster Pure Zero-Teacher Elo League across all
-  generations + SP5/SP1/ZT3/ZT2/CF1/E2 and saves complete JSON telemetry.
-"""
+"""R171 observer-conditioned search and distillation with isolated outputs."""
 import argparse
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
@@ -39,7 +22,7 @@ torch.set_num_threads(1)
 
 REPO = Path(__file__).resolve().parent.parent
 BASE = Path(r"D:\temp\ws-d11-native-9bfda18")
-OUT = BASE / "r171" / "overnight_alphazero"
+OUT = BASE / "r174" / "observer_sampling_v1"
 SP5_PATH = BASE / "r168" / "elo_gated_ppo" / "r168_v3_SP5.pt"
 SP1_PATH = BASE / "r166" / "selfplay_ppo" / "r166_v3_SP1.pt"
 
@@ -47,6 +30,7 @@ sys.path.insert(0, str(REPO / "tools"))
 sys.path.insert(0, str(REPO / "trainer" / "sim"))
 import arena as a  # noqa: E402
 import cards  # noqa: E402
+import live_search as ls
 import training_gate as g  # noqa: E402
 import r163_selfplay_league as league  # noqa: E402
 import r168_elo_gated_selfplay_ppo as r168  # noqa: E402
@@ -74,7 +58,7 @@ def _init_search_worker(model_path: str):
 
 
 def _make_eng(pair, seed):
-    gs = g.ObservedState(_DB, [_DECKS[pair[0]], _DECKS[pair[1]]], seed=seed)
+    gs = ls.TrackedState(_DB, [_DECKS[pair[0]], _DECKS[pair[1]]], seed=seed)
     gs.moves = []
     eng = g.StrictEngine(gs, seed, deck_reorder=True)
     eng.clock_audit = True
@@ -111,18 +95,15 @@ def _within_turn_rollout_value(pair, ep_seed, first, prefix_answers, branch_answ
     try:
         for ans in prefix_answers:
             if req is None:
-                return 0.0
+                raise ValueError("incomplete replay")
             eng.rows.append({"seq": step})
             req = gen.send(ans)
             step += 1
         if req is None:
-            return 0.0
-        # Strict imperfect-information determinization: shuffle both hidden decks!
-        rng_det = random.Random(det_seed)
-        rng_det.shuffle(gs.players[0].deck.cards)
-        rng_det.shuffle(gs.players[1].deck.cards)
-        gs.rng = random.Random(det_seed + 7)
-        eng.rng = random.Random(det_seed + 13)
+            raise ValueError("missing replay root")
+        if req["p"] != seat:
+            raise ValueError("prefix observer mismatch")
+        ls.sample_replay_world(eng, req, [_DECKS[k] for k in pair], det_seed)
 
         eng.rows.append({"seq": step})
         req = gen.send(branch_answer)
@@ -139,13 +120,15 @@ def _within_turn_rollout_value(pair, ep_seed, first, prefix_answers, branch_answ
             req = gen.send(ans)
             step += 1
             roll_steps += 1
-    except (StopIteration, ValueError):
+    except StopIteration:
         pass
 
     if gs.winner == (seat - 1):
         return 1.0
     if gs.winner == (1 - (seat - 1)):
         return -1.0
+    if req is not None and gs.turn == start_turn:
+        raise ValueError("rollout step limit")
     if req is not None:
         return _eval_state_value(_MODEL, eng, req, seat)
     return 0.0
@@ -169,6 +152,7 @@ def _collect_search_game(spec):
     n_searched, n_changed, yn_tot, yn_dec = 0, 0, 0, 0
     search_seats = {1, 2} if search_both else {1 if ep_seed % 2 else 2}
     rng_play = random.Random(ep_seed + 999)
+    exploration = torch.Generator().manual_seed(ep_seed + 1000)
 
     try:
         while req is not None and step < 2048:
@@ -205,7 +189,7 @@ def _collect_search_game(spec):
                         for ci in cand_idxs:
                             q_sum = 0.0
                             for k in range(k_det):
-                                det_seed = ep_seed * 1000 + len(prefix_answers) * 17 + ci * 5 + k + 1
+                                det_seed = (len(prefix_answers) + 1) * 1009 + start_turn * 37 + k + 1
                                 q_sum += _within_turn_rollout_value(
                                     pair, ep_seed, first, prefix_answers, acts[ci].answer, p, start_turn, det_seed
                                 )
@@ -232,7 +216,7 @@ def _collect_search_game(spec):
                             p_search = p_q
 
                         recs.append({
-                            "game_id": ep_seed,
+                            "game_id": ep_seed, "observer_protocol": 1,
                             "seat": p,
                             "t": t,
                             "state": s.numpy().astype(np.float16),
@@ -256,7 +240,7 @@ def _collect_search_game(spec):
 
                         # Mild root exploration in first 6 turns (10% sample from p_search) for game diversity
                         if gs.turn_no <= 6 and rng_play.random() < 0.10:
-                            pick_ci = int(torch.multinomial(p_search.clamp_min(1e-6), 1).item())
+                            pick_ci = int(torch.multinomial(p_search, 1, generator=exploration).item())
                         else:
                             pick_ci = best_ci
                         ans = acts[pick_ci].answer
@@ -273,8 +257,6 @@ def _collect_search_game(spec):
             step += 1
     except StopIteration:
         pass
-    except ValueError:
-        gs.winner = None
 
     fb = (
         sum(v for (_, s), v in p1.decision_sources.items() if s in ("fallback", "heuristic", "teacher", "unrepresented_teacher"))
@@ -498,7 +480,7 @@ def main():
             i = (idx // 8) % 8
             j = idx % 8
             ep_seed = 197100000 + g_idx * 10000 + idx + 1
-            specs.append((ep_seed, DECK_POOL[i], DECK_POOL[j], 1 if idx % 2 else 2, args.k_det, True))
+            specs.append((ep_seed, DECK_POOL[i], DECK_POOL[j], 1 + (idx // 64) % 2, args.k_det, True))
 
         print(f"\n[{tag}] Gen {g_idx}/{args.max_gens} (elapsed {elapsed_h:.2f}h): Collecting {len(specs)} "
               f"both-seat WithinTurnSearch(K={args.k_det}) games with {champ_name}...", flush=True)
@@ -514,7 +496,8 @@ def main():
                           f"| override={tot_nc}/{tot_ns} ({tot_nc/max(1,tot_ns):.1%}) "
                           f"| yn_dec={tot_ynd}/{tot_yn} ({tot_ynd/max(1,tot_yn):.1%}) "
                           f"| {time.time()-t_g:.0f}s", flush=True)
-        assert tot_fb == 0, f"Unexpected teacher fallback={tot_fb}"
+        if tot_fb or valid_g != len(specs):
+            raise ValueError(f"incomplete generation: fb={tot_fb}, valid={valid_g}/{len(specs)}")
 
         shard_p = shards_dir / f"{tag}_search_shard.pt"
         torch.save(gen_recs, shard_p)
@@ -621,7 +604,7 @@ def main():
             else:
                 non_term += 1
 
-    assert total_fb == 0
+    assert total_fb == 0 and non_term == 0
     elos = league.compute_elo(names, wins)
     standings = {
         k: {

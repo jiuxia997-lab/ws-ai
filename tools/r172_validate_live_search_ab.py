@@ -1,13 +1,4 @@
-"""WS-AI R172: Blind A/B Validation of Reconstructed-Frame LiveWithinTurnSearcher(CRN) vs Raw H_yn_all3.
-
-Tests the EXACT lossy CH-0.7 wire-frame protocol (only public counts + own hand + both stages +
-arena.facing; ZERO hidden deck order, ZERO WR/clock/stock card IDs!) in 128 paired 8-deck games
-(100% ZERO_TEACHER_SCOPE, fb == 0) and measures:
-1. Paired A/B win rate, exact binomial p-value, and ΔElo.
-2. Side-by-side tactical telemetry: avg attacks/turn (T>=2), <3-attack turn rate, 0-attack turn rate,
-   avg moves/game (verifying 0 move ping-pong), override rate, and ms/decision.
-3. Value network accuracy by turn bucket (T1-3, T4-6, T7-10, T11+) to pinpoint where V(s) is trustworthy.
-"""
+"""Historical v3 diagnostic. Use r174_audit_livesearch_v4 for checked native priors."""
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 import json
@@ -26,7 +17,7 @@ torch.set_num_threads(1)
 
 REPO = Path(__file__).resolve().parent.parent
 BASE = Path(r"D:\temp\ws-d11-native-9bfda18")
-OUT = BASE / "r172" / "live_search_ab"
+OUT = BASE / "r174" / "legacy_v3_recheck"
 CHAMP_CKPT = BASE / "r171" / "decoupled_heads" / "r171c_v3_H_yn_all3.pt"
 
 sys.path.insert(0, str(REPO / "trainer" / "sim"))
@@ -162,6 +153,17 @@ def _synth_lossy_ch07_frame(eng, req, sim_acts, dec_no: int, *, include_public_z
                           (Pos.STAND, Pos.REST, Pos.REVERSE).index(p_op.stage[sl].top.pos)
                           for sl in STAGE_ORDER],
         })
+        frame["phase"] = eng.gs.phase
+        frame["stage_uids"] = [p_me.stage[s].top.uid if p_me.stage[s].size else None for s in STAGE_ORDER]
+        frame["hand_uids"] = [c.uid for c in p_me.hand.cards]
+        frame["main_count"] = getattr(eng, "main_actions_this_turn", 0)
+        frame["move_count"] = getattr(eng, "stage_moves_this_turn", 0)
+        for item, action in zip(f_acts, sim_acts, strict=True):
+            item.update(instance=action.instance, target=action.target, ability_index=action.ability_index)
+        for player, view in ((p_me, "me"), (p_op, "op")):
+            frame[view]["stage_stats"] = [
+                [z.top.level(), z.top.power(), z.top.soul()] if z.size else None
+                for z in (player.stage[sl] for sl in STAGE_ORDER)]
     return frame
 
 
@@ -233,15 +235,18 @@ def _play_ab_game(spec):
                 ans = p1.answer(req) if p == 1 else p2.answer(req)
                 if t == "main_action" and isinstance(ans, dict) and ans.get("kind") == "move":
                     moves_cnt[p] += 1
-                elif t == "attack_choice" and ans is not None and eng.gs.turn_no >= 2:
+                elif t == "attack_choice" and ans and eng.gs.turn_no >= 2:
                     attacks_by_turn[p][eng.gs.turn_no] += 1
 
             eng.rows.append({"seq": step})
             req = gen.send(ans)
             step += 1
-    except (StopIteration, ValueError):
+    except StopIteration:
         if gs.winner not in (0, 1):
             gs.winner = None
+
+    except ValueError as exc:
+        raise ValueError(f"invalid game {spec}, step={step}: {exc}") from exc
 
     fb = (
         sum(v for (_, s), v in p1.decision_sources.items() if s in ("fallback", "heuristic", "teacher", "unrepresented_teacher"))
@@ -278,16 +283,11 @@ def _play_ab_game(spec):
 
 def main():
     t0 = time.time()
-    OUT.mkdir(parents=True, exist_ok=True)
+    from r174_protocol import preflight
+    plan = preflight()
+    OUT.mkdir(parents=True, exist_ok=False)
     k_det = 4
-    specs = []
-    idx = 0
-    for i in range(8):
-        for j in range(8):
-            idx += 1
-            first = 1 if idx % 2 else 2
-            specs.append((197200000 + idx * 2 - 1, DECK_POOL[i], DECK_POOL[j], first, 1, k_det))
-            specs.append((197200000 + idx * 2,     DECK_POOL[j], DECK_POOL[i], 3 - first, 2, k_det))
+    specs = [(*row[:-1], k_det) for row in plan["suites"]["raw"]]
 
     print(f"[R172-AB] Running {len(specs)}-game BLIND lossy-frame A/B: H_yn_all3+LiveSearch_v2(CRN,K={k_det}) vs raw H_yn_all3...", flush=True)
     s_wins, raw_wins, nt, fb_tot = 0, 0, 0, 0
@@ -313,7 +313,7 @@ def main():
                       f"| moves/g: {agg_s['moves']/done_i:.2f} vs {agg_r['moves']/done_i:.2f} "
                       f"| ov={tot_ov}/{tot_srch} ({tot_ov/max(1,tot_srch):.1%}) {tot_ms/max(1,tot_srch):.0f}ms", flush=True)
 
-    assert fb_tot == 0
+    assert fb_tot == 0 and nt == 0
     dec = s_wins + raw_wins
     wr = s_wins / max(1, dec)
     p_val = 2.0 * sum(math.comb(dec, k) for k in range(max(s_wins, raw_wins), dec + 1)) / (2 ** dec) if dec > 0 else 1.0
@@ -322,7 +322,7 @@ def main():
     val_by_turn = {b: {"n": v_tot[b], "acc": round(v_hits[b] / max(1, v_tot[b]), 4)} for b in ("T1-3", "T4-6", "T7-10", "T11+")}
     summary = {
         "k_det": k_det, "games": len(specs), "search_wins": s_wins, "raw_wins": raw_wins,
-        "non_terminal": nt, "win_rate": round(wr, 4), "exact_binom_p": round(p_val, 6), "est_dElo": elo_d,
+        "non_terminal": nt, "win_rate": round(wr, 4), "exact_binom_p": p_val, "est_dElo": elo_d,
         "fb": fb_tot,
         "search_tactics": {
             "avg_atks_per_turn": round(agg_s["total_atks"] / max(1, agg_s["turns"]), 3),

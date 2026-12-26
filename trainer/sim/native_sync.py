@@ -44,6 +44,10 @@ def _act_blocks(root, template):
     if extra_calls:
         _, extra_blocks = cards._expand_body(extra_calls, macros, 0)
         card.blocks.extend(extra_blocks)
+    # Native ACT hashes include nested grants before Python hoists their blocks.
+    for block in card.blocks:
+        if block.label == "Act":
+            block.wire_body = tuple(block.body)
     cards.extract_nested_blocks(card)
     cards.link_detached_grants(card)
     return [(i, b) for i, b in enumerate(card.blocks) if b.label == "Act"]
@@ -68,7 +72,7 @@ def resolve_act(template, ref, *, card_instance):
     matched = []
     for i, b in blocks:
         b_cost = " ".join(b.arg.split())
-        b_lines = ["{"] + [" ".join(l.split()) for l in b.body if l.strip()] + ["}"]
+        b_lines = ["{"] + [" ".join(l.split()) for l in getattr(b, "wire_body", b.body) if l.strip()] + ["}"]
         if (ref["semantic"]["cost"] == b_cost
                 and sha256("\n".join(b_lines).encode()).hexdigest() == ref["semantic"]["lines_sha256"]):
             matched.append((i, b, b_cost))

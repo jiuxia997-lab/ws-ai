@@ -377,13 +377,16 @@ class Engine:
         self.stand_phase(p)
         yield from self.play_turn_from(p, "Draw")
 
-    def play_turn_from(self, p: PlayerState, start_phase: str):
+    def play_turn_from(self, p: PlayerState, start_phase: str, *, resume=False):
         phases = (("Draw", self.draw_phase), ("Clock", self.clock_phase), ("Main", self.main_phase),
                   ("Climax", self.climax_phase), ("Attack", self.attack_phase))
         names = [name for name, _ in phases]
         for name, phase in phases[names.index(start_phase):]:
             self.gs.phase = name
-            yield from phase(p)
+            if resume and name == start_phase and name in ("Main", "Climax", "Attack"):
+                yield from phase(p, resume=True)
+            else:
+                yield from phase(p)
             if self.gs.game_over:
                 return
         self.gs.phase = "Encore"
@@ -552,10 +555,11 @@ class Engine:
             d["mode"] = mode
         return d
 
-    def main_phase(self, p: PlayerState):
-        self.main_actions_this_turn = 0
-        self.stage_moves_this_turn = 0
-        self.last_main_move = None
+    def main_phase(self, p: PlayerState, *, resume=False):
+        if not resume:
+            self.main_actions_this_turn = 0
+            self.stage_moves_this_turn = 0
+            self.last_main_move = None
         guard = 0
         while not self.gs.game_over:
             guard += 1
@@ -680,9 +684,10 @@ class Engine:
                     return
                 self.recompute_static()
 
-    def climax_phase(self, p: PlayerState):
+    def climax_phase(self, p: PlayerState, *, resume=False):
         self.recompute_static()
-        yield from self.fire("StartClimaxPhase", p)
+        if not resume:
+            yield from self.fire("StartClimaxPhase", p)
         while True:
             self.hand_continuous(p)
             options = [c for c in p.hand.cards if c.is_climax and self.can_play(p, c)]
@@ -724,14 +729,15 @@ class Engine:
     def attack_modes(facing: CardInst | None):
         return ["direct"] if facing is None else ["frontal", "side"]
 
-    def attack_phase(self, p: PlayerState):
+    def attack_phase(self, p: PlayerState, *, resume=False):
         opponent = self.gs.players[1 - p.idx]
-        yield from self.fire("StartAttackPhase", p)
-        if self.gs.game_over:
-            return
-        yield from self.fire("StartOpponentAttackPhase", opponent)
-        if self.gs.game_over:
-            return
+        if not resume:
+            yield from self.fire("StartAttackPhase", p)
+            if self.gs.game_over:
+                return
+            yield from self.fire("StartOpponentAttackPhase", opponent)
+            if self.gs.game_over:
+                return
         first_turn = self.gs.turn_no == 1
         guard = 0
         while True:

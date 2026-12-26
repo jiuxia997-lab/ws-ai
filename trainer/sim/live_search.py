@@ -107,6 +107,69 @@ class TrackedState(g.ObservedState):
         return result
 
 
+def sample_replay_world(eng, req, deck_ids, seed):
+    """Re-deal unknown slots on a disposable prefix replay before branching.
+
+    Preserve handles held by suspended effect generators. Never use their hidden
+    card definitions as the sampling pool. Only legal selection menus can pin
+    a particular unknown object, and those menus do not reveal deck order.
+    """
+    gs = eng.gs
+    observer = req["p"] - 1
+    rng = random.Random(seed)
+    offered = {}
+    if req["t"] == "choose":
+        offered = dict(zip(req.get("uids", []), req.get("ids", []), strict=True))
+    for player, ids in zip(gs.players, deck_ids, strict=True):
+        pool = Counter(gs.db.get(cid).id for cid in ids)
+        unknown = []
+        def allocate(card, known=None):
+            if known is None:
+                known = offered.get(card.uid)
+            if known is None:
+                unknown.append(card)
+            else:
+                pool[known] -= 1
+
+        for zone in (player.clock, player.level_zone, player.climax, player.wr):
+            for card in zone.cards:
+                allocate(card, card.id)
+        for card in player.hand.cards:
+            allocate(card, card.id if player.idx == observer else None)
+        for slot in STAGE_ORDER:
+            for card in player.stage[slot].cards:
+                allocate(card, card.id)
+                if card.markers:
+                    for marker in card.markers.cards:
+                        allocate(marker, marker.id if marker.face_up else None)
+        for card in player.memory.cards:
+            allocate(card, card.id if card.face_up else None)
+        remembered = gs.trackers[player.idx].snapshot(player.stock.size)
+        for card, known in zip(player.stock.cards, remembered, strict=True):
+            allocate(card, known)
+        for zone in (gs.trigger_zone, gs.damage_zone, gs.effect_zone):
+            for card in zone.cards:
+                if card.owner == player.idx:
+                    allocate(card, card.id if zone is not gs.effect_zone or card.face_up else None)
+        # Shuffle opaque handles before binding card definitions. Menus retain
+        # offered instances but their original position is never preserved.
+        if offered:
+            rng.shuffle(player.deck.cards)
+        for card in player.deck.cards:
+            allocate(card)
+        if any(n < 0 for n in pool.values()) or sum(pool.values()) != len(unknown):
+            raise PublicFrameMismatch("unaccounted replay zone or impossible visible cards")
+        samples = sorted(pool.elements())
+        rng.shuffle(samples)
+        for card, cid in zip(unknown, samples, strict=True):
+            replacement = CardInst(card.uid, gs.db.get(cid), player.idx, zone=card.zone, face_up=False)
+            vars(card).update(vars(replacement))
+    gs.rng = random.Random(seed + 7)
+    eng.rng = random.Random(seed + 13)
+    gs.stage_revision += 1
+    eng.recompute_static()
+
+
 def _complete_public_player(gs, player, pool, pub, rng, *, own):
     """Lock public instances first, then sample all unknown slots without replacement."""
     owner = player.idx
@@ -176,6 +239,10 @@ def _slot_from_index(idx) -> str | None:
     if isinstance(idx, int) and 0 <= idx < len(STAGE_ORDER):
         return STAGE_ORDER[idx]
     return None
+
+
+class CandidateMismatch(ValueError):
+    """A rollout cannot replay the requested decision exactly."""
 
 
 class PublicFrameMismatch(ValueError):
@@ -389,11 +456,27 @@ def reconstruct_game_state(
     eng.episode = f"live-{det_seed}"
     eng.rows = [{"seq": 0}]
     eng.attack_observer = lambda *r: None
-    eng.recompute_static()
+    sync = frame.get("sync") or {}
+    eng.main_actions_this_turn = sync.get("main", frame.get("main_count", 0))
+    eng.stage_moves_this_turn = sync.get("moves", frame.get("move_count", 0))
+    last = sync.get("last")
+    if last:
+        src, dst = (STAGE_ORDER[last[k]] for k in ("from", "to"))
+        eng.last_main_move = (gs.turn_no, me_idx, src, dst, frozenset(
+            p_me.stage[k].top.uid for k in (src, dst) if p_me.stage[k].size))
     for player, pub in ((p_me, me_pub), (p_op, op_pub)):
         for slot, pos in zip(STAGE_ORDER, pub.get("stage_pos") or []):
             if len(player.stage[slot]) and pos in (0, 1, 2):
                 player.stage[slot].top.pos = (Pos.STAND, Pos.REST, Pos.REVERSE)[pos]
+    eng.recompute_static()
+    for player, pub in ((p_me, me_pub), (p_op, op_pub)):
+        for slot, stats in zip(STAGE_ORDER, pub.get("stage_stats") or []):
+            c = player.stage[slot].top
+            if c and stats:
+                for key, expected in zip(("level", "power", "soul"), stats, strict=True):
+                    delta = int(expected) - getattr(c, key)()
+                    if delta:
+                        c.timed_bonuses.append((key, delta, gs.turn_no))
     for slot, pair in zip(STAGE_ORDER, arena_info.get("facing") or []):
         facing = p_op.facing(slot)
         if facing and pair and len(pair) >= 2:
@@ -414,49 +497,42 @@ def match_native_action_to_sim(frame: dict, cand_idx: int, sim_acts: list[arena.
     dst = _slot_from_index(act_n.get("destination"))
 
     if act_n.get("skip") or kind in ("pass", "skip"):
-        for sa in sim_acts:
-            if sa.skip or sa.kind == "pass":
-                return sa
+        matches = [sa for sa in sim_acts if sa.skip or sa.kind == "pass"]
+        return matches[0] if len(matches) == 1 else None
+    if not cid:
         return None
-
-    if kind in ("play_char", "play_event"):
-        for sa in sim_acts:
-            if sa.kind == kind and (sa.card or {}).get("id") == cid and (slot is None or sa.slot == slot):
-                return sa
-        # Relaxed fallback without slot if slot differs
-        for sa in sim_acts:
-            if sa.kind == kind and (sa.card or {}).get("id") == cid:
-                return sa
+    if kind in ("attack_choice", "use_act", "move", "play_char") and slot is None:
         return None
-
+    if kind in ("attack_choice", "use_act", "move"):
+        stage = (frame.get("sync") or {}).get("stage", frame.get("stage_uids"))
+        if stage and stage[act_n["slot"]] != act_n.get("instance"):
+            return None
+    matches = [sa for sa in sim_acts if sa.kind == kind and not sa.skip
+               and (sa.card or {}).get("id") == cid and sa.slot == slot]
     if kind == "move":
-        for sa in sim_acts:
-            if sa.kind == "move" and sa.source == slot and sa.destination == dst:
-                return sa
-        return None
-
+        matches = [sa for sa in matches if sa.destination == dst and sa.source == slot]
     if kind == "use_act":
-        for sa in sim_acts:
-            if sa.kind == "use_act" and (sa.card or {}).get("id") == cid and (slot is None or sa.slot == slot):
-                return sa
-        return None
-
-    if kind in ("clock", "climax_play"):
-        for sa in sim_acts:
-            if not sa.skip and (sa.card or {}).get("id") == cid:
-                return sa
-        return None
-
-    if kind == "attack_choice":
-        for sa in sim_acts:
-            if not sa.skip and sa.slot == slot:
-                return sa
-        for sa in sim_acts:
-            if not sa.skip and (sa.card or {}).get("id") == cid:
-                return sa
-        return None
-
-    return None
+        ability = act_n.get("ability_index")
+        if act_n.get("ability"):
+            import native_sync
+            ability = native_sync.resolve_act(cid, act_n["ability"], card_instance=act_n["instance"])
+        matches = [sa for sa in matches if ability is not None and sa.ability_index == ability]
+    if kind in ("play_char", "play_event", "clock", "climax_play"):
+        hand_ids = frame.get("hand_uids", frame.get("me", {}).get("hand_uids"))
+        if hand_ids:
+            uid = act_n.get("instance") if act_n.get("instance") is not None else act_n.get("target")
+            if uid not in hand_ids:
+                return None
+            index = hand_ids.index(uid)
+            if frame["me"]["hand"][index] != cid:
+                return None
+            # Reconstructed hand preserves the wire order, even for duplicates.
+            if kind in ("play_char", "play_event"):
+                matches = [sa for sa in matches if sa.answer.get("hand") == index]
+            else:
+                rank = frame["me"]["hand"][:index].count(cid)
+                matches = matches[rank:rank+1]
+    return matches[0] if len(matches) == 1 else None
 
 
 class LiveWithinTurnSearcher:
@@ -476,6 +552,8 @@ class LiveWithinTurnSearcher:
         self.db = db
         self.me_deck_ids = list(me_deck_ids)
         self.op_deck_ids = list(op_deck_ids)
+        if k_det < 1 or max_cands < 2:
+            raise ValueError("search requires a positive sample count and two candidates")
         self.k_det = k_det
         self.max_cands = max_cands
         self.frame_mismatches = 0
@@ -533,12 +611,12 @@ class LiveWithinTurnSearcher:
                     if self._moves_this_turn >= 2:
                         continue
                     pair = (a_n.get("slot"), a_n.get("destination"))
-                    if self._last_move_pair is not None and pair == (self._last_move_pair[1], self._last_move_pair[0]):
+                    if self._last_move_pair is not None and set(pair) == set(self._last_move_pair):
                         continue
                 filtered.append(i)
             if not filtered:
                 filtered = [i for i in order if acts[i].get("kind") != "move"][:2]
-            cands = filtered or cands[:1]
+            cands = filtered
         return cands[: max(self.max_cands, 5) if t == "main_action" else self.max_cands]
 
     @torch.inference_mode()
@@ -578,8 +656,9 @@ class LiveWithinTurnSearcher:
         p2 = arena.ArenaDriver(eng, self.model, torch.Generator().manual_seed(det_seed + 2),
                                record=False, greedy=True, model_decisions=arena.ZERO_TEACHER_SCOPE)
 
+        applied = False
         steps = 0
-        gen = eng.play_turn_from(p_me, start_phase)
+        gen = eng.play_turn_from(p_me, start_phase, resume=True)
         try:
             req = next(gen)
             if t == "attack_mode":
@@ -591,6 +670,12 @@ class LiveWithinTurnSearcher:
                 sim_atk_acts = arena.enumerate_actions(eng, req)
                 atk_match = next((sa for sa in sim_atk_acts if not sa.skip and sa.slot == atk_slot), None)
                 if atk_match is None:
+                    raise CandidateMismatch("attacker_unavailable")
+                cards = frame.get("cards") or []
+                if cards and (cards[cand_idx] or {}).get("id") != (atk_match.card or {}).get("id"):
+                    raise CandidateMismatch("attacker_id")
+                stage = (frame.get("sync") or {}).get("stage", frame.get("stage_uids"))
+                if stage and stage[act_n["slot"]] != act_n.get("instance"):
                     return None
                 req = gen.send(atk_match.answer)
                 if req is None or req.get("t") != "attack_mode":
@@ -602,6 +687,7 @@ class LiveWithinTurnSearcher:
                 mode_match = next((sa for sa in sim_mode_acts if sa.answer == target_mode), None)
                 if mode_match is None:
                     return None
+                applied = True
                 req = gen.send(mode_match.answer)
             else:
                 if req is None or req.get("t") != t:
@@ -609,7 +695,8 @@ class LiveWithinTurnSearcher:
                 sim_acts = arena.enumerate_actions(eng, req)
                 matched = match_native_action_to_sim(frame, cand_idx, sim_acts)
                 if matched is None:
-                    return None
+                    raise CandidateMismatch("non_unique_or_missing_action")
+                applied = True
                 req = gen.send(matched.answer)
             steps = 0
             while req is not None and steps < 60 and not gs.game_over:
@@ -623,7 +710,7 @@ class LiveWithinTurnSearcher:
             if any(source not in ("model", "forced") and count
                    for (_, source), count in driver.decision_sources.items()):
                 raise RuntimeError("non-model rollout decision")
-        if steps >= 60 or any("safety limit" in k for k in eng.rule_audit):
+        if not applied or steps >= 60 or any("safety limit" in k for k in eng.rule_audit):
             return None
         return self._eval_end_of_turn_value(eng, me_idx)
 
@@ -651,12 +738,18 @@ class LiveWithinTurnSearcher:
             self._last_turn = turn
             self._moves_this_turn = 0
             self._last_move_pair = None
+        sync = frame.get("sync") or {}
+        self._moves_this_turn = max(self._moves_this_turn, sync.get("moves", frame.get("move_count", 0)))
+        if sync.get("last"):
+            self._last_move_pair = (sync["last"]["from"], sync["last"]["to"])
 
-        if t not in PHASE_FOR_DECISION or not own_turn or len(probs) < 2:
+        if t not in PHASE_FOR_DECISION or not own_turn or (len(probs) < 2 and t != "main_action"):
             return prior_best, {"searched": False, "changed": False, "elapsed_ms": 0.0}
 
         cands = self._propose_candidates(frame, probs)
-        if t == "main_action" and prior_best not in cands and cands:
+        if not cands:
+            raise PublicFrameMismatch("no legal candidate after move guard")
+        if t == "main_action" and prior_best not in cands:
             prior_best = cands[0]
         if len(cands) < 2:
             self._record_move(frame, prior_best)
@@ -670,13 +763,17 @@ class LiveWithinTurnSearcher:
             for k in range(self.k_det):
                 try:
                     v = self._rollout_candidate(frame, ci, base_seed + k + 1)
-                except PublicFrameMismatch as reason:
-                    self.frame_mismatches += 1
+                except (CandidateMismatch, PublicFrameMismatch) as reason:
+                    self.frame_mismatches += int(isinstance(reason, PublicFrameMismatch))
                     self._record_move(frame, prior_best)
-                    return prior_best, {"searched": False, "changed": False, "reason": str(reason),
+                    return prior_best, {"searched": False, "changed": False, "reason": str(reason), "candidate": ci, "seed": base_seed+k+1,
                                         "elapsed_ms": (time.time() - t0) * 1000}
-                if v is not None:
-                    vals.append(v)
+                if v is None:
+                    self._record_move(frame, prior_best)
+                    return prior_best, {"searched": False, "changed": False,
+                                        "reason": "unmatched_or_truncated", "candidate": ci,
+                                        "seed": base_seed+k+1, "elapsed_ms": (time.time()-t0)*1000}
+                vals.append(v)
             if len(vals) == self.k_det:
                 q_scores[ci] = sum(vals) / len(vals)
 

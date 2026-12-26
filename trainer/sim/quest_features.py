@@ -14,19 +14,21 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from types import MappingProxyType
 
 STATE_SEMANTIC_DIM = 6
 ACTION_SEMANTIC_DIM = 6
 
 _RE_LOC_LEVEL = re.compile(r"LocationContains\s+Level\s+(\d+)\s+(.+?)(?:&&&|\|\|\||$)")
 _RE_NAME_EQ = re.compile(r"NameEquals\s+(.+?)(?:\s+&&|\s+\|\||$)")
-_RE_HAS_TRAIT = re.compile(r"HasTrait\s+([^\s&|]+)")
+_RE_HAS_TRAIT = re.compile(r"HasTrait\s+([^\s&|]+(?:\|[^\s&|]+)*)")
 _RE_EXP_REQ = re.compile(r"Compare\s+Experience\s+(\d+)\s+OrMore")
 _RE_GAIN_LEVEL = re.compile(r"^\s*GainLevel\s+(\d+)\b")
-_RE_MEM_QUEST = re.compile(r"(LocationContains\s+Memory|Compare\s+Memory\s+(\d+)\s+OrMore)")
+_RE_MEM_QUEST = re.compile(
+    r"(Not\s+)?(?:LocationContains\s+Memory\s+(\d+)(?:\s+(.+?))?|Compare\s+Memory\s+(\d+)\s+OrMore)(?=\s*&&&|\s*\|\|\||$)"
+)
 
 _FRONT_SLOTS = ("left", "mid", "right")
-_DECK_QUEST_CACHE: dict[tuple[str, ...], "DeckQuestIndex"] = {}
 
 
 @dataclass(frozen=True)
@@ -36,12 +38,22 @@ class LevelRequirement:
     traits: tuple[str, ...] = ()
 
 
-@dataclass
+@dataclass(frozen=True)
 class DeckQuestIndex:
     level_reqs: tuple[LevelRequirement, ...] = ()
     max_exp_req: int = 0
     memory_req: int = 0
-    card_gain_level: dict[str, int] = field(default_factory=dict)
+    memory_reqs: tuple[LevelRequirement, ...] = ()
+    card_gain_level: dict[str, int] = field(default_factory=lambda: MappingProxyType({}))
+
+    def needs_memory(self, count, visible):
+        for req in self.memory_reqs:
+            if not req.name_equals and not req.traits:
+                if count < req.count:
+                    return True
+            elif sum(self.card_matches_req(getattr(c, "card", c), req) for c in visible) < req.count:
+                return True
+        return False
 
     def effective_level(self, card_id: str, base_level: int) -> int:
         return int(base_level) + self.card_gain_level.get(card_id, 0)
@@ -49,7 +61,7 @@ class DeckQuestIndex:
     def card_matches_req(self, card_obj, req: LevelRequirement) -> bool:
         if req.name_equals:
             cname = (getattr(card_obj, "name", "") or "").strip()
-            if req.name_equals not in cname and cname != req.name_equals:
+            if cname != req.name_equals:
                 return False
         if req.traits:
             ctraits = set(getattr(card_obj, "traits", ()) or ())
@@ -76,14 +88,16 @@ class DeckQuestIndex:
 def analyze_deck_quests(db, card_ids) -> DeckQuestIndex:
     """Parse CardDB scripts for a deck's unique card IDs (cached)."""
     key = tuple(sorted(set(card_ids)))
-    cached = _DECK_QUEST_CACHE.get(key)
+    # Each loaded CardDB owns its cache. Synthetic mapping fixtures bypass caching.
+    cache = vars(db).setdefault("_quest_index", {}) if hasattr(db, "__dict__") else {}
+    cached = cache.get(key)
     if cached is not None:
         return cached
 
     level_reqs: list[LevelRequirement] = []
     seen_reqs: set[LevelRequirement] = set()
     max_exp = 0
-    mem_req = 0
+    memory = []
     gain_level: dict[str, int] = {}
 
     for cid in key:
@@ -103,9 +117,18 @@ def analyze_deck_quests(db, card_ids) -> DeckQuestIndex:
                 m_exp = _RE_EXP_REQ.search(line)
                 if m_exp:
                     max_exp = max(max_exp, int(m_exp.group(1)))
-                m_mem = _RE_MEM_QUEST.search(line)
-                if m_mem:
-                    mem_req = max(mem_req, int(m_mem.group(2)) if m_mem.group(2) else 1)
+                for negated, number, cond, compare in _RE_MEM_QUEST.findall(line):
+                    if negated:
+                        continue
+                    name = _RE_NAME_EQ.search(cond)
+                    trait = _RE_HAS_TRAIT.search(cond)
+                    if cond.strip() not in ("", "Any") and not (name or trait):
+                        continue
+                    requirement = LevelRequirement(int(number or compare),
+                        name.group(1).strip() if name else None,
+                        tuple(trait.group(1).split("|")) if trait else ())
+                    if requirement not in memory:
+                        memory.append(requirement)
                 for m_lv in _RE_LOC_LEVEL.finditer(line):
                     cnt = int(m_lv.group(1))
                     cond = m_lv.group(2).strip()
@@ -124,10 +147,11 @@ def analyze_deck_quests(db, card_ids) -> DeckQuestIndex:
     idx = DeckQuestIndex(
         level_reqs=tuple(level_reqs),
         max_exp_req=max_exp,
-        memory_req=mem_req,
-        card_gain_level=gain_level,
+        memory_req=max((r.count for r in memory), default=0),
+        memory_reqs=tuple(memory),
+        card_gain_level=MappingProxyType(gain_level),
     )
-    _DECK_QUEST_CACHE[key] = idx
+    cache[key] = idx
     return idx
 
 
@@ -142,17 +166,7 @@ def _active_tx_body_text(eng) -> str:
     return "\n".join(body)
 
 
-def extract_semantic_features(eng, req, actions) -> tuple[list[float], list[list[float]]]:
-    """Compute universal (state_extras[6], cand_extras[N][6]) for feature_schema_version >= 3."""
-    seat = req["p"] - 1
-    p = eng.gs.players[seat]
-    db = getattr(eng.gs, "db", None)
-    qidx = analyze_deck_quests(db, p.own_deck_ids)
-
-    t = req.get("t", "")
-    meta = str(req.get("meta") or "")
-    body_txt = _active_tx_body_text(eng)
-
+def _intent(t, meta, body_txt):
     intent_rest_back = (
         "RestAndMoveToBackstage" in meta
         or "横置并移动至后列" in meta
@@ -166,7 +180,7 @@ def extract_semantic_features(eng, req, actions) -> tuple[list[float], list[list
     )
     intent_cost_discard = (
         t in ("mulligan", "end_discard")
-        or any(k in meta for k in ("Discard", "Pay:", "RemoveFromLevel", "控室", "弃"))
+        or any(k in meta for k in ("Discard", "Pay:", "Pay ", "PayCost", "RemoveFromLevel", "控室", "弃"))
     ) and not intent_put_level and not intent_rest_back
     intent_beneficial_gain = (
         t == "choose"
@@ -175,11 +189,27 @@ def extract_semantic_features(eng, req, actions) -> tuple[list[float], list[list
         and not intent_put_level
     )
 
+    return intent_beneficial_gain, intent_cost_discard, intent_rest_back, intent_put_level
+
+
+def extract_semantic_features(eng, req, actions) -> tuple[list[float], list[list[float]]]:
+    """Compute universal (state_extras[6], cand_extras[N][6]) for feature_schema_version >= 3."""
+    seat = req["p"] - 1
+    p = eng.gs.players[seat]
+    db = getattr(eng.gs, "db", None)
+    qidx = analyze_deck_quests(db, p.own_deck_ids)
+
+    t = req.get("t", "")
+    meta = str(req.get("meta") or "")
+    body_txt = _active_tx_body_text(eng)
+
+    intent_beneficial_gain, intent_cost_discard, intent_rest_back, intent_put_level = _intent(t, meta, body_txt)
+
     unmet_lv_reqs = qidx.unmet_level_reqs(p.level_zone.cards)
     cur_exp = qidx.current_experience(p.level_zone.cards)
     unmet_exp = qidx.max_exp_req > 0 and cur_exp < qidx.max_exp_req
     has_unmet_level_quest = bool(unmet_lv_reqs or unmet_exp)
-    has_unmet_memory_quest = qidx.memory_req > 0 and p.memory.size < qidx.memory_req
+    has_unmet_memory_quest = qidx.needs_memory(p.memory.size, [c for c in p.memory.cards if c.face_up])
 
     state_extras = [
         float(intent_beneficial_gain),
@@ -215,7 +245,7 @@ def extract_semantic_features(eng, req, actions) -> tuple[list[float], list[list
         card_dict = act.card or {}
         cid = card_dict.get("id")
         card_obj = db.get(cid) if (db is not None and cid) else None
-        uid = act.target
+        uid = act.instance if act.instance is not None else act.target
 
         sat_lv_quest = 0.0
         exp_norm = 0.0
@@ -268,22 +298,12 @@ def extract_semantic_features_from_frame(frame: dict, actions, db=None, *, own_d
     ids = visible_ids if own_deck_ids is None else own_deck_ids
     qidx = analyze_deck_quests(db, ids) if db is not None and ids else DeckQuestIndex()
 
-    intent_rest_back = (
-        "RestAndMoveToBackstage" in meta
-        or "横置并移动至后列" in meta
-        or "MoveToOpenPosition" in meta
-    )
-    intent_put_level = (t == "level" or "PutIntoLevel" in meta)
-    intent_cost_discard = (
-        t in ("mulligan", "end_discard")
-        or any(k in meta for k in ("Discard", "Pay:", "RemoveFromLevel", "控室", "弃"))
-    ) and not intent_put_level and not intent_rest_back
-    intent_beneficial_gain = (
-        t == "choose"
-        and not intent_cost_discard
-        and not intent_rest_back
-        and not intent_put_level
-    )
+    lines = sync_meta.get("lines") or []
+    pc = sync_meta.get("pc")
+    if isinstance(pc, int) and 0 <= pc < len(lines) and not frame.get("meta"):
+        meta = lines[pc]
+    intent_beneficial_gain, intent_cost_discard, intent_rest_back, intent_put_level = _intent(
+        t, meta, "\n".join(lines))
 
     raw_level = me.get("lv_cards", me.get("level"))
     level_objs = []
@@ -298,7 +318,7 @@ def extract_semantic_features_from_frame(frame: dict, actions, db=None, *, own_d
     has_unmet_level_quest = bool(unmet_lv_reqs or unmet_exp)
     raw_mem = me.get("mem", me.get("memory", 0))
     mem_cnt = len(raw_mem) if isinstance(raw_mem, list) else (int(raw_mem) if isinstance(raw_mem, int) else 0)
-    has_unmet_memory_quest = qidx.memory_req > 0 and mem_cnt < qidx.memory_req
+    has_unmet_memory_quest = qidx.needs_memory(mem_cnt, [db.get(cid) for cid in me.get("mem_cards", []) if db and cid])
 
     state_extras = [
         float(intent_beneficial_gain),
@@ -309,30 +329,31 @@ def extract_semantic_features_from_frame(frame: dict, actions, db=None, *, own_d
         float(has_unmet_memory_quest),
     ]
 
-    in_attack = phase.lower().startswith("attack")
-    front_stand_insts: set[int] = set()
-    front_rest_insts: set[int] = set()
-    if in_attack:
-        stage_list = me.get("stage")
-        if isinstance(stage_list, list):
-            for s_idx in range(min(3, len(stage_list))):
-                sc = stage_list[s_idx]
-                if isinstance(sc, dict):
-                    inst_id = sc.get("instance") if sc.get("instance") is not None else sc.get("uid")
-                    if inst_id is not None:
-                        pos = str(sc.get("pos") or sc.get("position") or ("Rest" if sc.get("rested") else "Stand"))
-                        if pos == "Stand":
-                            front_stand_insts.add(inst_id)
-                        elif pos == "Rest":
-                            front_rest_insts.add(inst_id)
+    front_stand_insts, front_rest_insts = set(), set()
+    if phase.lower().startswith("attack") or (not phase and t in ("attack_choice", "attack_mode")):
+        uids = (frame.get("sync") or {}).get("stage") or []
+        positions = me.get("stage_pos") or []
+        for i, sc in enumerate((me.get("stage") or [])[:3]):
+            raw = sc if isinstance(sc, dict) else {}
+            uid = uids[i] if i < len(uids) else raw.get("instance", raw.get("uid"))
+            if uid is None:
+                continue
+            pos = positions[i] if i < len(positions) else raw.get("pos", raw.get("position"))
+            if pos is None and "rested" in raw:
+                pos = int(raw["rested"])
+            if pos is None:
+                for item, card in zip(frame.get("actions", []), frame.get("cards", [])):
+                    if card and uid in (item.get("target"), item.get("instance")):
+                        pos = card.get("pos")
+                        break
+            if pos in (0, "Stand"):
+                front_stand_insts.add(uid)
+            elif pos in (1, "Rest"):
+                front_rest_insts.add(uid)
 
-    arena_pub = frame.get("arena") or {}
-    me_colors_bits = arena_pub.get("meColors")
-    if isinstance(me_colors_bits, int):
-        existing_colors = {c for i, c in enumerate("YGRB") if me_colors_bits & (1 << i)}
-    else:
-        existing_colors = {c.color[:1] for c in level_objs}
+    existing_colors = {c.color[:1] for c in level_objs}
     hand_colors = set()
+    level_known = isinstance(raw_level, list) or me.get("lv") == 0
     raw_hand = me.get("hand")
     if isinstance(raw_hand, list) and db is not None:
         for x in raw_hand:
@@ -346,7 +367,7 @@ def extract_semantic_features_from_frame(frame: dict, actions, db=None, *, own_d
     for act in actions:
         cid = (act.card or {}).get("id")
         card_obj = db.get(cid) if (db is not None and cid) else None
-        inst_id = act.target if act.target is not None else act.instance
+        inst_id = act.instance if act.instance is not None else act.target
         sat_lv_quest = 0.0
         exp_norm = 0.0
         adds_color = 0.0
@@ -358,7 +379,7 @@ def extract_semantic_features_from_frame(frame: dict, actions, db=None, *, own_d
                 sat_lv_quest = 1.0
             elif unmet_exp and (cur_exp + eff_exp >= qidx.max_exp_req or eff_exp >= 2):
                 sat_lv_quest = 1.0
-            if t == "level" and card_obj.color[:1] in missing_colors:
+            if level_known and t == "level" and card_obj.color[:1] in missing_colors:
                 adds_color = 1.0
         is_stand_front = float(inst_id in front_stand_insts) if inst_id is not None else 0.0
         is_rest_front = float(inst_id in front_rest_insts) if inst_id is not None else 0.0

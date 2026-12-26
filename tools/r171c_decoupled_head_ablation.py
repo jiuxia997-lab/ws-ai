@@ -1,15 +1,4 @@
-"""WS-AI R171c: Surgical Single-Head Decoupled Distillation on 200,000+ AlphaZero Search Decisions.
-
-Freezes 100% of backbone + 5/6 group adapters (EXACT 0.0 drift on all untouched heads!) and distills
-ONLY ONE decision head at a time from our 200,067 saved WithinTurnSearch decisions:
-- H_yesno   : group_adapters.4 + yesno_* (high-gap yesno, balanced accept/decline)
-- H_attack  : group_adapters.3 (attack_choice, q_gap >= 0.15)
-- H_clockcx : group_adapters.1 (clock/level/climax_play, q_gap >= 0.15)
-- H_choose  : group_adapters.5 (choose, q_gap >= 0.15)
-
-Evaluates each single-head model in a 256-game paired H2H vs SP5 (fb=0). If >= 2 single heads beat SP5,
-merges their winning adapter weights (guaranteed zero interference!) and tests the combined `H_combo`!
-"""
+"""R171c adapter ablation. Clock and climax use groups 1 and 2. Level and choose share group 5."""
 import hashlib
 import json
 import os
@@ -27,8 +16,8 @@ torch.set_num_threads(1)
 
 REPO = Path(__file__).resolve().parent.parent
 BASE = Path(r"D:\temp\ws-d11-native-9bfda18")
-SHARDS_DIR = BASE / "r171" / "overnight_alphazero" / "shards"
-OUT = BASE / "r171" / "decoupled_heads"
+SHARDS_DIR = BASE / "r174" / "observer_sampling_v1" / "shards"
+OUT = BASE / "r174" / "observer_sampling_v1" / "decoupled_heads"
 SP5_PATH = BASE / "r168" / "elo_gated_ppo" / "r168_v3_SP5.pt"
 
 sys.path.insert(0, str(REPO / "tools"))
@@ -51,12 +40,23 @@ def train_single_head(tag: str, all_recs: list, *,
     t0 = time.time()
     parent_sha = sha(SP5_PATH)
     recs = [x for x in all_recs if x["t"] in target_types and x["q_gap"] >= hi_gap]
+    if not recs:
+        raise ValueError(f"{tag}: empty training selection")
+    trained_routes = set()
+    for row in recs:
+        for cat in row["categories"]:
+            group = a.DECISION_GROUP_FOR_CATEGORY[int(cat)]
+            trained_routes.add(f"group_adapters.{group}.")
+            if f"group_adapters.{group}." not in param_prefixes:
+                raise ValueError(f"{tag}: frozen target route {group}")
+    if trained_routes != {k for k in param_prefixes if k.startswith("group_adapters.")}:
+        raise ValueError(f"{tag}: missing training route")
     rng = random.Random(seed)
 
     if balance_yesno:
         # Balance accept vs decline so saturated accept prior doesn't dominate!
-        dec_recs = [x for x in recs if int(x["p_search"].argmax()) == 1]
-        acc_recs = [x for x in recs if int(x["p_search"].argmax()) == 0]
+        dec_recs = [x for x in recs if int(x["p_search"].argmax()) == 0]
+        acc_recs = [x for x in recs if int(x["p_search"].argmax()) == 1]
         n_bal = min(len(dec_recs), len(acc_recs))
         if n_bal > 0:
             recs = rng.sample(dec_recs, n_bal) + rng.sample(acc_recs, n_bal)
@@ -67,6 +67,8 @@ def train_single_head(tag: str, all_recs: list, *,
     val_gset = set(gids[:max(1, len(gids) // 10)])
     tr = [x for x in recs if x["game_id"] not in val_gset]
     va = [x for x in recs if x["game_id"] in val_gset]
+    if not tr or not va:
+        raise ValueError("need distinct training and validation games")
     print(f"\n[{tag}] types={target_types} hi_gap={hi_gap} train={len(tr)} val={len(va)} prefixes={param_prefixes}", flush=True)
 
     ckpt = a.load_checkpoint(SP5_PATH)
@@ -107,7 +109,7 @@ def train_single_head(tag: str, all_recs: list, *,
     for ep in range(1, epochs + 1):
         model.train()
         rng.shuffle(tr)
-        for st in range(0, len(tr) - bsz + 1, bsz):
+        for st in range(0, len(tr), bsz):
             b = tr[st:st + bsz]
             opt.zero_grad(set_to_none=True)
             lp, mask, _, ps, _ = r171._eval_batch_azs(model, b)
@@ -153,9 +155,9 @@ def main():
                            hi_gap=0.10, lr=1.5e-4, epochs=8, seed=17131, balance_yesno=True)),
         ("H_attack",  dict(target_types=("attack_choice",), param_prefixes=("group_adapters.3.",),
                            hi_gap=0.15, lr=1.0e-4, epochs=6, seed=17132, balance_yesno=False)),
-        ("H_clockcx", dict(target_types=("clock", "level", "climax_play"), param_prefixes=("group_adapters.1.",),
+        ("H_clockcx", dict(target_types=("clock", "climax_play"), param_prefixes=("group_adapters.1.", "group_adapters.2."),
                            hi_gap=0.15, lr=1.0e-4, epochs=6, seed=17133, balance_yesno=False)),
-        ("H_choose",  dict(target_types=("choose",), param_prefixes=("group_adapters.5.",),
+        ("H_choose",  dict(target_types=("choose", "level"), param_prefixes=("group_adapters.5.",),
                            hi_gap=0.15, lr=1.0e-4, epochs=6, seed=17134, balance_yesno=False)),
     ]
 
@@ -178,7 +180,9 @@ def main():
 
     combo_rec = None
     if len(winners) >= 2:
-        # Exact zero-interference merge of winning disjoint adapters!
+        prefixes = [prefix for w in winners for prefix in w["prefixes"]]
+        if len(prefixes) != len(set(prefixes)):
+            raise ValueError("overlapping winning heads")
         base_ck = a.load_checkpoint(SP5_PATH)
         merged_sd = {k: v.clone() for k, v in base_ck["model"].items()}
         for w in winners:

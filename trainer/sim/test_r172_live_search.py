@@ -210,6 +210,103 @@ class TestR172LiveSearch(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unbalanced"):
             protocol.validate(suites, [])
 
+    def test_replay_world_ignores_real_unknown_assignments(self):
+        def sample(shift):
+            gs, p, _ = self.game()
+            eng = ls.g.StrictEngine(gs, 174, deck_reorder=True)
+            for player in gs.players:
+                gs.move(player.deck.top, player.stage["mid"])
+                if shift:
+                    player.deck.cards.reverse()
+                gs.move(player.deck.top, player.stock)
+                gs.move(player.deck.top, player.memory, face_up=False)
+                gs.attach_marker(player.deck.top, player.stage["mid"].top, face_up=False)
+            opp = gs.players[1]
+            gs.move(opp.deck.top, opp.hand)
+            ls.sample_replay_world(eng, {"t": "yesno", "p": 1}, [self.tuizi_ids, self.mxd_ids], 90)
+            return [[c.id for z in (x.deck, x.hand, x.stock, x.memory, x.stage["mid"].top.markers)
+                     for c in z.cards] for x in gs.players]
+        self.assertEqual(sample(False), sample(True))
+
+    def test_strict_slot_ability_and_instance(self):
+        action = arena.Action({"hand": 1}, {"id": "x"}, "mid", kind="play_char")
+        frame = {"cards": [{"id": "x"}], "me": {"hand": ["x", "x"], "hand_uids": [4, 9]},
+                 "actions": [{"kind": "play_char", "slot": 0, "instance": 9}]}
+        match = lambda: ls.match_native_action_to_sim(frame, 0, [action])
+        self.assertIsNone(match())
+        frame["actions"][0]["slot"] = 1
+        self.assertIs(match(), action)
+        frame["actions"][0]["instance"] = 4
+        self.assertIsNone(match())
+        action.kind, action.ability_index = "use_act", 7
+        frame["actions"][0].update(kind="use_act", ability_index=2)
+        self.assertIsNone(match())
+
+    def test_crn_rejects_incomplete_comparison(self):
+        search = ls.LiveWithinTurnSearcher(self.model, self.db, self.tuizi_ids, self.mxd_ids, k_det=3)
+        seen = []
+        def rollout(frame, ci, seed):
+            seen.append((ci, seed))
+            return None if len(seen) == 5 else float(ci)
+        search._rollout_candidate = rollout
+        f = {"turn": 3, "t": "attack_choice", "actions": [{}]*3}
+        idx, info = search.select_action(f, {"probabilities": [.6, .3, .1]})
+        self.assertFalse(info["searched"])
+        self.assertEqual((idx, info["candidate"], info["seed"]), (0, 1, seen[1][1]))
+
+    def test_resume_attack_does_not_reenter_phase(self):
+        gs, player, _ = self.game()
+        eng = ls.g.StrictEngine(gs, 174, deck_reorder=True)
+        gs.turn_no = 3
+        for slot in ("left", "right"):
+            gs.move(next(c for c in player.deck.cards if c.is_character), player.stage[slot])
+        player.stage["left"].top.pos = ls.Pos.REST
+        calls = []
+        def fire(event, *args, **kwargs):
+            calls.append(event)
+            yield from ()
+        eng.fire = fire
+        req = next(eng.play_turn_from(player, "Attack", resume=True))
+        self.assertEqual(req["slots"], ["right"])
+        self.assertFalse(calls)
+
+    def test_wire_semantics_and_simulator_columns(self):
+        import quest_features as qf
+        gs, player, _ = self.game()
+        eng = ls.g.StrictEngine(gs, 174, deck_reorder=True)
+        gs.phase = "Attack"
+        for slot in ("left", "mid"):
+            gs.move(player.deck.top, player.stage[slot])
+        player.stage["mid"].top.pos = ls.Pos.REST
+        targets = [player.stage[k].top for k in ("left", "mid")]
+        req = dict(t="choose", p=1, amt=1, opt=1, uids=[x.uid for x in targets],
+                   meta="RestAndMoveToBackstage")
+        acts = arena.enumerate_actions(eng, req)
+        frame = {"t": "choose", "phase": "Attack", "me": {"stage": [c.id for c in targets],
+                 "stage_pos": [0, 1], "lv_cards": []}, "sync": {"stage": req["uids"],
+                 "effect": {"lines": ["ChooseCharacter", "RestAndMoveToBackstage"], "pc": 0}}}
+        actual = qf.extract_semantic_features_from_frame(frame, acts, self.db, own_deck_ids=self.tuizi_ids)
+        self.assertEqual(actual, qf.extract_semantic_features(eng, req, acts))
+        self.assertEqual(actual[1][1][4], 1.)
+
+    def test_memory_names_traits_and_db_cache(self):
+        import quest_features as qf
+        from types import SimpleNamespace as NS
+        def database(body):
+            card = NS(blocks=[NS(body=body)])
+            return NS(get=lambda _: card)
+        db = database(["If LocationContains Memory 4 NameEquals full",
+                       "If Not LocationContains Memory 8 NameEquals other",
+                       "If LocationContains Level 2 HasTrait A|B"])
+        idx = qf.analyze_deck_quests(db, ["same"])
+        self.assertEqual(idx.memory_req, 4)
+        self.assertTrue(idx.needs_memory(4, [NS(name="full extra")]*4))
+        self.assertFalse(idx.needs_memory(4, [NS(name="full")]*4))
+        self.assertTrue(idx.card_matches_req(NS(traits=["B"]), idx.level_reqs[0]))
+        self.assertEqual(qf.analyze_deck_quests(database([]), ["same"]).memory_req, 0)
+        ids = ls.load_deck_ids(REPO / "decks/ch07/airen_v2.txt")
+        self.assertEqual(qf.analyze_deck_quests(self.db, ids).memory_req, 4)
+
     def test_reconstruct_and_search_real_ch07_frames(self):
         """Run LiveWithinTurnSearcher on real CH-0.7 frames across clock, main_action, climax_play, attack_choice."""
         searcher = ls.LiveWithinTurnSearcher(self.model, self.db, self.tuizi_ids, self.tuizi_ids, k_det=3)
@@ -228,14 +325,19 @@ class TestR172LiveSearch(unittest.TestCase):
                     res = wire.infer(self.model, frame)
                     idx, info = searcher.select_action(frame, res)
                     self.assertTrue(0 <= idx < len(frame["actions"]))
+                    if not info["searched"] and info.get("reason") == "non_unique_or_missing_action":
+                        ci = info["candidate"]
+                        self.assertGreater(hand_ids.count(frame["cards"][ci]["id"]), 1)
+                        self.assertEqual(idx, max(range(len(res["probabilities"])), key=res["probabilities"].__getitem__))
+                        continue
                     self.assertTrue(info["searched"], f"Expected searched=True on {t}, got {info}")
                     self.assertLess(info["elapsed_ms"], 5000.0)
                     checked[t] = info
-                if len(checked) >= 4:
+                if len(checked) >= 5:
                     break
-            if len(checked) >= 4:
+            if len(checked) >= 5:
                 break
-        self.assertGreaterEqual(len(checked), 3, f"Only checked {list(checked.keys())}")
+        self.assertEqual(len(checked), 5, f"Only checked {list(checked.keys())}")
         print(f"[test_r172_live_search] Checked real CH-0.7 frames: {checked}", flush=True)
 
 

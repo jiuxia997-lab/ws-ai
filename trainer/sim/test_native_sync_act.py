@@ -45,6 +45,11 @@ class SyncActTests(unittest.TestCase):
         _, _, f = fixture("choose")
         e = f["sync"]["effect"]
         e.update(command="ChooseCard", lines=["ChooseCard add"], pc=0, zone="other")
+        # The shared fixture is a deck search. Other windows must reject its tokens.
+        with self.assertRaisesRegex(ValueError, "search tokens"):
+            wire.sync.effect(f)
+        for key in ("identity", "tokens", "uids"):
+            del e[key]
         wire._checked_projection(f)
         e["min"] = 1
         f["opt"] = 0
@@ -55,6 +60,11 @@ class SyncActTests(unittest.TestCase):
         _, _, f = fixture("choose")
         e = f["sync"]["effect"]
         e.update(command="SearchWaitingRoom", lines=["SearchWaitingRoom Any"], pc=0, zone="other")
+        # The shared fixture is a deck search. Other windows must reject its tokens.
+        with self.assertRaisesRegex(ValueError, "search tokens"):
+            wire.sync.effect(f)
+        for key in ("identity", "tokens", "uids"):
+            del e[key]
         f["me"]["wr"] = len(e["pool"])
         wire.sync.effect(f)
         f["me"]["wr"] = 0

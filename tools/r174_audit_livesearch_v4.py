@@ -26,6 +26,8 @@ import arena as a  # noqa: E402
 import cards  # noqa: E402
 import live_search as ls  # noqa: E402
 import training_gate as g  # noqa: E402
+import native_arena as wire
+import r174_wire
 import r172_validate_live_search_ab as r172  # noqa: E402
 
 DECK_POOL = list(DECKS)
@@ -43,7 +45,8 @@ def _init_worker(ckpt_path: str):
     _DB = cards.CardDB(root / "Weiss Schwarz_Data/StreamingAssets/Cards")
     _DECKS = a.load_decks(_DB, root, DECK_POOL)
     _DECK_IDS = {dk: ls.load_deck_ids(REPO / "decks" / "ch07" / f"{dk}.txt") for dk in DECK_POOL}
-    _MODEL = a.build_model_from_checkpoint(a.load_checkpoint(Path(ckpt_path))).eval().requires_grad_(False)
+    _MODEL = wire.load_policy(Path(ckpt_path), sync_a2=True,
+        v2_sha256="c52fb6a3d19868109a8e2623c1323d29ad741f36a50efb868acc7462f914ed86")
 
 
 @torch.inference_mode()
@@ -83,6 +86,7 @@ def _play_v4_match(spec):
     v3_types = frozenset(("clock", "main_action", "climax_play", "attack_choice"))
     v4_types = frozenset(("clock", "main_action", "climax_play", "attack_choice", "attack_mode"))
 
+    diagnostics = []
     dec_no = 0
     t_ms_v4 = 0.0
     mode_searched, mode_overridden, gain = 0, 0, 0.0
@@ -109,18 +113,12 @@ def _play_v4_match(spec):
                 sim_acts = a.enumerate_actions(eng, req)
                 if sim_acts and len(sim_acts) >= 2:
                     dec_no += 1
-                    s, c_t = a.observe(eng, req, sim_acts, action_encoding=2, feature_schema_version=a.FEATURE_SCHEMA_V3)
-                    ids = torch.tensor([_MODEL.card_lookup.get((x.card or {}).get("id"), 0) for x in sim_acts], dtype=torch.long)
-                    cats = a.action_categories(t, sim_acts)
-                    lp, _, _, val = _MODEL.policy_distribution(
-                        s.unsqueeze(0), c_t.unsqueeze(0), ids.unsqueeze(0),
-                        categories=torch.tensor([cats], dtype=torch.long),
-                        mask=torch.ones((1, len(sim_acts)), dtype=torch.bool),
-                        yesno_v1=a.yn.batch([None]),
-                    )
-                    probs = lp[0].exp().tolist()
                     frame = r172._synth_lossy_ch07_frame(eng, req, sim_acts, dec_no, include_public_zones=True)
-                    idx, sinfo = use_searcher.select_action(frame, {"probabilities": probs, "value": float(val[0].item())})
+                    r174_wire.project(frame, eng, sim_acts)
+                    result = wire.infer(_MODEL, frame, own_deck_ids=use_searcher.me_deck_ids)
+                    idx, sinfo = use_searcher.select_action(frame, result)
+                    if sinfo.get("reason"):
+                        diagnostics.append(dict(step=step, seat=p, kind=t, **sinfo))
                     if use_searcher is s_v4 and sinfo.get("searched"):
                         t_ms_v4 += sinfo["elapsed_ms"]
                         if t == "attack_mode":
@@ -159,7 +157,7 @@ def _play_v4_match(spec):
     return (
         seat_v4, gs.winner, fb,
         len(ts_v4), sum(atks_v4), sum(1 for x in atks_v4 if x < 3),
-        s_v4.total_searched, s_v4.total_overridden, t_ms_v4, mode_searched, mode_overridden, gain, actual_attacks[seat_v4],
+        s_v4.total_searched, s_v4.total_overridden, t_ms_v4, mode_searched, mode_overridden, gain, actual_attacks[seat_v4], diagnostics,
     )
 
 
@@ -181,13 +179,13 @@ def run_suite(name, mode_opp, specs):
     total_gain = 0.0
     total_attacks = 0
     with ProcessPoolExecutor(max_workers=int(os.getenv("WS_WORKERS", "6")), initializer=_init_worker, initargs=(str(CHAMP_CKPT),)) as ex:
-        for di, (sv4, w, fb, ntu, natk, nlt3, ns, no, ms, m_s, m_o, gain, attacks) in enumerate(ex.map(_logged_match, specs, chunksize=1), 1):
+        for di, (sv4, w, fb, ntu, natk, nlt3, ns, no, ms, m_s, m_o, gain, attacks, diagnostics) in enumerate(ex.map(_logged_match, specs, chunksize=1), 1):
             total_gain += gain
             total_attacks += attacks
             with (OUT / (name + ".jsonl")).open("a") as log:
                 print(json.dumps(dict(spec=specs[di-1], winner=w, fb=fb, turns=ntu, attacks=natk,
                                       lt3=nlt3, searched=ns, overrides=no, ms=ms, modes=m_s,
-                                      changes=m_o, gain=gain, all_attacks=attacks)), file=log)
+                                      changes=m_o, gain=gain, all_attacks=attacks, diagnostics=diagnostics)), file=log)
             fb_tot += fb; t_turns += ntu; t_atks += natk; t_lt3 += nlt3
             t_srch += ns; t_ov += no; t_ms += ms; t_ms_m += m_s; t_mo_m += m_o
             if w == (sv4 - 1): w_v4 += 1
