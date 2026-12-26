@@ -854,6 +854,72 @@ class TestR172LiveSearch(unittest.TestCase):
                 with self.subTest(case=mutation, entry="audit"), self.assertRaises(ValueError):
                     audit.compare_probe(root)
 
+    def test_stage_payment_witness_lifecycle(self):
+        from unittest.mock import patch
+        import r174_ledger as ledger
+        import r174_native_audit as audit
+        read = ledger.read
+        root = CKPT.parents[2] / "human_play" / "review2c_probe_1798252429678541100"
+        self.assertEqual(audit.compare_probe(root)["source_receipts"], 94)
+
+        def damaged(folder, name, prefix=None):
+            records = read(folder, name, prefix)
+            if prefix == " TX ":
+                begin, end = [r for r in records if r["id"] == 15]
+                if case == "phase":
+                    end["phase"] = "Stand"
+                elif case == "turn":
+                    end["turn"] = 5
+                elif case == "waiting":
+                    end["state"]["waiting"].remove(41)
+                elif case == "category":
+                    begin["category"] = "Act"
+                elif case == "program":
+                    begin["lines"] = []
+                elif case == "hash":
+                    begin["hash"] = "0" * 64
+                elif case == "unchanged":
+                    end["unchanged"] = False
+                elif case == "line":
+                    end["line"] = 9
+                elif case == "final_uid":
+                    next(r for r in records if r["id"] == 11 and r["event"] == "return")["final_uid"] = 35
+                elif case in ("swap", "swap_all"):
+                    for r in records:
+                        if r["id"] in (11, 15):
+                            r.update(uid=35, template="OSK/S121-027")
+                            if case == "swap_all" and "final_uid" in r:
+                                r["final_uid"] = 35
+            if prefix == " REL ":
+                check = next(r for r in records if r["kind"] == "check" and r["call"] == 15)
+                if case in ("swap", "swap_all"):
+                    next(r for r in records if r["kind"] == "send" and r["call"] == 10)["uids"] = [35]
+                    if case == "swap_all":
+                        check.update(uid=35, template="OSK/S121-027")
+                elif case == "rel_uid":
+                    check["uid"] = 35
+                elif case == "rel_line":
+                    check["line"] = 3
+                elif case == "rel_cost":
+                    check["nodes"][0]["amount"] = 4
+                elif case == "entry":
+                    next(r for r in records if r.get("effect") == 15)["item"]["source"] = 9
+            if name == "native_policy.jsonl":
+                if case == "stage":
+                    records[68]["sync"]["stage"][0] = 84
+                elif case == "public_waiting":
+                    records[68]["me"]["wr_cards"][-1] = "OSK/S121-027"
+            return records
+
+        for case in ("phase", "turn", "waiting", "category", "program", "rel_uid", "swap",
+                     "swap_all", "final_uid", "hash", "unchanged", "line", "rel_line", "rel_cost",
+                     "entry", "stage", "public_waiting"):
+            with patch.object(ledger, "read", damaged), patch.object(audit, "read", damaged):
+                with self.subTest(case=case, entry="ledger"), self.assertRaises(ValueError):
+                    ledger.reconcile(root, damaged(root, "native_policy.jsonl"))
+                with self.subTest(case=case, entry="audit"), self.assertRaises(ValueError):
+                    audit.compare_probe(root)
+
     def test_payment_filter_eligibility(self):
         from copy import deepcopy
         import r174_ledger as ledger

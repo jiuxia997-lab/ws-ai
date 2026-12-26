@@ -1,5 +1,6 @@
 """Evidence checks for the isolated P2 mixed-policy probe. No inferred purity."""
 from collections import Counter
+import hashlib
 import json
 
 
@@ -138,21 +139,90 @@ def _payment_candidates(frame, start, parts, rel):
     return eligible
 
 
-def _stage_payment_witness(effects, end, token, uid, template):
-    # Stage tokens are not in wire slot order. Both supported probes record
-    # a subsequent waiting-room AUTO on the same persistent object.
-    witnesses = [pair for pair in effects.values() if pair[0]["seq"] > end["seq"]
-                 and pair[0]["turn"] == end["turn"] and pair[0]["phase"] == end["phase"]
-                 and pair[0].get("source") == token and token in pair[0]["state"]["waiting"]]
-    require(witnesses, "missing stage payment witness")
-    pair = witnesses[0]
-    require(len(pair) == 2 and pair[0]["event"] == "begin" and pair[1]["event"] == "return"
-            and all(_identity(r.get("source")) and r["source"] == token
-                    and _identity(r.get("uid")) and r["uid"] == uid
-                    and r["template"] == template for r in pair), "stage payment witness mismatch")
+_ENCORE_PROGRAM = ["If InLocation WaitingRoom", "{", "PayCost 3", "{",
+                   "If IsResolvingInstance", "{", "Revive", "}", "}", "}"]
 
 
-def check_payments(tx, relations, windows):
+def _witness_relations(relations, begin):
+    call = begin["id"]
+    indices = [i for i, r in enumerate(relations) if r.get("effect") == call
+               and r["kind"] == "effect_entry"]
+    require(len(indices) == 1 and 0 < indices[0] < len(relations) - 2, "missing AUTO entry")
+    i = indices[0]
+    resolve, entry, check, resolved = chain = relations[i-1:i+3]
+    require([r["kind"] for r in chain] == ["resolve", "effect_entry", "check", "resolved"]
+            and [r for r in relations if r.get("call") == call] == [check],
+            "ambiguous AUTO relations")
+    for r in chain:
+        _payment_context(begin, r)
+        require(r["offset"] == begin["offset"], "AUTO relation offset")
+    for r in (resolve, entry, resolved):
+        item = r.get("item")
+        require(isinstance(item, dict) and item == entry["item"] and r["call"] == 0
+                and all(_identity(item.get(k)) for k in ("source", "ability", "ref"))
+                and item["source"] == begin["source"] and item["ability"] == begin["ability"],
+                "AUTO queue identity")
+    require(_identity(entry["effect"]) and check["call"] == call
+            and all(check.get(k) == begin[k] for k in ("source", "template", "uid"))
+            and _identity(check.get("line")) and check["line"] == 2
+            and check.get("ok") is True and len(begin["state"]["stock"]) >= 3,
+            "AUTO cost check mismatch")
+    nodes = check.get("nodes")
+    require(isinstance(nodes, list) and len(nodes) == 1 and isinstance(nodes[0], dict),
+            "missing AUTO cost")
+    node = nodes[0]
+    require(all(_identity(node.get(k)) for k in ("ref", "and", "amount"))
+            and node["ref"] > 0 and node.get("type") == "Stock" and node["amount"] == 3
+            and node["and"] == 0 and node.get("or") == [], "invalid AUTO cost")
+
+
+def _stage_payment_witness(tx, relations, rows, frame, settled, parent_end, move):
+    """Certify only the immediate, non-mutating waiting-room AUTO seen in these probes."""
+    token, uid, template = move["source"], move["uid"], move["template"]
+    # TX sequence numbers are one-based. The next two records must form a pair.
+    i = parent_end["seq"]
+    require(i + 2 <= len(tx) and settled + 1 < len(rows), "missing stage payment witness")
+    begin, end = tx[i:i+2]
+    for r in (begin, end):
+        _payment_context(move, r)
+        require(r["kind"] == "effect" and r["id"] == begin["id"] and r["parent"] == 0
+                and r["at"] == -1 and r["offset"] == settled and r["source"] == token
+                and r["uid"] == move["final_uid"] and r["template"] == template,
+                "stage payment witness mismatch")
+    lines = begin.get("lines")
+    require(begin["event"] == "begin" and end["event"] == "return"
+            and begin.get("category") == "Auto" and _identity(begin.get("ability"))
+            and lines == _ENCORE_PROGRAM and _identity(end.get("line")) and end["line"] == len(lines)
+            and end.get("unchanged") is True, "unsupported stage witness program")
+    serialized = json.dumps(lines, separators=(",", ":"), ensure_ascii=False).encode("utf8")
+    require(begin.get("hash") == hashlib.sha256(serialized).hexdigest(), "AUTO program hash")
+    # Native unchanged describes the program text. Check zone continuity separately.
+    state = begin["state"]
+    require(parent_end["state"] == state == end["state"] and token in state["waiting"]
+            and state["stage"] == move["state"]["stage"], "AUTO zone discontinuity")
+    _witness_relations(relations, begin)
+
+    following = rows[settled + 1]
+    require(following["event"] == "decision" and following["turn"] == frame["turn"]
+            and following["phase"] == frame["phase"], "missing post-payment decision")
+    me = following["me"]
+    stage = frame["sync"]["stage"].copy()
+    cards = frame["me"]["stage"].copy()
+    index = stage.index(uid)
+    stage[index], cards[index] = None, ""
+    observed = following["sync"]["stage"]
+    for vector in (observed, me.get("stage_uids", observed)):
+        require(vector == stage and all(v is None or _identity(v) for v in vector),
+                "post-payment stage UID conflict")
+    waiting = me.get("wr_cards")
+    require(me["stage"] == cards and isinstance(waiting, list)
+            and len(waiting) == me["wr"] == len(state["waiting"])
+            and waiting[state["waiting"].index(token)] == template
+            and all(v not in observed and v not in me["hand_uids"] for v in (uid, move["final_uid"])),
+            "post-payment public object conflict")
+
+
+def check_payments(tx, relations, windows, rows):
     """Replay supported costs from independently logged object moves."""
     moves, starts, results, selected, stock = {}, {}, {}, {}, {}
     decisions, effects = {}, {}
@@ -250,8 +320,6 @@ def check_payments(tx, relations, windows):
                 if zone == "hand":
                     index = start["state"]["hand"].index(token)
                     require(frame["me"]["hand_uids"][index] == uid, "native discard identity")
-                else:
-                    _stage_payment_witness(effects, end, token, uid, eligible[uid])
                 state[zone].remove(token)
                 paid.append(token)
                 expected.append((token, "other" if zone == "stage" else zone, uid, eligible[uid], decision))
@@ -278,6 +346,8 @@ def check_payments(tx, relations, windows):
                     and (uid is None or (before["uid"] == uid and before["template"] == template))
                     and all(before[k] == after[k] for k in ("parent", "source", "uid", "template"))
                     and after["located"] is True and after["final_zone"] == "waiting", "payment move mismatch")
+            if src == "other":
+                _stage_payment_witness(tx, relations, rows, frame, settled, parent[1], after)
             require(before["state"] == state, "payment move initial state")
             state["stage" if src == "other" else src].remove(token)
             state["waiting"].append(token)
@@ -411,7 +481,7 @@ def reconcile(root, rows):
                                          relation=rel["seq"], source_offset=offset if offset in bound else None))
         else:
             raise ValueError("unknown transaction")
-    check_payments(tx, relations, windows)
+    check_payments(tx, relations, windows, rows)
     require(set(plans) == paid and not choices, "missing payment evidence")
     if not legacy:
         require(bound == {i for i,x in enumerate(rows) if x["event"] == "fallback"
