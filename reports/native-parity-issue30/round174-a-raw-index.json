@@ -1,0 +1,121 @@
+{
+  "execution_commit": "b9c1e0df9eec1f5e0831e9e0e2ebe1ae8b0b330a",
+  "baseline": "9bf3ef6cc5d0b8ccaf8daa50e62c6380f36874d7",
+  "group": "raw",
+  "root": "D:\\temp\\ws-d11-native-9bfda18\\r174\\r174_a_raw_9bf3ef6",
+  "status": "COMPLETE",
+  "r174_b": "NOT AUTHORIZED",
+  "gate_c": "HOLD",
+  "sp5": "FROZEN",
+  "strict": {
+    "group": "raw",
+    "path": "D:\\temp\\ws-d11-native-9bfda18\\r174\\r174_a_raw_9bf3ef6\\raw",
+    "code_commit": "b9c1e0df9eec1f5e0831e9e0e2ebe1ae8b0b330a",
+    "hashes": {
+      "manifest.json": "a5ea0fffa5bc98072640ce164eff1c1a6706e6266fa9ed098b3a5dbc0c5f82b0",
+      "games.jsonl": "ae16775d9fe3f57f2f42ed8cafc9ca7c80abedb78a5b7c81dbfc8aaa434bb0a6",
+      "summary.json": "a1de6688ee513694c82ec4e84c4b57f58e40e0dfccc39dcdbec10877123d41b9",
+      "plan.json": "eebbdf92cb9a6fa27fdab8a97cca2a208350e6c8f15c4baa71e55015b3325ed6"
+    },
+    "stats": {
+      "games": 256,
+      "wins": 192,
+      "win_rate": 0.75,
+      "pairs": [
+        73,
+        46,
+        9
+      ],
+      "p": 1.3767370902215938e-13,
+      "sources": {
+        "v4/actual/model": 10057,
+        "raw/actual/model": 22979,
+        "v4/actual/searched": 15634,
+        "v4/branch/model": 1949574,
+        "raw/branch/model": 459731,
+        "v4/actual/prior": 305,
+        "raw/actual/forced": 14,
+        "v4/branch/forced": 433,
+        "v4/actual/forced": 11
+      },
+      "totals": {
+        "truncated": 0,
+        "unknown_winner": 0,
+        "errors": 0,
+        "windows": 15939,
+        "changed": 3743,
+        "searched": 15634,
+        "branches": 277788,
+        "candidates": 46603
+      }
+    },
+    "windows": {
+      "clock/searched": 1687,
+      "main_action/searched": 6078,
+      "attack_choice/searched": 4121,
+      "attack_mode/searched": 2684,
+      "main_action/prior": 305,
+      "climax_play/searched": 1064
+    },
+    "isolation": {
+      "clock": 256,
+      "main_action": 256,
+      "attack_choice": 256,
+      "attack_mode": 256,
+      "climax_play": 252
+    },
+    "zones": {
+      "deck": 2550,
+      "known_deck": 271,
+      "known_stock": 2220,
+      "own_deck": 1274,
+      "op_deck": 1276,
+      "hand": 1274,
+      "stock": 58
+    },
+    "isolated_candidates": 3507,
+    "planned_games": 256,
+    "completed_games": 256,
+    "valid_games": 256,
+    "complete_pairs": 128,
+    "fallback": 0,
+    "teacher": 0,
+    "heuristic": 0,
+    "unrepresented_teacher": 0,
+    "illegal_actions": 0,
+    "unknown_winner": 0,
+    "truncated": 0,
+    "unexplained_search_failures": 0,
+    "independent_recount_mismatches": 0
+  },
+  "split": {
+    "p1": 91,
+    "p2": 101,
+    "first": 103,
+    "second": 89
+  },
+  "repo_sha256": {
+    "reports/native-parity-issue30/round174-a-raw.md": "0215eb2b62bc02a3752e75efb00631e17b7f889b792409981825293dba23503f",
+    "PROJECT_STATE.md": "c302a29d6beca1178f61f10dff25cb4fd22fed18dc3e8d61d6b1fa4aba762652",
+    "tools/r174_audit_livesearch_v4.py": "1a4fa341a9016d4da3a2f73610d7d80e90bb4656aea8050123197f2001c5994b",
+    "tools/r174_gate_r.py": "a85cfdd369d0dc52a2e7463892e0ec930533e676418a9fb42e6f8fc417b49d41",
+    "tools/test_r174_gate_r.py": "c780ae3ea5717300a322581da4d22b8095613f962fb2f276206d840b23452abf"
+  },
+  "external_sha256": {
+    "after.json": "1b01bd3bfccf477f0f213a885c131fdbc24b54266e2f9b913b27ff804f97d6d3",
+    "before.json": "1b01bd3bfccf477f0f213a885c131fdbc24b54266e2f9b913b27ff804f97d6d3",
+    "counts.json": "15036d8679cc8d649f2d7f3c00d7c9769b35e62724dff647ef87b6c494158588",
+    "precheck.json": "6406f03b1960ef0fa1e00719e31c4423080d36b926b73523923d6ff8916d7c1c",
+    "raw/games.jsonl": "ae16775d9fe3f57f2f42ed8cafc9ca7c80abedb78a5b7c81dbfc8aaa434bb0a6",
+    "raw/manifest.json": "a5ea0fffa5bc98072640ce164eff1c1a6706e6266fa9ed098b3a5dbc0c5f82b0",
+    "raw/plan.json": "eebbdf92cb9a6fa27fdab8a97cca2a208350e6c8f15c4baa71e55015b3325ed6",
+    "raw/summary.json": "a1de6688ee513694c82ec4e84c4b57f58e40e0dfccc39dcdbec10877123d41b9",
+    "recount.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "recount.exit": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354",
+    "recount.json": "6bcb63479bdbe238fe99184175ca926de9f317934061e1b39a5ceb65ebc120eb",
+    "run.exit": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354",
+    "run.log": "da73600603beda670a487820d207eeb22574d420196bb06cce039d182d26d5c8",
+    "tests-final.log": "7e0a27f16c1d3e1e0ad6be99a27090b9eb39022de60b6c0715d189ec1f4e8742",
+    "tests.log": "fbb32774a4bb7e0adb2b4d818cee23f7ea0f02d24e22fc7d6a464a7f8821ef91"
+  }
+}

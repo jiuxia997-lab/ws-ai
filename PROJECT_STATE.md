@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R174-A 正式研究评测完成，达到预设正向证据标准
+
+[正式报告](reports/native-parity-issue30/round174-a-raw.md) · [证据索引](reports/native-parity-issue30/round174-a-raw-index.json)。经所有者批准，b9c1e0d 单次运行冻结 raw 组。256 局有效、128 对完整，v4 对 raw 192 胜 64 负（75%），双胜/平分/双负 73/46/9，双侧精确配对符号检验 p≈1.38×10⁻¹³。严格复算差异 0，零教师、零回退、零截断，保护资产 85/85。该批授权已使用，目录锁保留。R174-B 未授权，Gate C HOLD，SP5 冻结，未晋级、未启动 R175/R176。下节起为历史状态。
+
 ## R174 A8 最终定向重验通过，Gate R 等待所有者批准
 
 [重验报告](reports/native-parity-issue30/round174-a8-retest.md) · [证据索引](reports/native-parity-issue30/round174-a8-retest-index.json)。8779d86 按原开发计划从头重跑一批，16 局有效、8 对完整，严格复算差异 0，80 组隔离检查无失败，专项 18/18，保护资产 85/85。原失败批次保持拒收。A8 PASS，Workpackage A COMPLETE，Gate R READY FOR APPROVAL。正式执行锁保留。Gate C HOLD，SP5 FROZEN，R174-A 正式 256 局未启动，R174-B 未授权，R175/R176 未启动。下节为历史状态。
