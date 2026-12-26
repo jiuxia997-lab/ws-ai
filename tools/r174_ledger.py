@@ -15,9 +15,22 @@ def read(root, name, prefix=None):
     return [json.loads(x) for x in lines]
 
 
+def _identity(value):
+    return type(value) is int and value >= 0
+
+
+def _payment_context(start, record):
+    require(all(record.get(k) == start[k] for k in ("session", "episode", "seat", "turn", "phase"))
+            and all(_identity(record.get(k)) for k in ("episode", "seat", "turn", "seq", "offset"))
+            and all(_identity(record[k]) for k in ("id", "parent", "call", "payment", "source",
+                                                   "uid", "node", "window") if k in record)
+            and isinstance(record.get("phase"), str) and record["phase"], "payment context mismatch")
+
+
 def check_payments(tx, relations, sync):
     """Replay supported costs from independently logged object moves."""
     moves, starts, results, selected, stock = {}, {}, {}, {}, {}
+    decisions, effects = {}, {}
     plans, returns = {}, {}
     for rel in relations:
         if rel["kind"] in ("payment", "stock_return"):
@@ -31,6 +44,12 @@ def check_payments(tx, relations, sync):
             stock[rel["call"]] = rel
     for item in tx:
         event, call = item["event"], item["id"]
+        if item["kind"] == "effect":
+            effects.setdefault(call, []).append(item)
+        if event == "choice" and item["kind"] in ("send", "discard"):
+            key = (call, item["window"])
+            require(key not in decisions, "duplicate payment decision")
+            decisions[key] = item
         if item["kind"] == "pay":
             (starts if event == "begin" else results)[call] = item
         if item["kind"] == "move":
@@ -40,13 +59,25 @@ def check_payments(tx, relations, sync):
     require(Counter(accepted) == Counter(x["parent"] for x in starts.values()), "payment receipt mismatch")
     for call, start in starts.items():
         end = results[call]
+        plan = plans[call]
+        parent = effects.get(start["parent"], [])
+        require(len(parent) == 2 and parent[0]["seq"] < start["seq"] < end["seq"] < parent[1]["seq"],
+                "payment outside parent effect")
+        for record in parent:
+            _payment_context(start, record)
+            require(all(record[k] == start[k] for k in ("source", "template", "uid")),
+                    "payment source mismatch")
+        for record in (start, end, plan):
+            _payment_context(start, record)
+            require(_identity(record.get("uid")) and _identity(record.get("source")),
+                    "invalid payment identity")
+        require(plan["offset"] == start["offset"], "payment plan offset")
         require(end.get("done") is True and all(start[k] == end[k] for k in
                 ("parent", "source", "template", "uid", "at", "turn")), "unfinished payment")
         state = {k:list(v) for k,v in start["state"].items()}
         expected, paid = [], []
         require(start["cost"] == "Stock" and type(start["amount"]) is int
                 and 0 <= start["amount"] <= len(state["stock"]), "unsupported stock cost")
-        plan = plans[call]
         nodes = plan["nodes"]
         refs = [node["ref"] for node in nodes]
         require(nodes and plan["source"] == start["source"] and plan["line"] == start["at"]
@@ -68,29 +99,47 @@ def check_payments(tx, relations, sync):
                     and entry["turn"] == receipt["turn"] == start["turn"]
                     and receipt["stock"] == state["stock"][:-start["amount"]],
                     "stock proof mismatch")
+            for record in (entry, receipt):
+                _payment_context(start, record)
+                require(record["offset"] == start["offset"], "stock offset mismatch")
             for _ in range(start["amount"]):
-                expected.append((state["stock"].pop(), "stock", None))
+                expected.append((state["stock"].pop(), "stock", None, None))
         last_relation = receipt["seq"] if start["amount"] else plan["seq"]
         for rel in selected.get(call, []):
             require(rel["seq"] > last_relation and rel["turn"] == start["turn"], "payment relation order")
             last_relation = rel["seq"]
+            decision = decisions.pop((call, rel["node"]), None)
+            require(decision is not None, "missing payment decision")
+            for record in (decision, rel):
+                _payment_context(start, record)
+            require(all(decision[k] == start[k] for k in ("source", "template", "uid"))
+                    and all(_identity(v) for v in rel["uids"]), "payment choice identity")
             zone = "stage" if rel["kind"] == "send" else "hand"
             require(set(rel["options"]) <= set(state[zone]), "payment candidates outside source")
             for token, uid in zip(rel["selected"], rel["uids"], strict=True):
                 require(token in state[zone], "payment token not present")
                 state[zone].remove(token)
                 paid.append(token)
-                expected.append((token, "other" if zone == "stage" else zone, uid))
+                expected.append((token, "other" if zone == "stage" else zone, uid, decision))
+                decision = None  # One choice may authorize multiple moves.
         children = [pair for pair in moves.values() if pair[0]["parent"] == call]
         require(end.get("paid") == paid and len(children) == len(expected), "payment result mismatch")
         state = {k:list(v) for k,v in start["state"].items()}
-        last = start["seq"]
-        for pair, (token, src, uid) in zip(children, expected, strict=True):
+        last, offset = start["seq"], start["offset"]
+        for pair, (token, src, uid, decision) in zip(children, expected, strict=True):
+            if decision is not None:
+                require(decision["seq"] == last + 1 and decision["offset"] >= offset,
+                        "out-of-order payment choice")
+                last, offset = decision["seq"], decision["offset"]
             require(len(pair) == 2, "missing payment move")
             before, after = pair
-            require(last < before["seq"] < after["seq"] < end["seq"]
+            for record in pair:
+                _payment_context(start, record)
+                require(_identity(record.get("uid")) and record["offset"] == offset,
+                        "payment move identity or offset")
+            require(_identity(after.get("final_uid")), "invalid payment final UID")
+            require(before["seq"] == last + 1 and after["seq"] == last + 2 and after["seq"] < end["seq"]
                     and before["event"] == "begin" and after["event"] == "return"
-                    and all(before[k] == after[k] == start[k] for k in ("session", "episode", "turn", "phase"))
                     and before["source"] == token and before["from"] == src and before["to"] == "waiting"
                     and (uid is None or before["uid"] == uid)
                     and all(before[k] == after[k] for k in ("parent", "source", "uid", "template"))
@@ -100,8 +149,9 @@ def check_payments(tx, relations, sync):
             state["waiting"].append(token)
             require(after["state"] == state, "payment move resulting state")
             last = after["seq"]
+        require(end["seq"] == last + 1 and end["offset"] == offset, "payment timeline mismatch")
         require(state == end["state"], "payment state mismatch")
-    require(not stock and not returns, "unaccounted stock payment")
+    require(not stock and not returns and not decisions, "unaccounted payment evidence")
 
 
 def reconcile(root, rows):

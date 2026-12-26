@@ -268,6 +268,22 @@ class TestR172LiveSearch(unittest.TestCase):
         frame["actions"][0]["ability_index"] = 2
         self.assertIsNone(match())
 
+    def test_candidate_field_types(self):
+        action = arena.Action({"hand": 0}, {"id": "x"}, "mid", kind="play_char")
+        item = dict(kind="play_char", instance=1, slot=1, destination=1, target=1, amount=1, skip=False)
+        frame = dict(cards=[{"id": "x"}], me=dict(hand=["x"], hand_uids=[1]), actions=[item])
+        search = ls.LiveWithinTurnSearcher(self.model, self.db, self.tuizi_ids, self.mxd_ids)
+        self.assertIs(ls.match_native_action_to_sim(frame, 0, [action]), action)
+        with self.subTest(slot=True):
+            self.assertIsNone(ls._slot_from_index(True))
+        for field in ("instance", "target", "slot", "destination", "amount", "ability_index"):
+            for value in (1.0, True, "1"):
+                with self.subTest(field=field, value=value):
+                    frame["actions"] = [dict(item, **{field: value})]
+                    self.assertIsNone(ls.match_native_action_to_sim(frame, 0, [action]))
+                    with self.assertRaises(ValueError):
+                        search.select_action(frame, {"probabilities": [1.]})
+
     def test_search_parameter_types(self):
         for k, n in ((True, 2), (1., 2), (1, 2.), (1, True), (0, 2), (1, 1), ("1", 2)):
             with self.assertRaises(ValueError):
@@ -801,6 +817,47 @@ class TestR172LiveSearch(unittest.TestCase):
                                     (path, dict(record, producer="stale"))):
                 with self.assertRaises(ValueError):
                     shards.load(candidate, directory, 1, meta)
+
+    def test_payment_timeline_and_identity(self):
+        from unittest.mock import patch
+        import r174_ledger as ledger
+        read = ledger.read
+        root = CKPT.parents[2] / "human_play" / "review2c_probe_1798252429678541100"
+        rows = read(root, "native_policy.jsonl")
+        self.assertEqual(ledger.reconcile(root, rows)["source_receipts"], 94)
+
+        def damaged(folder, name, prefix=None):
+            records = read(folder, name, prefix)
+            if prefix == " TX ":
+                if mutation == "parent_phase":
+                    records[104]["phase"] = "Stand"
+                elif mutation in ("early", "inside", "late"):
+                    choice = records.pop(108)
+                    self.assertEqual((choice["id"], choice["kind"]), (50, "discard"))
+                    records.insert({"early": 106, "inside": 109, "late": 110}[mutation], choice)
+                    for i, row in enumerate(records, 1):
+                        row["seq"] = i
+                elif mutation == "move_uid":
+                    for index in (106, 107):
+                        records[index]["uid"] = value
+                elif mutation in ("final_uid", "choice_uid", "pay_phase", "choice_phase", "move_offset"):
+                    index, key = {"final_uid": (107, "final_uid"), "choice_uid": (108, "uid"),
+                                  "pay_phase": (111, "phase"), "choice_phase": (108, "phase"),
+                                  "move_offset": (109, "offset")}[mutation]
+                    records[index][key] = value
+            if prefix == " REL " and mutation in ("payment", "stock", "stock_return", "discard"):
+                next(r for r in records if r["kind"] == mutation
+                     and 50 in (r.get("payment"), r.get("call")))["phase"] = "Stand"
+            return records
+
+        cases = [(key, "Stand") for key in ("early", "inside", "late", "pay_phase", "choice_phase", "parent_phase",
+                                             "payment", "stock", "stock_return", "discard")]
+        cases += [(key, v) for key in ("move_uid", "final_uid") for v in (-17, True, 241.0, None)]
+        cases += [("choice_uid", 999), ("move_offset", 182)]
+        for mutation, value in cases:
+            with self.subTest(mutation=mutation, value=value), patch.object(ledger, "read", damaged):
+                with self.assertRaises(ValueError):
+                    ledger.reconcile(root, rows)
 
     def test_probe_ledger_and_defender_rejections(self):
         from r174_ledger import read, reconcile

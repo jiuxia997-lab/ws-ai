@@ -396,7 +396,7 @@ def _complete_public_player(gs, player, pool, pub, rng, *, own):
 
 
 def _slot_from_index(idx) -> str | None:
-    if isinstance(idx, int) and 0 <= idx < len(STAGE_ORDER):
+    if type(idx) is int and 0 <= idx < len(STAGE_ORDER):
         return STAGE_ORDER[idx]
     return None
 
@@ -662,6 +662,15 @@ HAND_ACTIONS = ("play_char", "play_event", "clock", "climax_play")
 STAGE_ACTIONS = ("attack_choice", "use_act", "move")
 
 
+def _valid_candidate_types(action):
+    return (isinstance(action, dict)
+            and all(action.get(key) is None or type(action[key]) is int
+                    for key in ("instance", "target", "slot", "destination", "ability_index"))
+            and type(action.get("amount", 1)) is int
+            and type(action.get("skip", False)) is bool
+            and (action.get("source") is None or isinstance(action["source"], str)))
+
+
 def _identity_index(frame, i):
     action = frame["actions"][i]
     hand = action.get("kind") in HAND_ACTIONS
@@ -711,7 +720,11 @@ def _identity_index(frame, i):
 
 def match_native_action_to_sim(frame: dict, cand_idx: int, sim_acts: list[arena.Action]) -> arena.Action | None:
     """Map CH-0.7 frame['actions'][cand_idx] to the matching Python simulator Action."""
+    if type(cand_idx) is not int or not 0 <= cand_idx < len(frame["actions"]):
+        return None
     act_n = frame["actions"][cand_idx]
+    if not _valid_candidate_types(act_n):
+        return None
     card_n = frame["cards"][cand_idx] if cand_idx < len(frame["cards"]) else None
     kind = act_n.get("kind")
     cid = card_n.get("id") if isinstance(card_n, dict) else None
@@ -946,6 +959,8 @@ class LiveWithinTurnSearcher:
     def select_action(self, frame: dict, wire_res: dict) -> tuple[int, dict]:
         arena.validate_attack_target(frame)
         for i, action in enumerate(frame.get("actions", [])):
+            if not _valid_candidate_types(action):
+                raise ValueError("invalid candidate field type")
             if (not action.get("skip") and action.get("kind") in HAND_ACTIONS + STAGE_ACTIONS
                     and _identity_index(frame, i) is None):
                 raise ValueError("invalid action identity")
