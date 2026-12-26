@@ -36,7 +36,7 @@ import native_arena as wire
 import r174_wire
 import r172_validate_live_search_ab as r172  # noqa: E402
 
-from r174_gate_r import WORKERS, POLICIES, git, inputs, plan, require, save
+from r174_gate_r import RAW_OUT, check_execution, WORKERS, POLICIES, git, inputs, plan, require, save
 from r174_verify import digest
 from r174_observer_pairs import perturb
 
@@ -273,7 +273,7 @@ def summarize(rows):
 
 
 def run(plan_data, out):
-    require(plan_data["group"] == "smoke" and len(plan_data["games"]) == 16, "HOLD")
+    check_execution(plan_data, out)
     out.mkdir(exist_ok=False)
     save(out/"plan.json", plan_data)
     require(not git("status", "--porcelain"), "dirty checkout")
@@ -307,8 +307,9 @@ def main(argv=None):
             parser.error("dry-run is read-only")
         print(json.dumps(plan(args.group)))
         return
-    if args.group != "smoke":
-        parser.error("Gate R HOLD: formal execution disabled")
+    if args.group == "v3" or (args.group == "raw" and
+                              (not args.out or args.out.resolve() != RAW_OUT.resolve())):
+        parser.error("only the designated R174-A raw output is approved")
     if not args.out or not args.out.resolve().is_relative_to((BASE/"r174").resolve()) or args.out.exists():
         parser.error("use a fresh directory under r174")
     run(plan(args.group), args.out)

@@ -22,6 +22,19 @@ WINDOWS = ["clock", "main_action", "climax_play", "attack_choice", "attack_mode"
 POLICIES = {name: dict(k=k, max_cands=5 if k else 0, windows=WINDOWS[:n])
             for name, k, n in (("v4", 6, 5), ("v3", 4, 4), ("raw", 0, 0))}
 WORKERS = 4
+# One owner-approved invocation. The exclusive output directory is also the run lock.
+RAW_OUT = BASE / "r174/r174_a_raw_9bf3ef6/raw"
+RAW_PLAN_SHA256 = "3de9d784b1bfc72557701495da86cb8219877a24e223451befed837bfb798a84"
+
+
+def check_execution(data, out):
+    if data["group"] == "smoke":
+        require(len(data["games"]) == 16 and out.resolve() != RAW_OUT.resolve(), "invalid smoke output")
+        return
+    require(data["group"] == "raw" and out.resolve() == RAW_OUT.resolve()
+            and not out.exists(), "formal group locked")
+    require(hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest() == RAW_PLAN_SHA256,
+            "approved raw plan drift")
 
 
 def require(ok, message):
@@ -99,7 +112,8 @@ def inputs(out, commit, *, historical=False):
             "weight drift")
     return dict(code_commit=commit, output=str(out.resolve()), env=env, python=sys.version,
                 executable=sys.executable, torch=str(torch.__version__), numpy=numpy.__version__,
-                workers=WORKERS, protection=protected(), gate_r="HOLD", gate_c="HOLD", sp5="FROZEN",
+                workers=WORKERS, protection=protected(), gate_r=("APPROVED_R174_A_ONLY" if out.resolve() == RAW_OUT.resolve() else "HOLD"),
+                gate_c="HOLD", sp5="FROZEN",
                 policies=POLICIES, weights=weights, static_version="CH-0.7",
                 definitions={str(p): digest(p) for p in definitions},
                 decks={k: digest(ROOT/f"decks/ch07/{k}.txt") for k in DECKS},

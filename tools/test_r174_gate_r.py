@@ -22,6 +22,23 @@ class Gate(unittest.TestCase):
             run.assert_not_called()
             plan.assert_not_called()
 
+    def test_raw_limited_release(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory(dir=gate.BASE / "r174") as temp:
+            out = Path(temp) / "raw"
+            with patch.object(r, "RAW_OUT", out), patch.object(r, "plan", return_value={}), patch.object(
+                    r, "run") as run, contextlib.redirect_stderr(io.StringIO()):
+                r.main(["--group", "raw", "--execute", "--out", str(out)])
+                run.assert_called_once_with({}, out)
+                for group, path in (("v3", out), ("raw", out.parent / "other")):
+                    with self.assertRaises(SystemExit):
+                        r.main(["--group", group, "--execute", "--out", str(path)])
+            with patch.object(gate, "RAW_OUT", out):
+                for group in ("raw", "v3", "smoke"):
+                    with self.assertRaises(ValueError):
+                        gate.check_execution(dict(group=group, games=[None]*16), out)
+
     def test_cli_plan(self):
         with patch.object(r,"run") as run, patch.object(r,"plan",return_value={}), contextlib.redirect_stdout(io.StringIO()):
             for group in ("smoke","v3","raw"):
