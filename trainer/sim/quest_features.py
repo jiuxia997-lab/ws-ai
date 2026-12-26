@@ -331,7 +331,11 @@ def extract_semantic_features_from_frame(frame: dict, actions, db=None, *, own_d
 
     front_stand_insts, front_rest_insts = set(), set()
     if phase.lower().startswith("attack") or (not phase and t in ("attack_choice", "attack_mode")):
-        uids = (frame.get("sync") or {}).get("stage") or []
+        sources = [data[key] for data, key in (((frame.get("sync") or {}), "stage"),
+                   (me, "stage_uids"), (frame, "stage_uids")) if key in data]
+        uids = sources[0] if sources else []
+        if any(not isinstance(v, list) or v != uids for v in sources):
+            raise ValueError("inconsistent stage identities")
         positions = me.get("stage_pos") or []
         for i, sc in enumerate((me.get("stage") or [])[:3]):
             raw = sc if isinstance(sc, dict) else {}

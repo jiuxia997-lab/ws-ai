@@ -6,7 +6,7 @@ Unknown commands are logged as unsupported rather than crashing.
 from __future__ import annotations
 
 import re
-from copy import copy
+from copy import deepcopy
 from dataclasses import dataclass
 from enum import Enum
 from functools import lru_cache
@@ -489,7 +489,13 @@ class EffectRuntime:
             ctx.other = other
         if grants:
             ctx.grants = grants
-        yield from self._exec(body, 0, len(body), ctx, mode)
+        try:
+            yield from self._exec(body, 0, len(body), ctx, mode)
+        finally:
+            pending = getattr(self.gs, "free_targets", {})
+            for card, (scope, _) in list(pending.items()):
+                if scope is ctx:
+                    del pending[card]
         if self.eng.rule_audit is not None:
             for line in ctx.unsupported:
                 label = line if line.startswith("GainSpecialEffect ") else line.partition(" ")[0]
@@ -979,12 +985,12 @@ class EffectRuntime:
                                                 if source is ctx.source and generation == source.grant_generation
                                                 and template is block), None)
                                 if granted is None:
-                                    granted = copy(block)
+                                    granted = deepcopy(block)
                                     c.static_grant_instances.append((ctx.source, ctx.source.grant_generation,
                                                                      block, granted))
                             c.static_grants.append(granted)
                         else:
-                            c.timed_grants.append((copy(block), expiry))
+                            c.timed_grants.append((deepcopy(block), expiry))
                             if block.label == "Cont":
                                 self.eng._static_stamp = None
                 j = self._find_block_end(lines, i, end)
@@ -1464,6 +1470,9 @@ class EffectRuntime:
             replay = (matches, zone, lambda card: self.cond(req, ctx, card))
         ctx.targets = yield from self._choose(ctx, matches(), lo, hi, cmd, chooser=chooser,
                                              refresh_options=refresh_options, replay_matches=replay)
+        if replay and hasattr(self.gs, "free_targets"):
+            for card in ctx.targets:
+                self.gs.free_targets[card] = (ctx, chooser.idx)
         if command != "SearchLocationForTargets":
             for card in ctx.targets:
                 self.gs.move(card, chooser.hand)

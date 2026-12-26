@@ -16,6 +16,7 @@ Design guarantees:
 from __future__ import annotations
 
 from collections import Counter
+from copy import deepcopy
 from pathlib import Path
 import random
 import time
@@ -74,6 +75,7 @@ class TrackedState(g.ObservedState):
         self.trackers = [LegalStockTracker(), LegalStockTracker()]
         super().__init__(*args, **kwargs)
 
+        self.free_targets = {}
         # Bottom-to-top slots, tracked independently for each observer.
         self.known_decks = [[[None] * p.deck.size for p in self.players] for _ in self.players]
 
@@ -118,9 +120,22 @@ class TrackedState(g.ObservedState):
                   (src is player.memory and card.face_up))
         known = card.id if dst is player.stock and public else None
         if src is player.deck:
-            for decks in self.known_decks:
+            free = self.free_targets.pop(card, None)
+            for seat, decks in enumerate(self.known_decks):
                 slots = decks[player.idx]
-                if src.top is card:
+                if free is not None:
+                    # Any compatible offset could have disappeared. Only
+                    # positions outside that interval are still certain.
+                    visible = seat == free[1] or dst in (player.wr, player.clock, player.level_zone,
+                                                        player.climax, *player.stage.values()) or (
+                        face_up is True and dst in (self.effect_zone, player.memory))
+                    possible = [i for i, known_card in enumerate(slots)
+                                if not visible or known_card is None or known_card[1] == card.id]
+                    if not possible:
+                        raise ValueError("search contradicts known deck")
+                    lo, hi = possible[0], possible[-1]
+                    slots[lo:hi + 1] = [None] * (hi - lo)
+                elif src.top is card:
                     slots.pop()
                 elif src.bottom is card:
                     slots.pop(0)
@@ -277,18 +292,17 @@ def capture_stage(player):
             snapshot.append(None)
             continue
         snapshot.append(dict(cid=c.id, timed_bonuses=list(c.timed_bonuses),
-                             timed_grants=list(c.timed_grants), temp_labels=dict(c.temp_labels),
+                             timed_grants=deepcopy(c.timed_grants), temp_labels=dict(c.temp_labels),
                              played_from_hand_turn=c.played_from_hand_turn, dont_stand=c.dont_stand,
                              last_revive_trigger_turn=c.last_revive_trigger_turn, counter_power=c.counter_power,
                              printed=_usage(c, c.card.blocks),
                              granted=_usage(c, [b for b,_ in c.timed_grants]),
-                             continuous=[(i, c.static_grants[i], used)
+                             continuous=[(i, deepcopy(c.static_grants[i]), used)
                                          for i,used in _usage(c, c.static_grants)]))
     return snapshot
 
 
 def _restore_stage(player, snapshot, *, continuous):
-    from copy import copy
     for slot, saved in zip(STAGE_ORDER, snapshot, strict=True):
         c = player.stage[slot].top
         if saved is None and c is None:
@@ -305,7 +319,7 @@ def _restore_stage(player, snapshot, *, continuous):
             setattr(c, key, saved[key])
         c.timed_bonuses = list(saved["timed_bonuses"])
         c.temp_labels = dict(saved["temp_labels"])
-        c.timed_grants = [(copy(b), expiry) for b,expiry in saved["timed_grants"]]
+        c.timed_grants = deepcopy(saved["timed_grants"])
         for i, used in saved["printed"]:
             c.auto_uses[c.effect_usage_key(c.card.blocks[i])] = used
         for i, used in saved["granted"]:
@@ -644,6 +658,57 @@ def reconstruct_game_state(
     return gs, eng, me_idx
 
 
+HAND_ACTIONS = ("play_char", "play_event", "clock", "climax_play")
+STAGE_ACTIONS = ("attack_choice", "use_act", "move")
+
+
+def _identity_index(frame, i):
+    action = frame["actions"][i]
+    hand = action.get("kind") in HAND_ACTIONS
+    zone = "hand" if hand else "stage"
+    key = zone + "_uids"
+    me = frame.get("me") or {}
+    sync = frame.get("sync") or {}
+    vectors = [data[key] for data in (frame, me, sync) if key in data]
+    if zone in sync:
+        vectors.append(sync[zone])
+    cards_in_zone = me.get(zone)
+    if not vectors or not isinstance(cards_in_zone, list):
+        return None
+    ids = vectors[0]
+    if any(not isinstance(v, list) or len(v) != len(cards_in_zone)
+           or any(type(uid) is not int or uid < 0 for uid in v if uid is not None)
+           or v != ids for v in vectors):
+        return None
+    present = [uid for uid in ids if uid is not None]
+    other_zone = "stage" if hand else "hand"
+    other_key = other_zone + "_uids"
+    other_ids = [data[other_key] for data in (frame, me, sync) if other_key in data]
+    if other_zone in sync:
+        other_ids.append(sync[other_zone])
+    if any(not isinstance(v, list) or any(u in present for u in v) for v in other_ids):
+        return None
+    if len(set(present)) != len(present):
+        return None
+    uid = action.get("instance")
+    if hand:
+        if uid is None:
+            uid = action.get("target")
+        if (action.get("target") is not None and action["target"] != uid
+                or None in ids or len(ids) != me.get("hnd", len(ids))):
+            return None
+    elif (len(ids) != 5 or type(action.get("slot")) is not int
+          or any(bool(cid) != (u is not None) for cid, u in zip(cards_in_zone, ids))):
+        return None
+    if type(uid) is not int or uid not in ids:
+        return None
+    index = ids.index(uid)
+    cards_n = frame.get("cards") or []
+    if i >= len(cards_n) or cards_in_zone[index] != (cards_n[i] or {}).get("id"):
+        return None
+    return index if hand or index == action["slot"] else None
+
+
 def match_native_action_to_sim(frame: dict, cand_idx: int, sim_acts: list[arena.Action]) -> arena.Action | None:
     """Map CH-0.7 frame['actions'][cand_idx] to the matching Python simulator Action."""
     act_n = frame["actions"][cand_idx]
@@ -660,9 +725,9 @@ def match_native_action_to_sim(frame: dict, cand_idx: int, sim_acts: list[arena.
         return None
     if kind in ("attack_choice", "use_act", "move", "play_char") and slot is None:
         return None
-    if kind in ("attack_choice", "use_act", "move"):
-        stage = (frame.get("sync") or {}).get("stage", frame.get("stage_uids"))
-        if stage and stage[act_n["slot"]] != act_n.get("instance"):
+    if kind in HAND_ACTIONS + STAGE_ACTIONS:
+        index = _identity_index(frame, cand_idx)
+        if index is None:
             return None
     matches = [sa for sa in sim_acts if sa.kind == kind and not sa.skip
                and (sa.card or {}).get("id") == cid and sa.slot == slot]
@@ -674,21 +739,12 @@ def match_native_action_to_sim(frame: dict, cand_idx: int, sim_acts: list[arena.
             import native_sync
             ability = native_sync.resolve_act(cid, act_n["ability"], card_instance=act_n["instance"])
         matches = [sa for sa in matches if ability is not None and sa.ability_index == ability]
-    if kind in ("play_char", "play_event", "clock", "climax_play"):
-        hand_ids = frame.get("hand_uids", frame.get("me", {}).get("hand_uids"))
-        if hand_ids:
-            uid = act_n.get("instance") if act_n.get("instance") is not None else act_n.get("target")
-            if uid not in hand_ids:
-                return None
-            index = hand_ids.index(uid)
-            if frame["me"]["hand"][index] != cid:
-                return None
-            # Reconstructed hand preserves the wire order, even for duplicates.
-            if kind in ("play_char", "play_event"):
-                matches = [sa for sa in matches if sa.answer.get("hand") == index]
-            else:
-                rank = frame["me"]["hand"][:index].count(cid)
-                matches = matches[rank:rank+1]
+    if kind in HAND_ACTIONS:
+        if kind in ("play_char", "play_event"):
+            matches = [sa for sa in matches if sa.answer.get("hand") == index]
+        else:
+            rank = frame["me"]["hand"][:index].count(cid)
+            matches = matches[rank:rank+1]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -709,7 +765,7 @@ class LiveWithinTurnSearcher:
         self.db = db
         self.me_deck_ids = list(me_deck_ids)
         self.op_deck_ids = list(op_deck_ids)
-        if k_det < 1 or max_cands < 2:
+        if type(k_det) is not int or type(max_cands) is not int or k_det < 1 or max_cands < 2:
             raise ValueError("search requires a positive sample count and two candidates")
         self.k_det = k_det
         self.max_cands = max_cands
@@ -889,6 +945,10 @@ class LiveWithinTurnSearcher:
     @torch.inference_mode()
     def select_action(self, frame: dict, wire_res: dict) -> tuple[int, dict]:
         arena.validate_attack_target(frame)
+        for i, action in enumerate(frame.get("actions", [])):
+            if (not action.get("skip") and action.get("kind") in HAND_ACTIONS + STAGE_ACTIONS
+                    and _identity_index(frame, i) is None):
+                raise ValueError("invalid action identity")
         t0 = time.time()
         probs = list(wire_res["probabilities"])
         prior_best = max(range(len(probs)), key=lambda i: probs[i])

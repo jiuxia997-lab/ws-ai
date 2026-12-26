@@ -89,8 +89,13 @@ class TestR172LiveSearch(unittest.TestCase):
         search._rollout_candidate = lambda *args: None
         frame = {"turn": 2, "t": "main_action", "me": {}, "actions": [
             {"kind": "move", "slot": 3, "destination": 0}, {"kind": "pass"}]}
+        frame.update(cards=[{"id": "x"}, None], stage_uids=[None, None, None, 7, None])
+        frame["me"]["stage"] = ["", "", "", "x", ""]
+        frame["actions"][0]["instance"] = 7
         prior = {"probabilities": [1., 0.]}
         self.assertEqual(search.select_action(frame, prior)[0], 0)
+        frame["stage_uids"] = [7, None, None, None, None]
+        frame["me"]["stage"] = ["x", "", "", "", ""]
         frame["actions"][0].update(slot=0, destination=3)
         self.assertEqual(search.select_action(frame, prior)[0], 1)
 
@@ -240,11 +245,34 @@ class TestR172LiveSearch(unittest.TestCase):
         self.assertIsNone(match())
         frame["actions"][0]["slot"] = 1
         self.assertIs(match(), action)
+        for ids in ([], [4], [4, 4], [4, 999], [4, 9.0], None):
+            frame["hand_uids"] = ids
+            self.assertIsNone(match())
+        frame["hand_uids"] = []
+        frame["actions"][0]["instance"] = 999
+        self.assertIsNone(match())
+        search = ls.LiveWithinTurnSearcher(self.model, self.db, self.tuizi_ids, self.mxd_ids)
+        with self.assertRaisesRegex(ValueError, "identity"):
+            search.select_action(frame, {"probabilities": [1.]})
+        del frame["hand_uids"]
         frame["actions"][0]["instance"] = 4
         self.assertIsNone(match())
         action.kind, action.ability_index = "use_act", 7
-        frame["actions"][0].update(kind="use_act", ability_index=2)
+        frame["actions"][0].update(kind="use_act", ability_index=7, instance=12)
+        frame["me"]["stage"] = ["", "x", "", "", ""]
+        frame["stage_uids"] = [None, 12, None, None, None]
+        self.assertIs(match(), action)
+        frame["sync"] = {"stage": []}
         self.assertIsNone(match())
+        del frame["sync"]
+        frame["actions"][0]["ability_index"] = 2
+        self.assertIsNone(match())
+
+    def test_search_parameter_types(self):
+        for k, n in ((True, 2), (1., 2), (1, 2.), (1, True), (0, 2), (1, 1), ("1", 2)):
+            with self.assertRaises(ValueError):
+                ls.LiveWithinTurnSearcher(self.model, self.db, [], [], k_det=k, max_cands=n)
+        ls.LiveWithinTurnSearcher(self.model, self.db, [], [], k_det=1, max_cands=2)
 
     def test_crn_rejects_incomplete_comparison(self):
         search = ls.LiveWithinTurnSearcher(self.model, self.db, self.tuizi_ids, self.mxd_ids, k_det=3)
@@ -292,6 +320,15 @@ class TestR172LiveSearch(unittest.TestCase):
         actual = qf.extract_semantic_features_from_frame(frame, acts, self.db, own_deck_ids=self.tuizi_ids)
         self.assertEqual(actual, qf.extract_semantic_features(eng, req, acts))
         self.assertEqual(actual[1][1][4], 1.)
+        for view in (frame, frame["me"]):
+            view["stage_uids"] = frame["sync"].pop("stage")
+            _, rows = qf.extract_semantic_features_from_frame(frame, acts, self.db, own_deck_ids=self.tuizi_ids)
+            self.assertEqual([row[3:5] for row in rows], [[1.,0.], [0.,1.], [0.,0.]])
+            frame["sync"]["stage"] = view.pop("stage_uids")
+        frame["stage_uids"] = list(reversed(req["uids"]))
+        with self.assertRaisesRegex(ValueError, "inconsistent stage"):
+            qf.extract_semantic_features_from_frame(frame, acts, self.db, own_deck_ids=self.tuizi_ids)
+        del frame["stage_uids"]
         frame["sync"]["effect"]["identity"] = "tx_token_v1"
         _, extra = qf.extract_semantic_features_from_frame(frame, acts, self.db, own_deck_ids=self.tuizi_ids)
         self.assertTrue(all(row[3:5] == [0., 0.] for row in extra))
@@ -395,6 +432,78 @@ class TestR172LiveSearch(unittest.TestCase):
         action = next(a for a in menu["acts"] if a["kind"] == "play_char" and a["hand"] == 0 and a["slot"] == "mid")
         return gen, gen.send(action)
 
+    def test_free_search_position_invariant_through_attack(self):
+        from collections import Counter
+        from r172_validate_live_search_ab import _synth_lossy_ch07_frame
+        import r174_wire
+
+        def run(offset):
+            gs, p, _ = self.game()
+            eng = ls.g.StrictEngine(gs, 174, deck_reorder=True)
+            eng.episode, eng.rows, eng.rule_audit = "review5", [{"seq": 0}], Counter()
+            eng.attack_observer = lambda *args: None
+            gs.turn_no, gs.phase = 4, "Attack"
+            for player in gs.players:
+                host = next(c for c in player.deck.cards if c.is_character)
+                gs.move(host, player.stage["mid"])
+                gs.move(player.deck.top, player.hand)
+                gs.move(player.deck.top, player.memory, face_up=False)
+                gs.attach_marker(player.deck.top, host, face_up=False)
+                for _ in range(2):
+                    gs.move(player.deck.top, player.stock)
+            eng.recompute_static()
+            deck = p.deck.cards
+            for index, cid in ((0, "OSK/S121-027"), (-1, "OSK/S133-063")):
+                j = next(i for i,c in enumerate(deck) if c.id == cid)
+                deck[index], deck[j] = deck[j], deck[index]
+            target = deck[-1]
+            deck[-1], deck[offset] = deck[offset], deck[-1]
+            gs.remember_position(deck[0], 0, 0)
+            src = p.stage["mid"].top
+            effect = eng.fx.run(["SearchLocationForTargets Deck 1 1 IsCharacter",
+                                 "RevealTargets", "MoveCard Hand"], src, p)
+            menu = next(effect)["uids"]
+            self.assertEqual(menu.index(target.uid), 29)
+            with self.assertRaises(StopIteration):
+                effect.send([menu.index(target.uid)])
+            self.assertEqual(gs.known_decks[0][0][0][1], "OSK/S121-027")
+            self.assertIsNone(gs.known_decks[1][0][0])
+            self.assertFalse(gs.free_targets)
+            req = next(eng.perform_attack(p, "mid", src))
+            self.assertEqual(req["t"], "attack_mode")
+            acts = arena.enumerate_actions(eng, req)
+            frame = _synth_lossy_ch07_frame(eng, req, acts, 14, include_public_zones=True)
+            r174_wire.project(frame, eng, acts)
+            prior = wire.infer(self.model, frame, own_deck_ids=self.tuizi_ids)
+            search = ls.LiveWithinTurnSearcher(self.model, self.db, self.tuizi_ids, self.mxd_ids,
+                                               k_det=6, max_cands=5)
+            idx, info = search.select_action(frame, prior)
+            self.assertTrue(info["searched"], info)
+            self.assertEqual(acts[idx].answer, "frontal")
+            print("review5", offset, menu.index(target.uid), prior["probabilities"], info["scores"], idx)
+            return menu, [c.uid for c in deck], frame, prior["probabilities"], info["scores"], idx
+
+        self.assertEqual(run(-1), run(-2))
+
+    def test_free_search_private_multi_and_scope(self):
+        for move in (False, True):
+            gs, owner, _ = self.game()
+            eng = ls.rules.Engine(gs, None, seed=174)
+            bottom = owner.deck.bottom
+            gs.remember_position(bottom, 0, None)
+            body = ["SearchLocationForTargets Deck 2 2 IsCharacter"]
+            if move:
+                body.append("MoveCard Hand")
+            effect = eng.fx.run(body, None, owner)
+            menu = next(effect)["uids"]
+            targets = [c.uid for c in owner.deck.cards if c.is_character and c.id != bottom.id][:2]
+            with self.assertRaises(StopIteration):
+                effect.send([menu.index(uid) for uid in targets])
+            self.assertFalse(gs.free_targets)
+            self.assertEqual(gs.known_decks[0][0][0], (bottom.uid, bottom.id))
+            self.assertEqual(gs.known_decks[1][0][0], None if move else (bottom.uid, bottom.id))
+            self.assertEqual(len(gs.known_decks[0][0]), owner.deck.size)
+
     def test_public_and_private_deck_knowledge(self):
         for command, viewers in (("View", (0,)), ("Reveal", (0,1)), ("RevealTargets", (0,1))):
             for viewer in (0,1):
@@ -491,6 +600,7 @@ class TestR172LiveSearch(unittest.TestCase):
         printed = c.card.blocks[0]
         c.auto_uses[c.effect_usage_key(printed)] = (4,1)
         granted = cards.Block("Auto","ProbeTiming",["TempLabel Fired"],granted=True,uses_per_turn=1)
+        granted.grants[1] = [cards.Block("Auto", "Nested", ["Draw 1"])]
         c.timed_grants.append((granted,5))
         c.auto_uses[c.effect_usage_key(granted)] = (4,1)
         c.timed_bonuses.extend([("power",1000,4),("soul",1,5)])
@@ -511,6 +621,13 @@ class TestR172LiveSearch(unittest.TestCase):
             self.assertTrue(host.dont_stand)
             self.assertEqual(host.timed_bonuses,c.timed_bonuses)
             self.assertEqual(host.temp_labels, {"Turn1":4})
+            dynamic = host.timed_grants[0][0]
+            self.assertEqual(dynamic.body, ["TempLabel Fired"])
+            self.assertEqual(dynamic.grants[1][0].body, ["Draw 1"])
+            dynamic.body.append("Draw 2")
+            dynamic.grants[1][0].body.clear()
+            self.assertEqual(granted.body, ["TempLabel Fired"])
+            self.assertEqual(granted.grants[1][0].body, ["Draw 1"])
             list(branch.fire("ProbeTiming",me,source=host))
             self.assertNotIn("Fired",host.temp_labels)
             list(branch.end_phase(me))
@@ -701,12 +818,22 @@ class TestR172LiveSearch(unittest.TestCase):
         from unittest.mock import patch
         import r174_ledger
         for mutation in ("invalid", "omit", "remove", "amount", "optional",
-                         "paid", "done", "state", "absent", "rel_uid"):
+                         "paid", "done", "state", "absent", "rel_uid", "plan", "stock_node", "return_node",
+                         "chain", "before", "after"):
             def damaged(folder, name, prefix=None):
                 tx = read(folder, name, prefix)
                 if prefix == " REL " and mutation == "rel_uid":
                     next(x for x in tx if x["kind"] == "send")["uids"] = [999999]
-                if prefix != " TX " or mutation == "rel_uid":
+                if prefix == " REL " and mutation in ("plan", "chain"):
+                    node = next(x for x in tx if x.get("payment") == 50 and x["kind"] == "payment")["nodes"][0]
+                    node["amount" if mutation == "plan" else "and"] = 99
+                if prefix == " REL " and mutation in ("stock_node", "return_node"):
+                    kind = "stock" if mutation == "stock_node" else "stock_return"
+                    next(x for x in tx if x["kind"] == kind)["node"] = 999999
+                if prefix == " TX " and mutation in ("before", "after"):
+                    event = "begin" if mutation == "before" else "return"
+                    next(x for x in tx if x["id"] == 51 and x["event"] == event)["state"]["stage"] = []
+                if prefix != " TX " or mutation in ("rel_uid", "plan", "stock_node", "return_node", "chain", "before", "after"):
                     return tx
                 if mutation in ("paid", "done", "state", "absent"):
                     begin, end = [x for x in tx if x["id"] == 10 and x["kind"] == "pay"]
@@ -828,6 +955,13 @@ class TestR172LiveSearch(unittest.TestCase):
                         checked[t] = "legacy rejected"
                         continue
                     res = wire.infer(self.model, frame)
+                    if (t in ("clock", "main_action", "climax_play") and "hand_uids" not in frame
+                            and "hand_uids" not in frame["me"]
+                            and any(a["kind"] in ls.HAND_ACTIONS and not a.get("skip") for a in frame["actions"])):
+                        with self.assertRaisesRegex(ValueError, "invalid action identity"):
+                            searcher.select_action(frame, res)
+                        checked[t] = "legacy missing hand identities rejected"
+                        continue
                     idx, info = searcher.select_action(frame, res)
                     self.assertTrue(0 <= idx < len(frame["actions"]))
                     if not info["searched"] and info.get("reason") == "non_unique_or_missing_action":

@@ -18,7 +18,12 @@ def read(root, name, prefix=None):
 def check_payments(tx, relations, sync):
     """Replay supported costs from independently logged object moves."""
     moves, starts, results, selected, stock = {}, {}, {}, {}, {}
+    plans, returns = {}, {}
     for rel in relations:
+        if rel["kind"] in ("payment", "stock_return"):
+            index = plans if rel["kind"] == "payment" else returns
+            require(rel["payment"] not in index, "duplicate payment evidence")
+            index[rel["payment"]] = rel
         if rel["kind"] in ("send", "discard"):
             selected.setdefault(rel["call"], []).append(rel)
         if rel["kind"] == "stock":
@@ -41,13 +46,34 @@ def check_payments(tx, relations, sync):
         expected, paid = [], []
         require(start["cost"] == "Stock" and type(start["amount"]) is int
                 and 0 <= start["amount"] <= len(state["stock"]), "unsupported stock cost")
+        plan = plans[call]
+        nodes = plan["nodes"]
+        refs = [node["ref"] for node in nodes]
+        require(nodes and plan["source"] == start["source"] and plan["line"] == start["at"]
+                and len(set(refs)) == len(nodes)
+                and all(type(ref) is int and ref > 0 for ref in refs), "payment plan identity")
+        for node, successor in zip(nodes, refs[1:] + [0], strict=True):
+            require(type(node["and"]) is int and node["and"] == successor and node["or"] == []
+                    and type(node["amount"]) is int, "unsupported payment chain")
+        require(nodes[0]["type"] == "Stock" and nodes[0]["amount"] == start["amount"]
+                and refs[1:] == [r["node"] for r in selected.get(call, [])], "payment plan mismatch")
         if start["amount"]:
             entry = stock.pop(call, None)
-            require(entry and entry["amount"] == start["amount"] and entry["stock"] == state["stock"],
+            receipt = returns.pop(call, None)
+            require(entry and receipt and type(entry["amount"]) is int
+                    and entry["amount"] == start["amount"] and entry["stock"] == state["stock"]
+                    and type(entry["node"]) is type(receipt["node"]) is int
+                    and entry["node"] == refs[0] == receipt["node"]
+                    and plan["seq"] < entry["seq"] < receipt["seq"]
+                    and entry["turn"] == receipt["turn"] == start["turn"]
+                    and receipt["stock"] == state["stock"][:-start["amount"]],
                     "stock proof mismatch")
             for _ in range(start["amount"]):
                 expected.append((state["stock"].pop(), "stock", None))
+        last_relation = receipt["seq"] if start["amount"] else plan["seq"]
         for rel in selected.get(call, []):
+            require(rel["seq"] > last_relation and rel["turn"] == start["turn"], "payment relation order")
+            last_relation = rel["seq"]
             zone = "stage" if rel["kind"] == "send" else "hand"
             require(set(rel["options"]) <= set(state[zone]), "payment candidates outside source")
             for token, uid in zip(rel["selected"], rel["uids"], strict=True):
@@ -57,18 +83,25 @@ def check_payments(tx, relations, sync):
                 expected.append((token, "other" if zone == "stage" else zone, uid))
         children = [pair for pair in moves.values() if pair[0]["parent"] == call]
         require(end.get("paid") == paid and len(children) == len(expected), "payment result mismatch")
+        state = {k:list(v) for k,v in start["state"].items()}
+        last = start["seq"]
         for pair, (token, src, uid) in zip(children, expected, strict=True):
             require(len(pair) == 2, "missing payment move")
             before, after = pair
-            require(start["seq"] < before["seq"] < after["seq"] < end["seq"]
+            require(last < before["seq"] < after["seq"] < end["seq"]
                     and before["event"] == "begin" and after["event"] == "return"
+                    and all(before[k] == after[k] == start[k] for k in ("session", "episode", "turn", "phase"))
                     and before["source"] == token and before["from"] == src and before["to"] == "waiting"
                     and (uid is None or before["uid"] == uid)
                     and all(before[k] == after[k] for k in ("parent", "source", "uid", "template"))
                     and after["located"] is True and after["final_zone"] == "waiting", "payment move mismatch")
+            require(before["state"] == state, "payment move initial state")
+            state["stage" if src == "other" else src].remove(token)
             state["waiting"].append(token)
+            require(after["state"] == state, "payment move resulting state")
+            last = after["seq"]
         require(state == end["state"], "payment state mismatch")
-    require(not stock, "unaccounted stock payment")
+    require(not stock and not returns, "unaccounted stock payment")
 
 
 def reconcile(root, rows):
