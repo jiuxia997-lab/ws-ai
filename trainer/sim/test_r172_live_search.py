@@ -854,6 +854,61 @@ class TestR172LiveSearch(unittest.TestCase):
                 with self.subTest(case=mutation, entry="audit"), self.assertRaises(ValueError):
                     audit.compare_probe(root)
 
+    def test_payment_bridge_and_queue_tokens(self):
+        from unittest.mock import patch
+        import r174_ledger as ledger
+        import r174_native_audit as audit
+        root = CKPT.parents[2] / "human_play" / "review2c_probe_1798252429678541100"
+        read = ledger.read
+        rows = read(root, "native_policy.jsonl")
+        self.assertEqual(audit.compare_probe(root)["source_receipts"], 94)
+
+        def damaged(folder, name, prefix=None):
+            records = read(folder, name, prefix)
+            if prefix == " TX ":
+                if case in (24, 25, 93):
+                    records[case-1]["state"]["waiting"].remove(7 if case == 93 else 41)
+                if case in ("replace", "swap"):
+                    for row in records[23:29]:
+                        state = row["state"]
+                        state["waiting"][-1] = 5 if case == "swap" else 999
+                        if case == "swap":
+                            state["hand"][0] = 41
+                if case == "other_zone":
+                    records[25]["state"]["hand"].reverse()
+                if case == "move_uid":
+                    records[24]["final_uid"] = 999
+                if case == "move_source":
+                    records[23]["source"] = records[24]["source"] = 41
+                if case == "ability":
+                    records[30]["ability"] = 0
+            if prefix == " REL ":
+                resolve = records[169]
+                pools = {"empty": [], "missing": [70], "str": ["73"], "float": [73.0],
+                         "duplicate": [73, 73], "extra": [73, 999], "bool": [True]}
+                if case in pools:
+                    resolve["pool"] = pools[case]
+                if case in ("zero", "card", "ability", "other_card", "cost", "reused"):
+                    key = "ability" if case == "ability" else "ref"
+                    value = {"zero": 0, "card": 41, "ability": 0, "other_card": 5,
+                             "cost": 74, "reused": 70}[case]
+                    for i in (169, 170, 172):
+                        records[i]["item"][key] = value
+                    if key == "ref":
+                        resolve["pool"] = [value]
+                if case == "non_witness":
+                    records[163]["pool"] = []
+            return records
+
+        for case in (24, 25, "replace", "swap", 93, "empty", "missing", "str", "float", "zero",
+                     "card", "ability", "other_zone", "move_uid", "move_source", "duplicate",
+                     "extra", "bool", "other_card", "cost", "reused", "non_witness"):
+            with patch.object(ledger, "read", damaged):
+                with self.subTest(case=case, entry="ledger"), self.assertRaises(ValueError):
+                    ledger.reconcile(root, rows)
+                with self.subTest(case=case, entry="audit"), self.assertRaises(ValueError):
+                    audit.compare_probe(root)
+
     def test_stage_payment_witness_lifecycle(self):
         from unittest.mock import patch
         import r174_ledger as ledger

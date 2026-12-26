@@ -143,6 +143,121 @@ _ENCORE_PROGRAM = ["If InLocation WaitingRoom", "{", "PayCost 3", "{",
                    "If IsResolvingInstance", "{", "Revive", "}", "}", "}"]
 
 
+def _object_ref(value):
+    # Native Token(null) is 0. UIDs and numeric counters use different domains.
+    return type(value) is int and value > 0
+
+
+def _check_auto_queues(tx, relations):
+    """Validate non-null token classes and the observed serial AUTO protocol."""
+    roles = {}
+
+    def register(ref, role):
+        require(_object_ref(ref) and roles.setdefault(ref, role) == role,
+                "invalid or conflicting native object token")
+
+    def item_ref(item):
+        require(isinstance(item, dict), "missing queue item")
+        for field, role in (("ref", "queue"), ("ability", "ability"), ("source", "card")):
+            register(item.get(field), role)
+        return item["ref"]
+
+    effects = {}
+    for row in tx:
+        for zone in row.get("state", {}).values():
+            for token in zone:
+                register(token, "card")
+        if "source" in row:
+            register(row["source"], "card")
+        if row["kind"] == "effect" and row["event"] == "begin":
+            register(row.get("ability"), "ability")
+            # TriggerIcon effects execute outside the AUTO queue.
+            if row["category"] == "Auto":
+                effects[row["id"]] = row
+
+    pending, used, entered = {}, set(), set()
+    active = None
+    for i, row in enumerate(relations):
+        for node in row.get("nodes", []):
+            register(node["ref"], "cost")
+        kind = row["kind"]
+        if kind not in ("order", "resolve", "effect_entry", "resolved"):
+            continue
+        if kind in ("order", "resolve"):
+            pool = row.get("pool")
+            require(isinstance(pool, list) and pool and all(_object_ref(v) for v in pool)
+                    and len(pool) == len(set(pool)), "invalid AUTO pool")
+            for ref in pool:
+                register(ref, "queue")
+            require(used.isdisjoint(pool), "reused AUTO queue object")
+        if kind == "order":
+            options = row["options"]
+            require([item_ref(x) for x in options] == pool and _object_ref(row["selected"])
+                    and row["selected"] in pool and i+1 < len(relations)
+                    and relations[i+1]["kind"] == "resolve", "invalid AUTO order")
+            require(not pending and active is None, "overlapping AUTO order")
+            pending.update(zip(pool, options))
+            continue
+        item = row.get("item")
+        ref = item_ref(item)
+        if kind == "resolve":
+            require(active is None and ref in pool and (not pending or pool == list(pending)),
+                    "AUTO resolution outside pool")
+            if len(pool) > 1 or (i and relations[i-1]["kind"] == "order"):
+                order = relations[i-1]
+                require(order["kind"] == "order" and order["pool"] == pool
+                        and order["selected"] == ref == row["chosen"]
+                        and _object_ref(row["chosen"]), "unbound AUTO selection")
+            require(pending.pop(ref, item) == item, "AUTO option changed")
+            used.add(ref)
+            active = item
+        elif kind == "effect_entry":
+            call = row["effect"]
+            require(_object_ref(call) and call in effects and call not in entered and active == item
+                    and i and relations[i-1]["kind"] == "resolve"
+                    and all(effects[call][k] == item[k] for k in ("source", "ability")),
+                    "AUTO entry mismatch")
+            entered.add(call)
+        else:
+            require(active == item and len(entered) == len(used), "AUTO completion mismatch")
+            active = None
+    require(active is None and not pending and entered == set(effects), "incomplete AUTO resolution")
+
+
+def _replay_stage_tail(tx, payment, parent_end, frame):
+    """Replay the observed reveal, return and draw after the stage cost."""
+    state = {k: list(v) for k, v in payment["state"].items()}
+    tail = tx[payment["seq"]:parent_end["seq"]-1]
+    require(len(tail) == 6 and state["deck"], "unsupported post-payment sequence")
+    token = state["deck"][-1]
+    program = frame["sync"]["effect"]["lines"]
+    last_uid = template = None
+    for i, (src, dst, command) in enumerate((("deck", "scry", "Reveal"),
+                                             ("scry", "deck", "Reveal"),
+                                             ("deck", "hand", "MoveCard Hand"))):
+        before, after = tail[2*i:2*i+2]
+        for row in (before, after):
+            _payment_context(payment, row)
+            require(row["kind"] == "move" and row["parent"] == payment["parent"]
+                    and row["offset"] == payment["offset"] and row["source"] == token
+                    and _identity(row.get("uid")) and _identity(row.get("at"))
+                    and row["at"] < len(program) and program[row["at"]] == command,
+                    "post-payment move context")
+        require(before["event"] == "begin" and after["event"] == "return"
+                and all(before[k] == after[k] for k in ("id", "at", "uid", "template"))
+                and before["from"] == src and before["to"] == dst and after["located"] is True
+                and after["final_zone"] == dst and _identity(after.get("final_uid"))
+                and (i == 0 or (before["uid"] == last_uid and before["template"] == template)),
+                "post-payment move identity")
+        require(before["state"] == state and state[src] and state[src][-1] == token,
+                "post-payment source discontinuity")
+        state[dst].append(state[src].pop())
+        require(after["state"] == state, "post-payment destination discontinuity")
+        last_uid, template = after["final_uid"], before["template"]
+    require(parent_end["state"] == state, "post-payment parent discontinuity")
+    return last_uid, template
+
+
 def _witness_relations(relations, begin):
     call = begin["id"]
     indices = [i for i, r in enumerate(relations) if r.get("effect") == call
@@ -176,8 +291,9 @@ def _witness_relations(relations, begin):
             and node["and"] == 0 and node.get("or") == [], "invalid AUTO cost")
 
 
-def _stage_payment_witness(tx, relations, rows, frame, settled, parent_end, move):
+def _stage_payment_witness(tx, relations, rows, frame, settled, payment, parent_end, move):
     """Certify only the immediate, non-mutating waiting-room AUTO seen in these probes."""
+    drawn_uid, drawn_card = _replay_stage_tail(tx, payment, parent_end, frame)
     token, uid, template = move["source"], move["uid"], move["template"]
     # TX sequence numbers are one-based. The next two records must form a pair.
     i = parent_end["seq"]
@@ -206,6 +322,10 @@ def _stage_payment_witness(tx, relations, rows, frame, settled, parent_end, move
     require(following["event"] == "decision" and following["turn"] == frame["turn"]
             and following["phase"] == frame["phase"], "missing post-payment decision")
     me = following["me"]
+    _tokens(me["hand_uids"])
+    require(me["hand_uids"] == frame["me"]["hand_uids"] + [drawn_uid]
+            and me["hand"] == frame["me"]["hand"] + [drawn_card],
+            "post-payment hand mismatch")
     stage = frame["sync"]["stage"].copy()
     cards = frame["me"]["stage"].copy()
     index = stage.index(uid)
@@ -347,7 +467,7 @@ def check_payments(tx, relations, windows, rows):
                     and all(before[k] == after[k] for k in ("parent", "source", "uid", "template"))
                     and after["located"] is True and after["final_zone"] == "waiting", "payment move mismatch")
             if src == "other":
-                _stage_payment_witness(tx, relations, rows, frame, settled, parent[1], after)
+                _stage_payment_witness(tx, relations, rows, frame, settled, end, parent[1], after)
             require(before["state"] == state, "payment move initial state")
             state["stage" if src == "other" else src].remove(token)
             state["waiting"].append(token)
@@ -481,6 +601,7 @@ def reconcile(root, rows):
                                          relation=rel["seq"], source_offset=offset if offset in bound else None))
         else:
             raise ValueError("unknown transaction")
+    _check_auto_queues(tx, relations)
     check_payments(tx, relations, windows, rows)
     require(set(plans) == paid and not choices, "missing payment evidence")
     if not legacy:
