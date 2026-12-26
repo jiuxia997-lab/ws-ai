@@ -77,6 +77,11 @@ class TrackedState(g.ObservedState):
         # Bottom-to-top slots, tracked independently for each observer.
         self.known_decks = [[[None] * p.deck.size for p in self.players] for _ in self.players]
 
+    def remember_position(self, card, index, viewer):
+        for seat, decks in enumerate(self.known_decks):
+            if viewer is None or viewer == seat:
+                decks[card.owner][index] = (card.uid, card.id)
+
     def remember_reorder(self, owner, targets):
         for viewer, decks in enumerate(self.known_decks):
             for i, card in enumerate(owner.deck.cards):
@@ -247,6 +252,10 @@ def sample_replay_world(eng, req, deck_ids, seed):
     eng.rng = random.Random(seed + 13)
     gs.stage_revision += 1
     eng.recompute_static()
+    for player, slots in zip(gs.players, gs.known_decks[observer], strict=True):
+        if any(entry is not None and entry != (c.uid, c.id)
+               for entry, c in zip(slots, player.deck.cards, strict=True)):
+            raise PublicFrameMismatch("revealed deck position changed")
     if check is not None and {c.uid for c in check[0]()} != set(offered):
         raise PublicFrameMismatch("resampled world contradicts search filter")
 

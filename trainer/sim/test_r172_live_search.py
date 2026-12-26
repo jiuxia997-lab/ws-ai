@@ -99,12 +99,13 @@ class TestR172LiveSearch(unittest.TestCase):
         attacker = next(c.id for c in p.deck.cards if c.is_character)
         defender = next(c.id for c in gs.players[1].deck.cards if c.is_character)
         frame = {"p": 1, "turn": 2, "t": "attack_mode",
-                 "me": {"stage": [attacker], "wr_cards": []},
+                 "me": {"stage": [attacker, "", "", "", ""], "wr_cards": [], "hnd": 0, "hand_uids": [],
+                        "stage_uids": [33,None,None,None,None], "stage_pos": [0,None,None,None,None]},
                  "op": {"stage": ["", "", defender, "", ""], "wr_cards": [],
                         "stage_uids": [None, None, 22, None, None]},
                  "stage_uids": [33, None, None, None, None],
                  "arena": {"facing": [[2, 100]]},
-                 "cards": [{"id": attacker}] * 2,
+                 "cards": [{"id": attacker, "arenaStand": 1}] * 2,
                  "actions": [{"kind": m, "slot": 0, "instance": 33, "target": 22, "source": "left"} for m in ("frontal", "side")]}
         search = ls.LiveWithinTurnSearcher(self.model, self.db, self.tuizi_ids, self.mxd_ids, k_det=2)
         _, info = search.select_action(frame, {"probabilities": [.5, .5]})
@@ -371,6 +372,120 @@ class TestR172LiveSearch(unittest.TestCase):
                 first = actual
             self.assertEqual(actual, first)
 
+    def review4_game(self, deck, source):
+        ids = ls.load_deck_ids(REPO / "decks/ch07" / (deck + ".txt"))
+        decks = [ids, self.tuizi_ids]
+        gs = ls.TrackedState(self.db, decks, seed=174)
+        gs.moves = []
+        gs.phase = "Main"
+        gs.turn_no = 3
+        eng = ls.g.StrictEngine(gs, 174, deck_reorder=True)
+        eng.episode = "review4"
+        eng.rows = [{"seq":0}]
+        eng.rule_audit = Counter()
+        eng.attack_observer = lambda *args: None
+        p = gs.players[0]
+        gs.move(next(c for c in p.deck.cards if c.id == source), p.hand)
+        return gs, eng, p, decks
+
+    def play_review4_card(self, eng, p):
+        gen = eng.main_phase(p)
+        menu = next(gen)
+        self.assertEqual(menu["t"], "main_action")
+        action = next(a for a in menu["acts"] if a["kind"] == "play_char" and a["hand"] == 0 and a["slot"] == "mid")
+        return gen, gen.send(action)
+
+    def test_public_and_private_deck_knowledge(self):
+        for command, viewers in (("View", (0,)), ("Reveal", (0,1)), ("RevealTargets", (0,1))):
+            for viewer in (0,1):
+                gs, owner, _ = self.game()
+                eng = ls.rules.Engine(gs, None, seed=174)
+                other = gs.players[1]
+                top = other.deck.top
+                self.assertEqual(list(eng.fx.run(["TargetTop OpponentDeck 1", command], None, owner)), [])
+                for seat in (0,1):
+                    self.assertEqual(gs.known_decks[seat][1][-1],
+                                     (top.uid, top.id) if seat in viewers else None)
+                before = (top.uid,top.id)
+                ls.sample_replay_world(eng, {"p":viewer+1, "t":"yesno"}, [self.tuizi_ids,self.mxd_ids], 2002)
+                if viewer in viewers:
+                    self.assertEqual((other.deck.top.uid, other.deck.top.id), before)
+                gs.shuffle(other.deck,gs.rng)
+                self.assertFalse(any(gs.known_decks[viewer][1]))
+
+    def test_reveal_top_from_main(self):
+        for seed in range(2000, 2032):
+            gs, eng, p, decks = self.review4_game("8yfc", "PRS/S138-070")
+            for _ in range(2):
+                gs.move(next(c for c in p.deck.cards if c.is_character and c.id != "PRS/S138-060"), p.hand)
+            top = next(c for c in p.deck.cards if c.id == "PRS/S138-060")
+            p.deck.cards.remove(top)
+            p.deck.cards.append(top)
+            gen, pay = self.play_review4_card(eng, p)
+            self.assertEqual(pay["t"], "yesno")
+            gen.send(True)
+            req = gen.send([0])
+            self.assertEqual(req["meta"], "SearchWaitingRoom")
+            for viewer in (0,1):
+                self.assertEqual(gs.known_decks[viewer][0][-1], (top.uid, "PRS/S138-060"))
+            ls.sample_replay_world(eng, req, decks, seed)
+            self.assertIs(p.deck.top, top)
+            self.assertEqual((top.id,top.level()), ("PRS/S138-060",3))
+            self.assertTrue(all(gs.cards_by_uid[u].level() <= top.level() for u in req["uids"]))
+            gen.close()
+
+    def test_revealed_opponent_choice_from_main(self):
+        for sample in (False, True):
+            for pick in (0, 1):
+                gs, eng, p, decks = self.review4_game("mxd", "BDY/W135-001")
+                gs.move(p.deck.top, p.stock)
+                gen, peek = self.play_review4_card(eng, p)
+                self.assertEqual(peek["meta"], "ChooseCardsFromTargets")
+                self.assertEqual(gen.send([])["t"], "yesno")
+                req = gen.send(True)
+                self.assertEqual(req["meta"], "SearchLocationForTargets")
+                gen.send([0])
+                req = gen.send([0])
+                self.assertEqual(req["p"], 2)
+                self.assertEqual(req["meta"], "OpponentChooseCardsFromTargets")
+                refs = [gs.cards_by_uid[u] for u in req["uids"]]
+                self.assertEqual(len(refs), 2)
+                before = [c.id for c in refs]
+                if sample:
+                    ls.sample_replay_world(eng, req, decks, 2002)
+                self.assertEqual(gen.send([pick])["t"], "main_action")
+                self.assertEqual(before, [c.id for c in refs])
+                self.assertIs(refs[pick].zone, p.wr)
+                self.assertIs(refs[1-pick].zone, p.hand)
+                self.assertEqual(gs.effect_zone.size, 0)
+                self.assertFalse(any(gs.known_decks[0][0]))
+                gen.close()
+
+    def test_native_trait_menus(self):
+        import effects
+        gs, eng, p, _ = self.review4_game("mxd", "BDY/W135-001")
+        ctx = effects.Ctx(None,p)
+        windows = {}
+        for file in R171_EVAL_DIR.glob("g*/native_policy.jsonl"):
+            for line in file.read_text("utf-8-sig").splitlines():
+                if "CPK/WE53-16" not in line:
+                    continue
+                f = json.loads(line)
+                effect = (f.get("sync") or {}).get("effect") or {}
+                if f.get("t") != "choose" or effect.get("source") != "CPK/WE53-16":
+                    continue
+                cmd = effect["lines"][effect["pc"]]
+                if "HasTrait" not in cmd:
+                    continue
+                condition = cmd[cmd.index("HasTrait"):]
+                pool = [ls.CardInst(i,self.db.get(c["id"]),0) for i,c in enumerate(f["cards"]) if c]
+                self.assertTrue(all(eng.fx.cond(condition,ctx,c) for c in pool))
+                windows[file.parent.name, f["decision"]] = len(pool)
+        self.assertEqual((len(windows), sum(windows.values())), (9,47))
+        self.assertEqual(len(list(R171_EVAL_DIR.glob("g*/native_policy.jsonl"))),128)
+        self.assertEqual((windows["g049",50],windows["g049",52]), (4,20))
+        self.assertTrue(eng.fx.cond("NameContains nonexistent | " + p.hand.top.card.name, ctx, p.hand.top))
+
     def test_known_top_reorder_and_shuffle(self):
         for swap in (False, True):
             for seed in range(2000, 2032):
@@ -451,7 +566,8 @@ class TestR172LiveSearch(unittest.TestCase):
             import numpy as np
             from copy import deepcopy
             record = dict(gen=1, tag="AZS1", observer_protocol=3, producer=shards.producer(),
-                          inputs=shards.inputs(CKPT), search_games=1, search_decisions=1)
+                          inputs=shards.inputs(CKPT), search_games=1, search_decisions=1,
+                          search_config=shards.search_config(3,1,256,False))
             features = np.zeros((2, arena.ACTION_DIM_V3), dtype=np.float16)
             digest = shards.hashlib.sha256(features[0].tobytes()).hexdigest()
             label = dict(observer_protocol=3, game_id=197110001, seat=1, t="yesno", z_term=1.,
@@ -463,6 +579,20 @@ class TestR172LiveSearch(unittest.TestCase):
             def publish(row):
                 ls.torch.save([row], path)
                 record["shard_sha256"] = shards.hashlib.sha256(path.read_bytes()).hexdigest()
+            state = dict(search_config=record["search_config"], gen_logs=[record], shard_paths=[str(path)])
+            with self.assertRaisesRegex(ValueError, "incompatible resume"):
+                list(shards.verified(state, directory, expected=shards.search_config(4,1,256,False)))
+            stale = deepcopy(record["search_config"])
+            stale["config"]["k_det"] = 4
+            with self.assertRaises(ValueError):
+                shards.verify_config(stale)
+            for pair in (("decline","decline"),("accept","decline"),("unknown","accept"),
+                         ("decline",), ("decline","accept","accept")):
+                bad = deepcopy(label)
+                bad["actions"] = [(k, k=="decline", "", digest) for k in pair]
+                bad["categories"] = np.array([18 if k=="decline" else 17 for k in pair],dtype=np.int16)
+                with self.assertRaises(ValueError):
+                    shards.validate_label(bad, {})
             publish(label)
             self.assertEqual(len(shards.load(path, directory, 1, record)), 1)
             shards.archive_uncommitted(path, directory)
@@ -507,12 +637,21 @@ class TestR172LiveSearch(unittest.TestCase):
             reconcile(old, [r for r in legacy if r["event"] != "fallback"])
         from unittest.mock import patch
         import r174_ledger
-        for mutation in ("invalid", "omit", "remove", "amount", "optional"):
+        for mutation in ("invalid", "omit", "remove", "amount", "optional",
+                         "paid", "done", "state", "absent", "rel_uid"):
             def damaged(folder, name, prefix=None):
                 tx = read(folder, name, prefix)
-                if prefix != " TX ":
+                if prefix == " REL " and mutation == "rel_uid":
+                    next(x for x in tx if x["kind"] == "send")["uids"] = [999999]
+                if prefix != " TX " or mutation == "rel_uid":
                     return tx
-                if mutation == "remove":
+                if mutation in ("paid", "done", "state", "absent"):
+                    begin, end = [x for x in tx if x["id"] == 10 and x["kind"] == "pay"]
+                    if mutation == "absent":
+                        del end["paid"]
+                    else:
+                        end[mutation] = {"paid":[999999], "done":False, "state":begin["state"]}[mutation]
+                elif mutation == "remove":
                     tx = [x for x in tx if x["id"] not in (10, 42)]
                 elif mutation == "omit":
                     tx = [x for x in tx if x["kind"] != "send"]
@@ -551,10 +690,24 @@ class TestR172LiveSearch(unittest.TestCase):
             self.assertEqual(suspended["me"][key], expected)
             with self.assertRaisesRegex(ls.PublicFrameMismatch, "suspended"):
                 ls.reconstruct_game_state(self.db, suspended, *decks, 1)
-        for mutation in ("card", "origin", "source", "duplicate"):
+        for mutation in ("card", "origin", "source", "duplicate", "me", "sync", "swap", "hand", "rest"):
             bad = deepcopy(frame)
             a = bad["actions"][1]
-            if mutation == "card":
+            if mutation == "me":
+                bad["me"]["stage_uids"][1] = 999999
+            elif mutation in ("sync", "swap", "hand"):
+                stage = bad["sync"]["stage"]
+                if mutation == "swap":
+                    stage[0], stage[1] = stage[1], stage[0]
+                elif mutation == "hand":
+                    stage[1] = bad["me"]["stage_uids"][1] = bad["me"]["hand_uids"][0]
+                else:
+                    stage[1] = 999999
+                for action in bad["actions"]:
+                    action["instance"] = stage[1]
+            elif mutation == "rest":
+                bad["me"]["stage_pos"][1] = 1
+            elif mutation == "card":
                 bad["cards"][1]["id"] = "wrong"
             elif mutation == "source":
                 a["source"] = "right"

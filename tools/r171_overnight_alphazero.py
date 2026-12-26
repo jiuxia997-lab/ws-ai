@@ -445,6 +445,7 @@ def main():
         args.gate_games = 16
         args.budget_hours = 0.5
 
+    config = r174_shards.search_config(args.k_det, args.games_per_gen, args.gate_games, args.smoke)
     t_global = time.time()
     budget_sec = args.budget_hours * 3600.0
     OUT.mkdir(parents=True, exist_ok=True)
@@ -461,7 +462,7 @@ def main():
         if (sha(champ_path) != run_state["champ_sha256"]
                 or (champ_path != SP5_PATH and not champ_path.resolve().is_relative_to(OUT.resolve()))):
             raise ValueError("unverified resume checkpoint")
-        for _ in r174_shards.verified(run_state, shards_dir, latest=True):
+        for _ in r174_shards.verified(run_state, shards_dir, latest=True, expected=config):
             pass
         start_gen = len(gen_logs) + 1
         print(f"[R171] Resuming from Gen {start_gen} | current champion={champ_name} ({champ_path.name})", flush=True)
@@ -518,7 +519,7 @@ def main():
         with shard_p.open("xb") as stream:
             torch.save(gen_recs, stream)
         provenance = dict(gen=g_idx, tag=tag, search_games=valid_g, search_decisions=len(gen_recs),
-                          observer_protocol=3, inputs=generation_inputs, shard_sha256=sha(shard_p), producer=r174_shards.producer())
+                          observer_protocol=3, search_config=config, inputs=generation_inputs, shard_sha256=sha(shard_p), producer=r174_shards.producer())
         shard_paths.append(shard_p)
 
         # Build sliding-window replay buffer (latest 2 generations)
@@ -573,7 +574,7 @@ def main():
             pending = state_path.with_suffix(".pending")
             pending.write_text(json.dumps({
                 "champ_name": champ_name, "champ_path": str(champ_path),
-                "champ_sha256": sha(champ_path),
+                "champ_sha256": sha(champ_path), "search_config": config,
                 "shard_paths": [str(p) for p in shard_paths],
                 "gen_logs": gen_logs,
                 "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),

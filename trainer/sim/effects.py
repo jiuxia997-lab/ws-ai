@@ -146,6 +146,8 @@ class Ctx:
         self.continuous_recipients: tuple[CardInst, ...] = ()
         self.resonated = False
         self.revealed: list[CardInst] = []
+        # Only an explicitly located top/bottom can convey a deck offset.
+        self.located = {}
         self.brainstormed: list[CardInst] = []
         self.saved: list[CardInst] = []
         self.payment_markers = []
@@ -322,10 +324,10 @@ class EffectRuntime:
             elif head == "Phase" and len(words) == 2:
                 ok = self.gs.phase.casefold() == words[1].casefold()
             elif head == "HasTrait":
-                traits = part.split(maxsplit=1)[1].split("|") if len(part.split()) > 1 else []
+                traits = [t.strip() for t in part.partition(" ")[2].split("|") if t.strip()]
                 ok = target is not None and any(t in target.card.traits for t in traits)
             elif head == "NameContains":
-                names = part.split(maxsplit=1)[1].split("|")
+                names = [n.strip() for n in part.partition(" ")[2].split("|") if n.strip()]
                 ok = target is not None and any(n in target.card.name for n in names)
             elif head == "NameEquals":
                 names = part.partition(" ")[2].split("|")
@@ -559,7 +561,7 @@ class EffectRuntime:
 
             if cmd == "TargetLocation":
                 loc = rest.split()[0] if rest else ""
-                if ctx.resonated and loc == "Revealed":
+                if loc.lower() == "revealed":
                     ctx.targets = [c for c in ctx.revealed if c.zone is self.gs.effect_zone]
                 elif loc.lower() == "marker":
                     ctx.targets = list(ctx.source.markers.cards) if ctx.source and ctx.source.marker_count else []
@@ -600,12 +602,14 @@ class EffectRuntime:
                 n = (self._value(parts[1], ctx) or 0) if len(parts) > 1 else 1
                 cards = self.owned_cards(ctx.owner, loc)
                 ctx.targets = list(reversed(cards[-n:])) if n > 0 else []
+                ctx.located = {c: -i for i, c in enumerate(ctx.targets, 1)}
             elif cmd == "TargetBottom":
                 parts = rest.split()
                 loc = parts[0] if parts else ""
                 n = (self._value(parts[1], ctx) or 0) if len(parts) > 1 else 1
                 cards = self.owned_cards(ctx.owner, loc)
                 ctx.targets = cards[:n] if n > 0 else []
+                ctx.located = {c: i for i, c in enumerate(ctx.targets)}
             elif cmd == "SaveTargets":
                 ctx.saved = list(ctx.targets)
             elif cmd == "LoadTargets":
@@ -655,7 +659,9 @@ class EffectRuntime:
                     ctx.targets = kept
             elif cmd == "ReverseTargets":
                 kept = set(ctx.targets)
-                ctx.targets = [card for card in self.owned_cards(ctx.owner, rest) if card not in kept]
+                pool = ([c for c in ctx.revealed if c.zone is self.gs.effect_zone]
+                        if rest.strip().lower() == "revealed" else self.owned_cards(ctx.owner, rest))
+                ctx.targets = [card for card in pool if card not in kept]
             elif cmd in ("ChooseCharacterFromTargets", "ChooseCharactersFromTargets",
                          "ChooseCharacterFromTargets_Optional", "ChooseCardsFromTargets",
                          "OpponentChooseCardsFromTargets"):
@@ -924,8 +930,28 @@ class EffectRuntime:
                         if card.zone is self.gs.effect_zone:
                             self.gs.move(card, self.gs.players[card.owner].deck)
                     ctx.revealed.clear()
-            elif cmd == "Reveal":
-                pass
+            elif cmd in ("Reveal", "RevealTargets", "View") and mode != "static":
+                private = cmd == "View"
+                for card in ctx.targets:
+                    deck = self.gs.players[card.owner].deck
+                    if card.zone is deck and card in ctx.located:
+                        index = ctx.located[card]
+                        if deck.cards[index] is not card:
+                            raise ValueError("stale revealed deck position")
+                        if hasattr(self.gs, "remember_position"):
+                            self.gs.remember_position(card, index, ctx.owner.idx if private else None)
+                    elif card.zone is self.gs.effect_zone:
+                        if not private:
+                            card.face_up = True
+                        else:
+                            card.peek_viewer = ctx.owner.idx
+                    elif cmd == "RevealTargets" and (card.zone is deck or ctx.resonated):
+                        # A free search exposes these objects, not where they
+                        # occurred in the original deck. Keep all unchosen
+                        # objects until the effect drains its own reveal pool.
+                        self.gs.move(card, self.gs.effect_zone, face_up=True)
+                        if card not in ctx.revealed:
+                            ctx.revealed.append(card)
             elif cmd in ("Message", "OpponentMessage"):
                 pass
             elif cmd == "DontStand":
@@ -995,11 +1021,7 @@ class EffectRuntime:
                     reorder = self._deck_reorder(ctx)
                     if reorder is not None:
                         yield from reorder
-            elif cmd == "RevealTargets" and ctx.resonated:
-                ctx.revealed = list(ctx.targets)
-                for card in ctx.revealed:
-                    self.gs.move(card, self.gs.effect_zone, face_up=True)
-            elif cmd in ("RevealTargets", "View", "AIChoice", "AiChoice", "Wait",
+            elif cmd in ("Reveal", "RevealTargets", "View", "AIChoice", "AiChoice", "Wait",
                          "Text", "MessageLine", "SetTargets"):
                 pass
             elif cmd == "SetXToNumberOfCharacters":
@@ -1431,6 +1453,7 @@ class EffectRuntime:
             return eligible
 
         zone = self.zone_of(chooser, loc)
+        ctx.located.clear()
         if (ctx.resonated and cmd == "SearchLocationForTargets"
                 and rest == "WaitingRoom 0 2 HasTrait 芸能界"):
             ctx.targets = yield from self._optional_group(ctx, matches(), hi, cmd, prompt_empty=bool(chooser.wr.size))

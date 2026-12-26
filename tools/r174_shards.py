@@ -37,6 +37,25 @@ def archive_uncommitted(path, directory):
         path.rename(path.with_suffix(".orphan-" + uuid4().hex))
 
 
+def search_config(k_det, games, gate_games, smoke):
+    # Only wall-clock budget and generation limit may vary on resume.
+    if (any(type(n) is not int or n < 1 for n in (k_det, games, gate_games))
+            or type(smoke) is not bool):
+        raise ValueError("invalid search configuration")
+    config = dict(k_det=k_det, games=games, gate_games=gate_games, smoke=smoke, both_seats=True)
+    digest = hashlib.sha256(json.dumps(config, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return dict(config=config, sha256=digest)
+
+
+def verify_config(value, smoke=False):
+    if not isinstance(value, dict) or not isinstance(value.get("config"), dict):
+        raise ValueError("missing search configuration")
+    c = value["config"]
+    if value != search_config(c.get("k_det"), c.get("games"), c.get("gate_games"), smoke):
+        raise ValueError("search configuration mismatch")
+    return c
+
+
 def validate_label(row, lookup):
     import arena
     import numpy as np
@@ -69,6 +88,10 @@ def validate_label(row, lookup):
                 or hashlib.sha256(row["candidates"][i].tobytes()).hexdigest() != digest):
             raise ValueError("candidate identity mismatch")
     if row["t"] == "yesno":
+        if ([(x[0], x[1], x[2]) for x in row["actions"]] != [("decline", True, ""), ("accept", False, "")]
+                or row["categories"].tolist() != [arena.CATEGORY_INDEX["yesno_decline"],
+                                                  arena.CATEGORY_INDEX["yesno_accept"]]):
+            raise ValueError("noncanonical binary action order")
         arena.yn.validate(row["yn_feat"])
     elif row["yn_feat"] is not None:
         raise ValueError("unexpected binary features")
@@ -98,6 +121,9 @@ def load(path, directory, generation, record, *, smoke=False):
             or record.get("producer") != producer() or record.get("observer_protocol") != 3):
         raise ValueError("invalid shard provenance")
     import arena
+    config = verify_config(record.get("search_config"), smoke)
+    if config["games"] != record["search_games"]:
+        raise ValueError("inconsistent generation size")
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != record.get("shard_sha256"):
         raise ValueError("shard digest mismatch")
@@ -121,12 +147,18 @@ def load(path, directory, generation, record, *, smoke=False):
     return rows
 
 
-def verified(state, directory, *, latest=False):
+def verified(state, directory, *, latest=False, expected=None):
+    config = state.get("search_config")
+    verify_config(config)
+    if expected is not None and expected != config:
+        raise ValueError("incompatible resume configuration")
     paths = state["shard_paths"]
     logs = state["gen_logs"]
     if not paths or len(paths) != len(logs):
         raise ValueError("incomplete shard provenance")
     for gen, (path, record) in enumerate(zip(paths, logs, strict=True), 1):
+        if record.get("search_config") != config:
+            raise ValueError("incompatible shard configuration")
         rows = load(Path(path), directory, gen, record)
         if not latest or gen > len(paths)-2:
             yield from rows

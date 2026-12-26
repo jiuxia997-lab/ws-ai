@@ -21,7 +21,7 @@ ACTION_SEMANTIC_DIM = 6
 
 _RE_LOC_LEVEL = re.compile(r"LocationContains\s+Level\s+(\d+)\s+(.+?)(?:&&&|\|\|\||$)")
 _RE_NAME_EQ = re.compile(r"NameEquals\s+(.+?)(?:\s+&&|\s+\|\||$)")
-_RE_HAS_TRAIT = re.compile(r"HasTrait\s+([^\s&|]+(?:\|[^\s&|]+)*)")
+_RE_HAS_TRAIT = re.compile(r"HasTrait\s+([^\s&|]+(?:\s*\|\s*[^\s&|]+)*)")
 _RE_EXP_REQ = re.compile(r"Compare\s+Experience\s+(\d+)\s+OrMore")
 _RE_GAIN_LEVEL = re.compile(r"^\s*GainLevel\s+(\d+)\b")
 _RE_MEM_QUEST = re.compile(
@@ -126,7 +126,7 @@ def analyze_deck_quests(db, card_ids) -> DeckQuestIndex:
                         continue
                     requirement = LevelRequirement(int(number or compare),
                         name.group(1).strip() if name else None,
-                        tuple(trait.group(1).split("|")) if trait else ())
+                        tuple(x.strip() for x in trait.group(1).split("|")) if trait else ())
                     if requirement not in memory:
                         memory.append(requirement)
                 for m_lv in _RE_LOC_LEVEL.finditer(line):

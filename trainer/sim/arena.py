@@ -136,6 +136,17 @@ def validate_attack_target(frame):
     own = (frame.get("sync") or {}).get("stage", frame.get("stage_uids"))
     if not isinstance(own, list) or len(own) != 5 or set(identities).intersection(own):
         raise ValueError("invalid attacker stage")
+    me = frame["me"]
+    hand = me.get("hand_uids", frame.get("hand_uids"))
+    if (me.get("stage_uids") != own or frame.get("stage_uids", own) != own
+            or len(me["stage"]) != 5 or len(me.get("stage_pos", [])) != 5
+            or not isinstance(hand, list) or frame.get("hand_uids", hand) != hand
+            or len(hand) != me.get("hnd") or len(hand) != len(me.get("hand", []))
+            or any(bool(cid) != (uid is not None) for cid, uid in zip(me["stage"], own))):
+        raise ValueError("inconsistent attack identity fields")
+    visible = identities + hand + [u for u in own if u is not None]
+    if any(type(u) is not int or u < 0 for u in visible) or len(set(visible)) != len(visible):
+        raise ValueError("overlapping public identities")
     modes = set()
     origin = None
     if not frame.get("actions") or len(frame.get("cards", [])) != len(frame["actions"]):
@@ -147,6 +158,8 @@ def validate_attack_target(frame):
             raise ValueError("invalid attack origin")
         mode = action["kind"]
         if (not card or not card.get("id") or frame["me"]["stage"][slot] != card["id"]
+                or me["stage_pos"][slot] != 0 or card.get("arenaStand") != 1
+                or card.get("pos", 0) != 0 or card.get("rest", 0) != 0
                 or action.get("source") != STAGE_ORDER[slot] or action.get("skip")
                 or mode not in ("direct", "side", "frontal") or mode in modes
                 or type(action["instance"]) is not int):

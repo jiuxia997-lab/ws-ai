@@ -15,6 +15,62 @@ def read(root, name, prefix=None):
     return [json.loads(x) for x in lines]
 
 
+def check_payments(tx, relations, sync):
+    """Replay supported costs from independently logged object moves."""
+    moves, starts, results, selected, stock = {}, {}, {}, {}, {}
+    for rel in relations:
+        if rel["kind"] in ("send", "discard"):
+            selected.setdefault(rel["call"], []).append(rel)
+        if rel["kind"] == "stock":
+            require(rel["call"] not in stock, "duplicate stock payment")
+            stock[rel["call"]] = rel
+    for item in tx:
+        event, call = item["event"], item["id"]
+        if item["kind"] == "pay":
+            (starts if event == "begin" else results)[call] = item
+        if item["kind"] == "move":
+            moves.setdefault(call, []).append(item)
+    require(set(starts) == set(results) and set(stock) <= set(starts), "payment lifecycle")
+    accepted = [r["parent"] for r in sync.values() if r.get("paid") is True]
+    require(Counter(accepted) == Counter(x["parent"] for x in starts.values()), "payment receipt mismatch")
+    for call, start in starts.items():
+        end = results[call]
+        require(end.get("done") is True and all(start[k] == end[k] for k in
+                ("parent", "source", "template", "uid", "at", "turn")), "unfinished payment")
+        state = {k:list(v) for k,v in start["state"].items()}
+        expected, paid = [], []
+        require(start["cost"] == "Stock" and type(start["amount"]) is int
+                and 0 <= start["amount"] <= len(state["stock"]), "unsupported stock cost")
+        if start["amount"]:
+            entry = stock.pop(call, None)
+            require(entry and entry["amount"] == start["amount"] and entry["stock"] == state["stock"],
+                    "stock proof mismatch")
+            for _ in range(start["amount"]):
+                expected.append((state["stock"].pop(), "stock", None))
+        for rel in selected.get(call, []):
+            zone = "stage" if rel["kind"] == "send" else "hand"
+            require(set(rel["options"]) <= set(state[zone]), "payment candidates outside source")
+            for token, uid in zip(rel["selected"], rel["uids"], strict=True):
+                require(token in state[zone], "payment token not present")
+                state[zone].remove(token)
+                paid.append(token)
+                expected.append((token, "other" if zone == "stage" else zone, uid))
+        children = [pair for pair in moves.values() if pair[0]["parent"] == call]
+        require(end.get("paid") == paid and len(children) == len(expected), "payment result mismatch")
+        for pair, (token, src, uid) in zip(children, expected, strict=True):
+            require(len(pair) == 2, "missing payment move")
+            before, after = pair
+            require(start["seq"] < before["seq"] < after["seq"] < end["seq"]
+                    and before["event"] == "begin" and after["event"] == "return"
+                    and before["source"] == token and before["from"] == src and before["to"] == "waiting"
+                    and (uid is None or before["uid"] == uid)
+                    and all(before[k] == after[k] for k in ("parent", "source", "uid", "template"))
+                    and after["located"] is True and after["final_zone"] == "waiting", "payment move mismatch")
+            state["waiting"].append(token)
+        require(state == end["state"], "payment state mismatch")
+    require(not stock, "unaccounted stock payment")
+
+
 def reconcile(root, rows):
     service = read(root, "decisions.jsonl")
     summary = json.loads((root / "summary.json").read_text("utf-8-sig"))
@@ -129,6 +185,7 @@ def reconcile(root, rows):
                                          relation=rel["seq"], source_offset=offset if offset in bound else None))
         else:
             raise ValueError("unknown transaction")
+    check_payments(tx, relations, sync)
     require(set(plans) == paid and not choices, "missing payment evidence")
     if not legacy:
         require(bound == {i for i,x in enumerate(rows) if x["event"] == "fallback"
