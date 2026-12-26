@@ -56,7 +56,7 @@ def _init_worker(ckpt_path: str):
 
 
 def _synth_lossy_ch07_frame(eng, req, sim_acts, dec_no: int, *, include_public_zones: bool = False) -> dict:
-    """Build the EXACT lossy CH-0.7 JSON frame (only public counts + hand + stage + facing)."""
+    """Build an observer projection for simulation, optionally including public zones."""
     seat = req["p"]
     me_idx = seat - 1
     op_idx = 1 - me_idx
@@ -129,13 +129,22 @@ def _synth_lossy_ch07_frame(eng, req, sim_acts, dec_no: int, *, include_public_z
     }
     if include_public_zones:
         # 100% legal human-equivalent public zones (WR, Clock, Level, Climax, Face-up Memory)
-        # + legal remembered stock (face_up / trigger-revealed stock entries; blind stock stays None!)
+        # Simulation-only extension. A hidden marker contributes a slot, never its ID.
+        def marker_slots(player):
+            result = []
+            for slot in STAGE_ORDER:
+                host = player.stage[slot].top
+                result.append([c.id if c.face_up else None for c in host.markers.cards]
+                              if host and host.markers else [])
+            return result
+
         frame["me"].update({
             "wr_cards": [c.id for c in p_me.wr.cards],
             "clk_cards": [c.id for c in p_me.clock.cards],
             "lv_cards": [c.id for c in p_me.level_zone.cards],
             "clx_cards": [c.id for c in p_me.climax.cards],
             "mem_cards": [c.id for c in p_me.memory.cards if c.face_up],
+            "stage_markers": marker_slots(p_me),
             "known_stock": eng.gs.trackers[p_me.idx].snapshot(p_me.stock.size),
             "stage_pos": [None if not len(p_me.stage[sl]) else
                           (Pos.STAND, Pos.REST, Pos.REVERSE).index(p_me.stage[sl].top.pos)
@@ -147,6 +156,7 @@ def _synth_lossy_ch07_frame(eng, req, sim_acts, dec_no: int, *, include_public_z
             "lv_cards": [c.id for c in p_op.level_zone.cards],
             "clx_cards": [c.id for c in p_op.climax.cards],
             "mem_cards": [c.id for c in p_op.memory.cards if c.face_up],
+            "stage_markers": marker_slots(p_op),
             "known_stock": eng.gs.trackers[p_op.idx].snapshot(p_op.stock.size),
             "stage_pos": [None if not len(p_op.stage[sl]) else
                           (Pos.STAND, Pos.REST, Pos.REVERSE).index(p_op.stage[sl].top.pos)

@@ -1,0 +1,38 @@
+{
+  "status": "HOLD",
+  "base": "f11a3f8",
+  "audit_target": "af4e36c",
+  "formal_games": 0,
+  "promoted": false,
+  "historical_r172_overlap": 128,
+  "r171_shards": {
+    "AZS10_search_shard.pt": 128,
+    "AZS1_search_shard.pt": 128,
+    "AZS2_search_shard.pt": 128,
+    "AZS3_search_shard.pt": 128,
+    "AZS4_search_shard.pt": 128,
+    "AZS5_search_shard.pt": 128,
+    "AZS6_search_shard.pt": 128,
+    "AZS7_search_shard.pt": 128,
+    "AZS8_search_shard.pt": 128,
+    "AZS9_search_shard.pt": 128,
+    "SMOKE1_search_shard.pt": 8
+  },
+  "r174_overlap": 0,
+  "scheduled": {
+    "raw": 256,
+    "v3": 256
+  },
+  "historical_binomial_p": 1.0871035241382739e-07,
+  "engine_pass": 111,
+  "unit_pass": 64,
+  "skipped": 0,
+  "protected": 85,
+  "evidence": "D:\\temp\\ws-d11-native-9bfda18\\r174",
+  "sha256": {
+    "p0-checked-plan.json": "037c574a4d7024e292e372204cfdef1a0eab491c2718078dba5db41ddb32a361",
+    "p0-engine.log": "80bc2134e428299a3e1a100118dbe3fe0f8cb0fe7b6d14f170c0421185528128",
+    "p0-regression.log": "dc3d6a774020d99eb2dd4b06a2a1a3c67ee28e209cd9ae87b9daea2b7c02183f",
+    "protected-start.json": "45c60d7db9f2f5c4c341b2841ab11a3e91c9c115a1474a32095f47a4a813503e"
+  }
+}

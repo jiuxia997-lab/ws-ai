@@ -1,9 +1,4 @@
-"""WS-AI R174: Audit LiveSearch_v4 (+attack_mode frontal/side search + K=6 CRN + public zones + LIFO stock).
-
-Runs two strict 128-game paired 8-deck A/B benchmarks (100% ZERO_TEACHER_SCOPE, fb == 0, nt == 0):
-1. LiveSearch_v4 (K=6, +attack_mode) vs Raw R171c_v3_H_yn_all3 (comparing directly vs R172c's 94-34 = 73.44%).
-2. Direct H2H: LiveSearch_v4 (K=6, +attack_mode) vs LiveSearch_v3 (K=4, no attack_mode).
-"""
+"""R174 simulation only. Two 256-game crossed comparisons, no deployment gate."""
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 import json
@@ -22,18 +17,18 @@ torch.set_num_threads(1)
 
 REPO = Path(__file__).resolve().parent.parent
 BASE = Path(r"D:\temp\ws-d11-native-9bfda18")
-OUT = BASE / "r174" / "formal_lifo"
 CHAMP_CKPT = BASE / "r171" / "decoupled_heads" / "r171c_v3_H_yn_all3.pt"
 
 sys.path.insert(0, str(REPO / "tools"))
 sys.path.insert(0, str(REPO / "trainer" / "sim"))
+from r174_protocol import OUT, DECKS, preflight
 import arena as a  # noqa: E402
 import cards  # noqa: E402
 import live_search as ls  # noqa: E402
 import training_gate as g  # noqa: E402
 import r172_validate_live_search_ab as r172  # noqa: E402
 
-DECK_POOL = ["tuizi", "xingta", "airen_v2", "hyj", "mxd", "8yfc", "8ytjll", "gay"]
+DECK_POOL = list(DECKS)
 
 _DB = None
 _DECKS = None
@@ -168,23 +163,25 @@ def _play_v4_match(spec):
     )
 
 
-def run_suite(name: str, mode_opp: str, seed_base: int):
+def _logged_match(spec):
+    try:
+        return _play_v4_match(spec)
+    except Exception as exc:
+        seed, _, _, _, seat, opp = spec
+        with (OUT / f"failed-{opp}-{seed}-{seat}.json").open("x") as f:
+            json.dump(dict(spec=spec, error=repr(exc)), f)
+        raise
+
+
+def run_suite(name, mode_opp, specs):
     t0 = time.time()
-    specs = []
-    idx = 0
-    for i in range(8):
-        for j in range(8):
-            idx += 1
-            first = 1 if idx % 2 else 2
-            specs.append((seed_base + idx * 2 - 1, DECK_POOL[i], DECK_POOL[j], first, 1, mode_opp))
-            specs.append((seed_base + idx * 2 - 1, DECK_POOL[i], DECK_POOL[j], first, 2, mode_opp))
     print(f"\n[R174-{name}] Running {len(specs)} paired 8-deck games (LiveSearch_v4 vs {mode_opp})...", flush=True)
     w_v4, w_opp, nt, fb_tot = 0, 0, 0, 0
     t_turns, t_atks, t_lt3, t_srch, t_ov, t_ms, t_ms_m, t_mo_m = 0, 0, 0, 0, 0, 0.0, 0, 0
     total_gain = 0.0
     total_attacks = 0
     with ProcessPoolExecutor(max_workers=int(os.getenv("WS_WORKERS", "6")), initializer=_init_worker, initargs=(str(CHAMP_CKPT),)) as ex:
-        for di, (sv4, w, fb, ntu, natk, nlt3, ns, no, ms, m_s, m_o, gain, attacks) in enumerate(ex.map(_play_v4_match, specs, chunksize=1), 1):
+        for di, (sv4, w, fb, ntu, natk, nlt3, ns, no, ms, m_s, m_o, gain, attacks) in enumerate(ex.map(_logged_match, specs, chunksize=1), 1):
             total_gain += gain
             total_attacks += attacks
             with (OUT / (name + ".jsonl")).open("a") as log:
@@ -201,14 +198,14 @@ def run_suite(name: str, mode_opp: str, seed_base: int):
                 print(f"  [{di:3d}/{len(specs)}] v4 vs {mode_opp}: {w_v4}-{w_opp} ({w_v4/max(1,dec):.2%}, nt={nt}) "
                       f"| atk/T={t_atks/max(1,t_turns):.2f} lt3={t_lt3/max(1,t_turns):.1%} "
                       f"| mode_ov={t_mo_m}/{t_ms_m} | {t_ms/max(1,t_srch):.0f}ms", flush=True)
-    assert fb_tot == 0
+    if fb_tot or nt:
+        raise ValueError(f"{name}: fb={fb_tot}, nt={nt}")
     dec = w_v4 + w_opp
     wr = w_v4 / max(1, dec)
-    p_val = 2.0 * sum(math.comb(dec, k) for k in range(max(w_v4, w_opp), dec + 1)) / (2 ** dec) if dec > 0 else 1.0
     elo_d = round(400.0 * math.log10(max(1e-4, wr) / max(1e-4, 1.0 - wr)), 1) if 0 < wr < 1 else 0.0
     return {
         "name": name, "opp": mode_opp, "wins_v4": w_v4, "wins_opp": w_opp, "nt": nt, "fb": fb_tot,
-        "wr": round(wr, 4), "exact_binom_p": round(p_val, 6), "est_dElo": elo_d,
+        "wr": round(wr, 4), "est_dElo": elo_d,
         "avg_attacks_per_game": total_attacks / len(specs),
         "avg_attacks_after_opening_per_game": t_atks / len(specs),
         "mode_delta_q_per_change": total_gain / max(1, t_mo_m),
@@ -222,11 +219,14 @@ def run_suite(name: str, mode_opp: str, seed_base: int):
 
 
 def main():
-    OUT.mkdir(parents=True, exist_ok=True)
-    if any(OUT.iterdir()):
-        raise FileExistsError(OUT)
-    res_raw = run_suite("v4_vs_raw", "raw", 197430000)
-    res_v3 = run_suite("v4_vs_v3", "v3", 197440000)
+    plan = preflight()
+    OUT.mkdir(parents=True, exist_ok=False)
+    with (OUT / "protocol.json").open("x") as f:
+        json.dump(plan, f, indent=2)
+    from r174_manifest import write_manifest
+    write_manifest()
+    res_raw = run_suite("v4_vs_raw", "raw", plan["suites"]["raw"])
+    res_v3 = run_suite("v4_vs_v3", "v3", plan["suites"]["v3"])
     summary = {"v4_vs_raw": res_raw, "v4_vs_v3": res_v3}
     (OUT / "r174_audit_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     assert not (res_raw["nt"] or res_v3["nt"])

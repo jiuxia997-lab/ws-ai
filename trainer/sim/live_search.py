@@ -107,17 +107,69 @@ class TrackedState(g.ObservedState):
         return result
 
 
-def _fill_stock(player, pool, pub, owner):
-    # Reserve all public identities before sampling any blind positions.
-    known = pub.get("known_stock")
-    size = int(pub.get("stk", 0))
+def _complete_public_player(gs, player, pool, pub, rng, *, own):
+    """Lock public instances first, then sample all unknown slots without replacement."""
+    owner = player.idx
+    player.level = pub.get("lv", len(pub.get("lv_cards", [])))
+    for name, count, zone in (("lv_cards", "lv", player.level_zone),
+                              ("clk_cards", "clk", player.clock),
+                              ("wr_cards", "wr", player.wr),
+                              ("clx_cards", "clx", player.climax)):
+        ids = pub.get(name) or []
+        if len(ids) != pub.get(count, len(ids)):
+            raise PublicFrameMismatch(f"inconsistent {name}")
+        for cid in ids:
+            zone.add(_pop_card_by_id(pool, cid, owner))
+
+    memory = pub.get("mem_cards") or []
+    hidden = pub.get("mem", len(memory)) - len(memory)
+    if hidden < 0:
+        raise PublicFrameMismatch("memory underflow")
+    for cid in memory:
+        player.memory.add(_pop_card_by_id(pool, cid, owner))
+
+    markers = pub.get("stage_markers", [[] for _ in STAGE_ORDER])
+    if not isinstance(markers, list) or len(markers) != len(STAGE_ORDER):
+        raise PublicFrameMismatch("invalid marker layout")
+    slots = []
+    for name, entries in zip(STAGE_ORDER, markers):
+        host = player.stage[name].top
+        if not isinstance(entries, list) or (entries and host is None):
+            raise PublicFrameMismatch("invalid marker host")
+        for cid in entries:
+            slots.append((host, _pop_card_by_id(pool, cid, owner) if cid else None))
+
+    size = pub.get("stk", 0)
+    known = pub.get("known_stock", [None] * size)
     if not isinstance(known, list) or len(known) != size:
-        known = [None] * size
-    reserved = [_pop_card_by_id(pool, cid, owner) if cid else None
-                for cid in known]
+        raise PublicFrameMismatch("stock count mismatch")
+    reserved = [_pop_card_by_id(pool, cid, owner) if cid else None for cid in known]
+    hand = pub.get("hnd", player.hand.size)
+    if own and hand != player.hand.size:
+        raise PublicFrameMismatch("private hand incomplete")
+    need = hidden + sum(c is None for _, c in slots) + reserved.count(None) + (0 if own else hand)
+    if hand < 0 or need > len(pool) or pub.get("dk", len(pool)-need) != len(pool)-need:
+        raise PublicFrameMismatch("deck multiset does not fit public counts")
+    rng.shuffle(pool)
     for card in reserved:
-        if card is not None or pool:
-            player.stock.add(card if card is not None else pool.pop())
+        instance = card if card is not None else pool.pop()
+        instance.face_up = False
+        player.stock.add(instance)
+    for _ in range(hidden):
+        instance = pool.pop()
+        instance.face_up = False
+        player.memory.add(instance)
+    for host, card in slots:
+        gs.attach_marker(card if card is not None else pool.pop(), host, face_up=card is not None)
+    if not own:
+        for _ in range(hand):
+            instance = pool.pop()
+            instance.face_up = False
+            player.hand.add(instance)
+    while pool:
+        instance = pool.pop()
+        instance.face_up = False
+        player.deck.add(instance)
 
 
 def _slot_from_index(idx) -> str | None:
@@ -190,8 +242,8 @@ def reconstruct_game_state(
     op_pub = frame["op"]
     arena_info = frame.get("arena") or {}
 
-    me_cards = [cid for cid in me_deck_ids if db.get(cid) is not None]
-    op_cards = [cid for cid in op_deck_ids if db.get(cid) is not None]
+    me_cards = sorted(me_deck_ids)
+    op_cards = sorted(op_deck_ids)
     decks_by_seat = [None, None]
     decks_by_seat[me_idx] = me_cards
     decks_by_seat[op_idx] = op_cards
@@ -227,36 +279,7 @@ def reconstruct_game_state(
     # Exact public zones (Waiting Room, Clock, Level, Face-up Memory, Climax) when provided by frame!
     has_me_public = any(k in me_pub for k in ("wr_cards", "clk_cards", "lv_cards", "mem_cards", "clx_cards"))
     if has_me_public:
-        p_me.level = int(me_pub.get("lv", len(me_pub.get("lv_cards") or [])))
-        for cid in me_pub.get("lv_cards") or []:
-            ci = _pop_card_by_id(me_pool, cid, me_idx)
-            if ci is not None:
-                p_me.level_zone.add(ci)
-        for cid in me_pub.get("clk_cards") or []:
-            ci = _pop_card_by_id(me_pool, cid, me_idx)
-            if ci is not None:
-                p_me.clock.add(ci)
-        for cid in me_pub.get("clx_cards") or []:
-            ci = _pop_card_by_id(me_pool, cid, me_idx)
-            if ci is not None:
-                p_me.climax.add(ci)
-        for cid in me_pub.get("mem_cards") or []:
-            ci = _pop_card_by_id(me_pool, cid, me_idx)
-            if ci is not None:
-                p_me.memory.add(ci)
-        for cid in me_pub.get("wr_cards") or []:
-            ci = _pop_card_by_id(me_pool, cid, me_idx)
-            if ci is not None:
-                p_me.wr.add(ci)
-
-        # Legal LIFO remembered stock: list of (card_id | None) bottom->top; None = blind stock
-        rng.shuffle(me_pool)
-        _fill_stock(p_me, me_pool, me_pub, me_idx)
-        dk_n = int(me_pub.get("dk", len(me_pool)))
-        for ci in _pop_n(me_pool, dk_n):
-            p_me.deck.add(ci)
-        for ci in me_pool:
-            p_me.wr.add(ci)
+        _complete_public_player(gs, p_me, me_pool, me_pub, rng, own=True)
     else:
         rng.shuffle(me_pool)
         me_colors_mask = int(arena_info.get("meColors", 0))
@@ -317,37 +340,7 @@ def reconstruct_game_state(
 
     has_op_public = any(k in op_pub for k in ("wr_cards", "clk_cards", "lv_cards", "mem_cards", "clx_cards"))
     if has_op_public:
-        p_op.level = int(op_pub.get("lv", len(op_pub.get("lv_cards") or [])))
-        for cid in op_pub.get("lv_cards") or []:
-            ci = _pop_card_by_id(op_pool, cid, op_idx)
-            if ci is not None:
-                p_op.level_zone.add(ci)
-        for cid in op_pub.get("clk_cards") or []:
-            ci = _pop_card_by_id(op_pool, cid, op_idx)
-            if ci is not None:
-                p_op.clock.add(ci)
-        for cid in op_pub.get("clx_cards") or []:
-            ci = _pop_card_by_id(op_pool, cid, op_idx)
-            if ci is not None:
-                p_op.climax.add(ci)
-        for cid in op_pub.get("mem_cards") or []:
-            ci = _pop_card_by_id(op_pool, cid, op_idx)
-            if ci is not None:
-                p_op.memory.add(ci)
-        for cid in op_pub.get("wr_cards") or []:
-            ci = _pop_card_by_id(op_pool, cid, op_idx)
-            if ci is not None:
-                p_op.wr.add(ci)
-
-        rng.shuffle(op_pool)
-        _fill_stock(p_op, op_pool, op_pub, op_idx)
-        for ci in _pop_n(op_pool, int(op_pub.get("hnd", 0))):
-            p_op.hand.add(ci)
-        op_dk = int(op_pub.get("dk", len(op_pool)))
-        for ci in _pop_n(op_pool, op_dk):
-            p_op.deck.add(ci)
-        for ci in op_pool:
-            p_op.wr.add(ci)
+        _complete_public_player(gs, p_op, op_pool, op_pub, rng, own=False)
     else:
         rng.shuffle(op_pool)
         op_lv = int(op_pub.get("lv", 0))

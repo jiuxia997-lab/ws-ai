@@ -1,4 +1,5 @@
 """Unit & real-frame smoke tests for R172 Universal Online Within-Turn AlphaZero Search."""
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ os.environ.setdefault("WS_GAME_ROOT", r"D:\CyberWS CH-0.7")
 SIM = Path(__file__).resolve().parent
 REPO = SIM.parents[1]
 sys.path.insert(0, str(SIM))
+sys.path.insert(0, str(REPO / "tools"))
 
 import arena  # noqa: E402
 import cards  # noqa: E402
@@ -126,6 +128,87 @@ class TestR172LiveSearch(unittest.TestCase):
                     next(attack)
             self.assertEqual(a.soul() - soul, {"direct": 1, "side": -2, "frontal": 0}[mode])
             self.assertEqual(d.pos == ls.Pos.REVERSE, mode == "frontal")
+
+    def test_observer_hidden_permutation_and_zone_conservation(self):
+        from r172_validate_live_search_ab import _synth_lossy_ch07_frame
+        gs, _, _ = self.game()
+        eng = ls.g.StrictEngine(gs, 174, deck_reorder=True)
+        gs.turn_no = 4
+        gs.phase = "Attack"
+        for p in gs.players:
+            host = next(c for c in p.deck.cards if c.is_character)
+            gs.move(host, p.stage["mid"])
+            gs.move(p.deck.top, p.hand)
+            gs.move(p.deck.top, p.memory, face_up=False)
+            gs.move(p.deck.top, p.memory, face_up=True)
+            gs.attach_marker(p.deck.top, host, face_up=False)
+            gs.attach_marker(p.deck.top, host, face_up=True)
+            gs.move(p.deck.top, p.stock)
+            gs.move(p.deck.top, gs.trigger_zone)
+            gs.move(gs.trigger_zone.top, p.stock)
+        eng.recompute_static()
+
+        def project():
+            p = gs.turn + 1
+            req = dict(t="attack_mode", p=p, slot="mid", modes=["frontal", "side"],
+                       cards=[{"id": gs.players[p-1].stage["mid"].top.id}] * 2)
+            return _synth_lossy_ch07_frame(eng, req, arena.enumerate_actions(eng, req),
+                                          71, include_public_zones=True)
+
+        def search(frame, decks):
+            searcher = ls.LiveWithinTurnSearcher(self.model, self.db, *decks, k_det=2)
+            idx, info = searcher.select_action(frame, {"probabilities": [.55, .45]})
+            self.assertTrue(info["searched"], info)
+            return idx, info["scores"]
+
+        for observer in (0, 1):
+            gs.turn = observer
+            eng.recompute_static()
+            decks = [self.tuizi_ids, self.mxd_ids][::1 if observer == 0 else -1]
+            frame = project()
+            before = search(frame, decks)
+            for p in gs.players:
+                # Change identities in-place without changing public counts or tracker events.
+                zones = [p.stock, p.memory, p.stage["mid"].top.markers]
+                if p.idx != observer:
+                    zones.append(p.hand)
+                for i, z in enumerate(zones):
+                    other = next(j for j, c in enumerate(p.deck.cards)
+                                 if j >= i and c.id != z.bottom.id)
+                    z.cards[0], p.deck.cards[other] = p.deck.cards[other], z.cards[0]
+                    z.bottom.zone, p.deck.cards[other].zone = z, p.deck
+                    z.bottom.face_up = False
+                p.deck.cards.reverse()
+            self.assertEqual(project(), frame)
+            self.assertEqual(search(project(), [d[::-1] for d in decks]), before)
+            world, _, _ = ls.reconstruct_game_state(self.db, frame, *decks, 719)
+            for p, source in zip(world.players, gs.players):
+                markers = p.stage["mid"].top.markers
+                self.assertEqual((p.memory.size, markers.size, p.stock.size), (2, 2, 2))
+                self.assertFalse(markers.bottom.face_up)
+                self.assertEqual(markers.top.id, source.stage["mid"].top.markers.top.id)
+                self.assertEqual(p.stock.top.id, gs.trackers[p.idx].entries[-1])
+                self.assertEqual(sum(not c.face_up for c in p.memory.cards), 1)
+                self.assertEqual(p.deck.size, source.deck.size)
+                self.assertEqual(p.wr.size, 0)
+                cards = [c for zone in (*p.zones.values(), *p.stage.values(), markers)
+                         for c in zone.cards]
+                self.assertEqual(len({c.uid for c in cards}), 50)
+                self.assertEqual(Counter(c.id for c in cards),
+                                 Counter(self.tuizi_ids if p.idx == 0 else self.mxd_ids))
+            frame["op"]["dk"] += 1
+            with self.assertRaises(ls.PublicFrameMismatch):
+                ls.reconstruct_game_state(self.db, frame, *decks, 719)
+
+    def test_crossed_holdout_rejects_overlap_and_confounding(self):
+        import r174_protocol as protocol
+        suites = {k: protocol.schedule(k) for k in protocol.SEEDS}
+        protocol.validate(suites, range(197200001, 197200129))
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            protocol.validate(suites, [suites["raw"][0][0]])
+        suites["v3"][1] = suites["v3"][0]
+        with self.assertRaisesRegex(ValueError, "unbalanced"):
+            protocol.validate(suites, [])
 
     def test_reconstruct_and_search_real_ch07_frames(self):
         """Run LiveWithinTurnSearcher on real CH-0.7 frames across clock, main_action, climax_play, attack_choice."""
