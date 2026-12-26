@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R174 第十一轮限定验收与核心阻断项，维持 HOLD
+
+[第十一轮报告](reports/native-parity-issue30/round174-review11.md) · [证据索引](reports/native-parity-issue30/round174-review11-index.json)。支付专项限定范围通过。6380b6e 在八组成对整局的 1,288 个搜索根和 3,614 次候选对照中未发现差异。两个原生历史探针各 12 个挂起菜单及已执行路径可离线回放，仍不能恢复未选动作搜索。每份探针至少 12 次教师介入，正向调度校验仅有合成样本。正式评测、重训、晋级和 R175/R176 继续冻结。
+
 ## R174 第十轮整改，正式验收仍为 HOLD
 
 [第十轮报告与支付核验范围](reports/native-parity-issue30/round174-review10.md) · [证据索引](reports/native-parity-issue30/round174-review10-index.json)。提交 677e9a6 逐步重放舞台支付后父效果的三次移动，核对 AUTO 队列的引用和候选池。22 种变异均被两个入口拒绝。209 项回归、111 项引擎测试通过。两份原生探针仍各确认至少 12 次教师介入。正式评测、重训、晋级及 R175/R176 继续冻结。
