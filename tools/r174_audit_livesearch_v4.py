@@ -1,6 +1,12 @@
-"""R174 simulation only. Two 256-game crossed comparisons, no deployment gate."""
+"""R174 simulation only. One explicit group, formal runs locked."""
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+import argparse
+import copy
+import hashlib
+import io
+import pickle
+import traceback
 import json
 import math
 import os
@@ -21,7 +27,7 @@ CHAMP_CKPT = BASE / "r171" / "decoupled_heads" / "r171c_v3_H_yn_all3.pt"
 
 sys.path.insert(0, str(REPO / "tools"))
 sys.path.insert(0, str(REPO / "trainer" / "sim"))
-from r174_protocol import OUT, DECKS, preflight
+from r174_protocol import DECKS
 import arena as a  # noqa: E402
 import cards  # noqa: E402
 import live_search as ls  # noqa: E402
@@ -29,6 +35,10 @@ import training_gate as g  # noqa: E402
 import native_arena as wire
 import r174_wire
 import r172_validate_live_search_ab as r172  # noqa: E402
+
+from r174_gate_r import WORKERS, POLICIES, git, inputs, plan, require, save
+from r174_verify import digest
+from r174_observer_pairs import perturb
 
 DECK_POOL = list(DECKS)
 
@@ -49,186 +59,249 @@ def _init_worker(ckpt_path: str):
         v2_sha256="c52fb6a3d19868109a8e2623c1323d29ad741f36a50efb868acc7462f914ed86")
 
 
+def traced_answer(driver, req):
+    before = driver.decision_sources.copy()
+    answer = driver.answer(req)
+    delta = driver.decision_sources - before
+    require(sum(delta.values()) == 1, "unaccounted answer")
+    return answer, next(iter(delta))[1]
+
+
+class CheckedSearch(ls.LiveWithinTurnSearcher):
+    traced_answer = staticmethod(traced_answer)
+    reverse = False
+
+    def _propose_candidates(self, frame, probs):
+        self.proposed = super()._propose_candidates(frame, probs)
+        return self.proposed
+
+    def _evaluation_order(self, cands):
+        return reversed(cands) if self.reverse else cands
+
+    def _rollout_candidate(self, frame, cand_idx, det_seed):
+        rec = dict(index=cand_idx, seed=det_seed, answers=[], applied=False, prefix=False)
+        self.branches.append(rec)
+        self.branch_audit = rec
+        try:
+            value = super()._rollout_candidate(frame, cand_idx, det_seed)
+            if value is None:
+                rec.setdefault("error", "unmatched")
+            elif not math.isfinite(value):
+                raise ValueError("nonfinite branch")
+            rec["value"] = value
+            return value
+        except Exception as exc:
+            rec["error"] = ("candidate" if isinstance(exc, ls.CandidateMismatch) else
+                            "illegal_frame" if isinstance(exc, ls.PublicFrameMismatch) else "branch_exception")
+            raise
+        finally:
+            rec["steps"] = len(rec["answers"])
+            self.branch_audit = None
+
+    def select_action(self, frame, result):
+        self.branches, self.proposed = [], []
+        return super().select_action(frame, result)
+
+
+def project(eng, req, acts, number, search):
+    frame = r172._synth_lossy_ch07_frame(eng, req, acts, number, include_public_zones=True)
+    r174_wire.project(frame, eng, acts)
+    prior = wire.infer(_MODEL, frame, own_deck_ids=search.me_deck_ids)
+    probs = prior["probabilities"]
+    require(len(probs) == len(acts) and all(math.isfinite(x) for x in probs), "invalid prior")
+    return frame, prior
+
+
+def snapshot(gs):
+    # Include nested mutable state and RNG, exclude the shared static database.
+    buf = io.BytesIO()
+    writer = pickle.Pickler(buf)
+    writer.persistent_id = lambda obj: "db" if obj is gs.db else None
+    writer.dump(gs)
+    return hashlib.sha256(buf.getvalue()).hexdigest()
+
+
+def search_step(eng, req, acts, number, search, event, probe):
+    frame, prior = project(eng, req, acts, number, search)
+    if probe:
+        root = snapshot(eng.gs)
+        replica = copy.copy(search)
+        replica.reverse = True
+        original = copy.deepcopy(frame)
+    search.branches, search.proposed = [], []
+    try:
+        idx, info = search.select_action(frame, prior)
+    finally:
+        event.update(branches=search.branches, proposed=search.proposed)
+    require(type(idx) is int and 0 <= idx < len(acts), "illegal action index")
+    event.update(index=idx, decision=number, info=info, probabilities=prior["probabilities"])
+    if info["searched"]:
+        event["source"] = "searched"
+    elif info.get("reason") or len(search.proposed) != 1:
+        event["source"] = "search_failure"
+        event["error"] = (search.branches[-1].get("error") if search.branches else None) or "unexplained"
+    else:
+        event["source"] = "prior"
+    if probe and info["searched"]:
+        counts = Counter()
+        require(snapshot(eng.gs) == root, "root changed")
+        with perturb(eng, req, counts, include_faces=True):
+            other = a.enumerate_actions(eng, req)
+            alt, prediction = project(eng, req, other, number, replica)
+            require(original == alt and original.stage_state == alt.stage_state
+                    and original == frame and original.stage_state == frame.stage_state
+                    and [x.answer for x in acts] == [x.answer for x in other]
+                    and prediction == prior, "observer mismatch")
+            chosen, check = replica.select_action(alt, prediction)
+            key = lambda b: (b["index"], b["seed"])
+            require(chosen == idx and check.get("scores") == info["scores"]
+                    and sorted(search.branches, key=key) == sorted(replica.branches, key=key),
+                    "order or determinization mismatch")
+        require(snapshot(eng.gs) == root, "perturbation leaked")
+        event["isolation"] = dict(counts)
+    return acts[idx].answer
+
+
 @torch.inference_mode()
-def _play_v4_match(spec):
-    ep_seed, d1, d2, first, seat_v4, mode_opp = spec  # mode_opp: "raw" or "v3"
-    gs = ls.TrackedState(_DB, [_DECKS[d1], _DECKS[d2]], seed=ep_seed)
+def play(spec):
+    start = time.monotonic()
+    seed, d1, d2, first, v4, opp = spec
+    gs = ls.TrackedState(_DB, [_DECKS[d1], _DECKS[d2]], seed=seed)
     gs.moves = []
-    eng = g.StrictEngine(gs, ep_seed, deck_reorder=True)
-    eng.clock_audit = True; eng.slot_enabled = True; eng.protected_seats = {1, 2}
-    eng.rule_audit = Counter(); eng.episode = f"r174-{ep_seed}"; eng.rows = [{"seq": 0}]
-    actual_attacks = Counter()
-    def record_attack(*_):
-        actual_attacks[gs.turn + 1] += 1
-    eng.attack_observer = record_attack
-
-    p1 = a.ArenaDriver(eng, _MODEL, torch.Generator().manual_seed(ep_seed + 1),
-                       record=False, greedy=True, model_decisions=a.ZERO_TEACHER_SCOPE)
-    p2 = a.ArenaDriver(eng, _MODEL, torch.Generator().manual_seed(ep_seed + 2),
-                       record=False, greedy=True, model_decisions=a.ZERO_TEACHER_SCOPE)
-
-    s_v4 = ls.LiveWithinTurnSearcher(
-        _MODEL, _DB,
-        me_deck_ids=_DECK_IDS[d1 if seat_v4 == 1 else d2],
-        op_deck_ids=_DECK_IDS[d2 if seat_v4 == 1 else d1],
-        k_det=6, max_cands=5,
-    )
-    seat_opp = 3 - seat_v4
-    s_v3 = None
-    if mode_opp == "v3":
-        s_v3 = ls.LiveWithinTurnSearcher(
-            _MODEL, _DB,
-            me_deck_ids=_DECK_IDS[d1 if seat_opp == 1 else d2],
-            op_deck_ids=_DECK_IDS[d2 if seat_opp == 1 else d1],
-            k_det=4, max_cands=5,
-        )
-
-    v3_types = frozenset(("clock", "main_action", "climax_play", "attack_choice"))
-    v4_types = frozenset(("clock", "main_action", "climax_play", "attack_choice", "attack_mode"))
-
-    diagnostics = []
-    dec_no = 0
-    t_ms_v4 = 0.0
-    mode_searched, mode_overridden, gain = 0, 0, 0.0
-    attacks_by_turn = {1: Counter(), 2: Counter()}
-    turns_seen = {1: set(), 2: set()}
-
-    gen = eng.play_game(first_player=first - 1)
-    req = next(gen)
-    step = 0
+    eng = g.StrictEngine(gs, seed, deck_reorder=True)
+    eng.clock_audit = eng.slot_enabled = True
+    eng.protected_seats = {1, 2}
+    eng.rule_audit = Counter()
+    eng.episode = f"r174-{seed}"
+    eng.rows = [{"seq": 0}]
+    eng.attack_observer = lambda *_: None
+    drivers, searches = {}, {}
+    decks = {1: d1, 2: d2}
+    for p in (1, 2):
+        drivers[p] = a.ArenaDriver(eng, _MODEL, torch.Generator().manual_seed(seed+p),
+                                   record=False, greedy=True, model_decisions=a.ZERO_TEACHER_SCOPE)
+        policy = POLICIES["v4" if p == v4 else opp]
+        if policy["k"]:
+            searches[p] = CheckedSearch(_MODEL, _DB, _DECK_IDS[decks[p]], _DECK_IDS[decks[3-p]],
+                                        k_det=policy["k"], max_cands=policy["max_cands"])
+    events, checked = [], set()
+    row = dict(spec=spec, events=events, winner=None, ended=False, truncated=False, errors=[])
+    number = 0
+    gen = eng.play_game(first_player=first-1)
+    phase = "engine_exception"
     try:
-        while req is not None and step < 2048:
-            p = req["p"]
-            t = req["t"]
-            if eng.gs.turn == (p - 1) and eng.gs.turn_no >= 2:
-                turns_seen[p].add(eng.gs.turn_no)
-
-            use_searcher = None
-            if p == seat_v4 and t in v4_types and eng.gs.turn == (p - 1):
-                use_searcher = s_v4
-            elif p == seat_opp and s_v3 is not None and t in v3_types and eng.gs.turn == (p - 1):
-                use_searcher = s_v3
-
-            if use_searcher is not None:
-                sim_acts = a.enumerate_actions(eng, req)
-                if sim_acts and len(sim_acts) >= 2:
-                    dec_no += 1
-                    frame = r172._synth_lossy_ch07_frame(eng, req, sim_acts, dec_no, include_public_zones=True)
-                    r174_wire.project(frame, eng, sim_acts)
-                    result = wire.infer(_MODEL, frame, own_deck_ids=use_searcher.me_deck_ids)
-                    idx, sinfo = use_searcher.select_action(frame, result)
-                    if sinfo.get("reason"):
-                        diagnostics.append(dict(step=step, seat=p, kind=t, **sinfo))
-                    if use_searcher is s_v4 and sinfo.get("searched"):
-                        t_ms_v4 += sinfo["elapsed_ms"]
-                        if t == "attack_mode":
-                            mode_searched += 1
-                            if sinfo.get("changed"):
-                                mode_overridden += 1
-                                gain += sinfo["q_best"] - sinfo["q_prior"]
-                    chosen = sim_acts[idx]
-                    ans = chosen.answer
-                    if t == "attack_choice" and not chosen.skip and eng.gs.turn_no >= 2:
-                        attacks_by_turn[p][eng.gs.turn_no] += 1
-                else:
-                    ans = p1.answer(req) if p == 1 else p2.answer(req)
+        req = next(gen, None)
+        while req is not None and len(events) < 2048:
+            p, kind = req["p"], req["t"]
+            policy = POLICIES["v4" if p == v4 else opp]
+            event = dict(seat=p, kind=kind, active=gs.turn+1, turn=gs.turn_no)
+            events.append(event)
+            phase = "illegal_action"
+            acts = None
+            if kind in policy["windows"] and gs.turn == p-1:
+                acts = a.enumerate_actions(eng, req)
+                event["legal"] = len(acts)
+                require(acts, "empty action menu")
+            if acts and len(acts) >= 2:
+                phase = "illegal_frame"
+                number += 1
+                event["source"] = "search_failure"
+                answer = search_step(eng, req, acts, number, searches[p], event, kind not in checked)
+                if "isolation" in event:
+                    checked.add(kind)
             else:
-                ans = p1.answer(req) if p == 1 else p2.answer(req)
-                if t == "attack_choice" and ans and eng.gs.turn_no >= 2:
-                    attacks_by_turn[p][eng.gs.turn_no] += 1
-
-            eng.rows.append({"seq": step})
-            req = gen.send(ans)
-            step += 1
+                answer, event["source"] = traced_answer(drivers[p], req)
+                if acts:
+                    require(len(acts) == 1 and answer == acts[0].answer, "illegal forced action")
+            eng.rows.append({"seq": len(events)-1})
+            phase = "engine_exception"
+            req = gen.send(answer)
+        row["errors"].append("safety_limit" if req is not None else "unexpected_end")
     except StopIteration:
-        if gs.winner not in (0, 1):
-            gs.winner = None
-
-    fb = (
-        sum(v for (_, s), v in p1.decision_sources.items() if s in ("fallback", "heuristic", "teacher", "unrepresented_teacher"))
-        + sum(v for (_, s), v in p2.decision_sources.items() if s in ("fallback", "heuristic", "teacher", "unrepresented_teacher"))
-    )
-    if s_v4.frame_mismatches or (s_v3 and s_v3.frame_mismatches):
-        raise ValueError(f"invalid public frame in {spec}")
-    ts_v4 = turns_seen[seat_v4]
-    atks_v4 = [attacks_by_turn[seat_v4].get(tn, 0) for tn in ts_v4]
-    if step >= 2048 or any("safety limit" in k for k in eng.rule_audit):
-        gs.winner = None
-    return (
-        seat_v4, gs.winner, fb,
-        len(ts_v4), sum(atks_v4), sum(1 for x in atks_v4 if x < 3),
-        s_v4.total_searched, s_v4.total_overridden, t_ms_v4, mode_searched, mode_overridden, gain, actual_attacks[seat_v4], diagnostics,
-    )
+        if phase != "engine_exception":
+            row["errors"].append(phase)
+        row["ended"] = bool(gs.game_over)
+        row["winner"] = gs.winner
+    except Exception:
+        row["errors"].append(phase)
+        row["trace"] = traceback.format_exc()
+    if gs.turn_no > 200 or any("safety limit" in k for k in eng.rule_audit):
+        row["errors"].append("safety_limit")
+    row.update(truncated=not row["ended"] or "safety_limit" in row["errors"],
+               steps=len(events), rules=dict(eng.rule_audit), seconds=time.monotonic()-start)
+    return row
 
 
-def _logged_match(spec):
-    try:
-        return _play_v4_match(spec)
-    except Exception as exc:
-        seed, _, _, _, seat, opp = spec
-        with (OUT / f"failed-{opp}-{seed}-{seat}.json").open("x") as f:
-            json.dump(dict(spec=spec, error=repr(exc)), f)
-        raise
+def summarize(rows):
+    sources, totals, results = Counter(), Counter(), Counter()
+    for row in rows:
+        seed, _, _, _, seat, opp = row["spec"]
+        results[seed] += int(row["winner"] == seat-1)
+        totals["truncated"] += int(row["truncated"])
+        totals["unknown_winner"] += int(row["winner"] not in (0, 1))
+        totals["errors"] += len(row["errors"])
+        for e in row["events"]:
+            role = "v4" if e["seat"] == seat else opp
+            sources[f'{role}/actual/{e.get("source", "unknown")}'] += 1
+            if "info" in e:
+                totals["windows"] += 1
+                totals["changed"] += int(e["info"]["changed"])
+                totals["searched"] += int(e["info"]["searched"])
+                totals["candidates"] += len(e["proposed"])
+            for b in e.get("branches", []):
+                totals["branches"] += 1
+                totals["errors"] += int("error" in b)
+                for p, _, src in b["answers"]:
+                    side = "v4" if p == seat else opp
+                    sources[f"{side}/branch/{src}"] += 1
+    pairs = Counter(results.values())
+    n = pairs[0] + pairs[2]
+    p = min(1., 2*sum(math.comb(n, i) for i in range(min(pairs[0], pairs[2])+1))/2**n)
+    return dict(games=len(rows), wins=sum(results.values()), win_rate=sum(results.values())/len(rows),
+                pairs=[pairs[i] for i in (2, 1, 0)], p=p, sources=sources, totals=totals)
 
 
-def run_suite(name, mode_opp, specs):
-    t0 = time.time()
-    print(f"\n[R174-{name}] Running {len(specs)} paired 8-deck games (LiveSearch_v4 vs {mode_opp})...", flush=True)
-    w_v4, w_opp, nt, fb_tot = 0, 0, 0, 0
-    t_turns, t_atks, t_lt3, t_srch, t_ov, t_ms, t_ms_m, t_mo_m = 0, 0, 0, 0, 0, 0.0, 0, 0
-    total_gain = 0.0
-    total_attacks = 0
-    with ProcessPoolExecutor(max_workers=int(os.getenv("WS_WORKERS", "6")), initializer=_init_worker, initargs=(str(CHAMP_CKPT),)) as ex:
-        for di, (sv4, w, fb, ntu, natk, nlt3, ns, no, ms, m_s, m_o, gain, attacks, diagnostics) in enumerate(ex.map(_logged_match, specs, chunksize=1), 1):
-            total_gain += gain
-            total_attacks += attacks
-            with (OUT / (name + ".jsonl")).open("a") as log:
-                print(json.dumps(dict(spec=specs[di-1], winner=w, fb=fb, turns=ntu, attacks=natk,
-                                      lt3=nlt3, searched=ns, overrides=no, ms=ms, modes=m_s,
-                                      changes=m_o, gain=gain, all_attacks=attacks, diagnostics=diagnostics)), file=log)
-            fb_tot += fb; t_turns += ntu; t_atks += natk; t_lt3 += nlt3
-            t_srch += ns; t_ov += no; t_ms += ms; t_ms_m += m_s; t_mo_m += m_o
-            if w == (sv4 - 1): w_v4 += 1
-            elif w == (1 - (sv4 - 1)): w_opp += 1
-            else: nt += 1
-            if di % 8 == 0 or di == len(specs):
-                dec = w_v4 + w_opp
-                print(f"  [{di:3d}/{len(specs)}] v4 vs {mode_opp}: {w_v4}-{w_opp} ({w_v4/max(1,dec):.2%}, nt={nt}) "
-                      f"| atk/T={t_atks/max(1,t_turns):.2f} lt3={t_lt3/max(1,t_turns):.1%} "
-                      f"| mode_ov={t_mo_m}/{t_ms_m} | {t_ms/max(1,t_srch):.0f}ms", flush=True)
-    if fb_tot or nt:
-        raise ValueError(f"{name}: fb={fb_tot}, nt={nt}")
-    dec = w_v4 + w_opp
-    wr = w_v4 / max(1, dec)
-    elo_d = round(400.0 * math.log10(max(1e-4, wr) / max(1e-4, 1.0 - wr)), 1) if 0 < wr < 1 else 0.0
-    return {
-        "name": name, "opp": mode_opp, "wins_v4": w_v4, "wins_opp": w_opp, "nt": nt, "fb": fb_tot,
-        "wr": round(wr, 4), "est_dElo": elo_d,
-        "avg_attacks_per_game": total_attacks / len(specs),
-        "avg_attacks_after_opening_per_game": t_atks / len(specs),
-        "mode_delta_q_per_change": total_gain / max(1, t_mo_m),
-        "avg_atks_per_turn": round(t_atks / max(1, t_turns), 3),
-        "lt3_atk_turn_rate": round(t_lt3 / max(1, t_turns), 4),
-        "override_rate": round(t_ov / max(1, t_srch), 4),
-        "attack_mode_searched": t_ms_m, "attack_mode_overridden": t_mo_m,
-        "avg_ms_per_decision": round(t_ms / max(1, t_srch), 1),
-        "elapsed_sec": round(time.time() - t0, 1),
-    }
+def run(plan_data, out):
+    require(plan_data["group"] == "smoke" and len(plan_data["games"]) == 16, "HOLD")
+    out.mkdir(exist_ok=False)
+    save(out/"plan.json", plan_data)
+    require(not git("status", "--porcelain"), "dirty checkout")
+    save(out/"manifest.json", inputs(out, git("rev-parse", "HEAD")))
+    start = time.monotonic()
+    rows = []
+    with (out/"games.jsonl").open("x", encoding="utf8") as log, ProcessPoolExecutor(
+            max_workers=WORKERS, initializer=_init_worker, initargs=(str(CHAMP_CKPT),)) as pool:
+        for row in pool.map(play, plan_data["games"]):
+            print(json.dumps(row, allow_nan=False), file=log, flush=True)
+            rows.append(row)
+            print(len(rows), row["steps"], row["errors"], flush=True)
+    summary = summarize(rows)
+    save(out/"summary.json", dict(stats=summary, seconds=time.monotonic()-start,
+                                  manifest=digest(out/"manifest.json"), games=digest(out/"games.jsonl")))
+    print(json.dumps(summary), flush=True)
+    if summary["totals"]["errors"] or summary["totals"]["truncated"] or any(
+            s.split("/")[-1] not in ("model", "forced", "prior", "searched") for s in summary["sources"]):
+        raise SystemExit(2)
 
 
-def main():
-    plan = preflight()
-    OUT.mkdir(parents=True, exist_ok=False)
-    with (OUT / "protocol.json").open("x") as f:
-        json.dump(plan, f, indent=2)
-    from r174_manifest import write_manifest
-    write_manifest()
-    res_raw = run_suite("v4_vs_raw", "raw", plan["suites"]["raw"])
-    res_v3 = run_suite("v4_vs_v3", "v3", plan["suites"]["v3"])
-    summary = {"prior_protocol": "simulator_projection_native_infer", "v4_vs_raw": res_raw, "v4_vs_v3": res_v3}
-    (OUT / "r174_audit_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    assert not (res_raw["nt"] or res_v3["nt"])
-    print(f"\n[R174] DONE:\n{json.dumps(summary, indent=2)}", flush=True)
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--group", required=True, choices=["smoke", "raw", "v3"])
+    flag = parser.add_mutually_exclusive_group(required=True)
+    flag.add_argument("--dry-run", action="store_true")
+    flag.add_argument("--execute", action="store_true")
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args(argv)
+    if args.dry_run:
+        if args.out:
+            parser.error("dry-run is read-only")
+        print(json.dumps(plan(args.group)))
+        return
+    if args.group != "smoke":
+        parser.error("Gate R HOLD: formal execution disabled")
+    if not args.out or not args.out.resolve().is_relative_to((BASE/"r174").resolve()) or args.out.exists():
+        parser.error("use a fresh directory under r174")
+    run(plan(args.group), args.out)
 
 
 if __name__ == "__main__":

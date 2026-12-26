@@ -9,7 +9,7 @@ import r171_overnight_alphazero as az
 
 
 @contextmanager
-def perturb(eng, req, counts, *, disposable=False):
+def perturb(eng, req, counts, *, disposable=False, include_faces=False):
     """Change hidden assignments only for the current observer, then undo."""
     gs = eng.gs
     seat = req["p"] - 1
@@ -33,6 +33,13 @@ def perturb(eng, req, counts, *, disposable=False):
             pool = [deck[i] for i in free if deck[i].uid not in pinned]
             stock = gs.trackers[p.idx].snapshot(p.stock.size)
             hidden = [("stock", [c for c,k in zip(p.stock.cards, stock) if k is None])]
+            if include_faces:
+                hidden.append(("memory", [c for c in p.memory.cards if not c.face_up]))
+                hidden.append(("marker", [c for z in p.stage.values() if z.top and z.top.markers
+                                          for c in z.top.markers.cards if not c.face_up]))
+                counts["known_deck"] += len(deck) - len(free)
+                counts["known_stock"] += sum(x is not None for x in stock)
+                counts["own_deck" if p.idx == seat else "op_deck"] += int(len(free) > 1)
             if p.idx != seat:
                 hidden.append(("hand", p.hand.cards))
             for zone, cards in hidden:

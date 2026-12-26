@@ -897,6 +897,7 @@ class LiveWithinTurnSearcher:
         p2 = arena.ArenaDriver(eng, self.model, torch.Generator().manual_seed(det_seed + 2),
                                record=False, greedy=True, model_decisions=arena.ZERO_TEACHER_SCOPE)
 
+        audit = getattr(self, "branch_audit", None)
         applied = False
         steps = 0
         gen = eng.play_turn_from(p_me, start_phase, resume=True)
@@ -922,6 +923,8 @@ class LiveWithinTurnSearcher:
                 stage = (frame.get("sync") or {}).get("stage", frame.get("stage_uids"))
                 if stage and stage[act_n["slot"]] != act_n.get("instance"):
                     return None
+                if audit is not None:
+                    audit["prefix"] = True
                 req = gen.send(atk_match.answer)
                 if req is None or req.get("t") != "attack_mode":
                     return None
@@ -933,6 +936,8 @@ class LiveWithinTurnSearcher:
                 if mode_match is None:
                     return None
                 applied = True
+                if audit is not None:
+                    audit["applied"] = True
                 req = gen.send(mode_match.answer)
             else:
                 if req is None or req.get("t") != t:
@@ -942,15 +947,27 @@ class LiveWithinTurnSearcher:
                 if matched is None:
                     raise CandidateMismatch("non_unique_or_missing_action")
                 applied = True
+                if audit is not None:
+                    audit["applied"] = True
                 req = gen.send(matched.answer)
             steps = 0
             while req is not None and steps < 60 and not gs.game_over:
-                ans = p1.answer(req) if req["p"] == 1 else p2.answer(req)
+                driver = p1 if req["p"] == 1 else p2
+                if audit is None:
+                    ans = driver.answer(req)
+                else:
+                    ans, source = self.traced_answer(driver, req)
+                    audit["answers"].append([req["p"], req["t"], source])
                 req = gen.send(ans)
                 steps += 1
         except StopIteration:
             pass
 
+        if audit is not None:
+            if steps >= 60 or any("safety limit" in k for k in eng.rule_audit):
+                audit["error"] = "safety_limit"
+            elif not applied:
+                audit["error"] = "unmatched"
         for driver in (p1, p2):
             if any(source not in ("model", "forced") and count
                    for (_, source), count in driver.decision_sources.items()):
@@ -958,6 +975,9 @@ class LiveWithinTurnSearcher:
         if not applied or steps >= 60 or any("safety limit" in k for k in eng.rule_audit):
             return None
         return self._eval_end_of_turn_value(eng, me_idx)
+
+    def _evaluation_order(self, cands):
+        return cands
 
     def _record_move(self, frame, best_idx):
         t = frame["t"]
@@ -1014,7 +1034,7 @@ class LiveWithinTurnSearcher:
         # Common Random Numbers (CRN): ALL candidates share the EXACT same K determinization seeds!
         base_seed = int(frame.get("decision", 1)) * 1009 + turn * 37
         q_scores = {}
-        for ci in cands:
+        for ci in self._evaluation_order(cands):
             vals = []
             for k in range(self.k_det):
                 try:
