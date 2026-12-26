@@ -168,9 +168,21 @@ def verify_search_risk(tx, rows, *, heuristic_seat=None):
 class StrictEffects(ec.Observer, effects.EffectRuntime):
     # No generic effect return is a semantic proof. Keep the executed
     # program identity distinct from actual unsupported-command findings.
+    program_digests = None
+
+    def program_digest(self, body):
+        # Per-engine immutable command text only. Mutations produce a new key.
+        cache = self.program_digests
+        if cache is None:
+            return digest(body)
+        key = tuple(body)
+        if key not in cache:
+            cache[key] = digest(body)
+        return cache[key]
+
     def run(self, body, source, owner, *args, **kwargs):
         key = source.id if source else "?"
-        obligation = f"unverified program: {key} {kwargs.get('mode','active')} {digest(body)}"
+        obligation = f"unverified program: {key} {kwargs.get('mode','active')} {self.program_digest(body)}"
         self.eng.rule_audit[obligation] += 1
         e = self.eng
         tx = self.begin(body,source,owner,kwargs,obligation)
@@ -301,6 +313,7 @@ class StrictEngine(arena.Engine):
         super().__init__(gs, None, seed=seed, stage_moves=True, deck_reorder=deck_reorder)
         self.rule_audit = Counter()
         self.fx = StrictEffects(self)
+        self.fx.program_digests = {}
         self.attacks = []
         self.sweep_count = 0
         self.continuous = []

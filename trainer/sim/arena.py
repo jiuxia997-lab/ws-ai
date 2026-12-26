@@ -848,11 +848,15 @@ class ArenaNetV3(ArenaNetV2):
             rows = torch.arange(fused.shape[0], device=fused.device)
             first_valid = mask.to(torch.int64).argmax(dim=1)
             grp = self._cat_to_group[categories[rows, first_valid]]
-            delta = torch.zeros_like(fused)
-            for g_idx in range(self.num_decision_groups):
-                sel = (grp == g_idx)
-                if sel.any():
-                    delta[sel] = self.group_adapters[g_idx](fused[sel])
+            if grp.numel() == 1 and grp.device.type == 'cpu' and not self.training and torch.is_inference_mode_enabled():
+                # One valid row belongs to exactly one adapter.
+                delta = self.group_adapters[int(grp[0])](fused)
+            else:
+                delta = torch.zeros_like(fused)
+                for g_idx in range(self.num_decision_groups):
+                    sel = (grp == g_idx)
+                    if sel.any():
+                        delta[sel] = self.group_adapters[g_idx](fused[sel])
             fused = fused + delta
         score = self._scores(fused, h)
         return fused, score.masked_fill(~mask, -torch.inf)
