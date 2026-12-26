@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R174 第十五轮整改，维持 HOLD
+
+[报告](reports/native-parity-issue30/round174-review15.md) · [证据索引](reports/native-parity-issue30/round174-review15-index.json)。1a1ddd9 验证反击子移动、后续身份和静态程序归属。新 A、B 共 234 个决策，30 个挂起窗口均搜索至效果结束，旧 B89 由定向 E 局复测。31 个窗口通过卡表顺序及实例编号置换。A95 严格失配保留。PlayEvent、完整回合恢复、全局信息隔离及全入口零教师仍未认证。等待独立复审，正式评测、晋级、重训和 R175/R176 继续暂停。
+
 ## R174 第十四轮整改，维持 HOLD
 
 [报告](reports/native-parity-issue30/round174-review14.md) · [证据索引](reports/native-parity-issue30/round174-review14-index.json)。c3e4ddb 绑定反击调用与结算，逐项验证排序来源和程序，去除辅助策略对实例编号大小的依赖。新 A、B 共 233 次决策及定向 D 的 131 次决策均复现。A95 追加独立样本中 81/512 次放回，原始严格失配保留。PlayEvent 正向路径只有合成测试。待独立复审，所有正式实验及 R175/R176 继续冻结。
