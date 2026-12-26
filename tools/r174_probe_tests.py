@@ -1,4 +1,4 @@
-"""Negative controls on a real isolated build6 trace. Pass its directory as argv[1]."""
+"""Negative controls on a real isolated build2 trace. Pass its directory as argv[1]."""
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -13,6 +13,8 @@ from r174_strict_probe import check, reconcile
 class NativeProbeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from r174_probe_objects import evidence
+        cls.facts = evidence((ROOT/"ws_train.log").read_text("utf8"))
         cls.result = check(ROOT)
         cls.logs = [[json.loads(line) for line in (ROOT/name).read_text("utf8").splitlines()]
                     for name in ("native_policy.jsonl", "dispatch.jsonl", "decisions.jsonl")]
@@ -30,7 +32,22 @@ class NativeProbeTests(unittest.TestCase):
     def test_real_positive(self):
         self.assertGreater(self.result["searched"], 0)
         self.assertTrue(self.result["changed"])
-        self.assertEqual(self.result["count_mismatches"], [])
+        # Every discrepancy requires an independent post-reveal replay below.
+        for i in self.result["count_mismatches"]:
+            self.verify_revealed_result(i)
+
+    def test_counts_outside_reveal(self):
+        # Diagnose stochastic differences separately, without waiving the exact comparison.
+        for i in self.result["count_mismatches"]:
+            f = next(x for x in self.effects if x["decision"] == i)
+            self.assertEqual(f["sync"]["effect"]["source"], "OSK/S133-063")
+            ret = next(x for x in self.rows if x["event"] == "sync_return" and x["decision"] == i)
+            self.assertIs(ret["paid"], True)
+            self.assertEqual(self.service[i+1]["t"], "multi")
+            self.assertEqual(self.service[i+1]["idx"], 1)
+            for state in self.service[i-1]["info"]["states"][1]:
+                delta = [a-b for a,b in zip(state, ret["state"], strict=True)]
+                self.assertIn(delta, [[0]*6, [0,0,1,0,-1,0], [0,0,-1,0,1,0]])
 
     def test_unobserved_base_method(self):
         self.journal[0]["guarded"].pop()
@@ -84,6 +101,54 @@ class NativeProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             restore(f)
 
+    def verify_revealed_result(self, i):
+        """Post-game only. Never condition policy input or scores on a later native event."""
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        import native_arena as wire
+        import torch
+        from r174_effect_search import branch, restore
+        from r174_ledger import require
+        f = next(x for x in self.effects if x["decision"] == i)
+        cursor, pending = restore(f)
+        self.assertEqual(cursor.source[1], "OSK/S133-063")
+        self.assertEqual(self.service[i-1]["idx"], 1)
+        self.assertEqual(self.service[i+1]["t"], "multi")
+        self.assertEqual(self.service[i+1]["idx"], 1)
+        tx = self.facts[1]
+        moves = [x for x in tx if x.get("parent") == cursor.parent and x["kind"] == "move"
+                 and x["event"] == "begin"]
+        self.assertEqual([(x["at"], x["from"], x["to"]) for x in moves[:2]],
+                         [(14, "deck", "scry"), (14, "scry", "deck")])
+        reveal = moves[0]
+        self.assertEqual(reveal["source"], reveal["state"]["deck"][-1])
+        self.assertTrue(all((x["source"], x["template"]) == (reveal["source"], reveal["template"])
+                            for x in moves))
+        if len(moves) > 2:
+            self.assertEqual([(x["at"], x["from"], x["to"]) for x in moves[2:]], [(17, "deck", "hand")])
+        original = ls._restore_world
+        def observed(*args):
+            gs, eng, seat = original(*args)
+            deck = gs.players[seat].deck.cards
+            j = next((j for j, c in enumerate(deck) if c.id == reveal["template"]), None)
+            require(j is not None, "observed reveal cannot be placed")
+            deck[-1], deck[j] = deck[j], deck[-1]
+            return gs, eng, seat
+
+        torch.set_num_threads(1)
+        base = ROOT.parent.parent
+        model = wire.load_policy(base.parent/"r171/decoupled_heads/r171c_v3_H_yn_all3.pt", sync_a2=True,
+                    v2_sha256="c52fb6a3d19868109a8e2623c1323d29ad741f36a50efb868acc7462f914ed86")
+        folder = base/"r174_gates12/client/BepInEx/offline-decks"
+        search = SimpleNamespace(db=wire._get_native_card_db(), model=model,
+                                 me_deck_ids=ls.load_deck_ids(folder/"WsTrainP2.txt"),
+                                 op_deck_ids=ls.load_deck_ids(folder/"WsTrainP1.txt"))
+        ret = next(x for x in self.rows if x["event"] == "sync_return" and x["decision"] == i)
+        with patch.object(ls, "_restore_world", observed), torch.inference_mode():
+            for seed in self.service[i-1]["info"]["seeds"]:
+                _, state, _ = branch(search, f, cursor, pending, 1, seed)
+                self.assertEqual(state, ret["state"])
+
     def test_native_power_after_payment(self):
         # Offline-only. Compare at the next question before any hidden draw.
         from types import SimpleNamespace
@@ -101,7 +166,7 @@ class NativeProbeTests(unittest.TestCase):
         src = f["me"]["stage_uids"].index(cursor.source[0])
         self.assertEqual(multi["me"]["stage_uids"][src], cursor.source[0])
         self.assertIsNone(multi["me"]["stage_uids"][slot])
-        deck = ROOT.parent / "client/BepInEx/offline-decks"
+        deck = ROOT.parent.parent / "r174_gates12/client/BepInEx/offline-decks"
         search = SimpleNamespace(db=wire._get_native_card_db(), model=None,
                                  me_deck_ids=ls.load_deck_ids(deck/"WsTrainP2.txt"),
                                  op_deck_ids=ls.load_deck_ids(deck/"WsTrainP1.txt"))
@@ -119,7 +184,11 @@ class NativeProbeTests(unittest.TestCase):
             self.assertEqual(source.power(), multi["me"]["stage_stats"][src][1])
             raise ReachedMulti
 
-        with patch.object(arena.ArenaDriver, "answer", recorded), self.assertRaises(ReachedMulti):
+        def at_multi(eng, model, req, cursor):
+            return recorded(SimpleNamespace(eng=eng), req)
+
+        with patch.object(arena.ArenaDriver, "answer", recorded), patch(
+                "r174_effect_search.multi_answer", at_multi), self.assertRaises(ReachedMulti):
             branch(search, f, cursor, pending, 1, 42)
 
     def test_production_still_rejects(self):

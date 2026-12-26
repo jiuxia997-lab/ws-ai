@@ -5,7 +5,36 @@ import native_arena as wire
 from native_active import NativeEpisode
 from r174_ledger import require
 
-EXTRA = frozenset(("mulligan", "discard", "sacrifice", "effect_order", "slot_place", "scry", "target", "add_hand", "rest", "multi", "encore", "slot_move", "counter"))
+EXTRA = frozenset(("mulligan", "discard", "sacrifice", "effect_order", "slot_place", "scry", "target", "add_hand", "rest", "multi", "encore", "slot_move", "counter", "deck_reorder"))
+
+
+def option_keys(frame):
+    kind = frame["t"]
+    data = frame.get("option_data")
+    if kind == "effect_order":
+        require(isinstance(data, list) and len(data) == len(frame["actions"]), "queue metadata")
+        keys = [(tuple(q["lines"]), q["uid"], q["ability"], q["ref"]) for q in data]
+    elif kind == "multi":
+        require(data and len(frame["actions"]) == 2, "unsupported question")
+        lines = data["lines"]
+        require(lines.count("If Answer 0") == lines.count("If Answer 1") == 1, "missing branches")
+        keys = []
+        for action in frame["actions"]:
+            answer = action["target"] - 1
+            start = lines.index(f"If Answer {answer}") + 1
+            depth = 0
+            for end in range(start, len(lines)):
+                depth += (lines[end] == "{") - (lines[end] == "}")
+                if not depth:
+                    break
+            require(lines[start] == "{" and depth == 0, "malformed branch")
+            keys.append((tuple(lines[start:end+1]), data["uid"], answer))
+    elif kind == "deck_reorder":
+        keys = [((), a["target"]) for a in frame["actions"]]
+    else:
+        return []
+    require(len(set(keys)) == len(keys), "duplicate auxiliary identity")
+    return keys
 
 
 def auxiliary(frame):
@@ -32,7 +61,7 @@ def auxiliary(frame):
         else:
             require(type(item["target"]) is int and item["target"] >= 0, "bad target")
             if kind == "multi":
-                acts.append(arena.Action([i], None, kind=head, amount=i, target=item["target"]))
+                acts.append(arena.Action([item["target"]-1], None, kind=head, amount=item["target"]-1, target=item["target"]))
             else:
                 acts.append(arena.Action([i], encoded, kind=head, target=item["target"]))
     require(sum(x.skip for x in acts) == frame["opt"] and len({x.semantic_key for x in acts}) == len(acts),
@@ -50,7 +79,21 @@ def auxiliary(frame):
                          acts[0].slot)
         for i, a in enumerate(acts):
             c[i, arena.PRIOR_COLUMN] = -1 if a.slot == preferred else -3
+    encode_options(c, option_keys(frame))
     return s, c, acts
+
+
+def encode_options(c, keys):
+    if keys:
+        # Probe-only reuse of otherwise inactive slot context for choice semantics.
+        for i, key in enumerate(keys):
+            lines = key[0]
+            flags = [any(line.startswith(cmd) for line in lines) for cmd in
+                     ("PayCost", "Burn", "MoveCard Hand", "MoveCard Stock", "Reorder", "Peek")]
+            begin = arena.features.CARD_DIM + 1
+            c[i, begin:begin+6] = torch.tensor(flags, dtype=c.dtype)
+            c[i, arena.PRIOR_COLUMN] = sorted(keys).index(key) + 1
+        require(len(torch.unique(c, dim=0)) == len(keys), "collapsed candidate features")
 
 
 class GateEpisode(NativeEpisode):
@@ -73,4 +116,6 @@ def score(model, frame, deck):
                     categories=torch.tensor([arena.action_categories(head, acts)]),
                     mask=torch.ones(1,len(acts), dtype=torch.bool), yesno_v1=arena.yn.batch([None]))
     require(torch.isfinite(lp).all().item(), "nonfinite auxiliary logits")
-    return int(lp.argmax()), dict(searched=False, changed=False, head=head, probabilities=lp[0].exp().tolist())
+    keys = option_keys(frame)
+    best = min(range(len(acts)), key=lambda i: (-float(lp[0, i]), keys[i])) if keys else int(lp.argmax())
+    return best, dict(searched=False, changed=False, head=head, probabilities=lp[0].exp().tolist())

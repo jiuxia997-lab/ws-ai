@@ -1,4 +1,5 @@
 """Check a pinned, isolated P2 probe only. Does not authorize promotion."""
+from r174_probe_objects import evidence, verify_objects
 import hashlib
 import json
 import math
@@ -6,9 +7,8 @@ import re
 from pathlib import Path
 from r174_native_windows import Cursor, require, verify_window_sources
 
-DLL = "af391e54de8288c94988d73f8547c97cbec55d986d9e7ad1d4ae33d507341764"
-CURRENT = "7184bfe5d371253724f6d2e58f14322cfdf0695af4ac13d61ddb2cf8475f5921"
-HOOKS = "997a590bf712c9539419921420b8eed97eeaa4dca186f16c4a4ecc86aaf8b26e"
+CURRENT = "892fad6eb62d54892cf7e5ef100671a925b926b2e8cae7de6323ecebe3e994d8"
+HOOKS = "c25b8f0ed856e33e9f20dd93b6d76583e9f7ff8af177a34f0a2807b48a304760"
 CALLS = {
     "ChooseCardsToDiscardAtStart": {"mulligan"}, "ChooseCardToClock": {"clock"},
     "ChooseEffectTargets": {"choose", "target"}, "ShouldUseAutoEffect": {"yesno"},
@@ -60,7 +60,7 @@ def reconcile(rows, journal, service, callbacks):
             require(frames[i]["t"] in CALLS[method], "wrong callback")
             covered.add(i)
     require(covered == {i for i, f in frames.items() if f["t"] not in
-                       ("main_action", "climax_play", "attack_choice", "attack_mode", "counter")},
+                       ("main_action", "climax_play", "attack_choice", "attack_mode", "counter", "deck_reorder")},
             "callback coverage")
     for i, receipt in receipts.items():
         if receipt["action"]["kind"] != "use_act":
@@ -93,27 +93,30 @@ def reconcile(rows, journal, service, callbacks):
         searched.append(i)
         if idx != prior:
             changed.append(i)
-        if ret["state"] not in info["states"][idx]:
+        if not all(ret["state"] == state for state in info["states"][idx]):
             mismatches.append(i)
     return dict(decisions=len(frames), callbacks=len(callbacks), forced=sum(
-        r["source"] == "forced" for r in receipts.values()), teacher_calls=0,
+        r["source"] == "forced" for r in receipts.values()),
         suspended=len(returns), searched=len(searched), changed=changed, blocked=blocked,
         count_mismatches=mismatches, formal_gate="HOLD")
 
 
 def check(root):
     digest = hashlib.sha256((root/"WsTrainPlugin.dll").read_bytes()).hexdigest()
-    require(digest in (DLL, CURRENT), "probe DLL")
-    if digest == CURRENT:
-        meta = json.loads((root/"run.json").read_text("utf8"))
-        require(meta["dll"] == digest and meta["build"] == "build6"
-                and type(meta["seed"]) is int, "probe metadata")
+    require(digest == CURRENT, "probe DLL")
+    meta = json.loads((root/"run.json").read_text("utf8"))
+    require(meta["dll"] == digest and meta["build"] == "build2"
+            and type(meta["seed"]) is int, "probe metadata")
+    scripts = {None: "5c6f036e26da20f5130d76699c1c703886f01a7d2e812f98e3f95875a7c449f0",
+               "baseline_aux_until_reorder": "c5cf3af7cf234a96a3d57ff290b6bdc2a00585d2d20f65edaa193aaf301192ad"}
+    require(hashlib.sha256((root/"probe.py").read_bytes()).hexdigest() == scripts.get(meta.get("diagnostic")),
+            "probe runner")
     rows, journal, service = ([json.loads(line) for line in (root/name).read_text("utf8").splitlines()]
                               for name in ("native_policy.jsonl", "dispatch.jsonl", "decisions.jsonl"))
     summary = json.loads((root/"summary.json").read_text("utf8"))
     require(summary["terminated"] == 1 and summary["truncated"] == 0 and summary["frames"] == len(service),
             "truncated")
-    callbacks = None
+    callbacks = facts = None
     for name in ("unity-player.log", "ws_train.log"):
         log = (root/name).read_text("utf8", errors="replace")
         require(not any(tag in log for tag in ("MIXED_REJECT", "SYNC_ABORT", "SAFETY_COUNTER_PASS")),
@@ -124,6 +127,9 @@ def check(root):
                     and re.findall(r" MIXED_END windows=\d+ pending=(\w+)", log) == ["False"]
                     and re.findall(r" GAME_END n=1 winner=(p[12]) ", log) == [rows[-1]["winner"]],
                     "seed or terminal mismatch")
+        observed = evidence(log)
+        require(facts is None or facts == observed, "native object mirror")
+        facts = observed
         mirror = [json.loads(line.split(" POLICY_SOURCE ")[1]) for line in log.splitlines()
                   if " POLICY_SOURCE " in line]
         require(mirror == [x for x in rows if x["event"] == "execution"], "receipt mirror")
@@ -132,9 +138,22 @@ def check(root):
         callbacks = calls
     result = reconcile(rows, journal, service, callbacks)
     require(result["searched"] == summary.get("effect_search", 0), "search total")
+    result["reorders"] = verify_objects(rows, facts)
+    result["diagnostic"] = meta.get("diagnostic")
+    require(result["reorders"] == summary.get("kind_deck_reorder", 0), "reorder total")
+    result["teacher_calls"] = journal[-1]["teacher_calls"]
+    result["teacher_scope"] = "monitored P2 methods only"
     return result
 
 
 if __name__ == "__main__":
     import sys
-    print(json.dumps(check(Path(sys.argv[1]))))
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--require-exact-counts", action="store_true")
+    args = parser.parse_args()
+    report = check(args.root)
+    print(json.dumps(report))
+    if args.require_exact_counts and report["count_mismatches"]:
+        sys.exit(2)

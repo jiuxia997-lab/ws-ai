@@ -19,12 +19,16 @@ class Pending:
     peek: tuple
 
 
+class UnsupportedProgram(ValueError):
+    """The only case where the isolated probe may keep its policy prior."""
+
+
 def restore(frame):
     cursor = Cursor.restore(frame)
     e = frame["sync"]["effect"]
     me, op = frame["me"], frame["op"]
-    require([e["source"], cursor.pc, cursor.route, list(cursor.program)] in PROGRAMS,
-            "unsupported program")
+    if [e["source"], cursor.pc, cursor.route, list(cursor.program)] not in PROGRAMS:
+        raise UnsupportedProgram("unsupported program")
     require(frame["p"] == 2 and not op.get("trigger_cards") and not op.get("scry_count")
             and not e.get("identity") and e.get("zone", "other") == "other", "pending scope")
     peek = tuple(e.get("peek_ids", []))
@@ -32,6 +36,23 @@ def restore(frame):
             "missing observed peek")
     require(len(me["trigger_cards"]) <= 1, "nested trigger")
     return cursor, Pending(tuple(me["trigger_cards"]), peek)
+
+
+def multi_answer(eng, model, req, cursor):
+    from r174_probe_bridge import encode_options, option_keys
+    require(cursor.source[1] == "OSK/S133-063" and req["p"] == 2 and len(req["choices"]) == 2,
+            "unsupported nested multi")
+    acts = [arena.Action([i], None, kind="choose", amount=i, target=i+1) for i in range(2)]
+    keys = option_keys(dict(t="multi", actions=[dict(target=i+1) for i in range(2)],
+                            option_data=dict(lines=cursor.program, uid=cursor.source[0])))
+    state, candidates = arena.observe(eng, dict(req, t="choose", meta="multi", opt=0), acts,
+                                      action_encoding=2, feature_schema_version=arena.FEATURE_SCHEMA_V3)
+    encode_options(candidates, keys)
+    logits, *_ = model.policy_distribution(state[None], candidates[None], torch.zeros(1, 2, dtype=torch.long),
+            categories=torch.tensor([arena.action_categories("choose", acts)]),
+            mask=torch.ones(1, 2, dtype=torch.bool), yesno_v1=arena.yn.batch([None]))
+    require(torch.isfinite(logits).all().item(), "nested multi logits")
+    return [min(range(2), key=lambda i: (-float(logits[0, i]), keys[i]))]
 
 
 def branch(search, frame, cursor, pending, idx, seed):
@@ -66,6 +87,21 @@ def branch(search, frame, cursor, pending, idx, seed):
                 "ChooseCardsFromTargets": e.get("peek_uids"), "SearchLocationForTargets": me.get("clk_uids", []) if clock else me["wr_uids"]}
     if cursor.route == "target":
         require(e["min"] == int(clock or cmd == "ChooseCharacterFromTargets"), "target minimum")
+        require(type(e["min"]) is int and type(e["max"]) is int and e["max"] == 1
+                and frame["amt"] == 1 and frame["opt"] == 1-e["min"]
+                and all(a["skip"] is (a["kind"] == "skip") for a in frame["actions"]), "target bounds")
+        ctx = effects.Ctx(source, p)
+        ctx.x = p.level + 1
+        line = cursor.program[cursor.pc]
+        if cmd == "ChooseCharacterFromTargets":
+            clause = cursor.program[cursor.pc-1].removeprefix("NarrowTargets ")
+        elif cmd == "ChooseCardsFromTargets":
+            clause = line.split(" ", 3)[3]
+        else:
+            clause = line.split(" ", 4)[4]
+        legal = {uid for uid in expected[cmd] if uid is not None and eng.fx.cond(clause, ctx, bound[uid])}
+        require(not ctx.unknown_conditions and not ctx.unsupported and legal == set(e["pool"])
+                and len(legal) == len(e["pool"]), "illegal or incomplete target set")
         for uid, cid in zip(e["pool"], e["ids"], strict=True):
             require(uid in expected[cmd] and bound[uid].id == cid, "unbound target")
     if pending.trigger:
@@ -122,6 +158,8 @@ def branch(search, frame, cursor, pending, idx, seed):
                         "wrong continuation")
                 first = False
                 value = answer
+            elif req["t"] == "multi":
+                value = multi_answer(eng, search.model, req, cursor)
             else:
                 value = driver.answer(req)
             req = gen.send(value)
