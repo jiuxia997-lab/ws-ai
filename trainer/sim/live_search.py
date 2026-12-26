@@ -374,6 +374,10 @@ def _complete_public_player(gs, player, pool, pub, rng, *, own, pending=None):
     if hand < 0 or need > len(pool) or pub.get("dk", len(pool)-need) != len(pool)-need:
         raise PublicFrameMismatch("deck multiset does not fit public counts")
     positions = pub.get("known_deck", [None] * (len(pool)-need))
+    if getattr(pending, 'revealed', None):
+        if not own or not positions or positions[-1] is not None:
+            raise PublicFrameMismatch("unexpected public reveal")
+        positions = [*positions[:-1], pending.revealed]
     if len(positions) != len(pool)-need:
         raise PublicFrameMismatch("deck knowledge size mismatch")
     fixed = [_pop_card_by_id(pool, cid, owner) if cid else None for cid in positions]
@@ -488,7 +492,8 @@ def _restore_world(db, frame, me_deck_ids, op_deck_ids, det_seed, pending):
     decks_by_seat[me_idx] = me_cards
     decks_by_seat[op_idx] = op_cards
 
-    gs = g.ObservedState(db, decks_by_seat, seed=det_seed)
+    state_type = TrackedState if getattr(pending, 'revealed', None) else g.ObservedState
+    gs = state_type(db, decks_by_seat, seed=det_seed)
     gs.moves = []
     rng = random.Random(det_seed)
 
@@ -618,6 +623,8 @@ def _restore_world(db, frame, me_deck_ids, op_deck_ids, det_seed, pending):
         for ci in op_pool:
             p_op.wr.add(ci)
 
+    if state_type is TrackedState:
+        gs.known_decks = [[[None] * p.deck.size for p in gs.players] for _ in gs.players]
     gs.turn = me_idx
     gs.turn_no = 1 if arena_info.get("firstTurn") else max(2, int(frame.get("turn", 2)))
 

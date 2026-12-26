@@ -67,7 +67,9 @@ class Controls(unittest.TestCase):
             shared = dict(kind="effect", id=5, template="X", source=8, state=dict(hand=[], scry=[8]))
             tx = [dict(shared, event="begin", seq=1, category=category, offset=9),
                   dict(shared, event="return", seq=2, unchanged=True)]
-            check_counter_result(1, "X", expected, action, 9, tx, {1: ("8", "X", action)})
+            # Neither category is certified from a begin/return pair alone.
+            with self.assertRaises(ValueError):
+                check_counter_result(1, "X", expected, action, 9, tx, {1: ("8", "X", action)})
             with self.assertRaisesRegex(ValueError, "wrong counter invocation"):
                 check_counter_result(1, "X", expected, other, 9, tx, {1: ("8", "X", other)})
             f["option_data"][0]["action"] = other
@@ -78,7 +80,7 @@ class Controls(unittest.TestCase):
         rows = trace(NEW)
         facts = evidence((NEW/"ws_train.log").read_text("utf8"))
         with self.assertRaises(ValueError):
-            verify_objects(rows, (*facts[:-1], []), current=True)
+            verify_objects(rows, (*facts[:5], [], facts[6]), current=True)
         for field in ("uid", "source", "template", "action"):
             changed = deepcopy(rows)
             decision(changed, 69)["option_data"][0][field] = 999999

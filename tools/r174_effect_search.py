@@ -13,10 +13,14 @@ from r174_native_windows import Cursor, require
 PROGRAMS = json.loads(Path(__file__).with_name("r174_effect_programs.json").read_text("utf8"))
 
 
+OBSERVED = [['OSK/S133-043', 6, 'target', ['{', 'If Climax 持ち込み企画 &&& StageContains 1 Other && HasTrait 芸能界', '{', 'TargetTop Deck 1', 'Reveal', 'SetXValue TargetCardsLevel', 'SearchWaitingRoom HasTrait 芸能界 && Compare ThatCardsLevel X OrLower', 'TargetSelf', 'GainPower 1000', '}', '}']], ['OSK/S107-035', 3, 'payment', ['{', 'IfOther HasTrait 芸能界', '{', 'PayCost 1 SendSelf Memory', '{', 'TargetLocation InBattle', 'MoveCard Hand', '}', '}', '}']]]
+
+
 @dataclass(frozen=True)
 class Pending:
     trigger: tuple
     peek: tuple
+    revealed: str | None = None
 
 
 class UnsupportedProgram(ValueError):
@@ -27,15 +31,28 @@ def restore(frame):
     cursor = Cursor.restore(frame)
     e = frame["sync"]["effect"]
     me, op = frame["me"], frame["op"]
-    if [e["source"], cursor.pc, cursor.route, list(cursor.program)] not in PROGRAMS:
+    spec = [e["source"], cursor.pc, cursor.route, list(cursor.program)]
+    reveal = spec == OBSERVED[0]
+    battle = spec == OBSERVED[1]
+    if spec not in PROGRAMS and not (reveal and "revealed" in e or battle and "defender" in e):
         raise UnsupportedProgram("unsupported program")
+    require(reveal == ("revealed" in e) == ("reveal_token" in e)
+            and battle == ("defender" in e), "out of scope observation")
+    if reveal:
+        require(frame["phase"] == "Attack" and frame["arena"]["ownTurn"] == 1
+                and type(e["revealed"]) is str and e["revealed"] and me["dk"] > 0
+                and type(e["reveal_token"]) is int and e["reveal_token"] > 0, "public reveal")
+    if battle:
+        require(frame["phase"] == "Attack" and frame["arena"]["ownTurn"] == 0
+                and type(e["defender"]) is int and e["defender"] != e["uid"]
+                and e["defender"] in me["stage_uids"][:3], "invalid defender")
     require(frame["p"] == 2 and not op.get("trigger_cards") and not op.get("scry_count")
             and not e.get("identity") and e.get("zone", "other") == "other", "pending scope")
     peek = tuple(e.get("peek_ids", []))
     require(len(peek) == me["scry_count"] == (4 if e["command"] == "ChooseCardsFromTargets" else 0),
             "missing observed peek")
     require(len(me["trigger_cards"]) <= 1, "nested trigger")
-    return cursor, Pending(tuple(me["trigger_cards"]), peek)
+    return cursor, Pending(tuple(me["trigger_cards"]), peek, e.get("revealed"))
 
 
 def multi_answer(eng, model, req, cursor):
@@ -85,6 +102,17 @@ def branch(search, frame, cursor, pending, idx, seed):
     clock = cursor.program[cursor.pc].startswith("SearchLocationForTargets Clock ")
     expected = {"ChooseCharacterFromTargets": me["stage_uids"],
                 "ChooseCardsFromTargets": e.get("peek_uids"), "SearchLocationForTargets": me.get("clk_uids", []) if clock else me["wr_uids"]}
+    if "defender" in e:
+        defender = bound[e["defender"]]
+        require("芸能界" in defender.card.traits, "defender trait")
+        eng.battle_defender = gs.battle_opponent = defender
+        slot = ls.STAGE_ORDER[me["stage_uids"].index(e["defender"])]
+        eng.attacking = gs.players[1-seat].facing(slot)
+        require(eng.attacking is not None, "missing frontal attacker")
+    if pending.revealed:
+        require(p.deck.top.id == pending.revealed, "revealed card binding")
+        gs.remember_position(p.deck.top, -1, None)
+        expected["SearchWaitingRoom"] = me["wr_uids"]
     if cursor.route == "target":
         require(e["min"] == int(clock or cmd == "ChooseCharacterFromTargets"), "target minimum")
         require(type(e["min"]) is int and type(e["max"]) is int and e["max"] == 1
@@ -93,7 +121,10 @@ def branch(search, frame, cursor, pending, idx, seed):
         ctx = effects.Ctx(source, p)
         ctx.x = p.level + 1
         line = cursor.program[cursor.pc]
-        if cmd == "ChooseCharacterFromTargets":
+        if cmd == "SearchWaitingRoom":
+            ctx.x = p.deck.top.level()
+            clause = line.split(" ", 1)[1]
+        elif cmd == "ChooseCharacterFromTargets":
             clause = cursor.program[cursor.pc-1].removeprefix("NarrowTargets ")
         elif cmd == "ChooseCardsFromTargets":
             clause = line.split(" ", 3)[3]
@@ -140,13 +171,17 @@ def branch(search, frame, cursor, pending, idx, seed):
         depth += (line == "{") - (line == "}")
         body.append(line)
     require(depth == 0 and body, "incomplete suffix")
+    if cmd == "SearchWaitingRoom":
+        # The native instruction also transfers the chosen card before advancing.
+        body.insert(0, "MoveCard Hand")
     if pending.peek:
         ctx = effects.Ctx(source, p)
         ctx.targets = targets
         ctx.revealed = list(gs.effect_zone.cards)
         gen = eng.fx._exec(body, 0, len(body), ctx, "active")
     else:
-        gen = eng.fx.run(body, source, p, targets=targets)
+        gen = eng.fx.run(body, source, p, targets=targets,
+                         other=eng.battle_defender if "defender" in e else None)
     driver = arena.ArenaDriver(eng, search.model, torch.Generator().manual_seed(seed),
                                greedy=True, model_decisions=arena.ZERO_TEACHER_SCOPE)
     first = cursor.route != "target"

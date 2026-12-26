@@ -10,7 +10,8 @@ def evidence(log):
     return ([json.loads(x) for x in tagged(" REL ")],
             [json.loads(x) for x in tagged(" TX ")],
             [json.loads(x) for x in tagged(" WINDOW ")],
-            tagged(" BOUND "), tagged(" ORDER_INTERCEPT "), tagged(" COUNTER_DONE "))
+            tagged(" BOUND "), tagged(" ORDER_INTERCEPT "), tagged(" COUNTER_DONE "),
+            [x for x in map(json.loads, tagged(" MIXED ")) if x["kind"] == "discard"])
 
 
 def one(items, reason):
@@ -61,6 +62,29 @@ def check_counter_result(i, cid, expected, actual, offset, tx, completed):
     require(end["seq"] > begin["seq"] and end["unchanged"] is True and end["kind"] == "effect"
             and end["source"] == source and end["template"] == cid and source not in end["state"]["hand"],
             "counter settlement")
+    require(kind == "UseBackup", "PlayEvent settlement remains uncertified")
+    children = [x for x in tx if x.get("parent") == begin["id"]]
+    require(len(children) == 2, "backup move count")
+    move, returned = children
+    require(move["kind"] == returned["kind"] == "move" and move["id"] == returned["id"]
+            and move["event"] == "begin" and returned["event"] == "return"
+            and move["at"] == returned["at"] == len(begin["lines"])
+            and [x["seq"] for x in (move, returned, end)] == list(range(begin["seq"]+1, begin["seq"]+4))
+            and all((x["source"], x["template"], x["uid"], x["offset"]) ==
+                    (source, cid, begin["uid"], offset) for x in (move, returned, end)), "backup child")
+    require(move["from"] == "scry" and move["to"] == returned["final_zone"] == "waiting"
+            and returned["located"] is True and type(returned["final_uid"]) is int
+            and returned["final_uid"] > 0, "backup move destination")
+    before = begin["state"]
+    require(before == move["state"] and before["scry"].count(source) == 1
+            and sum(items.count(source) for items in before.values()) == 1, "backup origin")
+    after = dict(before, scry=[t for t in before["scry"] if t != source],
+                 waiting=before["waiting"]+[source])
+    require(returned["state"] == end["state"] == after, "backup arrival")
+    follow = one((x for x in tx if x["seq"] == end["seq"]+1), "missing backup AUTO")
+    require(follow["event"] == "begin" and follow["kind"] == "effect" and follow["category"] == "Auto"
+            and (follow["source"], follow["template"], follow["uid"], follow["state"]) ==
+            (source, cid, returned["final_uid"], after), "backup continuity")
     if token is not None:
         require(token == source and completed.pop(i, None) == (str(source), cid, kind), "counter object")
 
@@ -99,10 +123,36 @@ def verify_queue(frame, order, rel, tx, current):
         end = one((x for x in tx if x["id"] == entry["effect"] and x["event"] == "return"), "queued return")
         require(end["unchanged"] is True and end["seq"] > begin["seq"] and end["source"] == q["source"],
                 "queued effect changed")
+        token, uid = q["source"], q["uid"]
+        live_zone = "waiting" if zone == "wr" else "stage"
+        for move in tx:
+            if not (begin["seq"] < move["seq"] < end["seq"] and move["source"] == token
+                    and move["kind"] == "move" and move["event"] == "begin"):
+                continue
+            arrived = one((x for x in tx if x["id"] == move["id"] and x["event"] == "return"),
+                          "queued source move")
+            require(move["uid"] == uid and move["template"] == cid and move["from"] == live_zone
+                    and move["seq"] < arrived["seq"] < end["seq"] and arrived["located"] is True
+                    and move["to"] == arrived["final_zone"] and type(arrived["final_uid"]) is int
+                    and arrived["final_uid"] > 0, "queued source lifecycle")
+            live_zone, uid = arrived["final_zone"], arrived["final_uid"]
+        # TX snapshots do not include memory. Departure must still have a matching move.
+        require(live_zone in (*end["state"], "memory")
+                and all(values.count(token) == int(k == live_zone)
+                        for k, values in end["state"].items()), "queued return location")
 
 
 def verify_objects(rows, facts, *, current=False):
-    rel, tx, windows, calls, intercepts, done = facts
+    from r174_program_audit import verify_programs
+    rel, tx, windows, calls, intercepts, done, discards = facts
+    verify_programs(tx)
+    for begin in tx:
+        if begin.get("category") != "Auto":
+            continue
+        entry = one((r for r in rel if r["kind"] == "effect_entry" and r["effect"] == begin["id"]),
+                    "AUTO dispatch")
+        require(entry["item"]["source"] == begin["source"] and entry["item"]["ability"] == begin["ability"]
+                and entry["offset"] == begin["offset"], "AUTO ability binding")
     completed = {}
     for line in done:
         i, source, cid, action = line.split()
@@ -136,6 +186,23 @@ def verify_objects(rows, facts, *, current=False):
             bound[i] = (kind, a["instance"] if kind == "slot_place" else a["target"],
                         card["id"], a["slot"])
         if kind not in ("effect_order", "discard", "sacrifice"):
+            continue
+        if kind == "discard" and f["phase"] == "End":
+            group = [x for x in discards if x["offset"] == offset]
+            require([x["stage"] for x in group] == ["choice", "move", "return"]
+                    and all((x["session"], x["episode"], x["seat"], x["request"]) ==
+                            (session, 1, 2, group[0]["request"]) for x in group), "end discard scope")
+            pick, move, end = group
+            hand = list(f["me"]["hand_uids"])
+            uid = a["target"]
+            require(pick["caller"] == "EndPhase" and pick["amount"] == len(hand)-pick["limit"] == 1
+                    and pick["hand"] == pick["options"] == hand == [opt["target"] for opt in f["actions"]]
+                    and pick["selected"] == [uid] and f["me"]["hand"][idx] == card["id"]
+                    and move["origin_uid"] == hand.pop(idx) == uid and move["from_hand"] is True
+                    and move["waiting"] is True and move["located"] is True
+                    and move["after"] == f["me"]["wr_uids"]+[move["uid"]]
+                    and move["hand"] == end["hand"] == hand and end["pending"] == 0
+                    and pick["deck"] == end["deck"] == f["me"]["dk"], "end discard execution")
             continue
         tag = {"effect_order": "order", "discard": "discard", "sacrifice": "send"}[kind]
         r = one((x for x in rel if x["kind"] == tag and x["offset"] == offset), "missing REL "+tag)
@@ -203,6 +270,33 @@ def verify_objects(rows, facts, *, current=False):
                 "native target selection")
     require(not targets, "missing target window")
     for i, (start, frame) in starts.items():
+        effect = frame["sync"]["effect"]
+        if effect:
+            origin = one((x for x in tx if x["event"] == "begin" and x["id"] == effect["parent"]
+                          and x["kind"] == "effect"), "effect origin")
+            require((origin["template"], origin["uid"], origin["lines"]) ==
+                    (effect["source"], effect["uid"], effect["lines"]) and origin["offset"] < start,
+                    "effect frame program")
+            if "revealed" in effect:
+                moves = [x for x in tx if x.get("parent") == origin["id"] and x["at"] == 4
+                         and x["kind"] == "move"]
+                require(len(moves) == 4 and [x["event"] for x in moves] == ["begin", "return"]*2
+                        and all(x["source"] == effect["reveal_token"] and x["template"] == effect["revealed"]
+                                and x["offset"] < start for x in moves), "reveal evidence")
+                a, b, u, v = moves
+                require(a["from"] == v["final_zone"] == u["to"] == "deck"
+                        and a["to"] == b["final_zone"] == u["from"] == "scry"
+                        and a["state"]["deck"] == v["state"]["deck"]
+                        and a["state"]["deck"][-1] == a["source"]
+                        and b["state"] == u["state"] and a["source"] in b["state"]["scry"]
+                        and b["final_uid"] == u["uid"] and b["located"] and v["located"], "reveal return")
+            if "defender" in effect:
+                defenders = [x for x in tx if x.get("parent") == origin["id"] and x["kind"] == "move"
+                             and x["at"] == 6 and x["event"] == "begin"]
+                pick = one((r for _, r in choices if r["decision"] == i), "battle payment")
+                require([x["uid"] for x in defenders] == ([effect["defender"]] if pick["index"] else [])
+                        and all(x["from"] == "other" and x["to"] == "hand" for x in defenders),
+                        "defender move")
         if frame["t"] != "choose":
             continue
         e = frame["sync"]["effect"]

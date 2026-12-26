@@ -37,7 +37,8 @@ def replay(root):
     search = ls.LiveWithinTurnSearcher(model, wire._get_native_card_db(), ids[1], ids[0], k_det=6, max_cands=5)
     decisions = [json.loads(line) for line in (root/"native_policy.jsonl").read_text("utf8").splitlines()]
     service = [json.loads(line) for line in (root/"decisions.jsonl").read_text("utf8").splitlines()]
-    directed = result["diagnostic"] == "baseline_aux_until_reorder"
+    diagnostic = result["diagnostic"]
+    directed = diagnostic in ("baseline_aux_until_reorder", "prior_until_reorder")
     if directed:
         require(result["reorders"] == 1 and meta["seed"] == 1917440174, "missing diagnostic trigger")
         require(hashlib.sha256((home/"r174_effect_programs.json").read_bytes()).hexdigest()
@@ -57,7 +58,11 @@ def replay(root):
             idx, info = scorer(model, f, ids[1])
         else:
             idx, info = search.select_action(f, wire.infer(model, f, own_deck_ids=ids[1]))
-            if f["sync"]["effect"]:
+            effect = f["sync"]["effect"]
+            frozen = effect and "defender" in effect and (
+                diagnostic == "prior_until_battle89" and f["decision"] < 89
+                or diagnostic == "prior_until_reorder" and directed)
+            if effect and not frozen:
                 try:
                     chooser = (old_fx.select if directed and f["sync"]["effect"]["source"] == "OSK/S133-063"
                                else select)

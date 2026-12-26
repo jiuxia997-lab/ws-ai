@@ -7,7 +7,8 @@ import re
 from pathlib import Path
 from r174_native_windows import Cursor, require, verify_window_sources
 
-CURRENT = "d2266db23ea47820e937e847d203418fec613b9252f7d069b2daf3e4f86211f4"
+CURRENT = "c06506ae7566e26a010843faf6505a3d86b431185cc69e237b4291f2e7d76bb6"
+PREVIOUS = "d2266db23ea47820e937e847d203418fec613b9252f7d069b2daf3e4f86211f4"
 ARCHIVE = "892fad6eb62d54892cf7e5ef100671a925b926b2e8cae7de6323ecebe3e994d8"
 HOOKS = "c25b8f0ed856e33e9f20dd93b6d76583e9f7ff8af177a34f0a2807b48a304760"
 CALLS = {
@@ -104,12 +105,15 @@ def reconcile(rows, journal, service, callbacks):
 
 def check(root):
     digest = hashlib.sha256((root/"WsTrainPlugin.dll").read_bytes()).hexdigest()
-    require(digest in (CURRENT, ARCHIVE), "probe DLL")
+    require(digest in (CURRENT, PREVIOUS, ARCHIVE), "probe DLL")
     meta = json.loads((root/"run.json").read_text("utf8"))
-    require(meta["dll"] == digest and meta["build"] == ("build3" if digest == CURRENT else "build2")
+    require(meta["dll"] == digest and meta["build"] == {CURRENT: "build4", PREVIOUS: "build3", ARCHIVE: "build2"}[digest]
             and type(meta["seed"]) is int, "probe metadata")
     scripts = {None: "5c6f036e26da20f5130d76699c1c703886f01a7d2e812f98e3f95875a7c449f0",
                "baseline_aux_until_reorder": "c5cf3af7cf234a96a3d57ff290b6bdc2a00585d2d20f65edaa193aaf301192ad"}
+    if digest == CURRENT:
+        scripts.update(prior_until_battle89="acafd6b12f7a71523b0ffc52351f8c9264b8766b14cc89dc704652f245b6fbbe",
+                       prior_until_reorder="b542c012e0ac5fc5dc8eaf345332d460019f0221b946c00a99b6456ccc119114")
     require(hashlib.sha256((root/"probe.py").read_bytes()).hexdigest() == scripts.get(meta.get("diagnostic")),
             "probe runner")
     rows, journal, service = ([json.loads(line) for line in (root/name).read_text("utf8").splitlines()]
@@ -138,7 +142,7 @@ def check(root):
         callbacks = calls
     result = reconcile(rows, journal, service, callbacks)
     require(result["searched"] == summary.get("effect_search", 0), "search total")
-    result["reorders"] = verify_objects(rows, facts, current=digest == CURRENT)
+    result["reorders"] = verify_objects(rows, facts, current=digest != ARCHIVE)
     result["build"] = meta["build"]
     result["diagnostic"] = meta.get("diagnostic")
     require(result["reorders"] == summary.get("kind_deck_reorder", 0), "reorder total")
