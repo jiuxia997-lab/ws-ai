@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R174 第十轮整改，正式验收仍为 HOLD
+
+[第十轮报告与支付核验范围](reports/native-parity-issue30/round174-review10.md) · [证据索引](reports/native-parity-issue30/round174-review10-index.json)。提交 677e9a6 逐步重放舞台支付后父效果的三次移动，核对 AUTO 队列的引用和候选池。22 种变异均被两个入口拒绝。209 项回归、111 项引擎测试通过。两份原生探针仍各确认至少 12 次教师介入。正式评测、重训、晋级及 R175/R176 继续冻结。
+
 ## R174 第九轮整改，正式验收仍为 HOLD
 
 [第九轮报告](reports/native-parity-issue30/round174-review9.md) · [证据索引](reports/native-parity-issue30/round174-review9-index.json)。提交 bf32c74 将舞台支付移动、休息室自动效果、独立费用检查与后续公开帧交叉核对。两个入口均拒绝 17 种变异，208 项回归和 111 项引擎测试通过。两份原生探针仍各确认至少 12 次教师介入。正式评测、重训、晋级及 R175/R176 继续冻结。
