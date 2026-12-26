@@ -1,0 +1,118 @@
+{
+  "execution_commit": "8779d867b0e1b34993d7674e257ac3b8ced269ff",
+  "root": "D:\\temp\\ws-d11-native-9bfda18\\r174\\gate_r_a8_retest_8779d86",
+  "status": {
+    "A8": "PASS",
+    "workpackage_A": "COMPLETE",
+    "gate_r": "READY FOR APPROVAL",
+    "execution_lock": "HOLD",
+    "gate_c": "HOLD",
+    "sp5": "FROZEN",
+    "formal_a": "NOT STARTED",
+    "formal_b": "NOT AUTHORIZED"
+  },
+  "strict_recount": {
+    "group": "smoke",
+    "path": "D:\\temp\\ws-d11-native-9bfda18\\r174\\gate_r_a8_retest_8779d86\\smoke",
+    "code_commit": "8779d867b0e1b34993d7674e257ac3b8ced269ff",
+    "hashes": {
+      "manifest.json": "5893d94632182050d83b6ef98442acc06495bdc2fb6487ed44dbcb88bb188456",
+      "games.jsonl": "a48378ff651ed3e9dc8ae109a6e113cedc14d6e84b7057f31dbf24707b144ff2",
+      "summary.json": "c722de15e05b30704de8b260ffe3603e67ec1d89976216e0285d7fb120e1cbcb",
+      "plan.json": "6b04c6ff778c800e4211ad7f193b7990ba8d160f2b462b79c55e75ad64052a5c"
+    },
+    "stats": {
+      "games": 16,
+      "wins": 12,
+      "win_rate": 0.75,
+      "pairs": [
+        4,
+        4,
+        0
+      ],
+      "p": 0.125,
+      "sources": {
+        "v4/actual/model": 625,
+        "raw/actual/model": 1431,
+        "v4/actual/searched": 940,
+        "v4/branch/model": 117587,
+        "raw/branch/model": 29376,
+        "raw/actual/forced": 3,
+        "v4/actual/prior": 22,
+        "v4/branch/forced": 21
+      },
+      "totals": {
+        "truncated": 0,
+        "unknown_winner": 0,
+        "errors": 0,
+        "windows": 962,
+        "changed": 229,
+        "searched": 940,
+        "branches": 16734,
+        "candidates": 2811
+      }
+    },
+    "windows": {
+      "clock/searched": 105,
+      "main_action/searched": 365,
+      "climax_play/searched": 71,
+      "attack_choice/searched": 248,
+      "attack_mode/searched": 151,
+      "main_action/prior": 22
+    },
+    "isolation": {
+      "clock": 16,
+      "main_action": 16,
+      "climax_play": 16,
+      "attack_choice": 16,
+      "attack_mode": 16
+    },
+    "zones": {
+      "deck": 160,
+      "known_deck": 23,
+      "known_stock": 123,
+      "own_deck": 80,
+      "op_deck": 80,
+      "hand": 80,
+      "stock": 3
+    },
+    "isolated_candidates": 219,
+    "planned_games": 16,
+    "completed_games": 16,
+    "valid_games": 16,
+    "complete_pairs": 8,
+    "fallback": 0,
+    "teacher": 0,
+    "heuristic": 0,
+    "unrepresented_teacher": 0,
+    "illegal_actions": 0,
+    "unknown_winner": 0,
+    "truncated": 0,
+    "unexplained_search_failures": 0,
+    "independent_recount_mismatches": 0
+  },
+  "repo_sha256": {
+    "reports/native-parity-issue30/round174-a8-retest.md": "e462e4025b8354eff17a27b67d14f0f73ce5fda18813ef793786fd51af5cd0ee",
+    "PROJECT_STATE.md": "8744d15bc86ebee9225d1a2d9e791b8bcf2ee8e0374ed4e074b815048fa75b23"
+  },
+  "external_sha256": {
+    "after.json": "1b01bd3bfccf477f0f213a885c131fdbc24b54266e2f9b913b27ff804f97d6d3",
+    "before.json": "54ee40210df690428ea55aa810ecec629bb2f4a996af5b6dcd8d1d93a31b6426",
+    "counts.json": "bbb5e45a540fc356874cf47c486fe329603a11217c27eea78eebc54c30d1727e",
+    "recount.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "recount.exit": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354",
+    "recount.json": "f4acfdaeb7d88e4865bad6cc32183374b8d0b6845fda703a32cd99510a8261d9",
+    "run.exit": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354",
+    "run.log": "1c8ad50ea0f6be256b8bf5fbe947dae3350cf31094b9ff0d0733b693cb6df695",
+    "smoke/games.jsonl": "a48378ff651ed3e9dc8ae109a6e113cedc14d6e84b7057f31dbf24707b144ff2",
+    "smoke/manifest.json": "5893d94632182050d83b6ef98442acc06495bdc2fb6487ed44dbcb88bb188456",
+    "smoke/plan.json": "6b04c6ff778c800e4211ad7f193b7990ba8d160f2b462b79c55e75ad64052a5c",
+    "smoke/summary.json": "c722de15e05b30704de8b260ffe3603e67ec1d89976216e0285d7fb120e1cbcb",
+    "special.exit": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354",
+    "special.log": "c6723f3a1a83f2cbd81453c0ef2fa7884d99fe4cda97c121b1f52602af0ab84e"
+  },
+  "reused_sha256": {
+    "D:\\temp\\ws-d11-native-9bfda18\\r174\\gate_r_a_413ba91\\fix\\history.log": "ea827f592bc7df0020e26465536a4685ff5c43e42efc095adef568ee34c0c8c2",
+    "D:\\temp\\ws-d11-native-9bfda18\\r174\\gate_r_a_413ba91\\fix\\engine.log": "80bc2134e428299a3e1a100118dbe3fe0f8cb0fe7b6d14f170c0421185528128"
+  }
+}

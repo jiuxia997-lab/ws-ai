@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R174 A8 最终定向重验通过，Gate R 等待所有者批准
+
+[重验报告](reports/native-parity-issue30/round174-a8-retest.md) · [证据索引](reports/native-parity-issue30/round174-a8-retest-index.json)。8779d86 按原开发计划从头重跑一批，16 局有效、8 对完整，严格复算差异 0，80 组隔离检查无失败，专项 18/18，保护资产 85/85。原失败批次保持拒收。A8 PASS，Workpackage A COMPLETE，Gate R READY FOR APPROVAL。正式执行锁保留。Gate C HOLD，SP5 FROZEN，R174-A 正式 256 局未启动，R174-B 未授权，R175/R176 未启动。下节为历史状态。
+
 ## R174 工作包 A 已执行，A8 未通过，Gate R / Gate C 维持 HOLD
 
 [冻结制度](reports/native-parity-issue30/round174-gate-r-v1.md) · [报告](reports/native-parity-issue30/round174-workpackage-a.md) · [索引](reports/native-parity-issue30/round174-workpackage-a-index.json)。f4dc803 唯一 16 局冒烟中 14 局有效、6 对完整。第 9 局同分顺序与第 15 局概率校验导致中止，旧汇总统计无效。4678c3d 只做修复、两个失败前缀复测、回归与预检，不补局。212 项历史、18 项专项、111 项引擎通过，85 项保护资产一致。仅待一次冻结 Gate R 复核。SP5 冻结，正式 R174-A 未启动，R174-B 未授权，R175/R176 未启动。工作包 B、C 延期。
