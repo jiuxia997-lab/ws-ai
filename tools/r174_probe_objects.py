@@ -10,7 +10,7 @@ def evidence(log):
     return ([json.loads(x) for x in tagged(" REL ")],
             [json.loads(x) for x in tagged(" TX ")],
             [json.loads(x) for x in tagged(" WINDOW ")],
-            tagged(" BOUND "), tagged(" ORDER_INTERCEPT "))
+            tagged(" BOUND "), tagged(" ORDER_INTERCEPT "), tagged(" COUNTER_DONE "))
 
 
 def one(items, reason):
@@ -19,8 +19,96 @@ def one(items, reason):
     return items[0]
 
 
-def verify_objects(rows, facts):
-    rel, tx, windows, calls, intercepts = facts
+def check_counter_menu(frame, current):
+    """Bind all native offers before interpreting the selected index."""
+    offered = frame.get("option_data")
+    actions, cards, me = frame["actions"], frame["cards"], frame["me"]
+    require(len(actions) == len(cards) and actions[-1]["skip"] is True and cards[-1] is None
+            and all(a["skip"] is False for a in actions[:-1]), "counter skip")
+    if current or offered is not None:
+        require(isinstance(offered, list) and len(offered) == len(actions)-1
+                and len({q["source"] for q in offered}) == len(offered), "counter metadata")
+    require(len({a["target"] for a in actions[:-1]}) == len(actions)-1, "duplicate counter")
+    result = []
+    for i, (a, card) in enumerate(zip(actions[:-1], cards[:-1], strict=True)):
+        uid = a["target"]
+        require(type(uid) is int and me["hand_uids"].count(uid) == 1
+                and me["hand"][me["hand_uids"].index(uid)] == card["id"], "counter card")
+        expected = {"H": "UseBackup", "E": "PlayEvent"}.get(card["cat"])
+        require(expected, "invalid counter category")
+        source = None
+        if offered is not None:
+            q = offered[i]
+            source = q["source"]
+            require(type(source) is int and source > 0 and
+                    (q["uid"], q["template"], q["action"]) == (uid, card["id"], expected),
+                    "counter legal action")
+        result.append((expected, source))
+    return result
+
+
+def check_counter_result(i, cid, expected, actual, offset, tx, completed):
+    kind, token = expected
+    require(actual == kind, "wrong counter invocation")
+    category = {"UseBackup": "Act_Backup", "PlayEvent": "Event"}[kind]
+    begin = one((x for x in tx if x["event"] == "begin" and x["kind"] == "effect"
+                 and x["offset"] == offset and x["template"] == cid and x["category"] == category),
+                "counter effect")
+    source = begin["source"]
+    require(source not in begin["state"]["hand"] and source in begin["state"]["scry"],
+            "counter not in resolution")
+    end = one((x for x in tx if x["event"] == "return" and x["id"] == begin["id"]), "counter return")
+    require(end["seq"] > begin["seq"] and end["unchanged"] is True and end["kind"] == "effect"
+            and end["source"] == source and end["template"] == cid and source not in end["state"]["hand"],
+            "counter settlement")
+    if token is not None:
+        require(token == source and completed.pop(i, None) == (str(source), cid, kind), "counter object")
+
+
+def verify_queue(frame, order, rel, tx, current):
+    data = frame.get("option_data")
+    require(isinstance(data, list) and len(data) == len(frame["cards"]) == len(order["options"]),
+            "queue details")
+    require(frame["sync"]["stage"] == frame["me"]["stage_uids"], "queue stage mirror")
+    for q, card, item in zip(data, frame["cards"], order["options"], strict=True):
+        require(all(type(q[k]) is int and q[k] > 0 for k in ("ref", "source", "ability", "uid"))
+                and {k: q[k] for k in ("ref", "source", "ability")} == item, "queue identity")
+        me = frame["me"]
+        zone, cid = one(((zone, me[field][j]) for zone, field in (("stage", "stage"), ("wr", "wr_cards"))
+                         for j, uid in enumerate(me[zone+"_uids"]) if uid == q["uid"]), "live queue UID")
+        require(cid == card["id"] and (not current or (q.get("zone"), q.get("template")) == (zone, cid)),
+                "queue location")
+        # Validate even the options that the model left for later resolution.
+        entry = one((r for r in rel if r["seq"] > order["seq"] and r["kind"] == "effect_entry"
+                     and r["item"]["ref"] == q["ref"]), "queue effect entry")
+        prior = rel[entry["seq"]-2]
+        require(prior["kind"] == "resolve" and prior["item"] == entry["item"] == item,
+                "queue resolution")
+        begin = one((x for x in tx if x["id"] == entry["effect"] and x["event"] == "begin"), "queued TX")
+        require(begin["kind"] == "effect" and begin["category"] == "Auto"
+                and begin["offset"] == entry["offset"] >= order["offset"]
+                and (begin["source"], begin["ability"], begin["uid"], begin["template"], begin["lines"])
+                == (q["source"], q["ability"], q["uid"], cid, q["lines"])
+                and q["source"] in begin["state"]["waiting" if zone == "wr" else "stage"],
+                "queued program or owner")
+        # TX lists omit vacant slots. A changed layout needs additional move evidence.
+        uids = [uid for uid in me[zone+"_uids"] if uid is not None]
+        tokens = begin["state"]["waiting" if zone == "wr" else "stage"]
+        require(len(tokens) == len(uids) and tokens.count(q["source"]) == 1
+                and tokens[uids.index(q["uid"])] == q["source"], "queue source position")
+        end = one((x for x in tx if x["id"] == entry["effect"] and x["event"] == "return"), "queued return")
+        require(end["unchanged"] is True and end["seq"] > begin["seq"] and end["source"] == q["source"],
+                "queued effect changed")
+
+
+def verify_objects(rows, facts, *, current=False):
+    rel, tx, windows, calls, intercepts, done = facts
+    completed = {}
+    for line in done:
+        i, source, cid, action = line.split()
+        require(int(i) not in completed, "duplicate counter completion")
+        completed[int(i)] = (source, cid, action)
+    counters = {}
     session = rows[0]["session"]
     for seq in (rel, tx, windows):
         for n, event in enumerate(seq, 1):
@@ -38,6 +126,10 @@ def verify_objects(rows, facts):
         start, f = starts[i]
         kind, a = f["t"], f["actions"][idx]
         card = f["cards"][idx]
+        if kind == "counter":
+            options = check_counter_menu(f, current)
+            if not a["skip"]:
+                counters[i] = options[idx], offset
         if kind == "deck_reorder":
             orders.append((start, f, idx))
         if kind == "slot_place" or kind == "counter" and not a["skip"]:
@@ -54,9 +146,7 @@ def verify_objects(rows, facts):
             require(len(opts) == len(f["actions"]) and len({q["ref"] for q in opts}) == len(opts)
                     and set(r["pool"]) == {q["ref"] for q in opts}
                     and opts[idx]["ref"] == r["selected"], "selected order")
-            if "option_data" in f:
-                require(opts == [{k: q[k] for k in ("ref", "source", "ability")}
-                                 for q in f["option_data"]], "queue options")
+            verify_queue(f, r, rel, tx, current)
             resolved = rel[r["seq"]]
             require(resolved["kind"] == "resolve" and resolved["chosen"] == r["selected"]
                     and resolved["item"] == opts[idx], "resolved order")
@@ -82,9 +172,13 @@ def verify_objects(rows, facts):
         kind, num, uid, cid, arg = call.split()
         require(int(num) in bound, "unexpected call")
         k, u, c, slot = bound.pop(int(num))
-        require((kind, int(uid), cid) == (k, u, c) and
-                (int(arg) == slot if k == "slot_place" else arg in ("UseBackup", "PlayEvent")), "native call")
-    require(not bound, "missing native call")
+        require((kind, int(uid), cid) == (k, u, c), "native call")
+        if k == "slot_place":
+            require(int(arg) == slot, "wrong slot")
+        else:
+            expected, offset = counters.pop(int(num))
+            check_counter_result(int(num), cid, expected, arg, offset, tx, completed)
+    require(not bound and not counters and not completed, "missing or extra native call")
     targets = [(offset, starts[r["decision"]][1], r) for offset, r in choices
                if starts[r["decision"]][1]["t"] == "target"]
     for x in windows:

@@ -7,7 +7,8 @@ import re
 from pathlib import Path
 from r174_native_windows import Cursor, require, verify_window_sources
 
-CURRENT = "892fad6eb62d54892cf7e5ef100671a925b926b2e8cae7de6323ecebe3e994d8"
+CURRENT = "d2266db23ea47820e937e847d203418fec613b9252f7d069b2daf3e4f86211f4"
+ARCHIVE = "892fad6eb62d54892cf7e5ef100671a925b926b2e8cae7de6323ecebe3e994d8"
 HOOKS = "c25b8f0ed856e33e9f20dd93b6d76583e9f7ff8af177a34f0a2807b48a304760"
 CALLS = {
     "ChooseCardsToDiscardAtStart": {"mulligan"}, "ChooseCardToClock": {"clock"},
@@ -103,9 +104,9 @@ def reconcile(rows, journal, service, callbacks):
 
 def check(root):
     digest = hashlib.sha256((root/"WsTrainPlugin.dll").read_bytes()).hexdigest()
-    require(digest == CURRENT, "probe DLL")
+    require(digest in (CURRENT, ARCHIVE), "probe DLL")
     meta = json.loads((root/"run.json").read_text("utf8"))
-    require(meta["dll"] == digest and meta["build"] == "build2"
+    require(meta["dll"] == digest and meta["build"] == ("build3" if digest == CURRENT else "build2")
             and type(meta["seed"]) is int, "probe metadata")
     scripts = {None: "5c6f036e26da20f5130d76699c1c703886f01a7d2e812f98e3f95875a7c449f0",
                "baseline_aux_until_reorder": "c5cf3af7cf234a96a3d57ff290b6bdc2a00585d2d20f65edaa193aaf301192ad"}
@@ -121,8 +122,7 @@ def check(root):
         log = (root/name).read_text("utf8", errors="replace")
         require(not any(tag in log for tag in ("MIXED_REJECT", "SYNC_ABORT", "SAFETY_COUNTER_PASS")),
                 "native rejection")
-        if digest == CURRENT:
-            require(re.findall(r" SYNC_SEED (\d+)", log) == [str(meta["seed"])]
+        require(re.findall(r" SYNC_SEED (\d+)", log) == [str(meta["seed"])]
                     and re.findall(r" TX_END events=\d+ pending=(\d+)", log) == ["0"]
                     and re.findall(r" MIXED_END windows=\d+ pending=(\w+)", log) == ["False"]
                     and re.findall(r" GAME_END n=1 winner=(p[12]) ", log) == [rows[-1]["winner"]],
@@ -138,7 +138,8 @@ def check(root):
         callbacks = calls
     result = reconcile(rows, journal, service, callbacks)
     require(result["searched"] == summary.get("effect_search", 0), "search total")
-    result["reorders"] = verify_objects(rows, facts)
+    result["reorders"] = verify_objects(rows, facts, current=digest == CURRENT)
+    result["build"] = meta["build"]
     result["diagnostic"] = meta.get("diagnostic")
     require(result["reorders"] == summary.get("kind_deck_reorder", 0), "reorder total")
     result["teacher_calls"] = journal[-1]["teacher_calls"]

@@ -10,7 +10,7 @@ import live_search as ls
 import native_arena as wire
 from r174_effect_search import select, UnsupportedProgram
 from r174_probe_bridge import EXTRA, score
-from r174_strict_probe import check, require, CURRENT
+from r174_strict_probe import check, require, ARCHIVE
 
 
 def baseline(home, name, digest):
@@ -25,7 +25,10 @@ def baseline(home, name, digest):
 def replay(root):
     result = check(root)
     meta = json.loads((root/"run.json").read_text("utf8"))
-    require(meta["dll"] == CURRENT and meta["build"] == "build2", "wrong replay version")
+    scorer_live = score
+    if meta["dll"] == ARCHIVE:
+        scorer_live = baseline(root.parent.parent/"r174_gates14", "archive_bridge13",
+                               "2d8981fc11e6a13990b614bc52735b0eacbbbe5acb63916cd5e45f60e5e7a965").score
     home = root.parent
     torch.set_num_threads(1)
     model = wire.load_policy(home.parent.parent / "r171/decoupled_heads/r171c_v3_H_yn_all3.pt", sync_a2=True,
@@ -50,7 +53,7 @@ def replay(root):
         if f["t"] in EXTRA:
             if f["t"] == "deck_reorder":
                 directed = False
-            scorer = old_aux.score if directed else score
+            scorer = old_aux.score if directed else scorer_live
             idx, info = scorer(model, f, ids[1])
         else:
             idx, info = search.select_action(f, wire.infer(model, f, own_deck_ids=ids[1]))

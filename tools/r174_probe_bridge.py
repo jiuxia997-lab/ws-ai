@@ -8,12 +8,27 @@ from r174_ledger import require
 EXTRA = frozenset(("mulligan", "discard", "sacrifice", "effect_order", "slot_place", "scry", "target", "add_hand", "rest", "multi", "encore", "slot_move", "counter", "deck_reorder"))
 
 
+def source_location(frame, uid):
+    me = frame["me"]
+    hits = [(zone, pos, me[field][pos])
+            for zone, field in (("stage", "stage"), ("wr", "wr_cards"))
+            for pos, key in enumerate(me[zone+"_uids"]) if key == uid]
+    require(type(uid) is int and len(hits) == 1, "unbound queue source")
+    return hits[0]
+
+
 def option_keys(frame):
     kind = frame["t"]
     data = frame.get("option_data")
     if kind == "effect_order":
         require(isinstance(data, list) and len(data) == len(frame["actions"]), "queue metadata")
-        keys = [(tuple(q["lines"]), q["uid"], q["ability"], q["ref"]) for q in data]
+        keys = []
+        for q, card in zip(data, frame["cards"], strict=True):
+            zone, pos, cid = source_location(frame, q["uid"])
+            require(card["id"] == cid and q.get("template", cid) == cid and q.get("zone", zone) == zone,
+                    "queue card mismatch")
+            # A waiting-room list offset is not an effect property.
+            keys.append((tuple(q["lines"]), cid, zone, pos if zone == "stage" else -1))
     elif kind == "multi":
         require(data and len(frame["actions"]) == 2, "unsupported question")
         lines = data["lines"]
@@ -28,12 +43,12 @@ def option_keys(frame):
                 if not depth:
                     break
             require(lines[start] == "{" and depth == 0, "malformed branch")
-            keys.append((tuple(lines[start:end+1]), data["uid"], answer))
+            keys.append((tuple(lines[start:end+1]), answer))
     elif kind == "deck_reorder":
-        keys = [((), a["target"]) for a in frame["actions"]]
+        keys = [((), card["id"]) for card in frame["cards"]]
     else:
         return []
-    require(len(set(keys)) == len(keys), "duplicate auxiliary identity")
+    # Identical visible choices share a score. No opaque identifier breaks ties.
     return keys
 
 
@@ -93,7 +108,7 @@ def encode_options(c, keys):
             begin = arena.features.CARD_DIM + 1
             c[i, begin:begin+6] = torch.tensor(flags, dtype=c.dtype)
             c[i, arena.PRIOR_COLUMN] = sorted(keys).index(key) + 1
-        require(len(torch.unique(c, dim=0)) == len(keys), "collapsed candidate features")
+        require(len(torch.unique(c, dim=0)) >= len(set(keys)), "collapsed candidate features")
 
 
 class GateEpisode(NativeEpisode):
