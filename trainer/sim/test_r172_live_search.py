@@ -497,8 +497,10 @@ class TestR172LiveSearch(unittest.TestCase):
             effect = eng.fx.run(body, None, owner)
             menu = next(effect)["uids"]
             targets = [c.uid for c in owner.deck.cards if c.is_character and c.id != bottom.id][:2]
+            second = effect.send([menu.index(targets[0])])["uids"]
+            self.assertNotIn(targets[0], second)
             with self.assertRaises(StopIteration):
-                effect.send([menu.index(uid) for uid in targets])
+                effect.send([second.index(targets[1])])
             self.assertFalse(gs.free_targets)
             self.assertEqual(gs.known_decks[0][0][0], (bottom.uid, bottom.id))
             self.assertEqual(gs.known_decks[1][0][0], None if move else (bottom.uid, bottom.id))
