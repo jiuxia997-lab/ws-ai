@@ -38,6 +38,29 @@ class TestR163QuestFeatures(unittest.TestCase):
         self.assertEqual(q_tuizi.level_reqs, ())
         self.assertEqual(q_tuizi.max_exp_req, 0)
 
+    def test_static_deck_and_rest_front_without_hidden_zones(self):
+        gs = g.ObservedState(self.db, [self.decks["hyj"], self.decks["gay"]], seed=174)
+        gs.moves = []
+        eng = g.StrictEngine(gs, 174, deck_reorder=True)
+        p = gs.players[0]
+        self.assertIsInstance(p.own_deck_ids, frozenset)
+        self.assertEqual(p.own_deck_ids, set(self.decks["hyj"]))
+        gs.phase = "Attack"
+        card = p.deck.top
+        gs.move(card, p.stage["mid"])
+        card.pos = "Rest"
+        p.zones["deck"] = p.zones["stock"] = object()
+        state, rows = qf.extract_semantic_features(
+            eng, {"p": 1, "t": "choose"}, [a.Action([0], target=card.uid)])
+        self.assertEqual(state[4], 1.0)
+        self.assertEqual(rows[0][3:5], [0.0, 1.0])
+        frame = {"me": {"deck": self.decks["hyj"], "stock": self.decks["gay"]}}
+        project = qf.extract_semantic_features_from_frame
+        self.assertEqual(project(frame, [], self.db)[0][4], 0.0)
+        self.assertEqual(project(frame, [], self.db, own_deck_ids=p.own_deck_ids)[0][4], 1.0)
+        frame["me"]["wr_cards"] = self.decks["gay"]
+        self.assertEqual(project(frame, [], self.db)[0][4], 1.0)
+
     def test_rest_and_move_to_backstage_distinguishes_standing_vs_rested_attacker(self):
         gs = g.ObservedState(self.db, [self.decks["gay"], self.decks["tuizi"]], seed=16301)
         gs.moves = []
@@ -46,10 +69,10 @@ class TestR163QuestFeatures(unittest.TestCase):
         gs.phase = "Attack"
         c_stand = p0.deck.top
         gs.move(c_stand, p0.stage["left"])
-        c_stand.position = "Stand"
+        c_stand.pos = "Stand"
         c_rest = p0.deck.top
         gs.move(c_rest, p0.stage["right"])
-        c_rest.position = "Rest"
+        c_rest.pos = "Rest"
 
         req = {"t": "choose", "p": 1, "amt": 1, "opt": 1, "meta": "选择1个角色横置并移动至后列",
                "uids": [c_stand.uid, c_rest.uid]}

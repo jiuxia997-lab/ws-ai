@@ -1,0 +1,58 @@
+{
+  "status": "WIP_STOPPED_P0_REVIEW",
+  "base_commit": "af4e36c0ab2c621433a3209ceaeb803a9114f19e",
+  "promoted": false,
+  "gate_passed": false,
+  "accepted_games": 0,
+  "artifact_root": "D:\\temp\\ws-d11-native-9bfda18\\r174",
+  "excluded": {
+    "livesearch_v4_audit\\v4_vs_raw.jsonl": {
+      "count": 14,
+      "fb": 0,
+      "nt": 0,
+      "sha256": "050985fe350bc64bf6d18c02fe5e78cb1b1e4f1cb9cd492110cdcb0f041a268e"
+    },
+    "formal_static\\v4_vs_raw.jsonl": {
+      "count": 128,
+      "fb": 0,
+      "nt": 0,
+      "sha256": "4f0d090415625b428c5662a3ffde0f76140a57aa2d674f30ca160cd41ebea711"
+    },
+    "formal_static\\v4_vs_v3.jsonl": {
+      "count": 68,
+      "fb": 0,
+      "nt": 0,
+      "sha256": "0511058a0fafef21d291cadc2f15f0181e82cdddf3c877dc0d7f6db908092510"
+    }
+  },
+  "failed_spec": [
+    197440069,
+    "mxd",
+    "airen_v2",
+    1,
+    1,
+    "v3"
+  ],
+  "pre_fix_tests": {
+    "engine": 111,
+    "unittest": 62,
+    "skipped": 0
+  },
+  "final_regression": false,
+  "protected": 85,
+  "files": {
+    "r174\\protected-start.json": "45c60d7db9f2f5c4c341b2841ab11a3e91c9c115a1474a32095f47a4a813503e",
+    "r174\\formal_static\\inputs.json": "ab9efcbf177a6fa35d0a6ee7ccfbccf8192e7d1564ab6b29f5f6925575f478e6",
+    "r174\\formal.log": "9210553d5326e23fd5d2fd13e7f781a41eac5922efc883cd64afdf84e97a3322",
+    "r174\\debug.log": "50b68907b6b0829c473608136b83632340ae487cc8561b04a1c415794138121c",
+    "r174\\replay69.log": "21e6dd41721e0a61575a6d89432699b8ae4062517e6609abfbb3625cad104ead",
+    "r174\\engine.log": "80bc2134e428299a3e1a100118dbe3fe0f8cb0fe7b6d14f170c0421185528128",
+    "r174\\regression.log": "f7d51f2c38ada87bd141d2a8516782af1e35747a9107eba5ab5cf689c7833130",
+    "human_play\\client\\BepInEx\\plugins\\WsTrainPlugin.dll": "8e9424601ca11786989c2ad9efea6dcdcffe61f1d26a807cff4819a5bf4337c9",
+    "human_play\\release\\r174\\pre-r174.dll": "e010facf862fd66b90069ac3b1cca95974b445433df31fd383a0bd19103b4042",
+    "human_play\\serve_e2_human.py": "da16af5ed8f06f24a85eebcdf1ffcfe88d3d425e8c4e4c7f12f993ce42d235d4",
+    "human_play\\plugin_src\\LegalStockTracker.cs": "f6d33d302a666b98a3140a0575fa19392f48e5229aac1d77020facf3e890d293",
+    "human_play\\plugin_src\\Plugin.cs": "95ae8628bae08fa0093a11330a33b4142e344d176821f0292e882b4c5961829d",
+    "human_play\\plugin_src\\RemoteAI.cs": "b1e752a89a547308e942b167c185d4dd98a1fb9ad8506a83ae82fcf510e18961"
+  }
+}

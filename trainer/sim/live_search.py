@@ -1,7 +1,7 @@
 """Universal Online Within-Turn AlphaZero Search for Real-Time CH-0.7 Play (R172).
 
 Reconstructs an exact, imperfect-information determinized Python `GameState` snapshot directly
-from any CH-0.7 native `decision` JSON frame (zero C# plugin changes, zero card hardcoding,
+from CH-0.7 native `decision` JSON frames (public-zone extension supported,
 100% universal across all decks), then runs K independent hidden-deck determinized within-turn
 rollouts via `Engine.play_turn_from(...)` and scores end-of-turn states with the neural Value
 Network (`model.critic(model.critic_encoder(s))`).
@@ -32,6 +32,7 @@ PHASE_FOR_DECISION = {
     "main_action": "Main",
     "climax_play": "Climax",
     "attack_choice": "Attack",
+    "attack_mode": "Attack",
 }
 
 FRONT_SLOTS = ("left", "mid", "right")
@@ -48,22 +49,92 @@ def load_deck_ids(path: Path) -> list[str]:
     return ids
 
 
+class LegalStockTracker:
+    """Bottom to top. Never consult stock identities to repair a gap."""
+    def __init__(self):
+        self.entries = []
+
+    def reset(self, size=0):
+        self.entries = [None] * size
+
+    def push(self, public_id=None):
+        self.entries.append(public_id)
+
+    def pay(self):
+        return self.entries.pop() if self.entries else None
+
+    def snapshot(self, size):
+        if size != len(self.entries):
+            self.reset(size)
+        return self.entries.copy()
+
+
+class TrackedState(g.ObservedState):
+    def __init__(self, *args, **kwargs):
+        self.trackers = [LegalStockTracker(), LegalStockTracker()]
+        super().__init__(*args, **kwargs)
+
+    def top_to_bottom(self, zone):
+        super().top_to_bottom(zone)
+        if zone.name == "stock":
+            tracker = self.trackers[zone.owner]
+            tracker.entries.insert(0, tracker.pay())
+
+    def shuffle(self, zone, rng):
+        super().shuffle(zone, rng)
+        if zone.name == "stock":
+            self.trackers[zone.owner].reset(zone.size)
+
+    def move(self, card, dst, face_up=None):
+        src = card.zone
+        player = self.players[card.owner]
+        tracker = self.trackers[card.owner]
+        leaving = src is player.stock
+        top = leaving and src.top is card
+        public = (src is self.trigger_zone or card.on_stage or
+                  (src is self.effect_zone and card.face_up) or
+                  src in (player.wr, player.level_zone, player.clock, player.climax) or
+                  (src is player.memory and card.face_up))
+        known = card.id if dst is player.stock and public else None
+        result = super().move(card, dst, face_up)
+        if leaving:
+            if top:
+                tracker.pay()
+            else:
+                tracker.reset(player.stock.size)
+        if card.zone is player.stock:
+            tracker.push(known)
+        return result
+
+
+def _fill_stock(player, pool, pub, owner):
+    # Reserve all public identities before sampling any blind positions.
+    known = pub.get("known_stock")
+    size = int(pub.get("stk", 0))
+    if not isinstance(known, list) or len(known) != size:
+        known = [None] * size
+    reserved = [_pop_card_by_id(pool, cid, owner) if cid else None
+                for cid in known]
+    for card in reserved:
+        if card is not None or pool:
+            player.stock.add(card if card is not None else pool.pop())
+
+
 def _slot_from_index(idx) -> str | None:
     if isinstance(idx, int) and 0 <= idx < len(STAGE_ORDER):
         return STAGE_ORDER[idx]
     return None
 
 
-def _pop_card_by_id(pool: list[CardInst], card_id: str, db: cards.CardDB, owner: int, next_uid: list[int]) -> CardInst | None:
+class PublicFrameMismatch(ValueError):
+    """Public zones exceed the registered deck. Never invent a new instance."""
+
+
+def _pop_card_by_id(pool: list[CardInst], card_id: str, owner: int) -> CardInst:
     for i, c in enumerate(pool):
         if c.id == card_id:
             return pool.pop(i)
-    card_obj = db.get(card_id)
-    if card_obj is None:
-        return None
-    uid = next_uid[0]
-    next_uid[0] += 1
-    return CardInst(uid=uid, card=card_obj, owner=owner)
+    raise PublicFrameMismatch(f"seat {owner + 1} public card absent from deck multiset: {card_id}")
 
 
 def _pop_n(pool: list[CardInst], n: int, pred=None) -> list[CardInst]:
@@ -128,7 +199,6 @@ def reconstruct_game_state(
     gs = g.ObservedState(db, decks_by_seat, seed=det_seed)
     gs.moves = []
     rng = random.Random(det_seed)
-    next_uid = [1000]
 
     # --- Populate ME ---
     p_me = gs.players[me_idx]
@@ -139,7 +209,7 @@ def reconstruct_game_state(
 
     # Exact hand
     for cid in me_pub.get("hand") or []:
-        ci = _pop_card_by_id(me_pool, cid, db, me_idx, next_uid)
+        ci = _pop_card_by_id(me_pool, cid, me_idx)
         if ci is not None:
             p_me.hand.add(ci)
 
@@ -148,7 +218,7 @@ def reconstruct_game_state(
     for s_i, cid in enumerate(me_pub.get("stage") or []):
         if cid:
             sl = STAGE_ORDER[s_i]
-            ci = _pop_card_by_id(me_pool, cid, db, me_idx, next_uid)
+            ci = _pop_card_by_id(me_pool, cid, me_idx)
             if ci is not None:
                 ci.on_stage = True
                 ci.pos = pos_map.get(sl, Pos.STAND)
@@ -159,40 +229,29 @@ def reconstruct_game_state(
     if has_me_public:
         p_me.level = int(me_pub.get("lv", len(me_pub.get("lv_cards") or [])))
         for cid in me_pub.get("lv_cards") or []:
-            ci = _pop_card_by_id(me_pool, cid, db, me_idx, next_uid)
+            ci = _pop_card_by_id(me_pool, cid, me_idx)
             if ci is not None:
                 p_me.level_zone.add(ci)
         for cid in me_pub.get("clk_cards") or []:
-            ci = _pop_card_by_id(me_pool, cid, db, me_idx, next_uid)
+            ci = _pop_card_by_id(me_pool, cid, me_idx)
             if ci is not None:
                 p_me.clock.add(ci)
         for cid in me_pub.get("clx_cards") or []:
-            ci = _pop_card_by_id(me_pool, cid, db, me_idx, next_uid)
+            ci = _pop_card_by_id(me_pool, cid, me_idx)
             if ci is not None:
                 p_me.climax.add(ci)
         for cid in me_pub.get("mem_cards") or []:
-            ci = _pop_card_by_id(me_pool, cid, db, me_idx, next_uid)
+            ci = _pop_card_by_id(me_pool, cid, me_idx)
             if ci is not None:
                 p_me.memory.add(ci)
         for cid in me_pub.get("wr_cards") or []:
-            ci = _pop_card_by_id(me_pool, cid, db, me_idx, next_uid)
+            ci = _pop_card_by_id(me_pool, cid, me_idx)
             if ci is not None:
                 p_me.wr.add(ci)
 
         # Legal LIFO remembered stock: list of (card_id | None) bottom->top; None = blind stock
         rng.shuffle(me_pool)
-        known_stk = me_pub.get("known_stock")
-        if isinstance(known_stk, list):
-            for entry in known_stk:
-                if entry:
-                    ci = _pop_card_by_id(me_pool, entry, db, me_idx, next_uid)
-                    if ci is not None:
-                        p_me.stock.add(ci)
-                elif me_pool:
-                    p_me.stock.add(me_pool.pop())
-        else:
-            for ci in _pop_n(me_pool, int(me_pub.get("stk", 0))):
-                p_me.stock.add(ci)
+        _fill_stock(p_me, me_pool, me_pub, me_idx)
         dk_n = int(me_pub.get("dk", len(me_pool)))
         for ci in _pop_n(me_pool, dk_n):
             p_me.deck.add(ci)
@@ -250,62 +309,38 @@ def reconstruct_game_state(
     for s_i, cid in enumerate(op_pub.get("stage") or []):
         if cid:
             sl = STAGE_ORDER[s_i]
-            ci = _pop_card_by_id(op_pool, cid, db, op_idx, next_uid)
+            ci = _pop_card_by_id(op_pool, cid, op_idx)
             if ci is not None:
                 ci.on_stage = True
                 ci.pos = Pos.STAND
                 p_op.stage[sl].add(ci)
 
-    # Calibrate exact live opponent power from CH-0.7 arena.facing (mirror slot mapping)
-    facing_info = arena_info.get("facing") or []
-    mirror = {"left": "right", "mid": "mid", "right": "left", "leftback": "rightback", "rightback": "leftback"}
-    for s_i, f_entry in enumerate(facing_info[:len(STAGE_ORDER)]):
-        if isinstance(f_entry, (list, tuple)) and len(f_entry) >= 2:
-            op_sl = mirror[STAGE_ORDER[s_i]]
-            z = p_op.stage[op_sl]
-            if len(z):
-                c_op = z.top
-                pw_diff = int(f_entry[1]) - c_op.card.power
-                if pw_diff != 0:
-                    c_op.static_bonus["power"] = c_op.static_bonus.get("power", 0) + pw_diff
-
     has_op_public = any(k in op_pub for k in ("wr_cards", "clk_cards", "lv_cards", "mem_cards", "clx_cards"))
     if has_op_public:
         p_op.level = int(op_pub.get("lv", len(op_pub.get("lv_cards") or [])))
         for cid in op_pub.get("lv_cards") or []:
-            ci = _pop_card_by_id(op_pool, cid, db, op_idx, next_uid)
+            ci = _pop_card_by_id(op_pool, cid, op_idx)
             if ci is not None:
                 p_op.level_zone.add(ci)
         for cid in op_pub.get("clk_cards") or []:
-            ci = _pop_card_by_id(op_pool, cid, db, op_idx, next_uid)
+            ci = _pop_card_by_id(op_pool, cid, op_idx)
             if ci is not None:
                 p_op.clock.add(ci)
         for cid in op_pub.get("clx_cards") or []:
-            ci = _pop_card_by_id(op_pool, cid, db, op_idx, next_uid)
+            ci = _pop_card_by_id(op_pool, cid, op_idx)
             if ci is not None:
                 p_op.climax.add(ci)
         for cid in op_pub.get("mem_cards") or []:
-            ci = _pop_card_by_id(op_pool, cid, db, op_idx, next_uid)
+            ci = _pop_card_by_id(op_pool, cid, op_idx)
             if ci is not None:
                 p_op.memory.add(ci)
         for cid in op_pub.get("wr_cards") or []:
-            ci = _pop_card_by_id(op_pool, cid, db, op_idx, next_uid)
+            ci = _pop_card_by_id(op_pool, cid, op_idx)
             if ci is not None:
                 p_op.wr.add(ci)
 
         rng.shuffle(op_pool)
-        known_op_stk = op_pub.get("known_stock")
-        if isinstance(known_op_stk, list):
-            for entry in known_op_stk:
-                if entry:
-                    ci = _pop_card_by_id(op_pool, entry, db, op_idx, next_uid)
-                    if ci is not None:
-                        p_op.stock.add(ci)
-                elif op_pool:
-                    p_op.stock.add(op_pool.pop())
-        else:
-            for ci in _pop_n(op_pool, int(op_pub.get("stk", 0))):
-                p_op.stock.add(ci)
+        _fill_stock(p_op, op_pool, op_pub, op_idx)
         for ci in _pop_n(op_pool, int(op_pub.get("hnd", 0))):
             p_op.hand.add(ci)
         op_dk = int(op_pub.get("dk", len(op_pool)))
@@ -362,6 +397,17 @@ def reconstruct_game_state(
     eng.rows = [{"seq": 0}]
     eng.attack_observer = lambda *r: None
     eng.recompute_static()
+    for player, pub in ((p_me, me_pub), (p_op, op_pub)):
+        for slot, pos in zip(STAGE_ORDER, pub.get("stage_pos") or []):
+            if len(player.stage[slot]) and pos in (0, 1, 2):
+                player.stage[slot].top.pos = (Pos.STAND, Pos.REST, Pos.REVERSE)[pos]
+    for slot, pair in zip(STAGE_ORDER, arena_info.get("facing") or []):
+        facing = p_op.facing(slot)
+        if facing and pair and len(pair) >= 2:
+            for key, delta in (("power", int(pair[1]) - facing.power()),
+                               ("level", int(pair[0]) - facing.level())):
+                if delta:
+                    facing.timed_bonuses.append((key, delta, gs.turn_no))
     return gs, eng, me_idx
 
 
@@ -439,6 +485,7 @@ class LiveWithinTurnSearcher:
         self.op_deck_ids = list(op_deck_ids)
         self.k_det = k_det
         self.max_cands = max_cands
+        self.frame_mismatches = 0
         self.total_searched = 0
         self.total_overridden = 0
         self._last_turn = -1
@@ -453,6 +500,8 @@ class LiveWithinTurnSearcher:
         # For attack_choice, evaluate ALL legal candidates (at most 3 attackers + skip = 4)
         if t == "attack_choice":
             return order[: min(4, len(order))]
+        if t == "attack_mode":
+            return order[: min(3, len(order))]
 
         cands = list(order[: min(3, len(order))])
 
@@ -494,7 +543,9 @@ class LiveWithinTurnSearcher:
                     if self._last_move_pair is not None and pair == (self._last_move_pair[1], self._last_move_pair[0]):
                         continue
                 filtered.append(i)
-            cands = filtered if len(filtered) >= 1 else cands[:1]
+            if not filtered:
+                filtered = [i for i in order if acts[i].get("kind") != "move"][:2]
+            cands = filtered or cands[:1]
         return cands[: max(self.max_cands, 5) if t == "main_action" else self.max_cands]
 
     @torch.inference_mode()
@@ -534,16 +585,39 @@ class LiveWithinTurnSearcher:
         p2 = arena.ArenaDriver(eng, self.model, torch.Generator().manual_seed(det_seed + 2),
                                record=False, greedy=True, model_decisions=arena.ZERO_TEACHER_SCOPE)
 
+        steps = 0
         gen = eng.play_turn_from(p_me, start_phase)
         try:
             req = next(gen)
-            if req is None or req.get("t") != t:
-                return None
-            sim_acts = arena.enumerate_actions(eng, req)
-            matched = match_native_action_to_sim(frame, cand_idx, sim_acts)
-            if matched is None:
-                return None
-            req = gen.send(matched.answer)
+            if t == "attack_mode":
+                # Enter Attack phase, select the attacking character's slot, then apply frontal/side/direct!
+                if req is None or req.get("t") != "attack_choice":
+                    return None
+                act_n = frame["actions"][cand_idx]
+                atk_slot = _slot_from_index(act_n.get("slot"))
+                sim_atk_acts = arena.enumerate_actions(eng, req)
+                atk_match = next((sa for sa in sim_atk_acts if not sa.skip and sa.slot == atk_slot), None)
+                if atk_match is None:
+                    return None
+                req = gen.send(atk_match.answer)
+                if req is None or req.get("t") != "attack_mode":
+                    return None
+                mode_kind = act_n.get("kind")  # "frontal", "side", or "direct"
+                mode_map = {"frontal": "frontal", "front": "frontal", "side": "side", "direct": "direct"}
+                target_mode = mode_map.get(mode_kind)
+                sim_mode_acts = arena.enumerate_actions(eng, req)
+                mode_match = next((sa for sa in sim_mode_acts if sa.answer == target_mode), None)
+                if mode_match is None:
+                    return None
+                req = gen.send(mode_match.answer)
+            else:
+                if req is None or req.get("t") != t:
+                    return None
+                sim_acts = arena.enumerate_actions(eng, req)
+                matched = match_native_action_to_sim(frame, cand_idx, sim_acts)
+                if matched is None:
+                    return None
+                req = gen.send(matched.answer)
             steps = 0
             while req is not None and steps < 60 and not gs.game_over:
                 ans = p1.answer(req) if req["p"] == 1 else p2.answer(req)
@@ -551,9 +625,25 @@ class LiveWithinTurnSearcher:
                 steps += 1
         except StopIteration:
             pass
-        except Exception:
+
+        for driver in (p1, p2):
+            if any(source not in ("model", "forced") and count
+                   for (_, source), count in driver.decision_sources.items()):
+                raise RuntimeError("non-model rollout decision")
+        if steps >= 60 or any("safety limit" in k for k in eng.rule_audit):
             return None
         return self._eval_end_of_turn_value(eng, me_idx)
+
+    def _record_move(self, frame, best_idx):
+        t = frame["t"]
+        # Track move actions to prevent ping-pong loops
+        chosen_act = frame["actions"][best_idx]
+        if t == "main_action":
+            if chosen_act.get("kind") == "move":
+                self._moves_this_turn += 1
+                self._last_move_pair = (chosen_act.get("slot"), chosen_act.get("destination"))
+            else:
+                self._last_move_pair = None
 
     @torch.inference_mode()
     def select_action(self, frame: dict, wire_res: dict) -> tuple[int, dict]:
@@ -573,7 +663,10 @@ class LiveWithinTurnSearcher:
             return prior_best, {"searched": False, "changed": False, "elapsed_ms": 0.0}
 
         cands = self._propose_candidates(frame, probs)
+        if t == "main_action" and prior_best not in cands and cands:
+            prior_best = cands[0]
         if len(cands) < 2:
+            self._record_move(frame, prior_best)
             return prior_best, {"searched": False, "changed": False, "elapsed_ms": 0.0}
 
         # Common Random Numbers (CRN): ALL candidates share the EXACT same K determinization seeds!
@@ -582,13 +675,20 @@ class LiveWithinTurnSearcher:
         for ci in cands:
             vals = []
             for k in range(self.k_det):
-                v = self._rollout_candidate(frame, ci, base_seed + k + 1)
+                try:
+                    v = self._rollout_candidate(frame, ci, base_seed + k + 1)
+                except PublicFrameMismatch as reason:
+                    self.frame_mismatches += 1
+                    self._record_move(frame, prior_best)
+                    return prior_best, {"searched": False, "changed": False, "reason": str(reason),
+                                        "elapsed_ms": (time.time() - t0) * 1000}
                 if v is not None:
                     vals.append(v)
-            if vals:
+            if len(vals) == self.k_det:
                 q_scores[ci] = sum(vals) / len(vals)
 
         if len(q_scores) < 2:
+            self._record_move(frame, prior_best)
             return prior_best, {"searched": False, "changed": False, "elapsed_ms": round((time.time() - t0) * 1000, 1)}
 
         # Require a small positive margin (+0.015) over prior_best to override, preventing noisy tie flips
@@ -597,15 +697,7 @@ class LiveWithinTurnSearcher:
             if q_scores[best_idx] - q_scores[prior_best] < 0.015:
                 best_idx = prior_best
 
-        # Track move actions to prevent ping-pong loops
-        chosen_act = frame["actions"][best_idx]
-        if t == "main_action":
-            if chosen_act.get("kind") == "move":
-                self._moves_this_turn += 1
-                self._last_move_pair = (chosen_act.get("slot"), chosen_act.get("destination"))
-            else:
-                self._last_move_pair = None
-
+        self._record_move(frame, best_idx)
         changed = best_idx != prior_best
         self.total_searched += 1
         if changed:
@@ -614,6 +706,7 @@ class LiveWithinTurnSearcher:
             "searched": True,
             "changed": changed,
             "n_cands": len(q_scores),
+            "scores": q_scores,
             "q_best": round(q_scores[best_idx], 4),
             "q_prior": round(q_scores.get(prior_best, 0.0), 4),
             "elapsed_ms": round((time.time() - t0) * 1000, 1),

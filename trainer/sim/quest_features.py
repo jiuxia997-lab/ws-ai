@@ -142,23 +142,12 @@ def _active_tx_body_text(eng) -> str:
     return "\n".join(body)
 
 
-def _deck_card_ids_for_player(player) -> list[str]:
-    ids = []
-    for zone in (player.deck, player.hand, player.clock, player.level_zone, player.wr, player.stock, player.memory, player.climax):
-        for c in getattr(zone, "cards", ()):
-            ids.append(c.card.id)
-    for slot_zone in getattr(player, "stage", {}).values():
-        for c in getattr(slot_zone, "cards", ()):
-            ids.append(c.card.id)
-    return ids
-
-
 def extract_semantic_features(eng, req, actions) -> tuple[list[float], list[list[float]]]:
     """Compute universal (state_extras[6], cand_extras[N][6]) for feature_schema_version >= 3."""
     seat = req["p"] - 1
     p = eng.gs.players[seat]
     db = getattr(eng.gs, "db", None)
-    qidx = analyze_deck_quests(db, _deck_card_ids_for_player(p))
+    qidx = analyze_deck_quests(db, p.own_deck_ids)
 
     t = req.get("t", "")
     meta = str(req.get("meta") or "")
@@ -210,7 +199,7 @@ def extract_semantic_features(eng, req, actions) -> tuple[list[float], list[list
             z = p.stage.get(sl)
             if z and z.size:
                 top_c = z.top
-                pos = getattr(top_c, "position", "Stand")
+                pos = getattr(top_c, "pos", "Stand")
                 if pos == "Stand":
                     front_stand_uids.add(top_c.uid)
                 elif pos == "Rest":
@@ -257,7 +246,7 @@ def extract_semantic_features(eng, req, actions) -> tuple[list[float], list[list
     return state_extras, cand_extras
 
 
-def extract_semantic_features_from_frame(frame: dict, actions, db=None) -> tuple[list[float], list[list[float]]]:
+def extract_semantic_features_from_frame(frame: dict, actions, db=None, *, own_deck_ids=None) -> tuple[list[float], list[list[float]]]:
     """Compute universal (state_extras[6], cand_extras[N][6]) from a CH-0.7 native JSON frame."""
     me = frame.get("me") or {}
     t = frame.get("t", "")
@@ -267,7 +256,7 @@ def extract_semantic_features_from_frame(frame: dict, actions, db=None) -> tuple
 
     # Collect known deck card IDs visible in the CH-0.7 frame (hand/stage may be list[str] or list[dict])
     visible_ids: list[str] = []
-    for k in ("hand", "level", "clock", "wr", "memory", "stage"):
+    for k in ("hand", "stage", "level", "clock", "wr", "lv_cards", "clk_cards", "wr_cards", "clx_cards", "mem_cards"):
         val = me.get(k)
         if not isinstance(val, list):
             continue
@@ -276,11 +265,8 @@ def extract_semantic_features_from_frame(frame: dict, actions, db=None) -> tuple
                 visible_ids.append(item)
             elif isinstance(item, dict) and item.get("id"):
                 visible_ids.append(item["id"])
-    for act in actions:
-        cid = (act.card or {}).get("id")
-        if cid:
-            visible_ids.append(cid)
-    qidx = analyze_deck_quests(db, visible_ids) if (db is not None and visible_ids) else DeckQuestIndex()
+    ids = visible_ids if own_deck_ids is None else own_deck_ids
+    qidx = analyze_deck_quests(db, ids) if db is not None and ids else DeckQuestIndex()
 
     intent_rest_back = (
         "RestAndMoveToBackstage" in meta
@@ -299,7 +285,7 @@ def extract_semantic_features_from_frame(frame: dict, actions, db=None) -> tuple
         and not intent_put_level
     )
 
-    raw_level = me.get("level")
+    raw_level = me.get("lv_cards", me.get("level"))
     level_objs = []
     if isinstance(raw_level, list) and db is not None:
         for x in raw_level:

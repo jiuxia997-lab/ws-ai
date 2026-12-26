@@ -809,7 +809,7 @@ class EffectRuntime:
                             previous = c.zone
                             destination = self.gs.move(c, destination)
                             if cmd == "MoveCardToBottom":
-                                destination.cards.insert(0, destination.cards.pop())
+                                self.gs.top_to_bottom(destination)
                             if was_on_stage and destination is owner.wr:
                                 ctx.stage_departures.append((c, previous))
                                 self.eng.recompute_static()
@@ -1367,7 +1367,7 @@ class EffectRuntime:
                             sent_to_waiting.append(card)
                     self.gs.move(card, destination, face_up=True)
                     if operation in ("bottom", "move_bottom", "stage_send_bottom"):
-                        destination.cards.insert(0, destination.cards.pop())
+                        self.gs.top_to_bottom(destination)
             if self.gs.game_over:
                 return True
         if any(destination is p.clock for _, _, _, destination in plan):

@@ -239,13 +239,13 @@ def wire_mask(actions, width):
 
 
 @torch.inference_mode()
-def infer(model, frame):
+def infer(model, frame, *, own_deck_ids=None):
     active = getattr(model, "native_sync", False)
     if active != ("sync" in frame):
         raise ValueError("native protocol mismatch")
     state, candidates, actions = _checked_projection(frame) if active else project(frame)
     if getattr(model, "feature_schema_version", 1) >= arena.FEATURE_SCHEMA_V3:
-        s_ext, c_ext = qf.extract_semantic_features_from_frame(frame, actions, _get_native_card_db())
+        s_ext, c_ext = qf.extract_semantic_features_from_frame(frame, actions, _get_native_card_db(), own_deck_ids=own_deck_ids)
         state = torch.cat([state, torch.tensor(s_ext, dtype=torch.float32)], dim=0)
         candidates = torch.cat([candidates, torch.tensor(c_ext, dtype=torch.float32)], dim=1)
     ids = None

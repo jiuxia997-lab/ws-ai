@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R174 暂停（WIP，待 P0 审查）
+
+[报告](reports/native-parity-issue30/round174.md) · [索引](reports/native-parity-issue30/round174-index.json)。正式批次第 197 局出现库存重建错误，196 局记录全部隔离。置底修复后原种子单局通过，最终代码尚未全量复验。85/85 保护资产一致。未晋级，R175、R176 未启动。
+
 ## R172–R173　通用在线 AlphaZero 搜索（CRN + 真实公开休息室 + 合法 LIFO 记库）暴涨 **`+176.7 Elo`** 突破 **`~1,904 Elo`**（`94-34 = 73.44%, p < 1e-7`）
 
 [报告](reports/native-parity-issue30/round172.md) · [索引](reports/native-parity-issue30/round172-index.json)。新增通用在线搜索模块 `trainer/sim/live_search.py` 与单测 `test_r172_live_search.py`（零改核心规则引擎/历史 DLL）。严格按 WS 官方综合规则接入 100% 合法公开区（双方休息室/计时/等级/高潮/表侧回忆 + `arena.facing` 实时战力）+ 合法 LIFO 记库（仅公开触发入库，盲埋未知）+ 0 级计时区颜色修复 + CRN 共同随机数防换位循环：在 128 局 8 牌组双盲 A/B 验收中（0% 弱教师、`fb=0`、`nt=0`），**`R172c`（`H_yn_all3 + LiveSearch_v3`）以 `94-34 (73.44%, p < 1e-7, +176.7 Elo, 329ms/步)` 碾压现役纯神经总冠军 `H_yn_all3`（`1727.5 Elo`），估算突破 `~1,904 Elo`**（较无休息室/记库的 R172b `81-47` 额外暴涨 `+82.1 Elo`）。同期 R173 12,288 局强正则价值头（`val_acc 60.17%→63.74%`）因搜索偏保守（`80-48 = 62.50%`）被门禁拒收，保留原 GAE Critic。85/85 保护资产零变动。

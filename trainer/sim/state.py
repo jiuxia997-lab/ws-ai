@@ -151,6 +151,7 @@ class Zone:
 class PlayerState:
     def __init__(self, idx: int, deck_cards: list[CardInst]):
         self.idx = idx
+        self.own_deck_ids: frozenset[str] = frozenset(c.id for c in deck_cards)
         self.zones = {n: Zone(n, owner=idx) for n in ZONE_NAMES}
         self.stage = {s: Zone(s) for s in STAGE_SLOTS}
         self.deck.add_many = None  # noqa  (guard)
@@ -286,6 +287,9 @@ class GameState:
             zone.shuffle(rng)
         else:
             self.replay_shuffle(zone)
+
+    def top_to_bottom(self, zone: Zone):
+        zone.cards.insert(0, zone.cards.pop())
 
     def move(self, card: CardInst, dst: Zone, face_up: bool | None = None):
         if dst.owner is not None and dst.owner != card.owner:

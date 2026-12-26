@@ -136,7 +136,10 @@ def _synth_lossy_ch07_frame(eng, req, sim_acts, dec_no: int, *, include_public_z
             "lv_cards": [c.id for c in p_me.level_zone.cards],
             "clx_cards": [c.id for c in p_me.climax.cards],
             "mem_cards": [c.id for c in p_me.memory.cards if c.face_up],
-            "known_stock": [c.id if c.face_up else None for c in p_me.stock.cards],
+            "known_stock": eng.gs.trackers[p_me.idx].snapshot(p_me.stock.size),
+            "stage_pos": [None if not len(p_me.stage[sl]) else
+                          (Pos.STAND, Pos.REST, Pos.REVERSE).index(p_me.stage[sl].top.pos)
+                          for sl in STAGE_ORDER],
         })
         frame["op"].update({
             "wr_cards": [c.id for c in p_op.wr.cards],
@@ -144,7 +147,10 @@ def _synth_lossy_ch07_frame(eng, req, sim_acts, dec_no: int, *, include_public_z
             "lv_cards": [c.id for c in p_op.level_zone.cards],
             "clx_cards": [c.id for c in p_op.climax.cards],
             "mem_cards": [c.id for c in p_op.memory.cards if c.face_up],
-            "known_stock": [c.id if c.face_up else None for c in p_op.stock.cards],
+            "known_stock": eng.gs.trackers[p_op.idx].snapshot(p_op.stock.size),
+            "stage_pos": [None if not len(p_op.stage[sl]) else
+                          (Pos.STAND, Pos.REST, Pos.REVERSE).index(p_op.stage[sl].top.pos)
+                          for sl in STAGE_ORDER],
         })
     return frame
 
@@ -152,7 +158,7 @@ def _synth_lossy_ch07_frame(eng, req, sim_acts, dec_no: int, *, include_public_z
 @torch.inference_mode()
 def _play_ab_game(spec):
     ep_seed, d1, d2, first, search_seat, k_det = spec
-    gs = g.ObservedState(_DB, [_DECKS[d1], _DECKS[d2]], seed=ep_seed)
+    gs = ls.TrackedState(_DB, [_DECKS[d1], _DECKS[d2]], seed=ep_seed)
     gs.moves = []
     eng = g.StrictEngine(gs, ep_seed, deck_reorder=True)
     eng.clock_audit = True; eng.slot_enabled = True; eng.protected_seats = {1, 2}
