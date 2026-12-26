@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R174 第八轮整改，正式验收仍为 HOLD
+
+[第八轮报告](reports/native-parity-issue30/round174-review8.md) · [证据索引](reports/native-parity-issue30/round174-review8-index.json)。提交 92bb565 核对实际支付对象、原生卡号和费用条件。三个原始反例及两个扩展反例均被两个入口拒绝。207 项回归、111 项引擎测试通过。两份原生探针仍各确认至少 12 次教师介入，正式评测、重训、晋级和 R175/R176 继续冻结。
+
 ## R174 第七轮整改，正式验收仍为 HOLD
 
 [第七轮报告](reports/native-parity-issue30/round174-review7.md) · [证据索引](reports/native-parity-issue30/round174-review7-index.json)。实现 7ba2509 将支付证据与原生决策帧交叉核对，严格校验对象编号。六种报告变异均由两个审计入口拒绝。205 项回归、111 项引擎测试通过，85 项保护资产一致。两份原生历史探针仍各确认至少 12 次教师介入，正式评测、重训、晋级及 R175/R176 继续冻结。
