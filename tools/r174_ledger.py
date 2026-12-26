@@ -27,7 +27,79 @@ def _payment_context(start, record):
             and isinstance(record.get("phase"), str) and record["phase"], "payment context mismatch")
 
 
-def check_payments(tx, relations, sync):
+def _tokens(values):
+    require(isinstance(values, list) and all(_identity(v) for v in values)
+            and len(values) == len(set(values)), "invalid payment object list")
+
+
+def _payment_stream(root, prefix, size):
+    records = read(root, "ws_train.log", prefix)
+    mirror = read(root, "unity-player.log", prefix)
+    # JSON numbers of different types compare equal in Python containers.
+    require(records and json.dumps(records, sort_keys=True) == json.dumps(mirror, sort_keys=True),
+            "transaction or relation log mismatch")
+    previous = 0
+    for record in records:
+        offset = record.get("offset")
+        require(_identity(offset) and previous <= offset < size, "invalid native event offset")
+        previous = offset
+        if prefix == " REL " and record["kind"] not in ("stock", "stock_return", "send", "discard"):
+            continue  # Other relation types can contain structured options.
+        for field in ("options", "selected", "paid", "uids", "stock"):
+            if field in record:
+                _tokens(record[field])
+        if "state" in record:
+            state = record["state"]
+            require(isinstance(state, dict), "invalid payment state")
+            for tokens in state.values():
+                _tokens(tokens)
+            _tokens([v for tokens in state.values() for v in tokens])
+    return records
+
+
+def _bind_payment(frame, start, end, parent, plan, checks, settled):
+    effect = frame["sync"]["effect"]
+    pc, lines = effect["pc"], effect["lines"]
+    require(frame["t"] == "yesno" and effect["route"] == "payment"
+            and effect["command"] == "PayCost" and _identity(pc) and pc < len(lines)
+            and lines == parent[0]["lines"] and lines[pc].split()[:1] == ["PayCost"]
+            and _identity(start["at"]) and _identity(end["at"]) and _identity(plan["line"])
+            and pc == start["at"] == plan["line"], "native payment program mismatch")
+    require(_identity(effect["parent"]) and effect["parent"] == start["parent"]
+            and _identity(effect["uid"]) and effect["uid"] == start["uid"]
+            and effect["source"] == start["template"] and frame["phase"] == start["phase"]
+            and _identity(frame["turn"]) and frame["turn"] == frame["sync"]["turn"] == start["turn"],
+            "native payment source mismatch")
+    # TX/REL offsets name the last native event emitted, including fallbacks.
+    # Other decisions may run after payment but before the effect settles.
+    decision_offset = start["offset"] - 1
+    require(parent[0]["offset"] < decision_offset < start["offset"] <= end["offset"]
+            <= parent[1]["offset"] == settled - 1, "native payment window mismatch")
+    matching = [r for r in checks if r["call"] == start["parent"] and r["line"] == pc]
+    require(len(matching) == 1, "missing or ambiguous cost check")
+    check = matching[0]
+    _payment_context(start, check)
+    require(_identity(check["line"]) and check["ok"] is True and check["seq"] < plan["seq"]
+            and parent[0]["offset"] <= check["offset"] < decision_offset
+            and all(check[k] == start[k] for k in ("source", "template", "uid"))
+            and check["nodes"] == plan["nodes"][1:], "native cost check mismatch")
+    # The supported native plans are linear PayCost [stock] Send/Discard.
+    parts = lines[pc].split()[1:]
+    cost = int(parts.pop(0)) if parts and parts[0].isdigit() else 0
+    nodes = plan["nodes"]
+    require(len(nodes) == 2 and len(parts) >= 2 and parts[1].isdigit()
+            and cost == start["amount"] and nodes[1]["type"] == parts[0]
+            and nodes[1]["amount"] == int(parts[1]), "native cost instruction mismatch")
+    me, state = frame["me"], start["state"]
+    for zone, field in (("stock", "stk"), ("deck", "dk"), ("clock", "clk"),
+                        ("hand", "hnd"), ("waiting", "wr")):
+        require(_identity(me[field]) and len(state[zone]) == me[field], "native payment zone mismatch")
+    require(len(state["stage"]) == sum(bool(c) for c in me["stage"]), "native stage count")
+    _tokens(me["hand_uids"])
+    require(len(me["hand_uids"]) == len(state["hand"]), "native hand count")
+
+
+def check_payments(tx, relations, windows):
     """Replay supported costs from independently logged object moves."""
     moves, starts, results, selected, stock = {}, {}, {}, {}, {}
     decisions, effects = {}, {}
@@ -55,14 +127,17 @@ def check_payments(tx, relations, sync):
         if item["kind"] == "move":
             moves.setdefault(call, []).append(item)
     require(set(starts) == set(results) and set(stock) <= set(starts), "payment lifecycle")
-    accepted = [r["parent"] for r in sync.values() if r.get("paid") is True]
-    require(Counter(accepted) == Counter(x["parent"] for x in starts.values()), "payment receipt mismatch")
+    checks = [r for r in relations if r["kind"] == "check"]
+    require(Counter(windows.keys()) == Counter(x["offset"] for x in starts.values()),
+            "payment receipt mismatch")
     for call, start in starts.items():
         end = results[call]
         plan = plans[call]
         parent = effects.get(start["parent"], [])
         require(len(parent) == 2 and parent[0]["seq"] < start["seq"] < end["seq"] < parent[1]["seq"],
                 "payment outside parent effect")
+        frame, settled = windows[start["offset"]]
+        _bind_payment(frame, start, end, parent, plan, checks, settled)
         for record in parent:
             _payment_context(start, record)
             require(all(record[k] == start[k] for k in ("source", "template", "uid")),
@@ -118,6 +193,11 @@ def check_payments(tx, relations, sync):
             require(set(rel["options"]) <= set(state[zone]), "payment candidates outside source")
             for token, uid in zip(rel["selected"], rel["uids"], strict=True):
                 require(token in state[zone], "payment token not present")
+                if zone == "hand":
+                    index = start["state"]["hand"].index(token)
+                    require(frame["me"]["hand_uids"][index] == uid, "native discard identity")
+                else:
+                    require(uid in frame["sync"]["stage"], "native stage payment identity")
                 state[zone].remove(token)
                 paid.append(token)
                 expected.append((token, "other" if zone == "stage" else zone, uid, decision))
@@ -157,8 +237,7 @@ def check_payments(tx, relations, sync):
 def reconcile(root, rows):
     service = read(root, "decisions.jsonl")
     summary = json.loads((root / "summary.json").read_text("utf-8-sig"))
-    tx = read(root, "ws_train.log", " TX ")
-    require(tx and tx == read(root, "unity-player.log", " TX "), "transaction log mismatch")
+    tx = _payment_stream(root, " TX ", len(rows))
     require(rows and rows[0]["event"] == "reset" and rows[-1]["event"] == "terminal"
             and rows[-1]["winner"] in ("p1", "p2") and rows[0]["controlled_seat"] == 2
             and rows[0]["isolated_probe"] is True, "incomplete episode")
@@ -168,8 +247,9 @@ def reconcile(root, rows):
     require(summary["frames"] == len(service) > 0 and not summary.get("truncated")
             and summary.get("terminated", 1), "truncated service")
     fallback, frames, receipts, sync = Counter(), {}, {}, {}
+    windows, executed = {}, {}
     legacy = 0
-    for row in rows[1:-1]:
+    for offset, row in enumerate(rows[1:-1], 1):
         event, n = row["event"], row["decision"]
         require(type(n) is int and row.get("p" if event == "decision" else "seat") == 2, "seat")
         if event == "fallback":
@@ -194,16 +274,25 @@ def reconcile(root, rows):
                     and service[n-1]["idx"] == i, "service execution mismatch")
             require(row["source"] == ("forced" if len(actions) == 1 else "model"), "false source")
             receipts[n] = row
+            executed[n] = offset
         elif event == "sync_return":
             require(n in receipts and n not in sync and row["index"] == receipts[n]["index"]
                     and row["parent"] == frames[n]["sync"]["effect"]["parent"], "settlement")
+            effect = frames[n]["sync"]["effect"]
+            if effect.get("route") == "payment" or row.get("paid") is True:
+                action = receipts[n]["action"]
+                require(effect.get("route") == "payment" and action["kind"] in ("accept", "decline")
+                        and row.get("paid") is (action["kind"] == "accept")
+                        and _identity(row["parent"]) and _identity(row["index"])
+                        and rows[executed[n]-1] is frames[n], "invalid native payment response")
+                if row["paid"]:
+                    windows[executed[n]] = (frames[n], offset)
             sync[n] = row
         else:
             raise ValueError("unexpected lifecycle event")
     require(len(frames) == len(receipts) == len(service), "missing receipt")
     require(set(sync) == {n for n,f in frames.items() if f["sync"]["effect"]}, "missing settlement")
-    relations = read(root, "ws_train.log", " REL ")
-    require(relations and relations == read(root, "unity-player.log", " REL "), "relation log mismatch")
+    relations = _payment_stream(root, " REL ", len(rows))
     plans, choices, paid, bound = {}, {}, set(), set()
     for seq, rel in enumerate(relations, 1):
         require((rel["session"], rel["episode"], rel["seat"], rel["seq"]) == (session, episode, 2, seq),
@@ -268,7 +357,7 @@ def reconcile(root, rows):
                                          relation=rel["seq"], source_offset=offset if offset in bound else None))
         else:
             raise ValueError("unknown transaction")
-    check_payments(tx, relations, sync)
+    check_payments(tx, relations, windows)
     require(set(plans) == paid and not choices, "missing payment evidence")
     if not legacy:
         require(bound == {i for i,x in enumerate(rows) if x["event"] == "fallback"

@@ -818,6 +818,79 @@ class TestR172LiveSearch(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     shards.load(candidate, directory, 1, meta)
 
+    def test_native_payment_frame_binding(self):
+        from unittest.mock import patch
+        import r174_ledger as ledger
+        import r174_native_audit as audit
+        read = ledger.read
+        root = CKPT.parents[2] / "human_play" / "review2c_probe_1798252429678541100"
+        rows = read(root, "native_policy.jsonl")
+        self.assertEqual(rows[181]["decision"], 81)
+        self.assertEqual(ledger.reconcile(root, rows)["source_receipts"], 94)
+
+        def damaged(folder, name, prefix=None):
+            records = read(folder, name, prefix)
+            if prefix == " TX ":
+                for row in records:
+                    call = row["id"]
+                    if mutation == "mirror_only" and name == "unity-player.log" and row["seq"] == 109:
+                        row["selected"] = [6.0]
+                    if mutation == "late_parent" and call == 49 and row["event"] == "begin":
+                        row["offset"] = 184
+                    if mutation == "early_parent_end" and call == 49 and row["event"] == "return":
+                        row["offset"] = 182
+                    if mutation == "uid" and call in (49, 50):
+                        row["uid"] = 98765
+                    if mutation == "pc" and call == 50 and row["kind"] == "pay":
+                        row["at"] = 99
+                    if mutation == "offset" and row["seq"] in (106, 107, 108):
+                        row["offset"] = 179
+                    if mutation in ("phase", "turn", "template") and 49 <= call <= 52:
+                        if mutation != "template" or call in (49, 50):
+                            row[mutation] = {"phase": "Stand", "turn": 9, "template": "wrong"}[mutation]
+                    if mutation == "lines" and call == 49 and row["event"] == "begin":
+                        row["lines"][7] = "Draw 1"
+                    if mutation in ("options", "selected", "paid") and call == 50 and mutation in row:
+                        row[mutation][0] = float(row[mutation][0])
+                    if mutation == "state" and call == 51:
+                        row["state"]["stage"][0] = float(row["state"]["stage"][0])
+            if prefix == " REL ":
+                for row in records:
+                    if 50 not in (row.get("payment"), row.get("call")):
+                        continue
+                    if mutation in ("phase", "turn"):
+                        row[mutation] = "Stand" if mutation == "phase" else 9
+                    if mutation == "offset" and row["kind"] in ("payment", "stock", "stock_return"):
+                        row["offset"] = 179
+                    if row["kind"] == "payment":
+                        if mutation in ("uid", "pc", "template"):
+                            key, value = {"uid": ("uid", 98765), "pc": ("line", 99),
+                                          "template": ("template", "wrong")}[mutation]
+                            row[key] = value
+                    if mutation == "rel_stock" and row["kind"] == "stock":
+                        row["stock"][0] = float(row["stock"][0])
+                    if mutation == "rel_selected" and row["kind"] == "discard":
+                        row["selected"] = [6.0]
+            return records
+
+        reported = ("late_parent", "uid", "pc", "offset", "phase", "selected")
+        for mutation in reported + ("turn", "early_parent_end", "template", "lines", "options",
+                                    "paid", "state", "rel_stock", "rel_selected", "mirror_only"):
+            with patch.object(ledger, "read", damaged):
+                with self.subTest(mutation=mutation, entry="ledger"), self.assertRaises(ValueError):
+                    ledger.reconcile(root, rows)
+                if mutation in reported:
+                    with self.subTest(mutation=mutation, entry="audit"), self.assertRaises(ValueError):
+                        audit.compare_probe(root)
+
+        from copy import deepcopy
+        for field, value in (("uid", 98765), ("pc", 99), ("source", "wrong"),
+                             ("pc", 7.0), ("uid", 226.0), ("command", "Draw")):
+            tampered = deepcopy(rows)
+            tampered[181]["sync"]["effect"][field] = value
+            with self.subTest(native=field, value=value), self.assertRaises(ValueError):
+                ledger.reconcile(root, tampered)
+
     def test_payment_timeline_and_identity(self):
         from unittest.mock import patch
         import r174_ledger as ledger
