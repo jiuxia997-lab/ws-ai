@@ -24,9 +24,11 @@ def write_manifest():
     paths = [Path("trainer/sim") / (name + ".py") for name in
              ("arena", "effects", "state", "quest_features", "native_arena", "live_search", "training_gate", "rules")]
     paths += list(Path("tools").glob("r174*.py")) + [Path("tools/r172_validate_live_search_ab.py")]
-    paths += [human / "plugin_src" / f for f in ("Plugin.cs", "LegalStockTracker.cs", "RemoteAI.cs")]
+    paths += [human / "plugin_src" / f for f in ("Plugin.cs", "LegalStockTracker.cs", "RemoteAI.cs",
+                                                "NativeArena.cs", "NativeSync.cs", "MixedTransactions.cs")]
     paths += [human / "client/BepInEx/plugins/WsTrainPlugin.dll", human / "serve_e2_human.py",
               root / "Weiss Schwarz_Data/Managed/Assembly-CSharp.dll"]
+    paths += [human / f"client/BepInEx/offline-decks/WsTrainP{i}.txt" for i in (1, 2)]
     result = dict(engine=arena.engine_fingerprint(), effects=effects,
                   effect_match=arena.effect_signature_matches(data, effects),
                   checkpoint=digest(ckpt), schema=arena.checkpoint_feature_schema(data),

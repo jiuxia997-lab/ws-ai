@@ -120,12 +120,25 @@ def sample_replay_world(eng, req, deck_ids, seed):
     offered = {}
     if req["t"] == "choose":
         offered = dict(zip(req.get("uids", []), req.get("ids", []), strict=True))
+        if len(offered) != len(req.get("uids", [])):
+            raise PublicFrameMismatch("duplicate offered identity")
+    context = getattr(eng, "_replay_choice", None)
+    check = None
+    if context:
+        chooser, picked, check, menu = context
+        if chooser != observer or list(offered.items()) != [(c.uid, c.id) for c in menu]:
+            raise PublicFrameMismatch("suspended menu mismatch")
+        offered.update((c.uid, c.id) for c in picked)
+    found = set()
     for player, ids in zip(gs.players, deck_ids, strict=True):
         pool = Counter(gs.db.get(cid).id for cid in ids)
         unknown = []
         def allocate(card, known=None):
-            if known is None:
-                known = offered.get(card.uid)
+            if card.uid in offered:
+                if card.uid in found or offered[card.uid] != card.id:
+                    raise PublicFrameMismatch("invalid offered identity")
+                found.add(card.uid)
+                known = offered[card.uid]
             if known is None:
                 unknown.append(card)
             else:
@@ -150,24 +163,50 @@ def sample_replay_world(eng, req, deck_ids, seed):
         for zone in (gs.trigger_zone, gs.damage_zone, gs.effect_zone):
             for card in zone.cards:
                 if card.owner == player.idx:
-                    allocate(card, card.id if zone is not gs.effect_zone or card.face_up else None)
+                    visible = (zone is not gs.effect_zone or card.face_up
+                               or getattr(card, "peek_viewer", None) == observer)
+                    if zone is gs.effect_zone and not visible and card.uid not in offered:
+                        raise PublicFrameMismatch("unresolved private effect context")
+                    allocate(card, card.id if visible else None)
         # Shuffle opaque handles before binding card definitions. Menus retain
         # offered instances but their original position is never preserved.
-        if offered:
-            rng.shuffle(player.deck.cards)
+        # Canonicalize opaque handles before the seeded permutation. No
+        # original deck offset may survive, including that of a pinned choice.
+        ranks = {uid: i for i, uid in enumerate(offered)}
+        player.deck.cards.sort(key=lambda c: (ranks.get(c.uid, len(ranks)), c.uid))
+        rng.shuffle(player.deck.cards)
         for card in player.deck.cards:
             allocate(card)
         if any(n < 0 for n in pool.values()) or sum(pool.values()) != len(unknown):
             raise PublicFrameMismatch("unaccounted replay zone or impossible visible cards")
         samples = sorted(pool.elements())
         rng.shuffle(samples)
+        if check is not None and check[1] is player.deck:
+            # A complete filtered deck menu is also negative evidence. Draw
+            # unoffered deck slots only from non-matching remaining copies.
+            deck_slots = [c for c in unknown if c.zone is player.deck]
+            other = [c for c in unknown if c.zone is not player.deck]
+            allowed, excluded = [], []
+            for cid in samples:
+                probe = CardInst(-1, gs.db.get(cid), player.idx, zone=player.deck, face_up=False)
+                (excluded if check[2](probe) else allowed).append(cid)
+            if len(allowed) < len(deck_slots):
+                raise PublicFrameMismatch("impossible filtered deck menu")
+            residual = allowed[len(deck_slots):] + excluded
+            rng.shuffle(residual)
+            samples = allowed[:len(deck_slots)] + residual
+            unknown = deck_slots + other
         for card, cid in zip(unknown, samples, strict=True):
             replacement = CardInst(card.uid, gs.db.get(cid), player.idx, zone=card.zone, face_up=False)
             vars(card).update(vars(replacement))
+    if found != offered.keys():
+        raise PublicFrameMismatch("missing offered instance")
     gs.rng = random.Random(seed + 7)
     eng.rng = random.Random(seed + 13)
     gs.stage_revision += 1
     eng.recompute_static()
+    if check is not None and {c.uid for c in check[0]()} != set(offered):
+        raise PublicFrameMismatch("resampled world contradicts search filter")
 
 
 def _complete_public_player(gs, player, pool, pub, rng, *, own):
@@ -307,6 +346,9 @@ def reconstruct_game_state(
     op_idx = 1 - me_idx
     me_pub = frame["me"]
     op_pub = frame["op"]
+    if (any(view.get("trigger_cards") or view.get("scry_count") for view in (me_pub, op_pub))
+            or (frame.get("sync") or {}).get("effect")):
+        raise PublicFrameMismatch("suspended native effect is not a searchable root")
     arena_info = frame.get("arena") or {}
 
     me_cards = sorted(me_deck_ids)
@@ -665,6 +707,10 @@ class LiveWithinTurnSearcher:
                 # Enter Attack phase, select the attacking character's slot, then apply frontal/side/direct!
                 if req is None or req.get("t") != "attack_choice":
                     return None
+                try:
+                    arena.validate_attack_target(frame)
+                except ValueError as exc:
+                    raise CandidateMismatch(str(exc)) from exc
                 act_n = frame["actions"][cand_idx]
                 atk_slot = _slot_from_index(act_n.get("slot"))
                 sim_atk_acts = arena.enumerate_actions(eng, req)

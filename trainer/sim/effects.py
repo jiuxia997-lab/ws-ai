@@ -916,6 +916,7 @@ class EffectRuntime:
                     ctx.revealed = [card for _, card in zip(range(limit), order)]
                     for card in ctx.revealed:
                         self.gs.move(card, self.gs.effect_zone, face_up=False)
+                        card.peek_viewer = ctx.owner.idx
                     ctx.targets = list(ctx.revealed)
             elif cmd == "EndPeek":
                 if mode != "static":
@@ -1166,7 +1167,7 @@ class EffectRuntime:
             raise ValueError("stale reorder")
         cards[:] = reorder_cards(cards, before, targets, swaps)
 
-    def _choose(self, ctx, options, minimum, maximum, label, *, chooser=None, refresh_options=None):
+    def _choose(self, ctx, options, minimum, maximum, label, *, chooser=None, refresh_options=None, replay_matches=None):
         chooser = ctx.owner if chooser is None else chooser
 
         def selectable(cards):
@@ -1181,12 +1182,18 @@ class EffectRuntime:
             if len(pool) == 1 and not optional and not retry:
                 picked.append(pool.pop())
                 break
-            ans = yield from self.eng.ask({
-                "t": "choose", "p": chooser.idx + 1, "amt": 1, "opt": optional,
-                "meta": label, "ids": [c.id for c in pool], "uids": [c.uid for c in pool],
-                **({"source_uid": ctx.source.uid} if label == "ChooseCardsFromTargets" and ctx.source
-                   and (ctx.resonated or ctx.source.id == "BRD/W139-020") else {}),
-            })
+            # Keep private continuation metadata off the policy request.
+            previous = getattr(self.eng, "_replay_choice", None)
+            self.eng._replay_choice = (chooser.idx, tuple(picked), replay_matches, tuple(pool))
+            try:
+                ans = yield from self.eng.ask({
+                    "t": "choose", "p": chooser.idx + 1, "amt": 1, "opt": optional,
+                    "meta": label, "ids": [c.id for c in pool], "uids": [c.uid for c in pool],
+                    **({"source_uid": ctx.source.uid} if label == "ChooseCardsFromTargets" and ctx.source
+                       and (ctx.resonated or ctx.source.id == "BRD/W139-020") else {}),
+                })
+            finally:
+                self.eng._replay_choice = previous
             if refresh_options is None:
                 if not ans and optional:
                     break
@@ -1420,9 +1427,13 @@ class EffectRuntime:
                 and rest == "WaitingRoom 0 2 HasTrait 芸能界"):
             ctx.targets = yield from self._optional_group(ctx, matches(), hi, cmd, prompt_empty=bool(chooser.wr.size))
             return
-        refresh_options = matches if self.zone_of(chooser, loc) is chooser.wr else None
+        zone = self.zone_of(chooser, loc)
+        refresh_options = matches if zone is chooser.wr else None
+        replay = None
+        if any(zone is p.deck for p in self.gs.players):
+            replay = (matches, zone, lambda card: self.cond(req, ctx, card))
         ctx.targets = yield from self._choose(ctx, matches(), lo, hi, cmd, chooser=chooser,
-                                             refresh_options=refresh_options)
+                                             refresh_options=refresh_options, replay_matches=replay)
         if command != "SearchLocationForTargets":
             for card in ctx.targets:
                 self.gs.move(card, chooser.hand)

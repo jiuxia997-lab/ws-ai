@@ -295,6 +295,8 @@ class GameState:
         if dst.owner is not None and dst.owner != card.owner:
             dst = self.players[card.owner].zones[dst.name]
         src = card.zone
+        if src is self.effect_zone and dst is not src:
+            card.peek_viewer = None
         was_on_stage = card.on_stage
         on_stage = dst.name in STAGE_SLOTS
         if was_on_stage and not on_stage and card.markers is not None:

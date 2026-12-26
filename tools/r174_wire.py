@@ -34,6 +34,7 @@ def _ability(frame, action):
 
 def project(frame, eng, actions):
     """Keep synthetic provenance explicit. No private data in the wire frame."""
+    frame["prior_protocol"] = "simulator_projection_native_infer"
     kind = frame["t"]
     frame.update(session="sim", episode=1, encoding=2, protocol=1, scope="native_rule_candidates",
                  amt=int(kind in ("clock", "climax_play")), opt=int(kind in ("clock", "climax_play")))

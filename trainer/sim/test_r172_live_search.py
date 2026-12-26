@@ -100,9 +100,11 @@ class TestR172LiveSearch(unittest.TestCase):
         defender = next(c.id for c in gs.players[1].deck.cards if c.is_character)
         frame = {"p": 1, "turn": 2, "t": "attack_mode",
                  "me": {"stage": [attacker], "wr_cards": []},
-                 "op": {"stage": ["", "", defender], "wr_cards": []},
+                 "op": {"stage": ["", "", defender, "", ""], "wr_cards": [],
+                        "stage_uids": [None, None, 22, None, None]},
+                 "stage_uids": [33, None, None, None, None],
                  "arena": {"facing": [[2, 100]]},
-                 "actions": [{"kind": m, "slot": 0} for m in ("frontal", "side")]}
+                 "actions": [{"kind": m, "slot": 0, "instance": 33, "target": 22} for m in ("frontal", "side")]}
         search = ls.LiveWithinTurnSearcher(self.model, self.db, self.tuizi_ids, self.mxd_ids, k_det=2)
         _, info = search.select_action(frame, {"probabilities": [.5, .5]})
         self.assertTrue(info["searched"])
@@ -288,6 +290,126 @@ class TestR172LiveSearch(unittest.TestCase):
         actual = qf.extract_semantic_features_from_frame(frame, acts, self.db, own_deck_ids=self.tuizi_ids)
         self.assertEqual(actual, qf.extract_semantic_features(eng, req, acts))
         self.assertEqual(actual[1][1][4], 1.)
+        frame["sync"]["effect"]["identity"] = "tx_token_v1"
+        _, extra = qf.extract_semantic_features_from_frame(frame, acts, self.db, own_deck_ids=self.tuizi_ids)
+        self.assertTrue(all(row[3:5] == [0., 0.] for row in extra))
+
+    def test_search_order_and_peek_continuation(self):
+        def search(reverse, multi=False):
+            gs, p, _ = self.game()
+            eng = ls.rules.Engine(gs, None, seed=174)
+            source = next(c for c in p.deck.cards if c.id == "OSK/S121-065")
+            gs.move(source, p.stage["mid"])
+            cmd = "SearchLocationForTargets Deck 0 2" if multi else "SearchDeck"
+            gen = eng.fx.run([cmd + " IsCharacter && Compare ThatCardsLevel 1 OrLess"], source, p)
+            req = next(gen)
+            if multi:
+                first = req["uids"][0]
+                req = gen.send([0])
+                self.assertNotIn(first, req["uids"])
+            if reverse:
+                p.deck.cards.reverse()
+            ls.sample_replay_world(eng, req, [self.tuizi_ids, self.mxd_ids], 2020)
+            order = [(c.uid, c.id) for c in p.deck.cards]
+            with self.assertRaises(StopIteration):
+                gen.send([0])
+            model = ls.LiveWithinTurnSearcher(self.model, self.db, self.tuizi_ids, self.mxd_ids)
+            score = model._eval_end_of_turn_value(eng, 0)
+            return req["uids"], order, score, [c.id for c in p.deck.cards]
+        for multi in (False, True):
+            self.assertEqual(search(True, multi), search(False, multi))
+        for seed in (2019, 2020, 2021, 2056):
+            gs, p, _ = self.game()
+            eng = ls.rules.Engine(gs, None, seed=174)
+            source = next(c for c in p.deck.cards if c.id == "OSK/S121-027")
+            gs.move(source, p.stage["mid"])
+            cards = [c for c in p.deck.cards if c.card.level >= 1][:2]
+            cards += [c for c in p.deck.cards if c.card.level == 0][:2]
+            for c in cards:
+                gs.move(c, p.deck)
+            gen = eng.fx.run(["Peek Deck 4", "ChooseCardsFromTargets 0 1 Compare ThatCardsLevel 1 OrMore",
+                              "RevealTargets", "MoveCard Hand", "PutTheRestIntoTheWaitingRoom"], source, p)
+            req = next(gen)
+            self.assertEqual(len(req["ids"]), 2)
+            before = [(c.uid, c.id) for c in gs.effect_zone.cards]
+            ls.sample_replay_world(eng, req, [self.tuizi_ids, self.mxd_ids], seed)
+            self.assertEqual(before, [(c.uid, c.id) for c in gs.effect_zone.cards])
+            with self.assertRaises(StopIteration):
+                gen.send([0])
+            self.assertEqual(p.hand.top.id, req["ids"][0])
+            self.assertEqual(p.wr.size, 3)
+
+    def test_observer_shard_resume_and_binomial(self):
+        import r174_shards as shards
+        from r172_validate_live_search_ab import exact_two_sided
+        import tempfile
+        self.assertEqual(exact_two_sided(128, 128), 1.)
+        self.assertEqual(exact_two_sided(0, 0), 1.)
+        self.assertGreater(exact_two_sided(94, 34), 0.)
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            path = directory / "AZS1_search_shard.pt"
+            record = dict(gen=1, tag="AZS1", observer_protocol=2, producer=shards.producer(),
+                          search_games=1, search_decisions=1)
+            for version in (2, 1):
+                ls.torch.save([dict(observer_protocol=version, game_id=197110001)], path)
+                record["shard_sha256"] = shards.hashlib.sha256(path.read_bytes()).hexdigest()
+                if version == 2:
+                    self.assertEqual(len(shards.load(path, directory, 1, record)), 1)
+                else:
+                    with self.assertRaises(ValueError):
+                        shards.load(path, directory, 1, record)
+            for candidate, meta in ((directory.parent / path.name, record),
+                                    (path, dict(record, shard_sha256="bad")),
+                                    (path, dict(record, producer="stale"))):
+                with self.assertRaises(ValueError):
+                    shards.load(candidate, directory, 1, meta)
+
+    def test_probe_ledger_and_defender_rejections(self):
+        from r174_ledger import read, reconcile
+        from copy import deepcopy
+        root = CKPT.parents[2] / "human_play" / "review2c_probe_1798252429678541100"
+        rows = read(root, "native_policy.jsonl")
+        valid = reconcile(root, rows)
+        self.assertEqual(valid["teacher_lower_bound"], 12)
+        self.assertFalse(valid["zero_teacher"])
+        self.assertEqual(valid["source_receipts"], 94)
+        self.assertFalse(valid["unregistered"])
+        old = root.parent / "p1_probe_1798250214188961000"
+        legacy = read(old, "native_policy.jsonl")
+        self.assertEqual(reconcile(old, legacy)["unregistered"]["sacrifice"], 2)
+        self.assertFalse(reconcile(old, [r for r in legacy if r["event"] != "fallback"])["zero_teacher"])
+        for event in ("fallback", "execution", "decision", "sync_return", "terminal"):
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                reconcile(root, [x for x in rows if x["event"] != event])
+        for event, patch in (("execution", {"source": "forced"}), ("decision", {"p": 1}),
+                             ("terminal", {"episode": 2}), ("execution", {"session": "bad"}),
+                             ("sync_return", {"parent": -1}), ("decision", {"decision": 3})):
+            bad = deepcopy(rows)
+            next(x for x in bad if x["event"] == event).update(patch)
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                reconcile(root, bad)
+        receipt = next(x for x in rows if x["event"] == "execution")
+        for bad in (rows[:-1]+[receipt, rows[-1]], [rows[0], next(x for x in rows
+                    if x["event"] == "decision"), receipt, rows[-1]]):
+            with self.assertRaises(ValueError):
+                reconcile(root, bad)
+        frame = next(x for x in rows if x["event"] == "decision" and x["decision"] == 13)
+        wire.infer(self.model, frame, own_deck_ids=self.tuizi_ids)
+        decks = [ls.load_deck_ids(root.parent / f"client/BepInEx/offline-decks/WsTrainP{i}.txt")
+                 for i in (2, 1)]
+        search = ls.LiveWithinTurnSearcher(self.model, self.db, *decks, k_det=1)
+        self.assertIsNotNone(search._rollout_candidate(frame, 0, 2020))
+        for n, key, expected in ((46, "trigger_cards", ["OSK/S133-059"]), (51, "scry_count", 4)):
+            suspended = next(x for x in rows if x["event"] == "decision" and x["decision"] == n)
+            self.assertEqual(suspended["me"][key], expected)
+            with self.assertRaisesRegex(ls.PublicFrameMismatch, "suspended"):
+                ls.reconstruct_game_state(self.db, suspended, *decks, 1)
+        frame["actions"][0]["target"] = 999999
+        with self.assertRaisesRegex(ValueError, "defender"):
+            wire.infer(self.model, frame)
+        with self.assertRaisesRegex(ls.CandidateMismatch, "defender"):
+            search._rollout_candidate(frame, 0, 2020)
 
     def test_memory_names_traits_and_db_cache(self):
         import quest_features as qf
@@ -321,6 +443,11 @@ class TestR172LiveSearch(unittest.TestCase):
                     # Only test frames matching tuizi deck
                     hand_ids = frame.get("me", {}).get("hand") or []
                     if not any(cid.startswith("OSK/") for cid in hand_ids):
+                        continue
+                    if t == "attack_mode" and "stage_uids" not in frame["op"]:
+                        with self.assertRaisesRegex(ValueError, "missing defender"):
+                            wire.infer(self.model, frame)
+                        checked[t] = "legacy rejected"
                         continue
                     res = wire.infer(self.model, frame)
                     idx, info = searcher.select_action(frame, res)

@@ -2,6 +2,8 @@
 import json
 import sys
 import argparse
+from dataclasses import replace
+from r174_ledger import reconcile, read
 from collections import Counter
 from pathlib import Path
 from r174_protocol import BASE, DECKS
@@ -40,6 +42,9 @@ def audit():
             if identity in seen:
                 raise ValueError(identity)
             seen.add(identity)
+            if f["t"] == "attack_mode" and "stage_uids" not in f["op"]:
+                totals["unverified_attack_targets"] += 1
+                continue
             try:
                 res = wire.infer(model, f, own_deck_ids=ids)
             except ValueError as error:
@@ -53,6 +58,15 @@ def audit():
             for row in res["candidates"]:
                 for i, value in enumerate(row[-6:]):
                     columns[f"C{i}"] += int(value != 0)
+            effect = f["sync"].get("effect") or {}
+            if effect.get("identity") == "tx_token_v1":
+                totals["token_menus"] += 1
+                stage = set(f["sync"]["stage"][:3]) - {None}
+                for token, row in zip(f["actions"], res["candidates"], strict=True):
+                    if token["target"] in stage:
+                        totals["token_collisions"] += 1
+                    if any(row[-3:-1]):
+                        raise ValueError("search token classified as stage instance")
             key = (deck, f["t"])
             if (key in hits or key[1] not in ls.PHASE_FOR_DECISION or len(f["actions"]) < 2
                     or not f["arena"]["ownTurn"]):
@@ -65,7 +79,7 @@ def audit():
                 hits.add(key)
             else:
                 reasons[info.get("reason", "filtered")] += 1
-    return dict(counts=totals, nonzero=columns, sources=hashes,
+    return dict(protocol="historical_offline_replay", counts=totals, nonzero=columns, sources=hashes,
                 search_coverage=sorted(hits), misses=reasons, missing=sorted(
                     (d, t) for d in DECKS for t in ls.PHASE_FOR_DECISION if (d,t) not in hits))
 
@@ -76,7 +90,9 @@ def compare_probe(root):
     ids = ls.load_deck_ids(BASE / "human_play/client/BepInEx/offline-decks/WsTrainP2.txt")
     totals, changes = Counter(), []
     events, fallback, sources = Counter(), Counter(), Counter()
+    ledger = reconcile(root, read(root, "native_policy.jsonl"))
     pending = {}
+    incomplete = []
     for line in (root / "native_policy.jsonl").read_text(encoding="utf-8-sig").splitlines():
         frame = json.loads(line)
         ev = frame["event"]
@@ -99,6 +115,23 @@ def compare_probe(root):
         if frame["teacher_candidates"]:
             totals["teacher_menus"] += 1
         _, _, acts = wire._checked_projection(frame)
+        if frame["t"] == "attack_mode":
+            if "stage_uids" in frame["op"]:
+                arena.validate_attack_target(frame)
+            else:
+                totals["unverified_attack_targets"] += 1
+        for side in ("me", "op"):
+            view = frame[side]
+            visible_count = (sum(view[k] for k in ("lv","clk","stk","hnd","dk","wr","mem","clx"))
+                             + sum(map(bool, view["stage"])) + sum(map(len, view["stage_markers"])))
+            if view.get("trigger_cards"):
+                totals["trigger_slots"] += len(view["trigger_cards"])
+                visible_count += len(view["trigger_cards"])
+            if view.get("scry_count"):
+                totals["scry_slots"] += view["scry_count"]
+                visible_count += view["scry_count"]
+            if visible_count != 50:
+                incomplete.append([frame["decision"], side, 50-visible_count])
         me = frame["me"]
         stage = {}
         for slot, uid, position in zip(ls.STAGE_ORDER, frame["sync"]["stage"], me["stage_pos"], strict=True):
@@ -116,7 +149,10 @@ def compare_probe(root):
         req = dict(t=frame["t"], p=2)
         if effect:
             req.update(native_sync.request_features(frame))
-        sim_s, sim_c = qf.extract_semantic_features(eng, req, acts)
+        sim_acts = acts
+        if effect.get("identity") == "tx_token_v1":
+            sim_acts = [replace(a, target=None, instance=None) for a in acts]
+        sim_s, sim_c = qf.extract_semantic_features(eng, req, sim_acts)
         real_s, real_c = qf.extract_semantic_features_from_frame(frame, acts, db, own_deck_ids=ids)
         totals["frames"] += 1
         totals["actions"] += len(acts)
@@ -128,9 +164,9 @@ def compare_probe(root):
     if (pending or not totals["frames"] or events["terminal"] != 1 or events["sync_abort"]
             or events["reset"] != 1 or frame["event"] != "terminal"):
         raise ValueError("incomplete probe")
-    clean = not (fallback or totals["teacher_menus"] or set(sources) - {"model", "forced"})
-    return dict(counts=totals, events=events, sources=sources, fallbacks=fallback,
-                zero_teacher=clean, differences=changes, trace=digest(root / "native_policy.jsonl"))
+
+    return dict(protocol="native_isolated_mixed", counts=totals, events=events, sources=sources, fallbacks=fallback,
+                **ledger, incomplete_zones=incomplete, differences=changes, trace=digest(root / "native_policy.jsonl"))
 
 
 if __name__ == "__main__":
@@ -144,5 +180,6 @@ if __name__ == "__main__":
     print(json.dumps(result, indent=2))
     if args.require_zero_teacher and not result["zero_teacher"]:
         raise SystemExit(2)
-    if result["counts"].get("invalid") or result.get("missing") or result.get("differences"):
+    if (result["counts"].get("invalid") or result.get("missing") or result.get("differences")
+            or result.get("incomplete_zones")):
         raise SystemExit(1)

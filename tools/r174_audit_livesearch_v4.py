@@ -225,7 +225,7 @@ def main():
     write_manifest()
     res_raw = run_suite("v4_vs_raw", "raw", plan["suites"]["raw"])
     res_v3 = run_suite("v4_vs_v3", "v3", plan["suites"]["v3"])
-    summary = {"v4_vs_raw": res_raw, "v4_vs_v3": res_v3}
+    summary = {"prior_protocol": "simulator_projection_native_infer", "v4_vs_raw": res_raw, "v4_vs_v3": res_v3}
     (OUT / "r174_audit_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     assert not (res_raw["nt"] or res_v3["nt"])
     print(f"\n[R174] DONE:\n{json.dumps(summary, indent=2)}", flush=True)

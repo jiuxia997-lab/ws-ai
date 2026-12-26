@@ -159,8 +159,14 @@ def _synth_lossy_ch07_frame(eng, req, sim_acts, dec_no: int, *, include_public_z
         frame["main_count"] = getattr(eng, "main_actions_this_turn", 0)
         frame["move_count"] = getattr(eng, "stage_moves_this_turn", 0)
         for item, action in zip(f_acts, sim_acts, strict=True):
-            item.update(instance=action.instance, target=action.target, ability_index=action.ability_index)
+            target = action.target
+            if req["t"] == "attack_mode":
+                defender = p_op.facing(action.slot)
+                target = defender.uid if defender else None
+            item.update(instance=action.instance, target=target, ability_index=action.ability_index)
         for player, view in ((p_me, "me"), (p_op, "op")):
+            frame[view]["stage_uids"] = [player.stage[s].top.uid if player.stage[s].size else None
+                                         for s in STAGE_ORDER]
             frame[view]["stage_stats"] = [
                 [z.top.level(), z.top.power(), z.top.soul()] if z.size else None
                 for z in (player.stage[sl] for sl in STAGE_ORDER)]
@@ -281,7 +287,15 @@ def _play_ab_game(spec):
     )
 
 
+def exact_two_sided(wins, losses):
+    n = wins + losses
+    return min(1.0, 2 * sum(math.comb(n, k) for k in range(min(wins, losses)+1)) / 2**n)
+
+
 def main():
+    import sys
+    if "--legacy-simulator-only" not in sys.argv:
+        raise SystemExit("Historical simulator prior only. Explicit --legacy-simulator-only required.")
     t0 = time.time()
     from r174_protocol import preflight
     plan = preflight()
@@ -316,12 +330,12 @@ def main():
     assert fb_tot == 0 and nt == 0
     dec = s_wins + raw_wins
     wr = s_wins / max(1, dec)
-    p_val = 2.0 * sum(math.comb(dec, k) for k in range(max(s_wins, raw_wins), dec + 1)) / (2 ** dec) if dec > 0 else 1.0
+    p_val = exact_two_sided(s_wins, raw_wins)
     elo_d = round(400.0 * math.log10(max(1e-4, wr) / max(1e-4, 1.0 - wr)), 1) if 0 < wr < 1 else 0.0
 
     val_by_turn = {b: {"n": v_tot[b], "acc": round(v_hits[b] / max(1, v_tot[b]), 4)} for b in ("T1-3", "T4-6", "T7-10", "T11+")}
     summary = {
-        "k_det": k_det, "games": len(specs), "search_wins": s_wins, "raw_wins": raw_wins,
+        "prior_protocol": "legacy_simulator", "k_det": k_det, "games": len(specs), "search_wins": s_wins, "raw_wins": raw_wins,
         "non_terminal": nt, "win_rate": round(wr, 4), "exact_binom_p": p_val, "est_dElo": elo_d,
         "fb": fb_tot,
         "search_tactics": {

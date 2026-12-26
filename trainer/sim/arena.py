@@ -121,6 +121,32 @@ class Action:
                 ability_id, self.target, self.amount)
 
 
+def validate_attack_target(frame):
+    if frame.get("t") != "attack_mode":
+        return
+    op = frame["op"]
+    uids = op.get("stage_uids")
+    if not isinstance(uids, list) or len(uids) != 5:
+        raise ValueError("missing defender identities")
+    identities = [u for u in uids if u is not None]
+    if (any(type(u) is not int or u < 0 for u in identities)
+            or len(set(identities)) != len(identities)
+            or any(bool(cid) != (uid is not None) for cid, uid in zip(op["stage"], uids, strict=True))):
+        raise ValueError("invalid defender stage")
+    own = (frame.get("sync") or {}).get("stage", frame.get("stage_uids"))
+    if not isinstance(own, list) or len(own) != 5 or set(identities).intersection(own):
+        raise ValueError("invalid attacker stage")
+    for action in frame["actions"]:
+        slot = action["slot"]
+        if (type(slot) is not int or not 0 <= slot < 3 or own[slot] is None
+                or own[slot] != action["instance"]):
+            raise ValueError("invalid attack origin")
+        target = uids[2-slot]
+        if (action["target"] != target or type(action["target"]) is not type(target)
+                or (action["kind"] == "direct") != (target is None)):
+            raise ValueError("invalid defender identity")
+
+
 def enumerate_actions(eng, req):
     """Return Arena-controllable candidates in the request's execution order.
 

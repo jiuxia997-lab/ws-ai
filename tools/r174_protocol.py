@@ -77,10 +77,10 @@ def preflight():
                                  sha256=hashlib.sha256(path.read_bytes()).hexdigest())
     if not required.issubset(shards):
         raise ValueError("missing R171 shard")
-    for path in sorted((BASE / "r174/observer_sampling_v1/shards").glob("*_search_shard.pt")):
+    for path in sorted((BASE / "r174").glob("observer_sampling_v*/shards/*_search_shard.pt")):
         counts = game_ids(path)
         training.update(counts)
-        shards["observer/" + path.name] = dict(records=sum(counts.values()), seeds=sorted(counts),
+        shards[path.parent.parent.name + "/" + path.name] = dict(records=sum(counts.values()), seeds=sorted(counts),
                                                 sha256=hashlib.sha256(path.read_bytes()).hexdigest())
     suites = {name: schedule(name) for name in SEEDS}
     validate(suites, training)

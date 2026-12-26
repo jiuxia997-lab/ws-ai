@@ -240,6 +240,11 @@ def wire_mask(actions, width):
 
 @torch.inference_mode()
 def infer(model, frame, *, own_deck_ids=None):
+    arena.validate_attack_target(frame)
+    return _infer_projected(model, frame, own_deck_ids=own_deck_ids)
+
+
+def _infer_projected(model, frame, *, own_deck_ids=None):
     active = getattr(model, "native_sync", False)
     if active != ("sync" in frame):
         raise ValueError("native protocol mismatch")

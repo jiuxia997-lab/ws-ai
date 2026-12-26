@@ -1,0 +1,109 @@
+"""Evidence checks for the isolated P2 mixed-policy probe. No inferred purity."""
+from collections import Counter
+import json
+
+
+def require(ok, why):
+    if not ok:
+        raise ValueError(why)
+
+
+def read(root, name, prefix=None):
+    lines = (root / name).read_text("utf-8-sig").splitlines()
+    if prefix:
+        lines = [x.split(prefix, 1)[1] for x in lines if prefix + "{" in x]
+    return [json.loads(x) for x in lines]
+
+
+def reconcile(root, rows):
+    service = read(root, "decisions.jsonl")
+    summary = json.loads((root / "summary.json").read_text("utf-8-sig"))
+    tx = read(root, "ws_train.log", " TX ")
+    require(tx and tx == read(root, "unity-player.log", " TX "), "transaction log mismatch")
+    require(rows and rows[0]["event"] == "reset" and rows[-1]["event"] == "terminal"
+            and rows[-1]["winner"] in ("p1", "p2") and rows[0]["controlled_seat"] == 2
+            and rows[0]["isolated_probe"] is True, "incomplete episode")
+    session, episode = rows[0]["session"], rows[0]["episode"]
+    require(session and episode == 1 and all((x["session"], x["episode"]) == (session, episode)
+            for x in rows + tx), "session mismatch")
+    require(summary["frames"] == len(service) > 0 and not summary.get("truncated")
+            and summary.get("terminated", 1), "truncated service")
+    fallback, frames, receipts, sync = Counter(), {}, {}, {}
+    legacy = 0
+    for row in rows[1:-1]:
+        event, n = row["event"], row["decision"]
+        require(type(n) is int and row.get("p" if event == "decision" else "seat") == 2, "seat")
+        if event == "fallback":
+            require(row["reason"] == "teacher_unsupported", "unknown fallback")
+            fallback[row["kind"]] += 1
+        elif event == "decision":
+            require(n == len(frames)+1 and n <= len(service),
+                    "decision order")
+            frames[n] = row
+            entry = service[n-1]
+            require(entry["decision"] == n and entry["t"] == row["t"], "service decision")
+            if "session" in entry:
+                require((entry["session"], entry["episode"], entry["seat"]) == (session, episode, 2),
+                        "service identity")
+            else:
+                legacy += 1
+        elif event == "execution":
+            require(n in frames and n == len(receipts)+1, "receipt order")
+            actions = frames[n]["actions"]
+            i = row["index"]
+            require(type(i) is int and 0 <= i < len(actions) and actions[i] == row["action"]
+                    and service[n-1]["idx"] == i, "service execution mismatch")
+            require(row["source"] == ("forced" if len(actions) == 1 else "model"), "false source")
+            receipts[n] = row
+        elif event == "sync_return":
+            require(n in receipts and n not in sync and row["index"] == receipts[n]["index"]
+                    and row["parent"] == frames[n]["sync"]["effect"]["parent"], "settlement")
+            sync[n] = row
+        else:
+            raise ValueError("unexpected lifecycle event")
+    require(len(frames) == len(receipts) == len(service), "missing receipt")
+    require(set(sync) == {n for n,f in frames.items() if f["sync"]["effect"]}, "missing settlement")
+    active, begun, targets, teacher, payments = {}, set(), set(), Counter(), []
+    for seq, row in enumerate(tx, 1):
+        require(row["seq"] == seq and row["seat"] == 2, "transaction continuity")
+        event, call, kind = row["event"], row["id"], row["kind"]
+        if event == "begin":
+            require(call not in begun, "duplicate transaction")
+            begun.add(call)
+            active[call] = kind
+        elif event == "return":
+            require(active.pop(call, None) == kind, "unmatched transaction")
+        elif event == "choice":
+            n = row["window"]
+            require(not call or call in active, "orphan choice")
+            if kind == "target" and n in sync and sync[n]["parent"] == call:
+                require(n not in targets and frames[n]["t"] == "choose", "wrong choice")
+                targets.add(n)
+                a, options = receipts[n], row["options"]
+                require(len(options) == len(frames[n]["actions"]) - frames[n]["opt"]
+                        and row["selected"] == ([] if a["action"]["skip"] else [options[a["index"]]]),
+                        "transaction selection mismatch")
+            else:
+                require(kind in ("discard", "send", "target"), "uncovered choice")
+                teacher["sacrifice" if kind == "send" else kind] += 1
+                if kind == "send":
+                    require(active.get(call) == "pay", "missing payment")
+                    payments.append(dict(window=n, turn=row["turn"], call=call, options=len(row["options"])))
+        else:
+            raise ValueError("unknown transaction")
+    require(not active and all(x["parent"] in begun for x in sync.values()), "transaction closure")
+    require(targets == {n for n in sync if frames[n]["t"] == "choose"}, "missing choice")
+    mirrored = read(root, "ws_train.log", " POLICY_SOURCE ")
+    if not legacy and any("trigger_cards" in f["me"] for f in frames.values()):
+        require(mirrored, "missing source ledger")
+    if mirrored:
+        require(mirrored == read(root, "unity-player.log", " POLICY_SOURCE ")
+                and mirrored == [x for x in rows if x["event"] in ("execution", "fallback")],
+                "source ledger mismatch")
+    missing = teacher - fallback
+    lower = sum(fallback.values()) + sum(missing.values())
+    # This plugin emits transactions for only a subset of all choice windows.
+    # A clean subset cannot establish episode-wide zero teacher participation.
+    return dict(source_receipts=len(mirrored), teacher_lower_bound=lower, unregistered=missing, payments=payments,
+                transactions=len(tx), legacy_service_rows=legacy, zero_teacher=False if lower else None,
+                verdict="teacher_observed" if lower else "unverified_window_coverage")

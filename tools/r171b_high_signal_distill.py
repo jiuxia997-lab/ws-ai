@@ -20,8 +20,8 @@ torch.set_num_threads(1)
 
 REPO = Path(__file__).resolve().parent.parent
 BASE = Path(r"D:\temp\ws-d11-native-9bfda18")
-SHARDS_DIR = BASE / "r174" / "observer_sampling_v1" / "shards"
-OUT = BASE / "r174" / "observer_sampling_v1" / "high_signal_distill"
+SHARDS_DIR = BASE / "r174" / "observer_sampling_v2" / "shards"
+OUT = BASE / "r174" / "observer_sampling_v2" / "high_signal_distill"
 SP5_PATH = BASE / "r168" / "elo_gated_ppo" / "r168_v3_SP5.pt"
 SP1_PATH = BASE / "r166" / "selfplay_ppo" / "r166_v3_SP1.pt"
 
@@ -41,18 +41,9 @@ def sha(p: Path) -> str:
 
 
 def load_all_shards():
-    shard_files = sorted(SHARDS_DIR.glob("AZS*_search_shard.pt"),
-                         key=lambda p: int(p.stem.split("_")[0][3:]))
-    if not shard_files:
-        raise FileNotFoundError(f"no observer-isolated shards: {SHARDS_DIR}")
-    all_recs = []
-    for sp in shard_files:
-        recs = torch.load(sp, weights_only=False)
-        if not recs or any(x.get("observer_protocol") != 1 for x in recs):
-            raise ValueError(f"unverified search labels in {sp}")
-        all_recs.extend(recs)
-    print(f"[R171b] Loaded {len(all_recs)} total search decisions from {len(shard_files)} shards", flush=True)
-    return all_recs
+    from r174_shards import distillation_rows
+    return distillation_rows(SHARDS_DIR)
+
 
 
 def train_high_signal_variant(tag: str, all_recs: list, *,

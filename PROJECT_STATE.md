@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R174 第二轮复审整改，HOLD
+
+[复审整改记录](reports/native-parity-issue30/round174-review2.md) · [证据索引](reports/native-parity-issue30/round174-review2-index.json)。本节更正下方历史口径。旧隔离探针 10 次显式回退外另有两次教师支付，已确认至少 12 次。新版隔离探针登记 12 次，严格零教师验收仍失败。原生旧帧缺少防守方实例，不能证明完整覆盖。观察者采样改用 v2，旧标签不作合规输入。SP5 保留冻结基线，H_yn_all3 和 R172c 仍为候选。正式赛、晋级及部署继续暂停，未启动 R175、R176。
+
 ## R174 审计修复收尾，正式评测暂停
 
 [总报告](reports/native-parity-issue30/round174-fixes.md) · [证据索引](reports/native-parity-issue30/round174-fixes-index.json)。以下旧断点以本节为准。187 项回归、111 项引擎测试通过，保护资产 85/85 一致。历史混合实机共同有效 89 局，SP5 57 胜，H_yn_all3 49 胜。新帧单局 12 列对照无差异，但另有 10 次教师回退，严格验收失败。SP5 保留为冻结基线，H_yn_all3 与 R172c 均未晋级。旧标签隔离，未重训，未重开正式赛，R175、R176 未启动。

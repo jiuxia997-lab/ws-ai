@@ -22,7 +22,9 @@ torch.set_num_threads(1)
 
 REPO = Path(__file__).resolve().parent.parent
 BASE = Path(r"D:\temp\ws-d11-native-9bfda18")
-OUT = BASE / "r174" / "observer_sampling_v1"
+import r174_shards
+
+OUT = BASE / "r174" / "observer_sampling_v2"
 SP5_PATH = BASE / "r168" / "elo_gated_ppo" / "r168_v3_SP5.pt"
 SP1_PATH = BASE / "r166" / "selfplay_ppo" / "r166_v3_SP1.pt"
 
@@ -216,7 +218,7 @@ def _collect_search_game(spec):
                             p_search = p_q
 
                         recs.append({
-                            "game_id": ep_seed, "observer_protocol": 1,
+                            "game_id": ep_seed, "observer_protocol": 2,
                             "seat": p,
                             "t": t,
                             "state": s.numpy().astype(np.float16),
@@ -452,6 +454,11 @@ def main():
         champ_path = Path(run_state["champ_path"])
         gen_logs = run_state["gen_logs"]
         shard_paths = [Path(p) for p in run_state["shard_paths"]]
+        if (sha(champ_path) != run_state["champ_sha256"]
+                or (champ_path != SP5_PATH and not champ_path.resolve().is_relative_to(OUT.resolve()))):
+            raise ValueError("unverified resume checkpoint")
+        for _ in r174_shards.verified(run_state, shards_dir, latest=True):
+            pass
         start_gen = len(gen_logs) + 1
         print(f"[R171] Resuming from Gen {start_gen} | current champion={champ_name} ({champ_path.name})", flush=True)
     else:
@@ -500,13 +507,16 @@ def main():
             raise ValueError(f"incomplete generation: fb={tot_fb}, valid={valid_g}/{len(specs)}")
 
         shard_p = shards_dir / f"{tag}_search_shard.pt"
-        torch.save(gen_recs, shard_p)
+        with shard_p.open("xb") as stream:
+            torch.save(gen_recs, stream)
+        provenance = dict(gen=g_idx, tag=tag, search_games=valid_g, search_decisions=len(gen_recs),
+                          observer_protocol=2, shard_sha256=sha(shard_p), producer=r174_shards.producer())
         shard_paths.append(shard_p)
 
         # Build sliding-window replay buffer (latest 2 generations)
         replay_samples = []
-        for sp in shard_paths[-2:]:
-            replay_samples.extend(torch.load(sp, weights_only=False))
+        for sp, record in zip(shard_paths[-2:], (gen_logs + [provenance])[-2:], strict=True):
+            replay_samples.extend(r174_shards.load(sp, shards_dir, record["gen"], record, smoke=args.smoke))
         print(f"[{tag}] Replay buffer: {len(replay_samples)} search decisions from {len(shard_paths[-2:])} shard(s)", flush=True)
 
         # 2. Distill + H2H Elo Gate (with 1 automatic tighter-KL retry if first attempt misses gate)
@@ -541,7 +551,7 @@ def main():
                 break
 
         gen_log = {
-            "gen": g_idx, "tag": tag, "search_games": valid_g, "search_decisions": len(gen_recs),
+            **provenance,
             "search_override_rate": round(tot_nc / max(1, tot_ns), 4),
             "search_yn_decline_rate": round(tot_ynd / max(1, tot_yn), 4),
             "best_attempt": best_attempt, "promoted": promoted,

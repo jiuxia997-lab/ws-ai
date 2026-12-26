@@ -297,7 +297,11 @@ def verify_sync_predictions(model, frames, rows, seed, checkpoint_sha):
                 or row["version"] != wire.sync.VERSION or row["sample_seed"] != seed):
             raise ValueError("prediction identity mismatch")
         previous = key[2]
-        expected = wire.infer(model, frame)
+        # Reproduce historical v2 logits only. Older native clients did not
+        # export defender UIDs. This exception never runs in live inference.
+        legacy_v2 = (getattr(model, "feature_schema_version", 1) < 3 and frame["t"] == "attack_mode"
+                     and "stage_uids" not in frame["op"])
+        expected = wire._infer_projected(model, frame) if legacy_v2 else wire.infer(model, frame)
         for k in ("identity", "seat", "kind", "state", "candidates", "card_ids", "mask",
                   "categories", "order", "direct", "last", "probabilities", "log_probs"):
             if not wire._same_wire_value(expected[k], row[k]):

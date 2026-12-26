@@ -368,6 +368,8 @@ def extract_semantic_features_from_frame(frame: dict, actions, db=None, *, own_d
         cid = (act.card or {}).get("id")
         card_obj = db.get(cid) if (db is not None and cid) else None
         inst_id = act.instance if act.instance is not None else act.target
+        if ((frame.get("sync") or {}).get("effect") or {}).get("identity") == "tx_token_v1":
+            inst_id = None  # Search tokens are scoped to a transaction, never a stage UID.
         sat_lv_quest = 0.0
         exp_norm = 0.0
         adds_color = 0.0
