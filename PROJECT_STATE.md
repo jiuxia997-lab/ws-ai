@@ -10,6 +10,12 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R184 候选遗漏与训练补充，G1 未通过
+
+[报告](reports/native-parity-issue30/round184.md) · feat/r184-candidate-coverage，本机 D:/temp/ws-d11-native-9bfda18/r184/summary.json。自然抽样 128 根中 41 根在独立复搜中确认遗漏优势。等额多样化与父概率扩展确认 26 对 25。固定 R183 的原数据、仅重搜、多样、定向增补净一致 +8、+7、+6、−2，均未达到保持门槛。保留 H_yn_all3 + LiveSearch v4。未启动新 G2 或正式赛程。
+
+今后按 [holdout.json](decks/ch07/holdout.json) 和 tools/holdout_tiers.py 分层。核心泛化仅 bd2、anima、doro、wangxuan。同系列 8shutuizi 和高度相似 airen 分别作为辅助迁移，跨层混合单列。六套均禁止用于训练、调参和模型选择。
+
 ## R183 通用候选价值未通过 G1
 
 [快筛报告](reports/native-parity-issue30/round183.md) · feat/r183-general-candidate-advantage，证据 D:/temp/ws-d11-native-9bfda18/r183/summary.json。Main 非平局优势方向准确率 76.45%，平均搜索价值损失 0.026357 → 0.023800，但保持 919/975，净一致 +8，低于历史候选。保留 H_yn_all3 + LiveSearch v4 和 R180 Clock 研发模块。六套留出继续隔离。未启动新 G2、比赛或下一轮。下一方向优先候选覆盖、机制多样性和监督质量。

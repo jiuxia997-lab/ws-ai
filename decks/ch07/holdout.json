@@ -1,4 +1,9 @@
 {
+  "evaluation_tiers": {
+    "core_zero_id_overlap": ["bd2", "anima", "doro", "wangxuan"],
+    "auxiliary_same_series": ["8shutuizi"],
+    "auxiliary_near_duplicate": ["airen"]
+  },
   "existing": [
     "bd2",
     "airen"
