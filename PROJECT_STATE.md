@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R183 通用候选价值未通过 G1
+
+[快筛报告](reports/native-parity-issue30/round183.md) · feat/r183-general-candidate-advantage，证据 D:/temp/ws-d11-native-9bfda18/r183/summary.json。Main 非平局优势方向准确率 76.45%，平均搜索价值损失 0.026357 → 0.023800，但保持 919/975，净一致 +8，低于历史候选。保留 H_yn_all3 + LiveSearch v4 和 R180 Clock 研发模块。六套留出继续隔离。未启动新 G2、比赛或下一轮。下一方向优先候选覆盖、机制多样性和监督质量。
+
 ## R182 同角色条件位置排序未通过 G1
 
 [快筛报告](reports/native-parity-issue30/round182.md) · feat/r182-conditional-position-ranking，证据 D:/temp/ws-d11-native-9bfda18/r182/summary.json。稳定位置对准确率 74.16% → 79.78%，实际净一致门控前 −29、门控后 −2。历史错位修复 14/77 → 1/77。停止位置专项，后续转向更广泛的候选价值学习和数据多样性。保留 H_yn_all3 + LiveSearch v4 与 R180 Clock 研发模块，六套留出继续隔离。未启动新 G2 或比赛。
