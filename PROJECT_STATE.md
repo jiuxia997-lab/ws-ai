@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R174 工作包 B COMPLETE
+
+[实施报告及真人入口](reports/native-parity-issue30/round174-workpackage-b.md) · feat/r174-b-native-v4，实施提交 1e37cd4。双击 Play-R174-V4.cmd 启动真人 P1 对洁净 v4 P2。独立 build5 两局自然冒烟完成，234 次决策复算一致，标准六世界搜索 114/114，已监测 P2 教师及未表示动作均为零。B57、B59、A106 真实命中，E89 历史回归通过。核心 248、引擎 111、专项 7 全通，保护资产 85/85。证据在 D:/temp/ws-d11-native-9bfda18/human_play/r174_b_v4/summary.json。保留 A95 随机偏差及未覆盖程序限制。真人交互未实测。未启动 R175。以下为历史状态。
+
 ## CPU 性能专项已结束，恢复工作包 B 主线
 
 [放行报告](reports/native-parity-issue30/round-perf02-close.md) · 本地 perf/r174-cpu-02，最终 SHA 及结果见 D:/temp/ws-d11-native-9bfda18/perf02-release/summary.json。PERF-01 COMPLETE。PERF-02A/B PASS、DEFAULT。LiveSearch v4 是后续研发主策略，标准冻结 CPU v3 模型默认使用同候选六世界 Actor + Critic，K=6、max_cands=5。通过 tools/r174_audit_livesearch_v4.py 的 make_search 创建，backend="serial" 显式选择串行。完整墙钟 1.197743×，纯比赛 1.2153×。本轮固定根 100/100、回归 359/359、保护资产 85/85，无新增对局。PERF-02C CLOSED，额外收益未达标，隔离回归未确认完成。PERF-03 GPU DEFERRED。
