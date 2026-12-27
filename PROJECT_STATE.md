@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R187 保留 v4 候选的学习增量搜索未通过 G1
+
+[报告](reports/native-parity-issue30/round187.md) · feat/r187-incremental-search，证据 D:/temp/ws-d11-native-9bfda18/r187/summary.json。复用冻结 probe-D 和 256 开发根。C/E 的 Main 原一致保持均为 47/48，但净一致 C/F +12/+12、E/G +6/+8，等预算价值差区间均跨零。16 局工程冒烟有效，保护 85/85。独立验收及两档比赛未启动。保留现役 v4、真人默认与 SP5。
+
 ## R186 学习型候选提议网络未通过 G1
 
 [报告](reports/native-parity-issue30/round186.md) · feat/r186-learned-proposal，证据 D:/temp/ws-d11-native-9bfda18/r186/summary.json。新采 80+16 局，训练 512 根、开发 256 根。D 同预算 Main 最终损失 .05320 → .03572，但召回改善集中在移动，原一致保持 26/48。未扩训，G2 未启动，正式 0 局。引擎 111、核心及专项 315、冒烟 16 局通过，保护 85/85。保留 H_yn_all3 + LiveSearch v4、真人默认与 SP5。
