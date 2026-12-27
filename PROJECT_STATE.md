@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R189-A / C 工程验收未通过，训练 HOLD
+
+[报告](reports/native-parity-issue30/round189-ac.md) · feat/r189-ac-engine-data，冻结 15793c3，导出修复 001114a。证据 D:/temp/ws-d11-native-9bfda18/r189-ac/summary.json。历史 89 次失败已重建并修复临时区遗留。新验收 48 项各启动一次，39 局留存，9 局缺失，无补赛。导出器修复后完整回归 111 + 400 通过，未获得新整局验收。12 套均未晋级，C0/C1 未启动，R190 暂缓。保护资产 85/85。后续须独立授权新批次。
+
 ## R188 通用启动能力及 12 套开发牌组，训练暂缓
 
 [报告](reports/native-parity-issue30/round188.md) · feat/r188-general-ability-coverage，证据 D:/temp/ws-d11-native-9bfda18/r188/summary.json。四套原件只读，wuyue 转换 13 种 44 张。受控执行 48 项、99 卡位。工程冒烟 48 局完赛，46 局有效，22 对双局有效，tdc 两局搜索失败，未补赛。decks/ch07/development.json 为 11 套 CONDITIONAL、tdc HOLD。保护 85/85。保留现役 v4 与 SP5，未启动后续轮次。
