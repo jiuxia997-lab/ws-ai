@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R177 门控诊断结束，四组冻结
+
+[实施报告](reports/native-parity-issue30/round177.md) · feat/r177-selective-residual。证据 D:/temp/ws-d11-native-9bfda18/r177/summary.json。64 局 7074 个菜单，四组冻结点精确率 35.56%–48.94%，均未达 B 级。通过分级后的高置信覆盖上限 0/918，按规定提前停止。未训练残差，未生成最终验收数据，正式比赛 0 局。保留 H_yn_all3 + LiveSearch v4。保护资产 85/85，未启动 R178。
+
 ## R176 排序蒸馏结束，离线未准入
 
 [实施报告](reports/native-parity-issue30/round176.md) · feat/r176-ranking-distillation，证据 D:/temp/ws-d11-native-9bfda18/r176/summary.json。两次异常定向回放已正常结束，R176 策略限制连续移动回环。R175 合格标签 29944 条全部通过重建检查。A 与有限解冻 B 开发筛选均回到父参数，独立吸收 0/473、0/445。B 末轮仅作诊断，开发吸收 76/185、保持 693/1083。正式比赛 0 局，保留 H_yn_all3 + LiveSearch v4。未启动 R177。
