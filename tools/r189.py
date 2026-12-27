@@ -136,7 +136,27 @@ def sample(prior, actions, event):
     return x,y
 
 
+def execution(a):
+    # Event and trigger traces use different source keys. An unknown shape
+    # must stop admission, never synthesize a successful payment.
+    if ("event" in a) == ("card" in a):
+        raise ValueError("ambiguous execution source")
+    return dict(card=a["event"] if "event" in a else a["card"],
+                trigger="event" if "event" in a else a.get("trigger"),cost=a.get("cost"),
+                ability=a.get("ability"),paid=a.get("paid"),resolved=a.get("resolved"))
+
+
 def game(job):
+    plan, index = job
+    try:
+        return run_game(job)
+    except Exception:
+        name = plan["stage"]+f"{index:04d}"
+        put(OUT/(name+".failure.json"),dict(spec=plan["games"][index],stack=traceback.format_exc()))
+        return name,"REJECT",0,None,["export failure"]
+
+
+def run_game(job):
     plan, index = job
     spec = plan["games"][index]
     name = plan["stage"]+f"{index:04d}"
@@ -224,12 +244,15 @@ def game(job):
     eng = root[0]
     if not conserve(eng.gs) or len(answers)!=row["steps"] or failures:
         violations.append("path integrity")
+    # Persist the original evidence before any label conversion.
+    if any("event" in a or "card" not in a for a in row["trace_actions"]):
+        with gzip.open(OUT/(name+".source.gz"), "xt", encoding="utf8") as file:
+            json.dump(dict(row=row,events=events,answers=answers,moves=eng.gs.moves,
+                           programs=eng.programs),file,default=str,ensure_ascii=False)
     for i,y in enumerate(ys):
         start = answers[y["seq"]][2]
         end = answers[ys[i+1]["seq"]][2] if i+1<len(ys) else len(row["trace_actions"])
-        y["execution"] = [dict(card=a["card"],trigger=a.get("trigger"),cost=a.get("cost"),
-                               ability=a.get("ability"),paid=a.get("paid"),resolved=a.get("resolved"))
-                          for a in row["trace_actions"][start:end]]
+        y["execution"] = [execution(a) for a in row["trace_actions"][start:end]]
         y.update(value=1 if row["winner"]==y["seat"]-1 else -1, trace_span=[start,end])
     if row["fb"] or row["branch_errors"]:
         violations.append("nonmodel response or failed branch")
@@ -262,9 +285,14 @@ def batch(plan,start,stop):
     for dk,d in read(OUT/"dictionary.json").items():
         assert r.digest(r188.ROOT/(dk+".txt"))==d["copy"]
     t = time.monotonic()
+    failed = []
     with ProcessPoolExecutor(plan["workers"],initializer=init) as pool:
         for result in pool.map(game,((plan,i) for i in range(start,stop))):
             print(round(time.monotonic()-t,2),result,flush=True)
+            if result[1]=="REJECT":
+                failed.append(result[0])
+    if failed:
+        raise RuntimeError(("batch rejected",failed))
 
 
 if __name__=="__main__":

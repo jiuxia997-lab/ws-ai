@@ -70,6 +70,9 @@ def validate(x, y):
     n = len(x["actions"])
     if n < 2 or set(x) != {"state", "candidates", "card_ids", "mask", "actions"}:
         raise ValueError("input schema")
+    action_keys = {"kind","card","slot","ability","destination","skip","source","target","instance","amount"}
+    if not all(isinstance(a,dict) and set(a) <= action_keys for a in x["actions"]):
+        raise ValueError("unexpected action field")
     if (len(x["candidates"]) != n or len(x["card_ids"]) != n or x["mask"] != [True]*n
             or not x["state"] or not all(math.isfinite(z) for z in x["state"])
             or not all(a and all(math.isfinite(z) for z in a) for a in x["candidates"])):
@@ -101,7 +104,11 @@ def load(root, manifest_sha, split="train"):
     if plan["stage"] != "C" or digest(root/"dictionary.json") != plan["dictionary"]:
         raise ValueError("training provenance")
     seen = {}
+    ids = set()
     for item in manifest["shards"]:
+        if item["id"] in ids or item["spec"] != plan["games"][int(item["id"][1:])]:
+            raise ValueError("duplicate or misbound shard")
+        ids.add(item["id"])
         seed = item["spec"][0]
         if seen.setdefault(seed, item["split"]) != item["split"]:
             raise ValueError("seed leakage")
@@ -116,7 +123,16 @@ def load(root, manifest_sha, split="train"):
                 or len(xs) != game["samples"] or len(xs) != len(ys)
                 or len({y["decision"] for y in ys}) != len(ys)):
             raise ValueError("uncertified data")
+        if (len(audit["events"]) != game["steps"] or len(audit["answers"]) != game["steps"]
+                or audit["failures"] or game["id"] != item["id"]):
+            raise ValueError("execution trace")
         for x, y in zip(xs, ys):
+            event = audit["events"][y["seq"]]
+            if (event["source"] != "searched" or event["decision"] != y["decision"]
+                    or event["index"] != y["pick"] or y["game"] != game["id"]
+                    or y["seed"] != seed or y["seat"] != event["seat"]
+                    or y["prior"] != event["probabilities"] or len(x["mask"]) != event["legal"]):
+                raise ValueError("action evidence")
             validate(x, y)
             if y["value"] != (1 if game["winner"] == y["seat"]-1 else -1):
                 raise ValueError("outcome")

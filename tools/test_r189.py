@@ -7,7 +7,7 @@ import test_r188
 import training_cert as cert
 from r188 import init, pa, r, DECKS
 from r188_controls import drive
-from r189 import schedule
+from r189 import execution, schedule
 from state import Pos
 
 
@@ -99,6 +99,15 @@ class Mechanisms(unittest.TestCase):
 
 
 class Admission(unittest.TestCase):
+    def test_event_execution(self):
+        event = dict(player=1,event="SFN/S108-066",uid=83,turn=13,paid=True,cost=1)
+        self.assertEqual(execution(event),dict(card=event["event"],trigger="event",
+                         ability=None,paid=True,cost=1,resolved=None))
+        self.assertEqual(execution(dict(card="source",ability=0))["ability"],0)
+        for bad in ({},dict(event,card="duplicate")):
+            with self.assertRaises(ValueError):
+                execution(bad)
+
     def test_schedule(self):
         s = schedule(DECKS,1891000000,24,True)
         for mode in ("v4","raw"):
