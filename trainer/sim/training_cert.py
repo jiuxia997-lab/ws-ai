@@ -101,7 +101,7 @@ def load(root, manifest_sha, split="train", filename="manifest.json"):
     plan = manifest["plan"]
     if split not in ("train", "dev", "diagnostic"):
         raise ValueError("split")
-    if plan.get("schema") != 2 or plan["stage"] != "C" or digest(root/"verified"/"dictionary.json") != plan["dictionary"]:
+    if plan.get("schema") != 2 or plan["stage"] != "C" or digest(root/"frozen"/"dictionary.json") != plan["dictionary"]:
         raise ValueError("training provenance")
     if not plan.get("freeze") or plan["rules"]!=RULES or plan["version"]!=VERSION:
         raise ValueError("rules provenance")

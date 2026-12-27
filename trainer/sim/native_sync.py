@@ -40,7 +40,7 @@ def _act_blocks(root, template):
     # Also expand any remaining *Macro(...) keywords (e.g. Act1RestSelfSalvageBrainstorm) for native ACT signature verification.
     supported = cards.MACROS_BY_CATEGORY.get(card.cat, ())
     extra_calls = [f"*{kw}" for kw in card.kws
-                   if kw.partition("(")[0] not in supported and kw.partition("(")[0] not in cards.APPENDED_MACROS
+                   if kw.partition("(")[0] not in supported and kw != "Act1RestSelfDrawBrainstorm5"
                    and kw.partition("(")[0] in macros]
     if extra_calls:
         _, extra_blocks = cards._expand_body(extra_calls, macros, 0)

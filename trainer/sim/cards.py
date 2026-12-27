@@ -381,7 +381,7 @@ def close_private_selection(block):
             block.body.insert(j+2, "PutTheRestIntoTheWaitingRoom")
 
 
-def expand_card(card: Card, macros: dict, depth: int = 0) -> None:
+def expand_card(card: Card, macros: dict, depth: int = 0, *, engine_v2=False) -> None:
     """Expand *Macro(...) calls inside every block body (in place)."""
     if depth > 5 or not macros:
         return
@@ -400,7 +400,8 @@ def expand_card(card: Card, macros: dict, depth: int = 0) -> None:
         card.blocks[:0] = blocks
     # Append newly supported printed macros so prior action indices stay stable.
     for keyword in card.kws:
-        if card.cat == "Character" and appended_call(keyword, macros):
+        if (card.cat == "Character" and (engine_v2 or keyword=="Act1RestSelfDrawBrainstorm5")
+                and appended_call(keyword, macros)):
             _, blocks = _expand_body(["*" + keyword], macros, depth)
             for block in blocks:
                 if keyword == "Act1RestSelfSalvageBrainstorm(Any)":
@@ -499,7 +500,8 @@ def _expand_body(body: list[str], macros: dict, depth: int) -> tuple[list[str], 
 
 
 class CardDB:
-    def __init__(self, cards_root: Path):
+    def __init__(self, cards_root: Path, *, engine_v2=False):
+        self.engine_v2 = engine_v2
         self.cards: dict[str, Card] = {}
         self.macros = {}
         for cand in (cards_root.parent / "CommonEffects.txt",
@@ -526,7 +528,7 @@ class CardDB:
             for f in datas:
                 for c in parse_carddata(f):
                     if c.id not in self.cards:
-                        expand_card(c, self.macros)
+                        expand_card(c, self.macros, engine_v2=self.engine_v2)
                         extract_nested_blocks(c)
                         link_detached_grants(c)
                         # CH-0.7 also describes Backup as an executable Act_Backup.

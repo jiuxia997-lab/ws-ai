@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 import test_r188
-from r188 import init
+from r189 import init
 from r188_controls import drive
 from r189 import collect, execution, put, read
 import training_cert as cert
@@ -47,10 +47,10 @@ class Records(unittest.TestCase):
     def test_partial_shard(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root/"verified").mkdir()
-            put(root/"verified/dictionary.json",{})
+            (root/"frozen").mkdir()
+            put(root/"frozen/dictionary.json",{})
             spec = [1893100000,"a","b"]
-            plan = dict(stage="C",schema=2,freeze="test",rules=cert.RULES,version=cert.VERSION,games=[spec],dictionary=cert.digest(root/"verified/dictionary.json"))
+            plan = dict(stage="C",schema=2,freeze="test",rules=cert.RULES,version=cert.VERSION,games=[spec],dictionary=cert.digest(root/"frozen/dictionary.json"))
             path = root/"manifest.json"
             put(path,dict(plan=plan,shards=[dict(id="C0000",split="train",spec=spec,sha=[])]))
             with self.assertRaises(FileNotFoundError):

@@ -15,11 +15,16 @@ from pathlib import Path
 import cards
 import r188
 import training_cert as cert
-from r188 import r, DECKS, PARENT, init
+from r188 import r, DECKS, PARENT
 from r189_repro import OUT as PREVIOUS
 
 OUT = PREVIOUS.with_name("r189-ac2")
-CONTROL = OUT/"verified"
+CONTROL = OUT/"frozen"
+
+
+def init():
+    r.DECK_POOL = DECKS
+    r._init_worker(str(r.CHAMP_CKPT),engine_v2=True)
 
 
 def put(path, obj):

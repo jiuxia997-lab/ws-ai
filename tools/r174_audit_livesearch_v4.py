@@ -49,11 +49,11 @@ _DECK_IDS = None
 _MODEL = None
 
 
-def _init_worker(ckpt_path: str):
+def _init_worker(ckpt_path: str, *, engine_v2=False):
     global _DB, _DECKS, _DECK_IDS, _MODEL
     torch.set_num_threads(1)
     root = Path(os.environ["WS_GAME_ROOT"])
-    _DB = cards.CardDB(root / "Weiss Schwarz_Data/StreamingAssets/Cards")
+    _DB = cards.CardDB(root / "Weiss Schwarz_Data/StreamingAssets/Cards", engine_v2=engine_v2)
     _DECKS = a.load_decks(_DB, root, DECK_POOL)
     _DECK_IDS = {dk: ls.load_deck_ids(REPO / "decks" / "ch07" / f"{dk}.txt") for dk in DECK_POOL}
     _MODEL = wire.load_policy(Path(ckpt_path), sync_a2=True,
