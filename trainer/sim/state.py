@@ -304,6 +304,11 @@ class GameState:
             while card.markers.size:
                 marker = card.markers.top
                 self.move(marker, self.players[marker.owner].wr, face_up=True)
+        # Snapshot departure abilities before stage effects are cleared. Any
+        # subsequent zone change invalidates this particular encore window.
+        card.departure_encore = was_on_stage and dst is self.players[card.owner].wr and any(
+            b.label == "Auto" and b.arg == "Encore Discard 1 IsCharacter" and not b.body
+            for b in card.static_grants)
         if src is not None:
             src.remove(card)
         dst.add(card)

@@ -95,8 +95,13 @@ class Engine:
                     if b.arg in ("InHand", "GiveHand", "GiveWaitingRoom", "MemoryGiveHand", "Memory",
                                  "GiveSelfInWaitingRoom", "GiveSelfInLevel", "MarkerGiveOwner"):
                         continue
-                    if self.general_acts and b.arg == "Assist" and all(line.strip().split(" ")[0] in
-                            ("If","{","}","GainPower","SetXValue","MultiplyXValue","") for line in b.body):
+                    if self.general_acts and b.arg == "Assist" and (
+                            all(line.strip().split(" ")[0] in
+                                ("If","{","}","GainPower","SetXValue","MultiplyXValue","") for line in b.body)
+                            or ([line.strip() for line in b.body if line.strip()] ==
+                                ["GainPower 500","GainEffect","{","Tag Encore","}"]
+                                and len(b.grants.get(1, [])) == 1
+                                and b.grants[1][0].arg == "Encore Discard 1 IsCharacter")):
                         cacheable = False
                         lanes = {"leftback":("left","mid"), "rightback":("mid","right")}
                         for slot in lanes.get(c.zone.name,()):
@@ -139,6 +144,13 @@ class Engine:
                     if block.arg == "GiveAllYourCards" and any(line.strip().startswith("GainTriggerIcon ")
                                                                for line in block.body):
                         continue  # Evaluate trigger grants on the revealed card.
+                    if (self.general_acts and block.arg == "GiveFacing"
+                            and block.body == ["GainSpecialEffect CannotSideAttack"]):
+                        if c.zone.name in ("left", "mid", "right"):
+                            facing = self.gs.players[1-p.idx].facing(c.zone.name)
+                            if facing:
+                                list(self.fx.run(block.body, c, p, targets=[facing], mode="static"))
+                        continue
                     if block.arg != "GiveSelf":
                         if self.rule_audit is not None:
                             self.rule_audit[f"{c.id} granted continuous scope: {block.arg}"] += 1
@@ -408,6 +420,8 @@ class Engine:
         yield from self.return_exchanges(p)
         if self.general_acts and not self.gs.game_over:
             yield from self.fire("StartEncoreStep", p)
+            if not self.gs.game_over:
+                yield from self.fire("StartMyEncoreStep", p)
         if not self.gs.game_over:
             yield from self.fire("StartMyEncorePhase", p)
         if self.gs.game_over:
@@ -868,7 +882,10 @@ class Engine:
         if not gs.game_over and card.zone is attack_zone:
             yield from self.fire("OnOtherCharacterAttacks", p, targets=[card], exclude=card)
         if not gs.game_over and mode == "frontal" and facing is not None and facing.on_stage:
-            yield from self.fire("OnOtherFrontalAttacked", o, targets=[facing], exclude=facing)
+            if self.general_acts:
+                yield from self.fire("OnFrontalAttacked", o, source=facing, other=card)
+            if not gs.game_over:
+                yield from self.fire("OnOtherFrontalAttacked", o, targets=[facing], exclude=facing)
         if gs.game_over or card.zone is not attack_zone:
             self.attacking = None
             return
@@ -1116,7 +1133,16 @@ class Engine:
     # ------------------------------------------------------------------
     def offer_encore(self, card, slot):
         owner = self.gs.players[card.owner]
-        if self.gs.game_over or card.zone is not owner.wr or owner.stock.size < 3:
+        if self.gs.game_over or card.zone is not owner.wr or card.previous_stage_slot != slot.name:
+            return
+        if self.general_acts and getattr(card, "departure_encore", False):
+            card.departure_encore = False
+            ctx = Ctx(card, owner)
+            if (yield from self.fx._pay_effect_cost("Discard 1 IsCharacter", ctx, optional=True)):
+                ctx.targets = [card]
+                yield from self.fx._revive(ctx)
+                return
+        if owner.stock.size < 3:
             return
         accepted = yield from self.ask({
             "t": "encore", "p": owner.idx + 1, "opt": 1, "amt": 1,

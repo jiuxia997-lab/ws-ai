@@ -343,6 +343,27 @@ def _subst(lines: list[str], params: list[str], args: list[str]) -> list[str]:
     return out
 
 
+APPENDED_MACROS = frozenset({"Act1RestSelfDrawBrainstorm5"})
+
+
+def close_private_selection(block):
+    """Complete only a terminal deck selection with an explicit remainder destination."""
+    if "其余的放置到休息室" not in block.rules_text or "PutTheRestIntoTheWaitingRoom" in block.body:
+        return
+    lines = [line.strip() for line in block.body]
+    if sum(line.startswith("Peek ") for line in lines) != 1:
+        return
+    for i, line in enumerate(lines):
+        if not re.fullmatch(r"Peek Deck [1-9]", line):
+            continue
+        j = i + 1
+        if j < len(lines) and lines[j].startswith("Message "):
+            j += 1
+        if (lines[j:j+2] == ["ChooseCardsFromTargets 0 1 Any", "MoveCard Hand"]
+                and (j+2 == len(lines) or lines[j+2] == "}")):
+            block.body.insert(j+2, "PutTheRestIntoTheWaitingRoom")
+
+
 def expand_card(card: Card, macros: dict, depth: int = 0) -> None:
     """Expand *Macro(...) calls inside every block body (in place)."""
     if depth > 5 or not macros:
@@ -360,9 +381,15 @@ def expand_card(card: Card, macros: dict, depth: int = 0) -> None:
             elif key == "Trigger" and not card.trigger:
                 card.trigger = value
         card.blocks[:0] = blocks
+    # Append newly supported printed macros so prior action indices stay stable.
+    for keyword in card.kws:
+        if keyword in APPENDED_MACROS and keyword in macros:
+            _, blocks = _expand_body(["*" + keyword], macros, depth)
+            new_blocks.extend(blocks)
     for b in card.blocks:
         body, extra = _expand_body(b.body, macros, depth)
         b.body = body
+        close_private_selection(b)
         new_blocks.extend(extra)
     card.blocks.extend(new_blocks)
 
@@ -407,6 +434,13 @@ def _expand_body(body: list[str], macros: dict, depth: int) -> tuple[list[str], 
             continue
         params, tpl = macros[name]
         expanded = _subst(tpl, params, args)
+        # Keep the macro inside its grant. Hoisting here turns a temporary
+        # effect on a selected recipient into a permanent one on the source.
+        if (name in ("HexProof", "HandEncore") and [x.strip() for x in out[-2:]] == ["GainEffect", "{"]
+                and not args):
+            out.extend(x for x in expanded if x.strip())
+            i += 1
+            continue
         # split embedded trigger blocks out of the expansion
         j = 0
         while j < len(expanded):

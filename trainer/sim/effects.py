@@ -846,6 +846,11 @@ class EffectRuntime:
                                 if self.gs.game_over:
                                     return
                     yield from self.eng.marker_departure_triggers()
+            elif cmd == "SearchLocationForMultipleTargets" and mode != "static":
+                if re.fullmatch(r"WaitingRoom 0 X IsCharacter && HasTrait [^&|;{}]+", rest):
+                    yield from self._search_impl("SearchLocationForTargets", rest, ctx)
+                else:
+                    ctx.unsupported.append(line)
             elif cmd in ("SearchDeck", "SearchLocationForTargets", "OpponentSearchLocationForTargets"):
                 if mode != "static":
                     yield from self._search_impl(cmd, rest, ctx)
@@ -1152,6 +1157,15 @@ class EffectRuntime:
                             else ctx.source.previous_stage_slot)
                     if slot in ctx.owner.stage:
                         yield from self._put_on_stage(ctx.targets[0], ctx.owner, slot, rested=cmd=="ChangeRested")
+            elif cmd == "BecomeNewBattleOpponent":
+                if mode != "static" and ctx.targets:
+                    defender = ctx.targets[0]
+                    if (self.eng.attacking is None or not defender.on_stage or
+                            defender.owner != ctx.owner.idx or ctx.source is None or
+                            ctx.source.previous_stage_slot != defender.zone.name):
+                        ctx.unsupported.append(line)
+                    else:
+                        self.eng.battle_defender = defender
             elif cmd == "Bounce":
                 if mode != "static":
                     for card in list(ctx.targets):
