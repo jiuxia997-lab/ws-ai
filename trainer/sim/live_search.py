@@ -972,6 +972,9 @@ class LiveWithinTurnSearcher:
                 else:
                     ans, source = self.traced_answer(driver, req)
                     audit["answers"].append([req["p"], req["t"], source])
+                # StrictEffects counts responses to distinguish optional last-card
+                # searches from automatic selections, including batched rollouts.
+                eng.rows.append({"seq": len(eng.rows) - 1})
                 req = gen.send(ans)
                 steps += 1
         except StopIteration:

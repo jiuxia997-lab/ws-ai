@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R176 排序蒸馏结束，离线未准入
+
+[实施报告](reports/native-parity-issue30/round176.md) · feat/r176-ranking-distillation，证据 D:/temp/ws-d11-native-9bfda18/r176/summary.json。两次异常定向回放已正常结束，R176 策略限制连续移动回环。R175 合格标签 29944 条全部通过重建检查。A 与有限解冻 B 开发筛选均回到父参数，独立吸收 0/473、0/445。B 末轮仅作诊断，开发吸收 76/185、保持 693/1083。正式比赛 0 局，保留 H_yn_all3 + LiveSearch v4。未启动 R177。
+
 ## R175 通用蒸馏已结束，保留 H_yn_all3 与 LiveSearch v4
 
 [实施报告](reports/native-parity-issue30/round175.md) · feat/r175-generalist-distillation。证据 D:/temp/ws-d11-native-9bfda18/r175/summary.json。255 局有效训练、29944 条标签。合并主阶段、Climax、攻击，Clock 沿用父模型。已见 raw 135–121，p=0.3604。泛化 1 局主阶段安全截断，63 个完整配对 65–61，仅作描述。无显著棋力或泛化提升证据，研究候选不晋级。保护资产 85/85。未启动 R176。

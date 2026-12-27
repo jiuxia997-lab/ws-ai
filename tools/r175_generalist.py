@@ -105,7 +105,7 @@ def label(prior, search, idx, info):
 
 
 @torch.inference_mode()
-def game(spec, model=None, seat=0, probe=False):
+def game(spec, model=None, seat=0, probe=False, driver_cls=a.ArenaDriver):
     seed, x, y, first = spec
     gs = r.ls.TrackedState(r._DB, [r._DECKS[x], r._DECKS[y]], seed=seed)
     gs.moves = []
@@ -118,7 +118,7 @@ def game(spec, model=None, seat=0, probe=False):
     eng.attack_observer = lambda *_: None
     drivers, searches = {}, {}
     for p in (1,2):
-        drivers[p] = a.ArenaDriver(eng, model if p == seat else r._MODEL,
+        drivers[p] = driver_cls(eng, model if p == seat else r._MODEL,
             torch.Generator().manual_seed(seed+p), record=False, greedy=True,
             model_decisions=a.ZERO_TEACHER_SCOPE)
         if not seat:
