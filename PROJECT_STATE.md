@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R179 动作后状态结束，G2 未通过
+
+[实施报告](reports/native-parity-issue30/round179.md) · feat/r179-general-afterstate-learning，证据 D:/temp/ws-d11-native-9bfda18/r179/summary.json。G1 采用历史 Main、Clock 与新 Climax 特征，冻结攻击组。G2 的 31 个有效对局吸收 71/516，保持 2807/2885，净一致 +16。另有 1791010030 父策略投影校验异常，整局隔离，未补采。正式比赛 0 局。保留 H_yn_all3 + LiveSearch v4，未启动 R180。
+
 ## R178 通用动作关系与相对价值
 
 自 R177 起长期执行 AGENTS.md 的 G1 分组可学习性快筛与 G2 独立离线净收益门禁。冻结组计入全局分母，未通过不启动正式比赛。

@@ -45,8 +45,8 @@ def select():
 
 
 @torch.inference_mode()
-def replay(spec,callback):
-    labels = {z["decision"]:z for z in shard(spec)}
+def replay(spec,callback,*,records=None,project_view=None):
+    labels = {z["decision"]:z for z in (shard(spec) if records is None else records)}
     number = 0
     class Replay(a.ArenaDriver):
         def answer(self,req):
@@ -78,7 +78,7 @@ def replay(spec,callback):
                 assert all(z[k]==prior[k] for k in ("order","mask","state","candidates","categories","card_ids"))
                 assert np.allclose(z["probabilities"],prior["probabilities"],atol=2e-6)
                 assert proposed==z["proposed"],(number,proposed,z["proposed"])
-                callback(z,frame,search)
+                callback(z,frame if project_view is None else project_view(frame,self.eng,acts),search)
                 index = z["choice"]
             self.decision_sources[req["t"],"model"]+=1
             return acts[index].answer
