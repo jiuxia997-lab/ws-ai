@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R186 学习型候选提议网络未通过 G1
+
+[报告](reports/native-parity-issue30/round186.md) · feat/r186-learned-proposal，证据 D:/temp/ws-d11-native-9bfda18/r186/summary.json。新采 80+16 局，训练 512 根、开发 256 根。D 同预算 Main 最终损失 .05320 → .03572，但召回改善集中在移动，原一致保持 26/48。未扩训，G2 未启动，正式 0 局。引擎 111、核心及专项 315、冒烟 16 局通过，保护 85/85。保留 H_yn_all3 + LiveSearch v4、真人默认与 SP5。
+
 ## R185 LiveSearch v5 通过 G1，未通过独立准入
 
 [报告](reports/native-parity-issue30/round185.md) · feat/r185-livesearch-v5，证据 D:/temp/ws-d11-native-9bfda18/r185/summary.json。选 C（R183 粗排），独立 256 根的 Main 可靠遗漏 50 → 43，相对下降 14%，净一致 +3，正收益 3/8，去前二 −1。16 局冒烟、引擎 111 项和核心及专项 307 项通过。正式 0 局。保留 H_yn_all3 + LiveSearch v4、真人对战默认入口和 SP5，未开启下一轮。
