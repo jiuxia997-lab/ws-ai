@@ -89,6 +89,7 @@ _GET = r'SearchLocationForTargets WaitingRoom 0 1 IsCharacter;Reveal;MoveCard Ha
 _HIT = r'If Compare BrainstormedClimax 1 OrMore;\{;SetXValue BrainstormedClimax;'
 _END_PEEK = r'MoveCard Hand;PutTheRestIntoTheWaitingRoom'
 _FORMS = tuple(map(re.compile, (
+    rf'TargetTop Deck 1;Reveal;IfTarget {_TRAIT};\{{;TargetSelf;GainSpecialEffect CanAttackBackstage;\}}',
     rf'If Compare MyLevel [0-3] OrMore;\{{;If LocationContains Memory 1 {_NAME};\{{;SearchLocationForTargets Hand 0 1 {_NAME};Change;UntilEndOfOpponentsTurn;GainEffect;\{{;\}};\}};\}}',
     r'Brainstorm [1-6];PerClimax;\{;Question_Obvious [^;{}]+;If Yes;\{;DrawCard;\};\}',
     rf'Brainstorm [1-6];TargetBrainstormed;NarrowTargets (?P<hit>{_NAME});IfTarget (?P=hit);\{{;SetXValue TargetCount;SearchLocationForMultipleTargets WaitingRoom 0 X IsCharacter && {_TRAIT};RevealTargets;MoveCard Hand;\}}',
@@ -183,6 +184,12 @@ def active_grants(source, turn, printed):
             continue
         matches = [i for i,b in enumerate(source.card.blocks)
                    if b.granted and _block_signature(b)==_block_signature(block)]
+        # Identical grants share a printed menu ID but have independent charges.
+        if block.uses_per_turn:
+            key = next((i for i,b in enumerate(source.usage_effects) if b is block), None)
+            last,used = source.auto_uses.get(key,(turn,0))
+            if last == turn and used >= block.uses_per_turn:
+                continue
         if len(matches)==1 and matches[0] not in taken:
             taken.add(matches[0])
             yield matches[0],block

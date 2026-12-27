@@ -363,8 +363,46 @@ def appended_call(keyword, macros):
     return bool(re.fullmatch(r"[1-9]\d*" if params == ["POWER"] else r"[^,(){}&;|]+(?:\|[^,(){}&;|]+)*", value))
 
 
+def lower_single_damage(block):
+    """Recognize a complete manual one-card damage packet, never individual callbacks."""
+    packet = [
+        "TargetTop OpponentDeck 1", "RevealTargets", "IfTarget Not IsClimax", "{",
+        "MoveCard OpponentRevealed", "SetXValue 0", "}", "Else", "{",
+        "MoveCard OpponentRevealed", "SetXValue 1", "}", "ClearTargets",
+        "TargetLocation OpponentRevealed", "If Compare X 1 OrMore", "{",
+        "MoveCard OpponentWaitingRoom", "OpponentManualTimingTrigger OnDamageCancel",
+        "ManualTimingTrigger OnOpponentReceiveDamage", "}", "Else", "{",
+        "MoveCard OpponentClock", "OpponentManualTimingTrigger OnReceiveDamage",
+        "ManualTimingTrigger OnOpponentCancel", "}",
+    ]
+    lines = [x.strip() for x in block.body]
+    if block.label != "Auto" or block.grants or lines.count(packet[0]) != 1:
+        return
+    i = lines.index(packet[0])
+    if (lines[i:i+len(packet)] == packet and all(x == "}" for x in lines[i+len(packet):])
+            and lines[0].startswith("IfOther With ") and "造成1点伤害" in lines[0]):
+        # Use the same refresh, cancellation, protection and level checks as Burn.
+        block.body[i:i+len(packet)] = ["Burn 1"]
+
+
 def close_private_selection(block):
     """Complete only a terminal deck selection with an explicit remainder destination."""
+    # The two-card fork routes the other *chosen* card to stock. Both
+    # branches own the same peek, including when no eligible card was found.
+    lines = [line.strip() for line in block.body]
+    if (not block.grants and sum(x.startswith("Peek ") for x in lines) == 1
+            and lines.count("PutTheRestIntoTheWaitingRoom") == 1):
+        i = lines.index("PutTheRestIntoTheWaitingRoom")
+        ops = [x for x in lines[:i] if not x.startswith(("Message ", "Wait "))]
+        if (len(ops) >= 12 and re.fullmatch(r"Peek Deck [1-9]", ops[-12])
+                and ops[-11].startswith("ChooseCardsFromTargets 0 2 ")
+                and ops[-10:] == ["SaveTargets", "RevealTargets", "SetXValue TargetCount",
+                    "If Compare X 2 OrMore", "{", "ChooseCardsFromTargets 1 1 Any",
+                    "MoveCard Hand", "TargetLocation Revealed", "NarrowTargets FaceUp",
+                    "MoveCard Stock"]
+                and lines[i+1:i+6] == ["}", "Else", "{", "MoveCard Hand", "}"]):
+            block.body.insert(i+5, "PutTheRestIntoTheWaitingRoom")
+            return
     if "其余的放置到休息室" not in block.rules_text or "PutTheRestIntoTheWaitingRoom" in block.body:
         return
     lines = [line.strip() for line in block.body]
@@ -412,12 +450,41 @@ def expand_card(card: Card, macros: dict, depth: int = 0, *, engine_v2=False) ->
         body, extra = _expand_body(b.body, macros, depth)
         b.body = body
         close_private_selection(b)
+        lower_single_damage(b)
         new_blocks.extend(extra)
     card.blocks.extend(new_blocks)
 
 
 def link_detached_grants(card: Card):
     """Link CH-0.7 effects whose granted Auto block follows the parent block."""
+    # Some macro expansions append the granted Auto after unrelated printed
+    # abilities. Bind only a unique, textless child with matching semantics.
+    for parent in card.blocks:
+        if parent.label != "Auto" or parent.granted:
+            continue
+        for index,line in enumerate(parent.body):
+            if line.strip() != "GainEffect" or index in parent.grants:
+                continue
+            inner = [x.strip() for x in parent.body[index+1:index+4]]
+            if inner == ["{","Tag EarlyPlayBomb","}"]:
+                timing, signature = "OnReversed", ["TargetBattleOpponent", "SetXValue OpponentsLevel",
+                                                   "AddToXValue 1"]
+            elif (inner[:2] == ["{","}"] and "攻击时" in parent.rules_text
+                  and "2次触发判定" in parent.rules_text):
+                timing, signature = "OnAttack", ["PayCost 1","{","GainSpecialEffect DoubleTrigger","}"]
+            else:
+                continue
+            candidates = [child for child in card.blocks if child is not parent and
+                          child.label=="Auto" and child.arg==timing and not child.granted
+                          and not child.rules_text and
+                          [s.strip() for s in child.body[:len(signature)]]==signature]
+            if len(candidates) != 1:
+                parent.body[index] = "UnresolvedGrant " + timing
+                for child in candidates:
+                    child.granted = True
+                continue
+            candidates[0].granted = True
+            parent.grants[index] = candidates
     link = DETACHED_GRANTS.get(card.id)
     if link is None:
         return

@@ -94,8 +94,8 @@ class Mechanisms(unittest.TestCase):
         self.assertTrue(c.blocks[0].grants[7][0].granted)
         self.assertFalse(any(b.arg=="GiveSelf" and not b.granted for b in c.blocks))
 
-    def test_backstage_stays_closed(self):
-        self.assertFalse(pa.bound_blocks(r._DB.cards["5HY/WE43-34"]))
+    def test_backstage_act_is_bound(self):
+        self.assertTrue(pa.bound_blocks(r._DB.cards["5HY/WE43-34"]))
 
 
 class Admission(unittest.TestCase):

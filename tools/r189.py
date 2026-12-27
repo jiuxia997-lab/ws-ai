@@ -72,9 +72,10 @@ def coverage(folder=OUT):
                         and not cards.appended_call(kw,r._DB.macros)):
                     missing.append(cid+" macro "+kw)
             for block in c.blocks:
+                if any(x.strip()=="GainSpecialEffect CanAttackBackstage" for x in block.body):
+                    missing.append(cid+" unrepresented_action attack_schema=2")
                 if block.label == "Auto" and (
-                        block.arg == "OnPlayedNormally"
-                        or (block.arg == "StartDrawPhase" and "休息室" not in block.rules_text)
+                        (block.arg == "StartDrawPhase" and "休息室" not in block.rules_text)
                         or (block.arg == "OnLevelUp" and "FlipSelfFaceDown" not in " ".join(block.body))
                         or (block.arg == "StartMainPhase" and not block.alarm)):
                     missing.append(cid+" timing "+block.arg)

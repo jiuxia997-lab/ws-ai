@@ -206,6 +206,9 @@ class Engine:
     def fire(self, label: str, p: PlayerState, targets=None, source=None, *, mode="active", other=None, exclude=None):
         if self.gs.game_over:
             return
+        if label == "OnPlayedNormally" and (source is None or not source.on_stage
+                or source.played_from_hand_turn != self.gs.turn_no):
+            return
         pending = []
         sources = [source] if source is not None else list(p.all_stage_cards())
         clock_top = p.clock.top
@@ -230,6 +233,11 @@ class Engine:
                         or c.last_revive_trigger_turn == self.gs.turn_no):
                     continue
                 c.last_revive_trigger_turn = self.gs.turn_no
+            if label == "OnPlayedNormally" and any(x.strip().startswith("Bond ") for x in b.body):
+                # Global memory grants are also expanded on excluded recipients.
+                if any(name in c.card.name for line in b.body if line.startswith("NarrowTargets With ")
+                       for name in re.findall(r"卡名不包含「([^」]+)」", line)):
+                    continue
             usage_key = None
             if b.uses_per_turn:
                 usage_key = c.effect_usage_key(b)
@@ -715,7 +723,10 @@ class Engine:
                 # PlaceOnStage checks OnPlay. Follow the unprioritized order.
                 yield from self.stage_entry_triggers(p, c)
                 if not self.gs.game_over and c.on_stage:
+                    generation = c.grant_generation
                     yield from self.fire("OnPlay", p, targets=[c], source=c)
+                    if self.general_acts and generation == c.grant_generation:
+                        yield from self.fire("OnPlayedNormally", p, targets=[c], source=c)
             elif ans["kind"] == "play_event":
                 c = p.hand.cards[ans["hand"]]
                 played = yield from self.play_event(p, c)
@@ -746,6 +757,7 @@ class Engine:
                 effect = self.supported_main_act(p, source, ability_id)
                 if effect is None:
                     return
+                generation = source.grant_generation
                 payment = Ctx(source, p)
                 paid = yield from self.fx._pay_effect_cost(effect.arg, payment, optional=False, defer=True)
                 if self.gs.game_over:
@@ -755,7 +767,7 @@ class Engine:
                 self.main_actions_this_turn += 1
                 self.last_main_move = None
                 usage_key = None
-                if effect.uses_per_turn and source.on_stage:
+                if effect.uses_per_turn and source.on_stage and generation == source.grant_generation:
                     usage_key = source.effect_usage_key(effect)
                     turn, used = source.auto_uses.get(usage_key, (self.gs.turn_no, 0))
                     source.auto_uses[usage_key] = (self.gs.turn_no, used + 1 if turn == self.gs.turn_no else 1)
@@ -869,6 +881,13 @@ class Engine:
                 return
 
     def perform_attack(self, p: PlayerState, slot: str, card: CardInst):
+        try:
+            yield from self._resolve_attack(p, slot, card)
+        finally:
+            self.attacking = None
+            self.battle_defender = None
+
+    def _resolve_attack(self, p, slot, card):
         gs = self.gs
         if gs.game_over:
             return
@@ -878,18 +897,42 @@ class Engine:
         modes = self.attack_modes(facing)
         if card.bonus("cannot_side_attack"):
             modes = [m for m in modes if m != "side"] or ["frontal"]
+        rear = {}
+        if card.bonus("attack_backstage"):
+            for dst in ("leftback", "rightback"):
+                defender = o.stage[dst].top
+                if defender and not defender.bonus("cannot_be_chosen"):
+                    rear["frontal@" + dst] = defender
+        modes.extend(rear)
         if len(modes) == 1:
             mode = modes[0]
         else:
             req = {"t": "attack_mode", "p": p.idx + 1,
-                   "attacker": card.id, "facing": facing.id, "modes": modes, "slot": slot,
+                   "attacker": card.id, "facing": facing.id if facing else None, "modes": modes, "slot": slot,
                    "cards": [self._act_card(card, i, mode=m) for i, m in enumerate(modes)]}
+            if rear:
+                actor_generation = card.grant_generation
+                generations = {k:v.grant_generation for k,v in rear.items()}
+                req.update(attack_schema=2, attacker_uid=card.uid, mask=[True]*len(modes),
+                           defenders={k: dict(slot=v.zone.name, card=v.id, uid=v.uid)
+                                      for k,v in rear.items()})
             ans = yield from self.ask(req)
-            if isinstance(ans, str):
+            if isinstance(ans, str) and ans in modes:
                 mode = ans
-            elif ans:
+            elif (isinstance(ans, (list,tuple)) and len(ans)==1 and type(ans[0]) is int
+                  and 0 <= ans[0] < len(modes)):
                 mode = modes[ans[0]]
+            elif not ans and not rear:
+                mode = "frontal"
             else:
+                raise ValueError("invalid attack mode")
+            if mode in rear:
+                facing = rear[mode]
+                if (o.stage[mode.partition("@")[2]].top is not facing
+                        or generations[mode] != facing.grant_generation
+                        or actor_generation != card.grant_generation or p.stage[slot].top is not card
+                        or not card.bonus("attack_backstage") or facing.bonus("cannot_be_chosen")):
+                    raise ValueError("stale rear defender")
                 mode = "frontal"
         if (mode in ("frontal", "direct") and slot != "mid"
                 and o.stage["mid"].top is not None
@@ -899,6 +942,17 @@ class Engine:
             mode = "frontal"
         self.log(f"attack {card.id} {mode} face={facing.id if facing else '-'}")
         attack_zone = card.zone
+        generation = card.grant_generation
+        rear_target = facing is not None and facing in rear.values()
+        defender_generation = facing.grant_generation if rear_target else None
+
+        def same_attacker():
+            return card.zone is attack_zone and generation == card.grant_generation
+
+        def present():
+            return (not rear_target or (facing is not None and facing.zone is defending_zone
+                    and facing.grant_generation == defender_generation))
+
         defending_zone = facing.zone if mode == "frontal" and facing is not None else None
         soul_modifier = (
             1 if mode == "direct"
@@ -916,20 +970,20 @@ class Engine:
         self.attack_trigger_checks = 2 if stock_after_double else 1
         self.recompute_static()
         yield from self.fire("OnAttack", p, targets=[card], source=card)
-        if self.engine_v2 and mode == "direct" and not gs.game_over and card.zone is attack_zone:
+        if self.engine_v2 and mode == "direct" and not gs.game_over and same_attacker():
             yield from self.fire("OnDirectAttack", p, source=card)
-        if not gs.game_over and card.zone is attack_zone:
+        if not gs.game_over and same_attacker():
             yield from self.fire("OnOtherCharacterAttacks", p, targets=[card], exclude=card)
-        if not gs.game_over and mode == "frontal" and facing is not None and facing.on_stage:
+        if not gs.game_over and present() and mode == "frontal" and facing is not None and facing.on_stage:
             if self.general_acts:
                 yield from self.fire("OnFrontalAttacked", o, source=facing, other=card)
-            if not gs.game_over:
+            if not gs.game_over and present():
                 yield from self.fire("OnOtherFrontalAttacked", o, targets=[facing], exclude=facing)
-        if gs.game_over or card.zone is not attack_zone:
+        if gs.game_over or not same_attacker():
             self.attacking = None
             return
         if defending_zone is not None:
-            facing = defending_zone.top
+            facing = (facing if present() else None) if rear_target else defending_zone.top
             self.battle_defender = facing
         self.recompute_static()
         # trigger check
@@ -938,7 +992,7 @@ class Engine:
             extra = yield from self.trigger_check(p, card, o, pending=triggered_cards)
             # WhenTriggered applies ChangeSoul to the instance through turn end.
             # It remains observable in later costs even after this attack ends.
-            if extra and card.zone is attack_zone:
+            if extra and same_attacker():
                 card.timed_bonuses.append(("soul", extra, gs.turn_no))
             if gs.game_over:
                 break
@@ -948,12 +1002,14 @@ class Engine:
             if gs.game_over:
                 break
             yield from self.trigger_autos(p, o, card, triggered)
-        if gs.game_over or card.zone is not attack_zone:
+        if gs.game_over or not same_attacker():
             self.attacking = None
             return
         if mode == "frontal":
+            if not present():
+                self.battle_defender = facing = None
             yield from self.counter_step(o, card, facing)
-            if gs.game_over or card.zone is not attack_zone:
+            if gs.game_over or not same_attacker():
                 self.attacking = None
                 return
         dmg = card.soul()
@@ -963,7 +1019,7 @@ class Engine:
             self.attacking = None
             return
         # battle step (frontal only)
-        if mode == "frontal" and facing is not None and facing in o.all_stage_cards() and card in p.all_stage_cards():
+        if mode == "frontal" and present() and facing is not None and facing in o.all_stage_cards() and card in p.all_stage_cards():
             atk_power = card.power()
             def_power = facing.power()
             reverse_attacker = atk_power <= def_power and card.pos != Pos.REVERSE
@@ -991,7 +1047,7 @@ class Engine:
                 if self.general_acts and not self.gs.game_over:
                     yield from self.fire("OnReversedInBattle", o, source=facing, other=card)
             self.recompute_static()
-        if card.on_stage and not gs.game_over:
+        if same_attacker() and not gs.game_over:
             yield from self.fire("OnEndOfAttack", p, source=card)
         self.attacking = None
         self.battle_defender = None

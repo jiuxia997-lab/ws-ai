@@ -44,7 +44,8 @@ COMPARISONS = {"Exactly": eq, "Equal": eq, "OrMore": ge, "OrHigher": ge,
                "OrLess": le, "OrLower": le, "LessThan": lt, "GreaterThan": gt}
 COUNT_ZONES = {"CardsInHand": "hand", "CardsInStock": "stock", "CardsInDeck": "deck",
                "CardsInMemory": "memory", "CardsInClock": "clock", "CardsInWaitingRoom": "wr"}
-STATIC_FLAGS = {"CannotStand": "cannot_stand", "CannotAttack": "cannot_attack",
+STATIC_FLAGS = {"CanAttackBackstage": "attack_backstage",
+                "CannotStand": "cannot_stand", "CannotAttack": "cannot_attack",
                 "IgnoreColorRequirement": "ignore_color", "NoBackupOnAttack": "no_backup",
                 "NoEventsOnAttack": "no_events",
                 "CannotBeChosen": "cannot_be_chosen", "ReceiveNoDamageFromAutoEffects": "no_auto_damage",
@@ -132,6 +133,11 @@ def reorder_cards(cards, keys, targets, swaps):
         order[i], order[j] = order[j], order[i]
         result[i], result[j] = result[j], result[i]
     return result
+
+
+def bond_names(arg):
+    names = tuple(name.strip() for name in arg.split("|"))
+    return names if all(name and not re.search(r"[&;{}]", name) for name in names) else ()
 
 
 class Ctx:
@@ -276,7 +282,14 @@ class EffectRuntime:
             elif head == "With" and target is not None:
                 tag = part.partition(" ")[2].casefold()
                 text = re.sub(r'<[^>]+>|「[^」]*」|『[^』]*』|"[^"]*"', "", target.card.text)
-                ok = bool(tag) and tag in text.casefold()
+                # Full printed clauses may themselves quote the affected names.
+                # Keyword searches must still ignore incidental quoted text.
+                if target.zone is ctx.owner.memory and not target.face_up:
+                    ok = False
+                elif "「" in tag and "」" in tag:
+                    ok = tag in re.sub(r"<[^>]+>", "", target.card.text).casefold()
+                else:
+                    ok = bool(tag) and tag in text.casefold()
             elif head == "AllYourCharacters":
                 stage = list(ctx.owner.all_stage_cards())
                 if not stage:
@@ -483,6 +496,15 @@ class EffectRuntime:
             mode: str = "active", grants=None, other=None, from_auto=False, usage_key=None, payment=None,
             encore_queue=None):
         ctx = Ctx(source, owner)
+        if any(line.strip().startswith("UnresolvedGrant ") for line in body):
+            raise ValueError("unsupported_target: ambiguous detached Auto")
+        # Validate selector syntax before any preceding optional payment.
+        if any(line.strip().split(" ", 1)[0] == "Bond" and
+               not bond_names(line.strip().partition(" ")[2]) for line in body):
+            raise ValueError("unsupported_target: Bond")
+        if any(line.strip().startswith(("ManualTimingTrigger ", "OpponentManualTimingTrigger "))
+               for line in body):
+            raise ValueError("unsupported_timing: unbound manual trigger")
         if payment is not None:
             ctx.stage_departures.extend(payment.stage_departures)
             ctx.payment_markers.extend(payment.payment_markers)
@@ -508,6 +530,11 @@ class EffectRuntime:
                     if card.zone is self.gs.effect_zone:
                         self.gs.move(card, self.gs.players[card.owner].wr, face_up=True)
                 ctx.revealed.clear()
+            elif (self.eng.rule_audit is not None and
+                  any(card.zone is self.gs.effect_zone for card in ctx.revealed)):
+                # This context has exited (including generator.close). Preserve
+                # the unresolved cards as evidence instead of guessing a zone.
+                self.eng.rule_audit["effect command: unresolved private selection"] += 1
             pending = getattr(self.gs, "free_targets", {})
             for card, (scope, _) in list(pending.items()):
                 if scope is ctx:
@@ -587,7 +614,7 @@ class EffectRuntime:
 
             if cmd == "TargetLocation":
                 loc = rest.split()[0] if rest else ""
-                if loc.lower() == "revealed":
+                if loc.lower() in ("revealed","scryarea"):
                     ctx.targets = [c for c in ctx.revealed if c.zone is self.gs.effect_zone]
                 elif loc.lower() == "marker":
                     ctx.targets = list(ctx.source.markers.cards) if ctx.source and ctx.source.marker_count else []
@@ -599,6 +626,8 @@ class EffectRuntime:
                 ctx.targets = [card for card in ctx.brainstormed if card.zone is ctx.owner.wr]
             elif cmd == "FirstTarget":
                 ctx.targets = ctx.targets[:1]
+            elif cmd == "ClearTargets" and not rest:
+                ctx.targets = []
             elif cmd == "TargetSelf":
                 if ctx.source is not None:
                     ctx.targets = [ctx.source]
@@ -1022,7 +1051,11 @@ class EffectRuntime:
                                                                      block, granted))
                             c.static_grants.append(granted)
                         else:
-                            c.timed_grants.append((deepcopy(block), expiry))
+                            granted = deepcopy(block)
+                            # Static definition and public slot only. Never export physical UIDs.
+                            if ctx.source and ctx.source.on_stage:
+                                granted.public_origin = (ctx.source.id, self.gs.stage_slot_of(ctx.source))
+                            c.timed_grants.append((granted, expiry))
                             if getattr(self.eng, "ability_trace", None) is not None:
                                 self.eng.ability_trace.append(dict(player=c.owner,card=c.id,uid=c.uid,
                                     grant=block.label,expiry=expiry,turn=self.gs.turn_no))
@@ -1179,6 +1212,16 @@ class EffectRuntime:
                         ctx.unsupported.append(line)
                     else:
                         self.eng.battle_defender = defender
+            elif cmd == "Bond":
+                if mode == "static":
+                    raise ValueError("unsupported_timing: Bond")
+                names = bond_names(rest)
+                pool = [c for c in ctx.owner.wr.cards if c.card.name in names]
+                ctx.targets = yield from self._choose(ctx, pool, 1, 1, "Bond")
+                for card in ctx.targets:
+                    if card.zone is not ctx.owner.wr:
+                        raise ValueError("stale Bond target")
+                    self.gs.move(card, ctx.owner.hand)
             elif cmd == "Bounce":
                 if mode != "static":
                     for card in list(ctx.targets):

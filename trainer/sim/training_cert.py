@@ -5,8 +5,8 @@ import json
 import math
 from pathlib import Path
 
-VERSION = "189.3"
-RULES = "ch07-189.3"
+VERSION = "189.D"
+RULES = "ch07-189.D"
 FIRST_SEED = 1894200000
 
 

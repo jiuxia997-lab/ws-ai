@@ -127,6 +127,8 @@ class Action:
 def validate_attack_target(frame):
     if frame.get("t") != "attack_mode":
         return
+    if frame.get("attack_schema", 1) != 1 or any("@" in str(m) for m in frame.get("modes", ())):
+        raise ValueError("unrepresented_action: attack_mode target schema")
     op = frame["op"]
     uids = op.get("stage_uids")
     if not isinstance(uids, list) or len(uids) != 5:
@@ -210,6 +212,8 @@ def enumerate_actions(eng, req):
                                   ability_index=ability))
         return actions
     if kind == "attack_mode":
+        if req.get("attack_schema", 1) != 1:
+            raise ValueError("unrepresented_action: attack_mode target schema")
         attacker = eng.gs.players[req["p"] - 1].stage[req["slot"]].top
         return [Action(mode, card, req["slot"], kind=mode, source=req["slot"],
                        instance=attacker.uid if attacker else None)
