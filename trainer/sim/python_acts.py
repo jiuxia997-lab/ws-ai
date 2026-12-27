@@ -92,6 +92,7 @@ _FORMS = tuple(map(re.compile, (
     rf'If Compare MyLevel [0-3] OrMore;\{{;If LocationContains Memory 1 {_NAME};\{{;SearchLocationForTargets Hand 0 1 {_NAME};Change;UntilEndOfOpponentsTurn;GainEffect;\{{;\}};\}};\}}',
     r'Brainstorm [1-6];PerClimax;\{;Question_Obvious [^;{}]+;If Yes;\{;DrawCard;\};\}',
     rf'Brainstorm [1-6];TargetBrainstormed;NarrowTargets (?P<hit>{_NAME});IfTarget (?P=hit);\{{;SetXValue TargetCount;SearchLocationForMultipleTargets WaitingRoom 0 X IsCharacter && {_TRAIT};RevealTargets;MoveCard Hand;\}}',
+    rf'Brainstorm [1-6];{_HIT}Repeat X;\{{;AIChoice AddToHand;SearchLocationForTargets WaitingRoom 0 1 IsCharacter(?: && {_TRAIT})?;RevealTargets;MoveCards Hand;\}};\}}',
     r'DrawCard(?:;Discard 1 Any)?', r'Refresh', _RECOVER,
     rf'If Compare MyLevel [0-9] OrMore;\{{;{_RECOVER};\}}',
     rf'SearchLocationForTargets WaitingRoom [01] 1 {_FILTER};Reveal(?:Targets)?;MoveCard Hand',

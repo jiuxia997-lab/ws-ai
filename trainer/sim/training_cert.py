@@ -5,8 +5,8 @@ import json
 import math
 from pathlib import Path
 
-VERSION = "189.1"
-RULES = "ch07-189.1"
+VERSION = "189.2"
+RULES = "ch07-189.2"
 READY = "TRAINING_READY"
 
 
@@ -68,7 +68,7 @@ def classify(game, plan=None):
 
 def validate(x, y):
     n = len(x["actions"])
-    if n < 2 or set(x) != {"state", "candidates", "card_ids", "mask", "actions"}:
+    if n < 2 or set(x)-{"categories","public","occupied"} != {"state", "candidates", "card_ids", "mask", "actions"}:
         raise ValueError("input schema")
     action_keys = {"kind","card","slot","ability","destination","skip","source","target","instance","amount"}
     if not all(isinstance(a,dict) and set(a) <= action_keys for a in x["actions"]):
@@ -92,20 +92,27 @@ def validate(x, y):
             raise ValueError("worlds")
 
 
-def load(root, manifest_sha, split="train"):
+def load(root, manifest_sha, split="train", filename="manifest.json"):
     """Caller pins the published manifest. Only x goes to the online policy."""
     root = Path(root)
-    if digest(root/"manifest.json") != manifest_sha:
+    if digest(root/filename) != manifest_sha:
         raise ValueError("manifest")
-    manifest = json.loads((root/"manifest.json").read_text("utf8"))
+    manifest = json.loads((root/filename).read_text("utf8"))
     plan = manifest["plan"]
     if split not in ("train", "dev", "diagnostic"):
         raise ValueError("split")
-    if plan["stage"] != "C" or digest(root/"dictionary.json") != plan["dictionary"]:
+    if plan.get("schema") != 2 or plan["stage"] != "C" or digest(root/"verified"/"dictionary.json") != plan["dictionary"]:
         raise ValueError("training provenance")
+    if not plan.get("freeze") or plan["rules"]!=RULES or plan["version"]!=VERSION:
+        raise ValueError("rules provenance")
     seen = {}
     ids = set()
     for item in manifest["shards"]:
+        if (not item["id"].startswith("C") or not item["id"][1:].isdigit()
+                or item["spec"][0] < 1893100000 or item["spec"][0] >= 1893100256):
+            raise ValueError("non-production seed")
+        if item["split"] not in ("train","dev","diagnostic"):
+            raise ValueError("unknown split")
         if item["id"] in ids or item["spec"] != plan["games"][int(item["id"][1:])]:
             raise ValueError("duplicate or misbound shard")
         ids.add(item["id"])
@@ -119,7 +126,8 @@ def load(root, manifest_sha, split="train"):
             raise ValueError("shard integrity")
         audit, xs, ys = [json.loads(gzip.decompress(p.read_bytes())) for p in paths]
         game = audit["game"]
-        if (classify(game, plan)["status"] != READY or game["spec"] != item["spec"]
+        if (classify(game, plan) != game.get("cert") or game["data_status"] != READY
+                or classify(game, plan)["status"] != READY or game["spec"] != item["spec"]
                 or len(xs) != game["samples"] or len(xs) != len(ys)
                 or len({y["decision"] for y in ys}) != len(ys)):
             raise ValueError("uncertified data")
@@ -133,7 +141,53 @@ def load(root, manifest_sha, split="train"):
                     or y["seed"] != seed or y["seat"] != event["seat"]
                     or y["prior"] != event["probabilities"] or len(x["mask"]) != event["legal"]):
                 raise ValueError("action evidence")
-            validate(x, y)
+            verify_sample(x,y,event,audit)
             if y["value"] != (1 if game["winner"] == y["seat"]-1 else -1):
                 raise ValueError("outcome")
             yield x, y
+
+
+def verify_sample(x,y,event,audit):
+    validate(x,y)
+    n = len(x["actions"])
+    if (len(x["categories"]) != n or len(event["menu"])!=n
+            or event["projected"] != x["actions"] or event["menu"][y["pick"]] != event["answer"]
+            or audit["answers"][y["seq"]][:2] != [y["window"],event["answer"]]
+            or y["evaluated"] != [v is not None for v in y["worlds"]]
+            or y["ranking"] != sorted(range(n),key=lambda j:-y["prior"][j])
+            or y["turn"]!=event["turn"] or y["window"]!=event["kind"]):
+        raise ValueError("menu or action mismatch")
+    view = x["public"]
+    allowed = {"lv","clk","wr","dk","stk","hnd","mem","clx","stage","lv_cards","clk_cards",
+               "wr_cards","mem_cards","clx_cards","stage_markers","known_deck","known_stock","stage_pos"}
+    if (set(view)!={"me","op"} or set(view["op"])-allowed or set(view["me"])-allowed-{"hand"}
+            or len(view["me"]["hand"])!=view["me"]["hnd"]
+            or any(len(v["stage"])!=5 for v in view.values())
+            or x["occupied"]!=list(map(bool,view["me"]["stage"]))):
+        raise ValueError("public state")
+    if set(event["proposed"])!={i for i,v in enumerate(y["evaluated"]) if v}:
+        raise ValueError("candidate coverage")
+    for i in event["proposed"]:
+        bs = [b for b in event["branches"] if b["index"]==i]
+        if ([b["seed"] for b in bs]!=y["seeds"] or [b["value"] for b in bs]!=y["worlds"][i]
+                or any(not b["applied"] or b.get("error") for b in bs)):
+            raise ValueError("branch evidence")
+
+
+def batches(records, size=64, device="cpu"):
+    """Separate the dense legality mask from the supervision mask."""
+    import torch
+    from itertools import islice
+    from torch.nn.utils.rnn import pad_sequence
+    if size < 1:
+        raise ValueError("size")
+    it = iter(records)
+    while rows := list(islice(it,size)):
+        xs,ys = zip(*rows)
+        def pad(source,key,dtype):
+            return pad_sequence([torch.tensor(v[key],dtype=dtype) for v in source],
+                                batch_first=True).to(device)
+        inputs = dict(states=torch.tensor([x["state"] for x in xs],device=device,dtype=torch.float32),
+                      candidates=pad(xs,"candidates",torch.float32),card_ids=pad(xs,"card_ids",torch.long),
+                      categories=pad(xs,"categories",torch.long),mask=pad(xs,"mask",torch.bool))
+        yield inputs,pad(ys,"evaluated",torch.bool),ys

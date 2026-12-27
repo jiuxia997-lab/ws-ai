@@ -56,7 +56,8 @@ def probe(dk,cid,index):
     take(p.hand,lambda c:c.is_character)
     for _ in range(3):
         take(p.stock)
-    main = eng.main_phase(p)
+    # This fixture starts at the Main menu, after start-of-phase alarms.
+    main = eng.main_phase(p,resume=True)
     req = next(main)
     actions = r.a.enumerate_actions(eng,req)
     j = next(j for j,a in enumerate(actions) if a.kind=="use_act" and a.instance==source.uid and a.ability_index==index)

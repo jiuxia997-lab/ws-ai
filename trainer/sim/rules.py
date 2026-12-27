@@ -345,6 +345,13 @@ class Engine:
                 self.end_game(1 - p.idx)
                 return
 
+            if self.general_acts:
+                for source in list(p.memory.cards):
+                    if source.zone is p.memory and source.face_up:
+                        yield from self.fire("OnLevelUp", p, source=source)
+                        if self.gs.game_over:
+                            return
+
     def end_game(self, winner: int):
         if not self.gs.game_over:
             self.gs.game_over = True
@@ -443,6 +450,13 @@ class Engine:
         p.soul_mod_this_turn = 0
 
     def draw_phase(self, p: PlayerState):
+        if self.general_acts:
+            for c in list(p.wr.cards):
+                if c.zone is p.wr and any(b.arg == "StartDrawPhase" and
+                        "休息室" in b.rules_text for b in c.card.blocks):
+                    yield from self.fire("StartDrawPhase", p, source=c)
+                    if self.gs.game_over:
+                        return
         yield from self.draw(p)
 
     def clock_phase(self, p: PlayerState):
@@ -618,6 +632,8 @@ class Engine:
         return d
 
     def main_phase(self, p: PlayerState, *, resume=False):
+        if not resume and self.general_acts:
+            yield from self.fire("StartMainPhase", p)
         if not resume:
             self.main_actions_this_turn = 0
             self.stage_moves_this_turn = 0
@@ -674,6 +690,10 @@ class Engine:
                 self.recompute_static()
                 if incumbent is not None:
                     yield from self.stage_waiting_triggers(incumbent)
+                    if self.gs.game_over:
+                        return
+                if self.general_acts:
+                    yield from self.fire("OnOtherPlacedOnStageFromHand", p, targets=[c], other=c, exclude=c)
                     if self.gs.game_over:
                         return
                 # Player.MoveCard queues OnCardEntersLocation before
@@ -879,6 +899,8 @@ class Engine:
         self.attack_trigger_checks = 2 if stock_after_double else 1
         self.recompute_static()
         yield from self.fire("OnAttack", p, targets=[card], source=card)
+        if self.general_acts and mode == "direct" and not gs.game_over and card.zone is attack_zone:
+            yield from self.fire("OnDirectAttack", p, source=card)
         if not gs.game_over and card.zone is attack_zone:
             yield from self.fire("OnOtherCharacterAttacks", p, targets=[card], exclude=card)
         if not gs.game_over and mode == "frontal" and facing is not None and facing.on_stage:
@@ -1125,6 +1147,8 @@ class Engine:
                 while gs.damage_zone.size:
                     gs.move(gs.damage_zone.bottom, p.wr)
                 self.log(f"damage canceled p{p.idx+1}")
+                if self.general_acts and dealer is not None and dealer.on_stage and not gs.game_over:
+                    yield from self.fire("OnDamageCancel", gs.players[dealer.owner], source=dealer)
                 return
         while gs.damage_zone.size:
             gs.move(gs.damage_zone.bottom, p.clock, face_up=True)

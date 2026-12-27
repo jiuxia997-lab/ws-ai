@@ -343,7 +343,24 @@ def _subst(lines: list[str], params: list[str], args: list[str]) -> list[str]:
     return out
 
 
-APPENDED_MACROS = frozenset({"Act1RestSelfDrawBrainstorm5"})
+APPENDED_MACROS = frozenset({
+    "Act1RestSelfDrawBrainstorm5", "EarlyPlay4OrMore", "GainPowerWhenAttackingLevel3",
+    "PowerOnMyTurn", "OnPlayReorderTop2", "RedLevel1Bomb", "BlueEarlyPlayBomb",
+    "BlueLevel0Bomb", "ScryBackup", "Act1RestSelfSalvageBrainstorm",
+})
+
+
+def appended_call(keyword, macros):
+    name = keyword.partition("(")[0]
+    if name not in APPENDED_MACROS or name not in macros:
+        return False
+    params, _ = macros[name]
+    if not params:
+        return keyword == name
+    if len(params) != 1 or not keyword.endswith(")"):
+        return False
+    value = keyword[len(name)+1:-1].strip()
+    return bool(re.fullmatch(r"[1-9]\d*" if params == ["POWER"] else r"[^,(){}&;|]+(?:\|[^,(){}&;|]+)*", value))
 
 
 def close_private_selection(block):
@@ -383,8 +400,12 @@ def expand_card(card: Card, macros: dict, depth: int = 0) -> None:
         card.blocks[:0] = blocks
     # Append newly supported printed macros so prior action indices stay stable.
     for keyword in card.kws:
-        if keyword in APPENDED_MACROS and keyword in macros:
+        if card.cat == "Character" and appended_call(keyword, macros):
             _, blocks = _expand_body(["*" + keyword], macros, depth)
+            for block in blocks:
+                if keyword == "Act1RestSelfSalvageBrainstorm(Any)":
+                    block.body = [s.replace("IsCharacter && HasTrait Any", "IsCharacter")
+                                  for s in block.body]
             new_blocks.extend(blocks)
     for b in card.blocks:
         body, extra = _expand_body(b.body, macros, depth)

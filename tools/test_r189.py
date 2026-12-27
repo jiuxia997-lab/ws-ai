@@ -101,9 +101,10 @@ class Mechanisms(unittest.TestCase):
 class Admission(unittest.TestCase):
     def test_event_execution(self):
         event = dict(player=1,event="SFN/S108-066",uid=83,turn=13,paid=True,cost=1)
-        self.assertEqual(execution(event),dict(card=event["event"],trigger="event",
-                         ability=None,paid=True,cost=1,resolved=None))
-        self.assertEqual(execution(dict(card="source",ability=0))["ability"],0)
+        self.assertEqual(execution(event),dict(card=event["event"],kind="event",
+                         uid=83,player=1,turn=13,paid=True,cost=1))
+        self.assertEqual(execution(dict(card="source",ability=0,uid=2,player=0,turn=2,
+                         cost="1",digest="abc",paid=True,resolved=True))["ability"],0)
         for bad in ({},dict(event,card="duplicate")):
             with self.assertRaises(ValueError):
                 execution(bad)

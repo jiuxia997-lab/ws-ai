@@ -7,19 +7,35 @@ import sys
 import time
 import traceback
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
+import os
+import tempfile
 from pathlib import Path
 
 import cards
 import r188
 import training_cert as cert
 from r188 import r, DECKS, PARENT, init
-from r189_repro import OUT
+from r189_repro import OUT as PREVIOUS
+
+OUT = PREVIOUS.with_name("r189-ac2")
+CONTROL = OUT/"verified"
 
 
 def put(path, obj):
-    with path.open("x", encoding="utf8") as file:
-        json.dump(obj, file, ensure_ascii=False, allow_nan=False, default=str)
+    # Publish complete JSON via a no-clobber hard link on the same volume.
+    data = json.dumps(obj, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+    if path.suffix == ".gz":
+        data = gzip.compress(data, compresslevel=2, mtime=0)
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    try:
+        with tmp:
+            tmp.write(data)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.link(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
 
 
 def read(path):
@@ -36,7 +52,7 @@ def schedule(keys, start, count, acceptance=False):
     return games
 
 
-def coverage():
+def coverage(folder=OUT):
     import r188_controls
     init()
     decks = r188.inventory()
@@ -48,13 +64,16 @@ def coverage():
             for kw in c.kws:
                 name = kw.split("(")[0]
                 if (name in r._DB.macros and name not in cards.MACROS_BY_CATEGORY.get(c.cat, ())
-                        and name not in cards.APPENDED_MACROS):
+                        and not cards.appended_call(kw,r._DB.macros)):
                     missing.append(cid+" macro "+kw)
             for block in c.blocks:
-                if block.label == "Auto" and block.arg in (
-                        "OnLevelUp","StartDrawPhase","StartMainPhase","OnDirectAttack",
-                        "OnOtherPlacedOnStageFromHand","OnPlayedNormally","OnDamageCancel"):
+                if block.label == "Auto" and (
+                        block.arg == "OnPlayedNormally"
+                        or (block.arg == "StartDrawPhase" and "休息室" not in block.rules_text)
+                        or (block.arg == "OnLevelUp" and "FlipSelfFaceDown" not in " ".join(block.body))
+                        or (block.arg == "StartMainPhase" and not block.alarm)):
                     missing.append(cid+" timing "+block.arg)
+            item.update(traits=list(c.traits), color=c.color, macros=list(c.kws))
             for a in item["acts"]:
                 if a["granted"]:
                     continue
@@ -69,25 +88,25 @@ def coverage():
                     missing.append(name+" control")
         controls[dk], blocked[dk] = results, sorted(set(missing))
         print(dk,len(results),blocked[dk][:3],flush=True)
-    put(OUT/"controls.json", controls)
-    put(OUT/"dictionary.json", decks)
-    put(OUT/"blocked.json", blocked)
+    put(folder/"controls.json", controls)
+    put(folder/"dictionary.json", decks)
+    put(folder/"blocked.json", blocked)
 
 
 def freeze(stage, eligible=None):
     import subprocess
     assert r.digest(r.CHAMP_CKPT) == PARENT
-    blocked = read(OUT/"blocked.json")
+    blocked = read(CONTROL/"blocked.json")
     keys = DECKS if stage == "A" else eligible
     assert len(keys) >= 2 and set(keys) <= set(DECKS)
-    games = schedule(keys, 1891000000 if stage=="A" else 1893000000,
+    games = schedule(keys, 1892100000 if stage=="A" else 1893100000,
                      24 if stage=="A" else 256, stage=="A")
-    plan = dict(stage=stage, games=games, parent=PARENT, policy=r.POLICIES["v4"],
+    plan = dict(schema=2,block_games=32,stage=stage, games=games, parent=PARENT, policy=r.POLICIES["v4"],
                 rules=cert.RULES, version=cert.VERSION, blocked=blocked,
                 eligible=[k for k in keys if not blocked[k]],
                 freeze=subprocess.check_output(["git","rev-parse","HEAD"], text=True).strip(),
-                dictionary=cert.digest(OUT/"dictionary.json"),
-                controls=cert.digest(OUT/"controls.json"), workers=6)
+                dictionary=cert.digest(CONTROL/"dictionary.json"),
+                controls=cert.digest(CONTROL/"controls.json"), workers=6)
     put(OUT/(stage+"-plan.json"),plan)
     return plan
 
@@ -108,6 +127,7 @@ def sample(prior, actions, event):
     local = {}
     def token(uid):
         return None if uid is None else local.setdefault(uid,len(local))
+    x["categories"] = prior["categories"]
     x["actions"] = [dict(kind=a.kind, card=(a.card or {}).get("id"), slot=a.slot,
                           ability=a.ability_index, destination=a.destination, skip=a.skip,
                           source=a.source, target=token(a.target), instance=token(a.instance), amount=a.amount) for a in actions]
@@ -132,31 +152,50 @@ def sample(prior, actions, event):
              decision=event["decision"],prior=p,ranking=sorted(range(n),key=lambda i:-p[i]),
              worlds=worlds,mean=means,seeds=seeds,gap=gap,se=se,pick=event["index"],
              tier="tie" if gap < 1e-7 else "reliable" if gap >= max(.015,2*se) else "weak")
+    y.update(evaluated=[v is not None for v in worlds],
+             changed=y["pick"] != prior["index"] if "index" in prior else y["pick"] != y["ranking"][0],
+             advantage=[None if v is None else v-means[best] for v in means],
+             uncertainty=[None if not v else statistics.stdev(v) for v in worlds])
     cert.validate(x,y)
     return x,y
 
 
 def execution(a):
-    # Event and trigger traces use different source keys. An unknown shape
-    # must stop admission, never synthesize a successful payment.
-    if ("event" in a) == ("card" in a):
-        raise ValueError("ambiguous execution source")
-    return dict(card=a["event"] if "event" in a else a["card"],
-                trigger="event" if "event" in a else a.get("trigger"),cost=a.get("cost"),
-                ability=a.get("ability"),paid=a.get("paid"),resolved=a.get("resolved"))
+    common = {"uid", "player", "turn"}
+    shapes = {"event":{"event","paid","cost"}, "auto":{"card","trigger","granted"},
+              "grant":{"card","grant","expiry"}, "act":{"card","ability","digest","paid","resolved","cost"}}
+    if not isinstance(a,dict):
+        raise ValueError("trace type")
+    for kind, keys in shapes.items():
+        if set(a) == common | keys:
+            break
+    else:
+        raise ValueError("unknown execution schema")
+    out = dict(a,kind=kind)
+    if kind == "event":
+        out["card"] = out.pop("event")
+    if (not all(type(a[k]) is int for k in common) or a["player"] not in (0,1)
+            or not isinstance(out["card"],str) or not out["card"]
+            or any(type(a[k]) is not bool for k in ("paid","resolved","granted") if k in a)
+            or any(type(a[k]) is not int for k in ("ability","expiry") if k in a)
+            or any(not isinstance(a[k],str) for k in ("trigger","grant","digest") if k in a)
+            or (kind == "event" and type(a["cost"]) is not int)
+            or (kind == "act" and not isinstance(a["cost"],str))):
+        raise ValueError("invalid execution fields")
+    return out
 
 
 def game(job):
     plan, index = job
+    phase = ["game"]
     try:
-        return run_game(job)
+        return run_game(job,phase)
     except Exception:
         name = plan["stage"]+f"{index:04d}"
-        put(OUT/(name+".failure.json"),dict(spec=plan["games"][index],stack=traceback.format_exc()))
-        return name,"REJECT",0,None,["export failure"]
+        return dict(id=name,status="REJECT",category=phase[0],stack=traceback.format_exc())
 
 
-def run_game(job):
+def run_game(job,phase):
     plan, index = job
     spec = plan["games"][index]
     name = plan["stage"]+f"{index:04d}"
@@ -167,12 +206,22 @@ def run_game(job):
     engine, project, step, play = r.g.StrictEngine, r.project, r.search_step, r.play
     cls = r.ls.LiveWithinTurnSearcher
     branch = cls._branch_steps
-    root = []
+    root, payments = [], []
     cache = []
 
     class Witness(engine):
         def play_game(self, *args, **kwargs):
             root.append(self)
+            pay = self.fx._pay_effect_cost
+            def payment(spec,ctx,optional,**kw):
+                start, seq = len(self.gs.moves),len(answers)
+                tx = self.stack[-1] if self.stack else None
+                result = yield from pay(spec,ctx,optional,**kw)
+                payments.append(dict(cost=spec,source=ctx.source.uid if ctx.source else None,
+                    tx=tx["id"] if tx else None,paid=result,optional=optional,seq=[seq,len(answers)],
+                    moves=self.gs.moves[start:]))
+                return result
+            self.fx._pay_effect_cost = payment
             gen = super().play_game(*args, **kwargs)
             try:
                 req = next(gen)
@@ -186,7 +235,17 @@ def run_game(job):
     def record(*args):
         result = project(*args)
         if not cache:
-            cache.append(result[1])
+            frame,prior = result
+            # Only the checked, perturbation-invariant public projection.
+            view = {}
+            for side in ("me","op"):
+                allow = {"lv","clk","wr","dk","stk","hnd","mem","clx","stage","lv_cards",
+                         "clk_cards","wr_cards","mem_cards","clx_cards","stage_markers",
+                         "known_deck","known_stock","stage_pos"}
+                if side=="me":
+                    allow.add("hand")
+                view[side] = {k:v for k,v in frame[side].items() if k in allow}
+            cache.append((prior,view))
         return result
 
     def watch(self, frame, idx, seed, audit, batch=None):
@@ -225,7 +284,16 @@ def run_game(job):
         if not isinstance(search,r.WorldChecked):
             violations.append("backend")
         if event["source"]=="searched":
-            x,y = sample(cache[0],acts,event)
+            try:
+                x,y = sample(cache[0][0],acts,event)
+            except Exception:
+                violations.append("search evidence export")
+                raise
+            x["public"] = cache[0][1]
+            x["occupied"] = [bool(c) for c in x["public"]["me"]["stage"]]
+            event["answer"] = ans
+            event["menu"] = [a.answer for a in acts]
+            event["projected"] = x["actions"]
             y.update(seq=len(answers),game=name,seed=spec[0])
             xs.append(x)
             ys.append(y)
@@ -241,18 +309,18 @@ def run_game(job):
         row = r188.play(spec)
     finally:
         r.g.StrictEngine,r.project,r.search_step,r.play,cls._branch_steps = engine,project,step,play,branch
+    phase[0] = "export"
     eng = root[0]
     if not conserve(eng.gs) or len(answers)!=row["steps"] or failures:
         violations.append("path integrity")
     # Persist the original evidence before any label conversion.
-    if any("event" in a or "card" not in a for a in row["trace_actions"]):
-        with gzip.open(OUT/(name+".source.gz"), "xt", encoding="utf8") as file:
-            json.dump(dict(row=row,events=events,answers=answers,moves=eng.gs.moves,
-                           programs=eng.programs),file,default=str,ensure_ascii=False)
+    put(OUT/(name+".source.gz"),dict(row=row,events=events,answers=answers,moves=eng.gs.moves,
+                                     programs=eng.programs,failures=failures))
+    normalized = [execution(a) for a in row["trace_actions"]]
     for i,y in enumerate(ys):
         start = answers[y["seq"]][2]
         end = answers[ys[i+1]["seq"]][2] if i+1<len(ys) else len(row["trace_actions"])
-        y["execution"] = [execution(a) for a in row["trace_actions"][start:end]]
+        y["execution"] = normalized[start:end]
         y.update(value=1 if row["winner"]==y["seat"]-1 else -1, trace_span=[start,end])
     if row["fb"] or row["branch_errors"]:
         violations.append("nonmodel response or failed branch")
@@ -260,43 +328,75 @@ def run_game(job):
         violations.append("unsafe branch")
     if not {e["kind"] for e in events if e.get("source")=="searched"} <= row["checks"].keys():
         violations.append("missing isolation probe")
+    if spec[-1]=="v4" and not ys:
+        violations.append("missing v4 coverage")
+    if len(ys)!=row["sources"].get("searched",0):
+        violations.append("missing searched decision")
     row.update(verified_steps=len(answers), samples=len(ys), violations=violations,
                branch_rules=sorted(branch_rules), freeze=plan["freeze"], id=name)
     row["cert"] = cert.classify(row,plan)
     row["data_status"] = row["cert"]["status"]
-    audit = dict(game=row, answers=answers, events=events, moves=eng.gs.moves,
+    audit = dict(game=row,execution=normalized,payments=payments, answers=answers, events=events, moves=eng.gs.moves,
                  programs=eng.programs, failures=failures)
     paths = []
     for suffix, data in (("audit",audit),("x",xs),("y",ys)):
         path = OUT/(name+"."+suffix+".gz")
-        with gzip.open(path,"xt",encoding="utf8",compresslevel=2) as file:
-            json.dump(data,file,default=str,ensure_ascii=False,allow_nan=False)
+        put(path,data)
         paths.append(cert.digest(path))
     row["sha"] = paths
     put(OUT/(name+".json"),row)
-    return name,row["data_status"],row["samples"],row["seconds"],row["errors"]
+    return dict(id=name,status=row["data_status"],samples=row["samples"],seconds=row["seconds"],
+                category=("search" if failures or row["branch_errors"] or row["failed_searches"]
+                          else "game" if not row["valid"] else "complete"),
+                errors=row["errors"],sha=cert.digest(OUT/(name+".json")))
 
 
 def batch(plan,start,stop):
     import subprocess
     assert subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()==plan["freeze"]
-    assert cert.digest(OUT/"dictionary.json")==plan["dictionary"]
+    assert cert.digest(CONTROL/"dictionary.json")==plan["dictionary"]
     assert r.digest(r.CHAMP_CKPT)==plan["parent"]
-    for dk,d in read(OUT/"dictionary.json").items():
+    for dk,d in read(CONTROL/"dictionary.json").items():
         assert r.digest(r188.ROOT/(dk+".txt"))==d["copy"]
     t = time.monotonic()
-    failed = []
-    with ProcessPoolExecutor(plan["workers"],initializer=init) as pool:
-        for result in pool.map(game,((plan,i) for i in range(start,stop))):
-            print(round(time.monotonic()-t,2),result,flush=True)
-            if result[1]=="REJECT":
-                failed.append(result[0])
-    if failed:
-        raise RuntimeError(("batch rejected",failed))
+    assert cert.digest(CONTROL/"controls.json")==plan["controls"]
+    return collect(plan,start,stop,OUT,game,init,t)
+
+
+def collect(plan,start,stop,folder,worker,initializer=None,t=None):
+    t = time.monotonic() if t is None else t
+    futures, results = {}, {}
+    def save(i, record):
+        name = plan["stage"]+f"{i:04d}"
+        record.update(id=name,spec=plan["games"][i],elapsed=time.monotonic()-t)
+        put(folder/(name+".terminal.json"), record)
+        results[i] = record
+        print(name,round(record["elapsed"],2),record["category"],record["status"],
+              record.get("samples"),flush=True)
+
+    with ProcessPoolExecutor(plan["workers"],initializer=initializer) as pool:
+        for i in range(start,stop):
+            try:
+                futures[pool.submit(worker,(plan,i))] = i
+            except Exception:
+                save(i,dict(status="REJECT",category="not_started",stack=traceback.format_exc()))
+        for future in as_completed(futures):
+            i = futures[future]
+            try:
+                result = future.result()
+                if not isinstance(result,dict) or not {"category","status"} <= result.keys():
+                    raise ValueError("invalid worker result")
+            except Exception:
+                result = dict(status="REJECT",category="process",stack=traceback.format_exc())
+            save(i,result)
+    if len(results)!=stop-start:
+        raise RuntimeError("missing terminal")
+    return results
 
 
 if __name__=="__main__":
     if sys.argv[1]=="controls":
-        coverage()
+        CONTROL.mkdir(exist_ok=True)
+        coverage(CONTROL)
     elif sys.argv[1]=="accept":
         batch(freeze("A"),0,48)

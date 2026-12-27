@@ -453,6 +453,8 @@ class EffectRuntime:
         # Archived simulator continuations predate the mill-level accumulator.
         if word == "TotalLevel" and getattr(self.eng, "general_acts", True):
             return sum(0 if c.is_climax else c.level() for c in ctx.targets)
+        if word == "TurnNumber":
+            return self.gs.turn_no
         if word == "Experience":
             return self.eng.experience_total(ctx.owner)
         if word == "TargetCardsLevel":
@@ -1337,6 +1339,11 @@ class EffectRuntime:
                     insufficient = True
                 else:
                     plan.append(("clock", [], 0, p.clock))
+            elif part == "FlipSelfFaceDown":
+                if not ctx.source or ctx.source.zone is not p.memory or not ctx.source.face_up:
+                    insufficient = True
+                else:
+                    plan.append(("flip_memory", [ctx.source], 1, None))
             elif part == "HandClock Any":
                 if not p.hand.size:
                     insufficient = True
@@ -1474,7 +1481,11 @@ class EffectRuntime:
                 # Keep the transaction invalid in the audit and suppress the body.
                 return False
             reserved.update(chosen)
-            if operation == "clock":
+            if operation == "flip_memory":
+                chosen[0].face_up = False
+                self.gs.stage_revision += 1
+                self.eng.recompute_static()
+            elif operation == "clock":
                 if not p.deck.size:
                     yield from self.eng.refresh(p)
                 if p.deck.size and not self.gs.game_over:
