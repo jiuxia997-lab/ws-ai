@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R189-A2 工程重验通过，C1 在 128 局停止，R190 HOLD
+
+[报告](reports/native-parity-issue30/round189-ac2.md) · feat/r189-ac-engine-data，冻结 8f7f7bf，发布 6188b89。D:/temp/ws-d11-native-9bfda18/r189-ac2/summary.json。引擎 111、扩展 413 全通过，48/48、24 对完整，10 套获 A2 准入。C0 32 局，C1 新增 96 局。发现效果在终局后继续重排或再次伤害，隔离两个完整配对。manifest.json 包含 124 局 14650 条，全部 CPU 读回，无更新前向通过。未达 3 万条，暂缓训练，后续须先解决共享终局边界。保护资产 85/85。未使用留出，未改 R189-B。
+
 ## R189-A / C 工程验收未通过，训练 HOLD
 
 [报告](reports/native-parity-issue30/round189-ac.md) · feat/r189-ac-engine-data，冻结 15793c3，导出修复 001114a。证据 D:/temp/ws-d11-native-9bfda18/r189-ac/summary.json。历史 89 次失败已重建并修复临时区遗留。新验收 48 项各启动一次，39 局留存，9 局缺失，无补赛。导出器修复后完整回归 111 + 400 通过，未获得新整局验收。12 套均未晋级，C0/C1 未启动，R190 暂缓。保护资产 85/85。后续须独立授权新批次。
