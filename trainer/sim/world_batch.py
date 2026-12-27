@@ -1,4 +1,4 @@
-"""Opt-in CPU rollout scheduling. Never batch across candidates or games."""
+"""CPU rollout scheduling. Never batch across candidates or games."""
 from collections import Counter, defaultdict
 from copy import deepcopy
 import math
@@ -18,6 +18,16 @@ class RowLinear(nn.Linear):
             return super().forward(x)
         return torch.cat([nn.functional.linear(row, self.weight, self.bias)
                           for row in x.split(1)], dim=0)
+
+
+def supports_v4(model):
+    """Only the frozen FP32 CPU inference contract validated for LiveSearch v4."""
+    return (type(model) is arena.ArenaNetV3 and not model.training
+            and model.feature_schema_version == arena.FEATURE_SCHEMA_V3
+            and model.action_encoding == arena.ACTION_ENCODING_VERSION
+            and model.policy_arch_version == arena.POLICY_ARCH_HIERARCHICAL_V1
+            and all(not p.requires_grad and p.device.type == "cpu" and p.dtype == torch.float32
+                    for p in model.parameters()))
 
 
 def cpu_model(reference):
@@ -142,7 +152,7 @@ class BatchSearchMixin:
 
 
 class SixWorldSearcher(BatchSearchMixin, ls.LiveWithinTurnSearcher):
-    """Explicit opt-in for frozen CPU v3. Construct once per search seat."""
+    """Six-world search for frozen CPU v3. Construct once per search seat."""
 
     def __init__(self, model, db, me_deck_ids, op_deck_ids, *, batch_values=True):
         super().__init__(model, db, me_deck_ids, op_deck_ids, k_det=6, max_cands=5)

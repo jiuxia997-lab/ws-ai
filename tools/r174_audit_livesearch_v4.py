@@ -30,6 +30,7 @@ sys.path.insert(0, str(REPO / "trainer" / "sim"))
 from r174_protocol import DECKS
 import arena as a  # noqa: E402
 import cards  # noqa: E402
+import world_batch as wb
 import live_search as ls  # noqa: E402
 import training_gate as g  # noqa: E402
 import native_arena as wire
@@ -103,6 +104,22 @@ class CheckedSearch(ls.LiveWithinTurnSearcher):
         return super().select_action(frame, result)
 
 
+class WorldChecked(wb.SixWorldSearcher, CheckedSearch):
+    """Use the same checked selection and isolation probes as the serial runner."""
+
+
+def make_search(model, db, own, opponent, policy, *, backend="auto"):
+    """Select the execution path once per seat, never on a failed rollout."""
+    if backend not in ("auto", "serial"):
+        raise ValueError(f"unknown LiveSearch backend: {backend}")
+    k, limit = policy["k"], policy["max_cands"]
+    if (backend == "auto" and k == 6 and limit == 5
+            and tuple(policy["windows"]) == tuple(POLICIES["v4"]["windows"])
+            and wb.supports_v4(model)):
+        return WorldChecked(model, db, own, opponent)
+    return CheckedSearch(model, db, own, opponent, k_det=k, max_cands=limit)
+
+
 def project(eng, req, acts, number, search):
     frame = r172._synth_lossy_ch07_frame(eng, req, acts, number, include_public_zones=True)
     r174_wire.project(frame, eng, acts)
@@ -165,7 +182,7 @@ def search_step(eng, req, acts, number, search, event, probe):
 
 
 @torch.inference_mode()
-def play(spec):
+def play(spec, *, backend="auto"):
     start = time.monotonic()
     seed, d1, d2, first, v4, opp = spec
     gs = ls.TrackedState(_DB, [_DECKS[d1], _DECKS[d2]], seed=seed)
@@ -184,8 +201,8 @@ def play(spec):
                                    record=False, greedy=True, model_decisions=a.ZERO_TEACHER_SCOPE)
         policy = POLICIES["v4" if p == v4 else opp]
         if policy["k"]:
-            searches[p] = CheckedSearch(_MODEL, _DB, _DECK_IDS[decks[p]], _DECK_IDS[decks[3-p]],
-                                        k_det=policy["k"], max_cands=policy["max_cands"])
+            searches[p] = make_search(_MODEL, _DB, _DECK_IDS[decks[p]], _DECK_IDS[decks[3-p]],
+                                      policy, backend=backend)
     events, checked = [], set()
     row = dict(spec=spec, events=events, winner=None, ended=False, truncated=False, errors=[])
     number = 0

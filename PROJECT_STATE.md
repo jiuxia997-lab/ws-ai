@@ -10,6 +10,14 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## CPU 性能专项已结束，恢复工作包 B 主线
+
+[放行报告](reports/native-parity-issue30/round-perf02-close.md) · 本地 perf/r174-cpu-02，最终 SHA 及结果见 D:/temp/ws-d11-native-9bfda18/perf02-release/summary.json。PERF-01 COMPLETE。PERF-02A/B PASS、DEFAULT。LiveSearch v4 是后续研发主策略，标准冻结 CPU v3 模型默认使用同候选六世界 Actor + Critic，K=6、max_cands=5。通过 tools/r174_audit_livesearch_v4.py 的 make_search 创建，backend="serial" 显式选择串行。完整墙钟 1.197743×，纯比赛 1.2153×。本轮固定根 100/100、回归 359/359、保护资产 85/85，无新增对局。PERF-02C CLOSED，额外收益未达标，隔离回归未确认完成。PERF-03 GPU DEFERRED。
+
+R174-A COMPLETE，192–64，75.00%。R174-B SKIPPED，不再运行 v4 对 v3 的 256 局。SP5 仅保留为历史冻结基线。下一主线为工作包 B，完成后推进 R175。本轮未启动后续开发或训练。
+
+长期坚持统一权重、通用卡牌语义、效果与规则、合法动作编码、隐藏信息处理和搜索调度。保留未见卡组泛化验证能力，禁止八套牌组专属策略、卡号奖励、固定答案或人工战术补丁。以下旧记录仅作历史参考。
+
 ## PERF-02A/B 完整开发赛程验收完成，等待所有者复核
 
 [端到端报告](reports/native-parity-issue30/perf02-e2e.md)。独立工具 ddebc08，串行 426a1d7 对六世界 a053b67。16 对开发比赛全部有效且严格一致，32 局额度用完。16 局均更快，完整墙钟 141.706 → 118.310 秒，1.197743×，达到基础改善，略低于 1.20×。纯比赛 1.2153×，主搜索累计 1.2426×。357 项测试及 85 项保护资产通过。原正式默认路径不变，切换需另批。未启动跨候选、GPU、训练或新赛程。

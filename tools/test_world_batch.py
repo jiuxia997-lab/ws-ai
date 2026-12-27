@@ -13,6 +13,43 @@ class SixWorldTests(unittest.TestCase):
         b.init("AB", True)
         cls.roots = b.bench.roots()
 
+    def test_default_v4_and_serial_reference(self):
+        run = b.run
+        policy = run.POLICIES["v4"]
+        for i, (spec, event, (frame, prior, _)) in enumerate(self.roots):
+            seat = spec[4]
+            args = (run._MODEL, run._DB, run._DECK_IDS[spec[seat]], run._DECK_IDS[spec[3-seat]])
+            default = run.make_search(*args, policy)
+            self.assertIsInstance(default, run.WorldChecked)
+            self.assertTrue(default.batch.batch_values)
+            idx, info = default.select_action(frame, prior)
+            self.assertEqual(idx, event["index"])
+            self.assertEqual(default.proposed, event["proposed"])
+            self.assertEqual(default.branches, event["branches"])
+            info.pop("elapsed_ms")
+            self.assertEqual(json.loads(json.dumps(info)), {
+                k: v for k, v in event["info"].items() if k != "elapsed_ms"})
+            if i == 51:
+                for head in ("actor", "critic"):
+                    self.assertTrue(any(h == head and size > 1 for h, size in default.batch.counts))
+                serial = run.make_search(*args, policy, backend="serial")
+                self.assertIs(type(serial), run.CheckedSearch)
+                self.assertEqual(serial.select_action(frame, prior)[0], idx)
+                self.assertEqual(serial.branches, default.branches)
+        self.assertEqual(len(self.roots), 100)
+
+    def test_legacy_configuration_stays_serial(self):
+        run = b.run
+        v4 = run.POLICIES["v4"]
+        for model, policy in ((object(), v4), (run._MODEL, run.POLICIES["v3"]),
+                              (run._MODEL, dict(v4, max_cands=4)),
+                              (run._MODEL, dict(v4, windows=v4["windows"][:-1]))):
+            obj = run.make_search(model, run._DB, [], [], policy)
+            self.assertIs(type(obj), run.CheckedSearch)
+            self.assertEqual((obj.k_det, obj.max_cands), (policy["k"], policy["max_cands"]))
+        with self.assertRaises(ValueError):
+            run.make_search(run._MODEL, run._DB, [], [], v4, backend="unknown")
+
     def test_all_windows_and_reverse_order(self):
         for spec,event,data in self.roots[60:65]:
             with self.subTest(kind=event["kind"]):

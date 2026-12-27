@@ -67,7 +67,7 @@ def game(task):
     run.project, run.a.ArenaDriver.answer = capture, trace
     cpu = time.process_time()
     try:
-        row = run.play(spec)
+        row = run.play(spec, backend="serial") if hasattr(run, "make_search") else run.play(spec)
     finally:
         run.project, run.a.ArenaDriver.answer = project, answer
     row["cpu"] = time.process_time() - cpu

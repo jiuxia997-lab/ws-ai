@@ -178,6 +178,8 @@ def instrument(model):
 
         class Parent(wb.BatchSearchMixin,original):
             def __init__(self,*args,**kwargs):
+                kwargs.setdefault("k_det", 6)
+                kwargs.setdefault("max_cands", 5)
                 super().__init__(*args,**kwargs)
                 self.batch = Batch(model,batch_values=True)
     else:
@@ -195,6 +197,9 @@ def instrument(model):
             finally:
                 current = None
 
+    if model is not None and hasattr(run, "WorldChecked"):
+        run.WorldChecked = Checked
+    # Fixed-root replay calls CheckedSearch directly on both historical trees.
     run.CheckedSearch = Checked
 
 def init(mode,sync):
