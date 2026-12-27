@@ -146,11 +146,13 @@ def metric_checks():
     assert report["without_best"] == 0 and report["scopes"]["other"]["top1_keep"] == 1
     reject(lambda: acceptance(report, {}))
     passing = copy.deepcopy(report)
+    from r190_dataset import DEVELOPMENT
+    passing.update(pool=DEVELOPMENT, decks=dict(zip(DEVELOPMENT,passing["decks"].values())))
     passing.update(split="independent", positive=8, without_best_two=1)
     for v in passing["decks"].values():
         v["counts"]["n"] = 1
     passing["scopes"]["all"]["absorption"] = .01
-    audit = dict(assets=85,category_ok=True,truncated=0,leak=0,teacher=0,fallback=0)
+    audit = dict(isolated=True,assets=85,category_ok=True,truncated=0,leak=0,teacher=0,fallback=0)
     assert acceptance(passing,audit)
     assert not acceptance(passing,dict(audit,leak=1))
     return report

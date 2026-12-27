@@ -1,0 +1,40 @@
+{
+  "mode": "A1",
+  "seed": 190,
+  "batch": 256,
+  "accumulate": 1,
+  "precision": "fp32",
+  "device": "cuda",
+  "lr": 0.0001,
+  "rates": {
+    "base.action_bias": 1e-05,
+    "base.fuse": 1e-05
+  },
+  "objective": {
+    "weights": {
+      "rank": 1.0,
+      "soft": 1.0,
+      "keep": 1.0,
+      "kl": 1.0,
+      "aux": 0.0
+    }
+  },
+  "dropout": 0,
+  "semantic": {
+    "schema": "r190_semantic_v1",
+    "vocab_size": 433,
+    "vocab_sha256": "724595a4a9648102ed3c5e483658d6142da24589e2a352d6c4bc3d708e44df85",
+    "dense_dim": 48,
+    "max_tokens": 96,
+    "output_dim": 64,
+    "parser_version": "1.1",
+    "feature_sha256": "be5bd6858d25f1f5ff40dee9a37533f172006ae7f7e34ab4fba5e16a1fcbd76b"
+  },
+  "index_sha256": "b34f411f47da628ad68d2534334fabe3fdd078355b47bfd63b66fbb90ad68d7d",
+  "manifest": null,
+  "dictionary": null,
+  "train_samples": null,
+  "epochs": null,
+  "targets": null,
+  "windows": null
+}

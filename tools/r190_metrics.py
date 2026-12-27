@@ -18,6 +18,7 @@ def summarize(c):
                 net_per_edit=ratio(c["net"], c["edits"]), agreement_keep=ratio(c["kept"], c["agree"]),
                 top1_keep=ratio(n-c["edits"], n), absorption=ratio(c["absorbed"], c["high"]),
                 search_match=ratio(c["match"], n), third=ratio(c["third"], n),
+                reliable_precision=ratio(c["absorbed"], c["reliable_edits"]),
                 value_loss=ratio(c["loss"], c["covered"]), value_coverage=ratio(c["covered"], n),
                 stable_accuracy=ratio(c["correct"], c["pairs"]), category_shift=ratio(c["shift"], n),
                 action_tv=ratio(c["tv"], n), category_tv=ratio(c["cat_tv"], n),
@@ -32,6 +33,8 @@ class Metrics:
         self.scope = defaultdict(Counter)
         self.clusters = defaultdict(Counter)
         self.shift = Counter()
+        self.slices = defaultdict(Counter)
+        self.coverage = Counter()
 
     def add(self, student, parent, inputs, labels, meta):
         s, c, w = [v.detach().float().cpu() for v in student[:3]]
@@ -50,12 +53,18 @@ class Metrics:
             tv = lambda x, z: float((x.exp() - z.exp()).abs().sum() / 2)
             counts = dict(n=1, agree=int(same), kept=int(same and b == k), match=int(b == k),
                           net=int(b == k)-int(same), edits=int(a != b), third=int(len({a,b,k}) == 3),
-                          high=int(high), absorbed=int(high and b == k), shift=int(ca != cb),
+                          reliable_edits=int(a != b and y["tier"] == "reliable"), high=int(high), absorbed=int(high and b == k), shift=int(ca != cb),
                           illegal=int(not mask[i, b]), mask_errors=int(err.sum()), covered=int(known),
                           loss=max(v for v in values if v is not None)-values[b] if known else 0.,
                           correct=int(correct[i].sum()), pairs=int(pairs[i].sum()),
                           tv=tv(s[i], p[i]), cat_tv=tv(c[i], pc[i]),
                           within_tv=float(((w[i].exp()-pw[i].exp()).abs()*pc[i].exp()[cats[i]]).sum()/2))
+            tags = [tag for action in y.get("coverage", []) for tag in action]
+            self.coverage.update(tags)
+            for key in (["window/" + y.get("window",group)] +
+                        ["mechanism/"+name for name in y.get("mechanisms",[])] +
+                        ["semantic/"+name for name in set(tags)]):
+                self.slices[key].update(counts)
             self.shift[f"{ca}->{cb}"] += 1
             for counter in (self.groups[group], self.decks[deck], self.clusters[y["seed"]],
                             self.scope["all"], self.scope["target" if target[i] else "other"]):
@@ -73,7 +82,8 @@ class Metrics:
             sample = rng.choices(blocks, k=len(blocks))
             estimates.append(1000*sum(b["net"] for b in sample)/sum(b["n"] for b in sample))
         estimates.sort()
-        return dict(split=self.split, pool_size=len(net), pool=self.pool,
+        return dict(coverage=dict(self.coverage), slices={k:summarize(v) for k,v in self.slices.items()},
+                    split=self.split, pool_size=len(net), pool=self.pool,
                     scopes={k:summarize(self.scope[k]) for k in ("all","target","other")},
                     groups={k:summarize(v) for k,v in self.groups.items()},
                     decks={k:summarize(v) for k,v in self.decks.items()},
@@ -87,11 +97,20 @@ def acceptance(report, audit):
     """Never call on dev/diagnostic. Shift decision uses a separately frozen review standard."""
     if report["split"] != "independent":
         raise ValueError("independent acceptance only")
+    required = {"assets","category_ok","truncated","leak","teacher","fallback","isolated"}
+    if (not required <= audit.keys() or audit["isolated"] is not True
+            or set(report["decks"]) != set(report["pool"]) or len(report["decks"]) not in (8,10)
+            or report["pool_size"] != len(report["decks"]) or not report["scopes"]["all"]["counts"].get("n")):
+        return False
+    if len(report["decks"]) == 10:
+        from r190_dataset import DEVELOPMENT
+        if set(report["pool"]) != set(DEVELOPMENT):
+            return False
     a = report["scopes"]["all"]
     other = report["scopes"]["other"]
     return all([a["net"] > 0, (a["per1000"] or 0) >= 8, (a["net_per_edit"] or 0) >= .05,
                 (a["agreement_keep"] or 0) >= .95, (other["top1_keep"] or 0) >= .99,
-                report["positive"] >= report["required_positive"], report["without_best_two"] > 0,
+                report["positive"] >= math.ceil(.75*len(report["decks"])), report["without_best_two"] > 0,
                 all(v["counts"].get("n", 0) for v in report["decks"].values()),
                 a["counts"]["illegal"] == a["counts"]["mask_errors"] == 0,
                 audit["assets"] == 85, audit["category_ok"] is True,

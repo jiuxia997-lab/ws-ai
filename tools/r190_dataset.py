@@ -50,6 +50,7 @@ class Certified:
         if (plan.get("dataset") != "R189-C2-v1" or plan["schema"] != 2 or plan["parent"] != PARENT
                 or plan["rules"] != cert.RULES or plan["version"] != cert.VERSION):
             raise ValueError("C2 provenance")
+        validate_pairs(manifest)
         dictionary = self.root / "frozen/dictionary.json"
         if cert.digest(dictionary) != plan["dictionary"]:
             raise ValueError("dictionary")
@@ -75,25 +76,16 @@ class Certified:
     def stream(self, split, seed):
         if split not in SPLITS:
             raise ValueError("invalid split")
-        rng = random.Random(seed)
-        buf = []
-        for x, y in cert.load(self.root, self.sha, split=split, filename="manifest.json"):
-            item = (x, y, self.decks[y["game"]][y["seat"]-1])
-            if split != "train":
-                yield item
-                continue
-            buf.append(item)
-            if len(buf) == 512:
-                rng.shuffle(buf)
-                yield from buf
-                buf.clear()
-        rng.shuffle(buf)
-        yield from buf
+        rows = ((x,y,self.decks[y["game"]][y["seat"]-1])
+                for x,y in cert.load(self.root, self.sha, split=split, filename="manifest.json"))
+        yield from shuffled(rows,seed) if split == "train" else rows
 
 
-def collate(rows, lookup, targets, semantic=None):
+def collate(rows, lookup, targets, semantic=None, windows=None, observe=None):
     xs, ys, decks = zip(*rows)
-    ids, groups, worlds, coverage = [], [], [], []
+    ys = [dict(y, mechanisms=sorted({a["kind"] for a in x["actions"]}))
+          for x,y in zip(xs,ys)]
+    ids, groups, worlds, searched = [], [], [], []
     for x, y in zip(xs, ys):
         n = len(x["mask"])
         if (not any(x["mask"]) or len(x["state"]) != 128 or len(x["candidates"]) != n
@@ -114,7 +106,7 @@ def collate(rows, lookup, targets, semantic=None):
                 any(e and not m for e, m in zip(evaluated, x["mask"])) or
                 any(v is not None and len(v) != 6 for v in y["worlds"])):
             raise ValueError("search coverage")
-        coverage.append(evaluated)
+        searched.append(evaluated)
         worlds.append([v if v is not None else [0.] * 6 for v in y["worlds"]])
 
     def pad(seq, dtype):
@@ -124,17 +116,24 @@ def collate(rows, lookup, targets, semantic=None):
                   candidates=pad([x["candidates"] for x in xs], torch.float32),
                   card_ids=pad(ids, torch.long), categories=pad([x["categories"] for x in xs], torch.long),
                   mask=pad([x["mask"] for x in xs], torch.bool))
-    labels = dict(worlds=pad(worlds, torch.float32), searched=pad(coverage, torch.bool),
+    labels = dict(worlds=pad(worlds, torch.float32), searched=pad(searched, torch.bool),
                   reliable=torch.tensor([y["tier"] == "reliable" for y in ys]),
-                  target=torch.tensor([g in targets for g in groups]),
+                  target=torch.tensor([g in targets and (windows is None or y["window"] in windows)
+                                       for g,y in zip(groups,ys)]),
                   pick=torch.tensor([y["pick"] for y in ys]))
     if not all(torch.isfinite(t).all() for t in (inputs["states"], inputs["candidates"], labels["worlds"])):
         raise ValueError("nonfinite batch")
     sem = None
-    if semantic is not None:
-        api, index = semantic
+    if semantic is not None or observe is not None:
+        api, index = semantic or observe
         shape = inputs["mask"].shape
-        sem = api.collate_semantics([api.encode_menu(x, index) for x in xs], max_candidates=shape[1])
+        features = [api.encode_menu(x,index) for x in xs]
+        if observe is not None:
+            for x,item,y in zip(xs,features,ys):
+                y["coverage"] = coverage(x,item,lookup,index["vocab"])
+        if semantic is None:
+            return inputs, None, labels, list(zip(groups, decks, ys))
+        sem = api.collate_semantics(features, max_candidates=shape[1])
         specs = dict(tokens=(torch.long, 96), token_mask=(torch.bool, 96),
                      dense=(torch.float32, 48), present=(torch.bool, None))
         if set(sem) != set(specs):
@@ -143,3 +142,78 @@ def collate(rows, lookup, targets, semantic=None):
             if sem[k].dtype != dtype or sem[k].shape != (shape if width is None else (*shape, width)):
                 raise ValueError(k)
     return inputs, sem, labels, list(zip(groups, decks, ys))
+
+WINDOWS = dict(main_action="main_action", clock="clock", climax_play="climax",
+               attack_choice="attack", attack_mode="attack")
+DEVELOPMENT = "tuizi xingta airen_v2 hyj mxd 8ytjll gay jukufll tdc dct".split()
+
+
+def validate_pairs(manifest):
+    plan, items = manifest["plan"], manifest["shards"]
+    if (plan.get("stage") != "C" or not plan.get("freeze") or plan.get("engineering_only")
+            or manifest.get("engineering_only") or set(plan["eligible"]) != set(DEVELOPMENT)
+            or len(plan["eligible"]) != 10 or len(plan["games"]) != 384
+            or len(plan["splits"]) != 192 or set(plan["splits"]) != set(SPLITS)
+            or len(items) != 384):
+        raise ValueError("complete C2 production required")
+    by_id = {item["id"]:item for item in items}
+    for i, split in enumerate(plan["splits"]):
+        seed = cert.FIRST_SEED+i
+        a,b = plan["games"][2*i][1:3]
+        if a == b or not {a,b} <= set(DEVELOPMENT):
+            raise ValueError("out of pool")
+        for j, left, right in ((2*i,a,b),(2*i+1,b,a)):
+            item = by_id.get(f"C{j:04d}")
+            expected = [seed,left,right,1,0,"v4"]
+            if not item or item["split"] != split or item["spec"] != expected or plan["games"][j] != expected:
+                raise ValueError("pair or seed split")
+
+
+def load_index(path, cfg):
+    api = semantic_api()
+    if not path or cert.digest(path) != cfg["index_sha256"]:
+        raise ValueError("frozen R190-A index required")
+    index = api.load_semantic_index(path)
+    meta = api.get_semantic_metadata(index)
+    validate_meta(meta)
+    if (meta != cfg["semantic"] or index["vocab"] != api.dsl.VOCAB
+            or meta["vocab_size"] != 433 or not index["rows"]):
+        raise ValueError("semantic pins")
+    return api, index
+
+
+def coverage(x, feature, lookup, vocab):
+    """Overlapping action-level flags. No labels or identity keys returned."""
+    flags = []
+    for j, act in enumerate(x["actions"]):
+        tags = []
+        if not feature["present"][j]:
+            tags.append("absent")
+        else:
+            unknown, long = feature["dense"][j,-2:].tolist()
+            if unknown:
+                tags.append("unknown")
+            if long:
+                tags.append("compressed")
+            if not unknown and not long:
+                tags.append("complete")
+            if act.get("card") not in lookup:
+                tags.append("unseen_id")
+            for key in ("UNRESOLVED","MISSING"):
+                if vocab[key] in feature["tokens"][j]:
+                    tags.append(key.lower())
+        flags.append(tags)
+    return flags
+
+
+def shuffled(rows, seed, size=512):
+    rng = random.Random(seed)
+    buf = []
+    for item in rows:
+        buf.append(item)
+        if len(buf) == size:
+            rng.shuffle(buf)
+            yield from buf
+            buf.clear()
+    rng.shuffle(buf)
+    yield from buf
