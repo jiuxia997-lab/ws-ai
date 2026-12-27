@@ -109,7 +109,7 @@ def protocol():
             items.append(dict(id=f"C{len(games):04d}",spec=spec,split=split))
             games.append(spec)
     plan = dict(games=games,splits=splits,eligible=DEVELOPMENT,stage="C",freeze="synthetic")
-    manifest = dict(plan=plan,shards=items)
+    manifest = dict(plan=plan,shards=items[:372],quarantine={i["id"]:"test" for i in items[372:]})
     validate_pairs(manifest)
     reject(lambda: validate_pairs(dict(manifest,shards=items[:-1])))
     reject(lambda: validate_pairs(dict(manifest,engineering_only=True)))

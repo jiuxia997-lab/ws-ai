@@ -91,7 +91,13 @@ class Student(nn.Module):
             raise ValueError("missing semantics")
         z = self.encoder(semantics["tokens"], semantics["token_mask"],
                          semantics["dense"], semantics["present"]).float()
-        present = semantics["present"] & mask
+        present = semantics["present"]
+        if "inverse" in semantics:
+            # Encode each unique public program once per update. Gather preserves gradients.
+            take = semantics["inverse"]
+            z = z[:,0][take]
+            present = present[:,0][take]
+        present = present & mask
         if z.shape != (*mask.shape, 64) or not torch.isfinite(z).all():
             raise ValueError("semantic output")
         # Invert the production restore permutation, including internal padding.

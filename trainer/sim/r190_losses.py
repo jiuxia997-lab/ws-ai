@@ -49,7 +49,7 @@ def losses(student, parent, x, labels, weights=None, temperature=.1, replay=1., 
     soft = -(q * subset(log)).sum(1)
     agree = (base == labels["pick"]) & labels["reliable"] & enough
     keep = -log.gather(1, base[:, None]).flatten()
-    scale = torch.where(agree, replay, advantage)
+    scale = torch.where(agree, replay, advantage) * labels.get("quality", 1.)
     terms = dict(rank=(rank * scale * target).mean(), soft=(soft * enough * scale * target).mean(),
                  kl=kl.mean(), keep=(keep * agree * replay).mean(), aux=(cat_kl + inside).mean())
     total = sum(w[k] * v for k, v in terms.items())

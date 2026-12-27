@@ -13,6 +13,9 @@ import training_cert as cert
 from r190_model import SCHEMA
 
 PARENT = "c52fb6a3d19868109a8e2623c1323d29ad741f36a50efb868acc7462f914ed86"
+MANIFEST = "cf092a25c2f2cde38b61cfd007f178befd2dc3cab0e7a926c27bcff9de6f436f"
+VERIFY = "9065964e1cd0839793e40a099027e80f35e7488da7c71c867a46882494697a1a"
+COUNTS = dict(train=35110, dev=4096, diagnostic=4254)
 SPLITS = ("train", "dev", "diagnostic")
 
 
@@ -41,16 +44,25 @@ class Certified:
     def __init__(self, root, sha, lookup):
         self.root, self.sha = Path(root), sha
         path = self.root / "manifest.json"
-        if cert.digest(path) != sha:
+        if sha != MANIFEST or cert.digest(path) != sha:
             raise ValueError("manifest pin")
         manifest = json.loads(path.read_text("utf8"))
-        if manifest.get("quarantine") or "no R190 clearance" in manifest.get("scope", ""):
+        if manifest.get("scope") != "C2 complete pairs only, subject to independent verification":
             raise ValueError("partial production is not cleared")
         plan = manifest["plan"]
         if (plan.get("dataset") != "R189-C2-v1" or plan["schema"] != 2 or plan["parent"] != PARENT
                 or plan["rules"] != cert.RULES or plan["version"] != cert.VERSION):
             raise ValueError("C2 provenance")
         validate_pairs(manifest)
+        verify = self.root/"verification.json"
+        if (cert.digest(verify) != VERIFY or cert.digest(self.root/"C-plan.json") != plan["original_plan"]
+                or cert.digest(self.root/"frozen/controls.json") != plan["controls"]):
+            raise ValueError("release provenance")
+        self.verification = json.loads(verify.read_text("utf8"))
+        expected = dict(sha=sha,planned=384,started=384,terminal=384,valid=372,pairs=186,
+                        samples=sum(COUNTS.values()),split=COUNTS,cards=194,unknown=55,post_terminal_prohibited=0)
+        if any(self.verification[k] != v for k,v in expected.items()):
+            raise ValueError("verification mismatch")
         dictionary = self.root / "frozen/dictionary.json"
         if cert.digest(dictionary) != plan["dictionary"]:
             raise ValueError("dictionary")
@@ -60,6 +72,8 @@ class Certified:
                 if card["model_id"] != lookup.get(cid, 0):
                     raise ValueError("card vocabulary")
                 self.cards[cid] = card
+        if len(self.cards) != 194 or len(set(self.cards)-set(lookup)) != 55:
+            raise ValueError("static dictionary coverage")
         self.decks = {}
         self.pool = plan["eligible"]
         if len(set(self.pool)) != 10:
@@ -154,10 +168,17 @@ def validate_pairs(manifest):
             or manifest.get("engineering_only") or set(plan["eligible"]) != set(DEVELOPMENT)
             or len(plan["eligible"]) != 10 or len(plan["games"]) != 384
             or len(plan["splits"]) != 192 or set(plan["splits"]) != set(SPLITS)
-            or len(items) != 384):
+            or len(items) != 372):
         raise ValueError("complete C2 production required")
     by_id = {item["id"]:item for item in items}
+    isolated = manifest.get("quarantine", {})
+    if (not isinstance(isolated,dict) or len(isolated) != 12 or not all(isolated.values())
+            or len(by_id) != 372 or set(by_id) & set(isolated)
+            or set(by_id) | set(isolated) != {f"C{i:04d}" for i in range(384)}):
+        raise ValueError("partition mismatch")
     for i, split in enumerate(plan["splits"]):
+        if (f"C{2*i:04d}" in isolated) != (f"C{2*i+1:04d}" in isolated):
+            raise ValueError("unpaired isolation")
         seed = cert.FIRST_SEED+i
         a,b = plan["games"][2*i][1:3]
         if a == b or not {a,b} <= set(DEVELOPMENT):
@@ -165,7 +186,7 @@ def validate_pairs(manifest):
         for j, left, right in ((2*i,a,b),(2*i+1,b,a)):
             item = by_id.get(f"C{j:04d}")
             expected = [seed,left,right,1,0,"v4"]
-            if not item or item["split"] != split or item["spec"] != expected or plan["games"][j] != expected:
+            if plan["games"][j] != expected or (item and (item["split"] != split or item["spec"] != expected)):
                 raise ValueError("pair or seed split")
 
 
