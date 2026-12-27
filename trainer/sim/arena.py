@@ -18,6 +18,7 @@ from itertools import product, repeat
 from pathlib import Path
 
 from contextlib import nullcontext
+from contextvars import ContextVar
 
 import numpy as np
 import torch
@@ -314,6 +315,11 @@ def is_reverse_of_last_move(action: Action, last_main_move, turn_no: int, seat: 
     return False
 
 
+# Scoped retry only for a failed native normalization check. Normal inference,
+# training and other threads retain their original arithmetic.
+precise_hierarchy = ContextVar("precise_hierarchy", default=False)
+
+
 def hierarchical_log_probs(cat_logits: torch.Tensor, cand_logits: torch.Tensor,
                            categories: torch.Tensor, mask: torch.Tensor,
                            *, category_mix_eps: float = 0.0):
@@ -325,6 +331,12 @@ def hierarchical_log_probs(cat_logits: torch.Tensor, cand_logits: torch.Tensor,
     """
     if not (0.0 <= category_mix_eps <= 1.0):
         raise ValueError(f"category_mix_eps must be in [0, 1], got {category_mix_eps}")
+    if precise_hierarchy.get() and cat_logits.dtype == cand_logits.dtype == torch.float32:
+        # Evaluate the SAME category logits and within-category logsumexp in
+        # double before subtraction. Casting rounded log probabilities is too late.
+        out = hierarchical_log_probs(cat_logits.double(), cand_logits.double(), categories, mask,
+                                     category_mix_eps=category_mix_eps)
+        return tuple(x.float() for x in out)
     bsz, num_cats = cat_logits.shape
     num_cands = cand_logits.shape[1]
     safe_cats = categories.clamp(0, num_cats - 1)

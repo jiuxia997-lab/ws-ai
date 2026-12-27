@@ -275,16 +275,41 @@ def _valid_mass(frame, lp):
             and abs(lp.double().exp().sum().item()-1) <= 1e-6 + torch.finfo(lp.dtype).eps)
 
 
+def _check_outputs(lp, value, allowed):
+    require(value.numel() == 1 and bool(torch.isfinite(value).all()), "policy nonfinite value")
+    require(lp.shape == (1, len(allowed)), "policy width")
+    require(any(allowed), "policy all blocked")
+    legal = torch.tensor([allowed], device=lp.device)
+    require(bool(torch.isfinite(lp[legal]).all()), "policy nonfinite legal score")
+    require(bool(torch.isneginf(lp[~legal]).all()), "policy forbidden mass")
+
+
 def distribution(model, frame, state, candidates, actions, ids, mask):
+    require(len(actions) > 0 and len(candidates) == len(actions), "policy empty or incomplete menu")
+    require(mask.dtype == torch.bool and mask.shape == (len(actions),) and bool(mask.all()),
+            "policy invalid dense mask")
     vector, danger = effect(frame)
     cats = arena.action_categories(frame["t"], actions)
-    lp, _, _, value = model.policy_distribution(
-        state[None], candidates[None], ids, categories=torch.tensor([cats]), mask=mask[None],
-        yesno_v1=yn.batch([vector]) if vector is not None else None)
+    def compute():
+        return model.policy_distribution(
+            state[None], candidates[None], ids, categories=torch.tensor([cats]), mask=mask[None],
+            yesno_v1=yn.batch([vector]) if vector is not None else None)
     blocked = vector is not None and yn.direct_clock(vector)
-    require(bool(torch.isfinite(value).all()) and torch.isfinite(lp).tolist() == [
-        [not (blocked and a.kind == "accept") for a in actions]]
-        and _valid_mass(frame, lp), "policy")
+    allowed = [not (blocked and a.kind == "accept") for a in actions]
+    lp, _, _, value = compute()
+    _check_outputs(lp, value, allowed)
+    if not _valid_mass(frame, lp):
+        require(lp.dtype == torch.float32 and isinstance(model, arena.ArenaNetV3)
+                and not model.training, "policy invalid mass")
+        token = arena.precise_hierarchy.set(True)
+        try:
+            corrected, _, _, repeated_value = compute()
+        finally:
+            arena.precise_hierarchy.reset(token)
+        _check_outputs(corrected, repeated_value, allowed)
+        require(torch.equal(repeated_value, value), "policy inconsistent value")
+        require(_valid_mass(frame, corrected), "policy invalid mass after precise hierarchy")
+        lp = corrected
     return dict(categories=cats, log_probs=[v if torch.isfinite(x) else None for v, x in zip(lp[0].tolist(), lp[0])],
                 probabilities=lp[0].exp().tolist(), direct=blocked, last=danger, value=value.item(),
                 yesno_v1=vector)

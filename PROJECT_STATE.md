@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R180 分层决策结束，G2 未通过
+
+[实施报告](reports/native-parity-issue30/round180.md) · feat/r180-calibrated-policy-fusion，证据 D:/temp/ws-d11-native-9bfda18/r180/summary.json。已修复 R179 投影归一化数值异常，原失败保留。Main 和 Clock 通过 G1。独立 G2 全部 32 局有效，保持 2831/2865，净一致 +56，八组均正，同批 R179 为 +67。高置信吸收 61/546（11.17%），未达 20%。正式比赛 0 局，保留 H_yn_all3 + LiveSearch v4，未启动 R181。
+
 ## R179 动作后状态结束，G2 未通过
 
 [实施报告](reports/native-parity-issue30/round179.md) · feat/r179-general-afterstate-learning，证据 D:/temp/ws-d11-native-9bfda18/r179/summary.json。G1 采用历史 Main、Clock 与新 Climax 特征，冻结攻击组。G2 的 31 个有效对局吸收 71/516，保持 2807/2885，净一致 +16。另有 1791010030 父策略投影校验异常，整局隔离，未补采。正式比赛 0 局。保留 H_yn_all3 + LiveSearch v4，未启动 R180。
