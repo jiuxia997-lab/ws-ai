@@ -121,7 +121,7 @@ def acceptance():
     return result
 
 
-def publish(plan,n,tag):
+def publish(plan,n,tag,*,quarantine=None):
     stats = {k:Counter() for k in ("status","games","qualified_games","labels","windows",
         "offered","searched","picked","tiers","split","costs","effects","resources",
         "act_menu","act_searched","act_played","reasons","storage","coverage","uncertainty",
@@ -137,6 +137,9 @@ def publish(plan,n,tag):
         stats["coverage"]["all_searched"]+=len(ys)
         for suffix in ("audit","x","y"):
             stats["storage"][suffix]+=(OUT/(g["id"]+"."+suffix+".gz")).stat().st_size
+        if quarantine and g["id"] in quarantine:
+            stats["reasons"][quarantine[g["id"]]]+=1
+            continue
         if g["data_status"] != cert.READY:
             stats["reasons"].update(g["cert"]["reasons"])
             continue
@@ -203,6 +206,8 @@ def publish(plan,n,tag):
                         if any(src==a["slot"] and dst=="wr" for _,src,dst in audit["moves"][start:end]):
                             stats["coverage"]["replacement"]+=1
     manifest = dict(plan=plan,shards=shards)
+    if quarantine:
+        manifest.update(quarantine=quarantine,scope="partial production, no R190 clearance")
     path = OUT/(tag+".json")
     put(path,manifest)
     sha = cert.digest(path)
