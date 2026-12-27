@@ -1,0 +1,33 @@
+{
+  "existing": [
+    "bd2",
+    "airen"
+  ],
+  "owner_supplied": {
+    "8shutuizi": {
+      "sha256": "9d6650f5c6996f2c26ec3c3fc4a66c88d0a51e9697b81ea4b95da1de2c581baa",
+      "original_sha256": "d58c1222b28d942626ac24fb9fa1eb36881cffdaaac2b74c8f24a461d435905c",
+      "shared_with_development": true
+    },
+    "anima": {
+      "sha256": "9c8a42a8e6969e90b1b89bcaa57bff421b5150cf0f4a0a864105444b1e5b8ae6",
+      "original_sha256": "c1210db883f93270354e0445863353ff20de8c851700e54be411b3f1f6c68b49",
+      "shared_with_development": false
+    },
+    "doro": {
+      "sha256": "0c268745823527fd598bf0c3c22a03dbfd331c8a0a26a7d5da0d2046cc83e8eb",
+      "original_sha256": "a8b28c3253a6af4ef53e2057f26a10dbbbb7e18d151ff0c30d3c5683e47e64b7",
+      "shared_with_development": false
+    },
+    "wangxuan": {
+      "sha256": "46825f05a1f43a60c4244e43d8889a11be9d0776f9d5e2449a78c762f485ccd2",
+      "original_sha256": "5cc396a0b2649c417aea847824175919c8c9c8e42fcb32c7c478a43b097ffe66",
+      "shared_with_development": false
+    }
+  },
+  "aliases": {
+    "wangxuan": {
+      "RZ/S46-024": "RZ/S46-E024"
+    }
+  }
+}

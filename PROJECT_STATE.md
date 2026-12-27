@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R181 后新增所有者提供的留出牌组
+
+[留出清单与指纹](decks/ch07/holdout.json) 共六套，开发集仍为原八套。既有 bd2、airen。新增 8shutuizi 与 tuizi 共享 8 种卡号（14 张），单列同系列迁移。anima、doro、wangxuan 与开发集卡号无交集。新增牌组隔离于训练、调参与选模，未运行对局。四套均通过 CH-0.7 静态加载。wangxuan 的 1 张 RZ/S46-024 在仓库副本使用 RZ/S46-E024（女王の風格 プリシラ，[官方牌表](https://ws-tcg.com/deckrecipe/5626/)），原件未改。历史赛程与准入记录不变。
+
 ## R181 五格空间与 Card-ID Dropout 未通过 G1
 
 [快筛报告](reports/native-parity-issue30/round181.md) · feat/r181-stage-id-dropout，证据 D:/temp/ws-d11-native-9bfda18/r181/summary.json。同预算静态、空间、ID 0%、30% 的 Main 净一致分别 +15、+11、+12、+13。历史 77 次同角色错位四探针均未修复。未触发完整训练、新 G2 或正式评测，保留 H_yn_all3 + LiveSearch v4。新增牌组仅使用所有者提供的牌表，不使用客户端自带牌组。
