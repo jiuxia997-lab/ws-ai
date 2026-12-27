@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R190-C1/C2 五档 G1 无正净收益，保留父模型
+
+[报告](reports/native-parity-issue30/round190.md) · feat/r190-generalist-training，执行 cc6a999，证据 D:/temp/ws-d11-native-9bfda18/r190/summary.json。R189-C2-v1 372 局 43460 条认证通过，隔离 12 局。五档各用 8192 条 Train、4096 条 Dev，A0/A1/A2/B/C 净一致增量 -80/-71/-70/-184/-183，25 个窗口组合无正值。依计划停止，未进入完整训练、独立 G2、棋力赛或泛化。探针不晋级，H_yn_all3 + LiveSearch v4 保持，85/85 资产一致。R191 尚未启动。
+
 ## R189-A3/C2 数据准入通过，R190 仅使用新清单
 
 在 feat/r189-ac-engine-data 完成共享终局修复。384 局全部取得终态，隔离 6 对后发布 372 局、186 对、43,460 条。训练 35,110 条，开发 4,096 条，诊断 4,254 条。旧 14,650 条为 RESEARCH_ONLY。引擎 111 项、核心及扩展 426 项和 85 项资产核验通过。本轮未训练，G1/G2 和永久门禁未变。
