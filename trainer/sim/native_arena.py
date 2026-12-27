@@ -165,8 +165,13 @@ def project(frame, *, resolve_act=act_map.resolve, resolve_hand=None):
                             or type(origin.get("effectNumber")) is not int):
                 raise ValueError("native ACT grant origin is invalid")
             try:
-                ability_index = (sync.resolve_act if "sync" in frame else resolve_act)(card["id"] if card is not None else None,
-                                                ability_ref, card_instance=item["instance"])
+                template = card["id"] if card is not None else None
+                if "sync" in frame:
+                    from live_search import SimulationFrame
+                    ability_index = sync.resolve_act(template, ability_ref, card_instance=item["instance"],
+                                                     simulator=isinstance(frame, SimulationFrame))
+                else:
+                    ability_index = resolve_act(template, ability_ref, card_instance=item["instance"])
             except act_map.MappingError as exc:
                 raise ValueError(f"native ACT mapping rejected: {exc}") from exc
         elif ability_ref is not None:

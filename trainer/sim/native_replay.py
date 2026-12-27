@@ -738,7 +738,7 @@ REPLAY_BLOCKS = {
 
 
 def replay_blocks(card):
-    bound = python_acts.bound_blocks(card)
+    bound = python_acts.legacy_blocks(card)
     if bound or card.id not in REPLAY_BLOCKS:
         return bound
     index, digest = REPLAY_BLOCKS[card.id]
@@ -869,6 +869,7 @@ class NativeReplayEngine(Engine):
     def __init__(self, tape):
         super().__init__(tape.gs, None, stage_moves=True)
         self.tape = tape
+        self.general_acts = False
         self.fx = ReplayEffects(self)
         tape.engine = self
 

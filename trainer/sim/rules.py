@@ -55,6 +55,9 @@ class Engine:
         self.battle_defender = None
         self.attack_trigger_checks = 1
         self.main_acts = main_acts
+        self.general_acts = True
+        self.hand_action_encoding = None  # Explicit opt-in, never projected onto v2.
+        self.ability_trace = None
         self.stage_moves = stage_moves
         self.legacy_acts = legacy_acts
         self.main_act_uses = Counter()
@@ -91,6 +94,15 @@ class Engine:
                         continue
                     if b.arg in ("InHand", "GiveHand", "GiveWaitingRoom", "MemoryGiveHand", "Memory",
                                  "GiveSelfInWaitingRoom", "GiveSelfInLevel", "MarkerGiveOwner"):
+                        continue
+                    if self.general_acts and b.arg == "Assist" and all(line.strip().split(" ")[0] in
+                            ("If","{","}","GainPower","SetXValue","MultiplyXValue","") for line in b.body):
+                        cacheable = False
+                        lanes = {"leftback":("left","mid"), "rightback":("mid","right")}
+                        for slot in lanes.get(c.zone.name,()):
+                            if p.stage[slot].top:
+                                list(self.fx.run(b.body,c,p,targets=[p.stage[slot].top],
+                                                 mode="static",grants=b.grants))
                         continue
                     if b.arg not in ("GiveSelf", "GiveAll"):
                         if self.rule_audit is not None:
@@ -209,6 +221,9 @@ class Engine:
                 if used >= b.uses_per_turn:
                     continue
                 c.auto_uses[usage_key] = (turn, used + 1)
+            if self.ability_trace is not None:
+                self.ability_trace.append(dict(player=p.idx,card=c.id,uid=c.uid,trigger=label,
+                                               granted=b.granted,turn=self.gs.turn_no))
             yield from self.fx.run(b.body, c, p, targets=targets or [c],
                                    mode=mode, grants=b.grants, other=other, from_auto=True,
                                    usage_key=usage_key, encore_queue=encore_queue)
@@ -390,7 +405,11 @@ class Engine:
             if self.gs.game_over:
                 return
         self.gs.phase = "Encore"
-        yield from self.fire("StartMyEncorePhase", p)
+        yield from self.return_exchanges(p)
+        if self.general_acts and not self.gs.game_over:
+            yield from self.fire("StartEncoreStep", p)
+        if not self.gs.game_over:
+            yield from self.fire("StartMyEncorePhase", p)
         if self.gs.game_over:
             return
         yield from self.encore_phase(p)
@@ -449,9 +468,32 @@ class Engine:
         return any(c.card.color == card.card.color and c.card.color
                    for c in p.clock.cards + p.level_zone.cards)
 
+    def hand_program(self, card):
+        blocks = [b for b in card.card.blocks if not b.granted] + card.static_grants
+        blocks += [b for b,end in card.timed_grants if end >= self.gs.turn_no]
+        hand = [b for b in blocks if b.label=="HandAction"]
+        if len(hand)!=1 or not card.is_character:
+            return None
+        b = hand[0]
+        if (b.arg=="Discard 1 NameEquals "+card.card.name and not b.alarm and
+                not b.grants and not b.uses_per_turn and not b.activation_requirement and
+                [l.strip() for l in b.body]==["DrawCard"]):
+            return b
+
     def hand_actions(self, p):
-        # Older policies cannot score hand abilities.
-        return ()
+        if self.hand_action_encoding == 3:
+            for i,c in enumerate(p.hand.cards):
+                if self.hand_program(c):
+                    yield dict(kind="hand_action", hand=i, uid=c.uid, ability=0)
+
+    def execute_hand_action(self, p, ans):
+        if ans not in self.hand_actions(p) or type(ans["uid"]) is not int:
+            raise ValueError("stale hand action")
+        c = p.hand.cards[ans["hand"]]
+        block = self.hand_program(c)
+        self.gs.move(c,p.wr,face_up=True)
+        yield from self.fx.run(block.body,c,p)
+        yield from self.fire("OnUseAct",p,other=c)
 
     def legal_main_actions(self, p: PlayerState):
         self.hand_continuous(p)
@@ -482,7 +524,7 @@ class Engine:
         return acts
 
     def main_act_blocks(self, card):
-        return python_acts.bound_blocks(card)
+        return python_acts.bound_blocks(card) if self.general_acts else python_acts.legacy_blocks(card)
 
     def supported_main_acts(self, p: PlayerState, source: CardInst | None):
         """Return legal (encoding identity, current block) pairs for a source."""
@@ -495,6 +537,8 @@ class Engine:
         if source.id == "STS/W140-001" and p.memory.size + sum(c.marker_count for c in p.all_stage_cards()) > 1:
             return []
         candidates = list(self.main_act_blocks(source.card))
+        if self.general_acts and not hasattr(self, "tape"):
+            candidates.extend(python_acts.active_grants(source, self.gs.turn_no, candidates))
         if self.legacy_acts and (cost := SUPPORTED_MAIN_ACTS.get(source.id)) is not None:
             indices = {index for index, _ in candidates}
             blocks = {id(effect) for _, effect in candidates}
@@ -510,7 +554,8 @@ class Engine:
             if not self.fx.cost_plan(effect.arg, context).is_valid:
                 continue
             if effect.uses_per_turn:
-                turn, used = source.auto_uses.get(source.effect_usage_key(effect), (self.gs.turn_no, 0))
+                index = next((i for i,b in enumerate(source.usage_effects) if b is effect), None)
+                turn, used = source.auto_uses.get(index, (self.gs.turn_no, 0))
                 if turn == self.gs.turn_no and used >= effect.uses_per_turn:
                     continue
             out.append((ability_id, effect))
@@ -532,6 +577,9 @@ class Engine:
         if not self.pay_cost(p, card.cost()):
             return False
         self.gs.move(card, self.gs.effect_zone, face_up=True)
+        if self.ability_trace is not None:
+            self.ability_trace.append(dict(player=p.idx,event=card.id,uid=card.uid,turn=self.gs.turn_no,
+                                           paid=True,cost=card.card.cost))
         p.played_names.add(card.card.name)
         for block in card.card.blocks:
             if block.label in ("Effect", "Event") and not block.granted:
@@ -667,9 +715,11 @@ class Engine:
                 hand_before = p.hand.size
                 self.recompute_static()
                 body = effect.body
+                if source.id not in python_acts.FINGERPRINTS:
+                    body = python_acts.resolution(effect)
                 # The frozen SearchWaitingRoom opcode requests an optional pick.
                 # A standalone ACT may explicitly require one pick in its printed text.
-                if len(body) == 1 and re.search(
+                if source.id in python_acts.FINGERPRINTS and len(body) == 1 and re.search(
                     r"从自己的休息室选择\s*1\s*张[^。]*返回手牌", effect.rules_text
                 ):
                     command, _, selector = body[0].strip().partition(" ")
@@ -679,7 +729,13 @@ class Engine:
                         body = [f"SearchWaitingRoom WaitingRoom 1 1 {selector}"]
                 yield from self.fx.run(body, source, p, grants=effect.grants, usage_key=usage_key,
                                        payment=payment)
+                if self.ability_trace is not None:
+                    self.ability_trace.append(dict(player=p.idx, uid=source.uid, card=source.id,
+                        ability=ability_id, digest=python_acts.fingerprint(source.card,effect),
+                        cost=effect.arg, turn=self.gs.turn_no, paid=True, resolved=not self.gs.game_over))
                 self.main_act_cards_added[key] += p.hand.size - hand_before
+                if self.general_acts and not self.gs.game_over:
+                    yield from self.fire("OnUseAct", p, other=source)
                 if self.gs.game_over:
                     return
                 self.recompute_static()
@@ -862,6 +918,8 @@ class Engine:
                 facing.pos = Pos.REVERSE
             if reverse_attacker:
                 yield from self.fire("OnReversed", p, targets=[card], source=card, other=facing)
+                if self.general_acts and not self.gs.game_over:
+                    yield from self.fire("OnReversedInBattle", p, source=card, other=facing)
             # Both reversals are established before normal effects. GameManager
             # gives the turn player's simultaneous ordinary triggers priority.
             if reverse_defender and not gs.game_over:
@@ -874,6 +932,8 @@ class Engine:
                     yield from self.fire("OnOtherOpponentReversed", o, targets=[facing], exclude=facing)
             if reverse_defender and not gs.game_over:
                 yield from self.fire("OnReversed", o, targets=[facing], source=facing, other=card)
+                if self.general_acts and not self.gs.game_over:
+                    yield from self.fire("OnReversedInBattle", o, source=facing, other=card)
             self.recompute_static()
         if card.on_stage and not gs.game_over:
             yield from self.fire("OnEndOfAttack", p, source=card)
@@ -1083,10 +1143,26 @@ class Engine:
                 if self.gs.game_over:
                     return
 
+    def return_exchanges(self,p):
+        for target in list(p.all_stage_cards()):
+            pending = target.return_exchange
+            if not pending:
+                continue
+            target.return_exchange = None
+            source, generation, turn = pending
+            if (target.on_stage and source.zone is p.memory and source.grant_generation == generation
+                    and turn == self.gs.turn_no):
+                slot = target.zone.name
+                self.gs.move(target,p.memory,face_up=True)
+                yield from self.fx._put_on_stage(source,p,slot,rested=False)
+                if not self.gs.game_over:
+                    yield from self.fire("OnCustomEvent exch",p)
+
     def end_phase(self, p: PlayerState):
-        # discard to 7
-        while p.hand.size > 7:
-            req = {"t": "end_discard", "p": p.idx + 1, "amt": p.hand.size - 7,
+        self.recompute_static()
+        limit = 7 + sum(c.bonus("max_hand") for c in p.all_stage_cards())
+        while p.hand.size > limit:
+            req = {"t": "end_discard", "p": p.idx + 1, "amt": p.hand.size - limit,
                    "opt": 0, "meta": "", "cards": [c.id for c in p.hand.cards],
                    "uids": [c.uid for c in p.hand.cards]}
             ans = yield from self.ask(req)

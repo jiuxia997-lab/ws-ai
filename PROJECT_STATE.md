@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R188 通用启动能力及 12 套开发牌组，训练暂缓
+
+[报告](reports/native-parity-issue30/round188.md) · feat/r188-general-ability-coverage，证据 D:/temp/ws-d11-native-9bfda18/r188/summary.json。四套原件只读，wuyue 转换 13 种 44 张。受控执行 48 项、99 卡位。工程冒烟 48 局完赛，46 局有效，22 对双局有效，tdc 两局搜索失败，未补赛。decks/ch07/development.json 为 11 套 CONDITIONAL、tdc HOLD。保护 85/85。保留现役 v4 与 SP5，未启动后续轮次。
+
 ## R187 保留 v4 候选的学习增量搜索未通过 G1
 
 [报告](reports/native-parity-issue30/round187.md) · feat/r187-incremental-search，证据 D:/temp/ws-d11-native-9bfda18/r187/summary.json。复用冻结 probe-D 和 256 开发根。C/E 的 Main 原一致保持均为 47/48，但净一致 C/F +12/+12、E/G +6/+8，等预算价值差区间均跨零。16 局工程冒烟有效，保护 85/85。独立验收及两档比赛未启动。保留现役 v4、真人默认与 SP5。

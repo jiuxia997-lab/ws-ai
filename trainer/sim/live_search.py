@@ -278,6 +278,11 @@ def sample_replay_world(eng, req, deck_ids, seed):
 class SimulationFrame(dict):
     """Keep simulator continuations local. Never execute grants from wire JSON."""
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Historical pickles lack this attribute. Never infer capabilities from JSON.
+        self.act_schema = 1
+
 
 def _usage(card, blocks):
     by_id = {id(b): card.auto_uses[i] for i,b in enumerate(card.usage_effects) if i in card.auto_uses}
@@ -291,7 +296,13 @@ def capture_stage(player):
         if c is None:
             snapshot.append(None)
             continue
-        snapshot.append(dict(cid=c.id, timed_bonuses=list(c.timed_bonuses),
+        exchange = None
+        if c.return_exchange:
+            source,generation,turn = c.return_exchange
+            if source.zone is player.memory and source.face_up and source.grant_generation == generation:
+                public = [m for m in player.memory.cards if m.face_up]
+                exchange = (public.index(source),source.id,turn)
+        snapshot.append(dict(cid=c.id, exchange=exchange, timed_bonuses=list(c.timed_bonuses),
                              timed_grants=deepcopy(c.timed_grants), temp_labels=dict(c.temp_labels),
                              played_from_hand_turn=c.played_from_hand_turn, dont_stand=c.dont_stand,
                              last_revive_trigger_turn=c.last_revive_trigger_turn, counter_power=c.counter_power,
@@ -317,6 +328,12 @@ def _restore_stage(player, snapshot, *, continuous):
             continue
         for key in ("played_from_hand_turn", "last_revive_trigger_turn", "counter_power", "dont_stand"):
             setattr(c, key, saved[key])
+        if saved.get("exchange"):
+            i,cid,turn = saved["exchange"]
+            public = [m for m in player.memory.cards if m.face_up]
+            if i >= len(public) or public[i].id != cid:
+                raise PublicFrameMismatch("exchange continuation mismatch")
+            c.return_exchange = (public[i],public[i].grant_generation,turn)
         c.timed_bonuses = list(saved["timed_bonuses"])
         c.temp_labels = dict(saved["temp_labels"])
         c.timed_grants = deepcopy(saved["timed_grants"])
@@ -629,6 +646,7 @@ def _restore_world(db, frame, me_deck_ids, op_deck_ids, det_seed, pending):
     gs.turn_no = 1 if arena_info.get("firstTurn") else max(2, int(frame.get("turn", 2)))
 
     eng = g.StrictEngine(gs, det_seed, deck_reorder=True)
+    eng.general_acts = isinstance(frame, SimulationFrame) and getattr(frame,"act_schema",0)==1
     eng.clock_audit = True
     eng.slot_enabled = True
     eng.protected_seats = {1, 2}
@@ -765,7 +783,8 @@ def match_native_action_to_sim(frame: dict, cand_idx: int, sim_acts: list[arena.
         ability = act_n.get("ability_index")
         if act_n.get("ability"):
             import native_sync
-            ability = native_sync.resolve_act(cid, act_n["ability"], card_instance=act_n["instance"])
+            ability = native_sync.resolve_act(cid, act_n["ability"], card_instance=act_n["instance"],
+                                              simulator=isinstance(frame, SimulationFrame))
         matches = [sa for sa in matches if ability is not None and sa.ability_index == ability]
     if kind in HAND_ACTIONS:
         if kind in ("play_char", "play_event"):

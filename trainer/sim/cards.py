@@ -88,7 +88,9 @@ class Card:
 def _parse_block(lines: list[str], i: int) -> tuple[Block | None, int, str]:
     """Parse '<Label>: <arg>' at lines[i], then its { ... } body."""
     line = lines[i].strip()
-    label, _, arg = line.partition(":")
+    label, sep, arg = line.partition(":")
+    if not sep and re.match(r"^Act\s+", line):
+        label, arg = line.split(None, 1)
     label = label.strip()
     arg = arg.strip()
     j = i + 1
@@ -157,7 +159,8 @@ def parse_carddata(path: Path) -> list[Card]:
             i += 1
             continue
         label = s.split(None, 1)[0].rstrip(":")
-        if label in EFFECT_LABELS and s.split(None, 1)[0].endswith(":"):
+        if label in EFFECT_LABELS and (s.split(None, 1)[0].endswith(":") or
+                                       re.match(r"^Act\s+[^:]+$", s)):
             block, j, text = _parse_block(lines, i)
             if block is not None:
                 cur.blocks.append(block)
@@ -278,7 +281,8 @@ def extract_nested_blocks(card: Card) -> None:
                 nested = Block(m.group(1), m.group(2).strip(), body[i + 2:j])
                 walk(nested)
                 i = effect_metadata(body, j + 1, nested)
-                if enclosing and out[enclosing[-1]].strip() == "GainEffect":
+                if enclosing and (out[enclosing[-1]].strip() == "GainEffect" or
+                                  out[enclosing[-1]].strip().startswith("ScheduleEffectWithTargets ")):
                     nested.granted = True
                     block.grants.setdefault(enclosing[-1], []).append(nested)
                 hoisted.append(nested)

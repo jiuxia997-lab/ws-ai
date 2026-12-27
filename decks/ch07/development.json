@@ -1,0 +1,54 @@
+{
+  "version": 188,
+  "training_enabled": false,
+  "decks": {
+    "tuizi": {
+      "status": "CONDITIONAL",
+      "restriction": "No observed main ACT use in the batch"
+    },
+    "xingta": {
+      "status": "CONDITIONAL",
+      "restriction": "Retain native grant and timing checks"
+    },
+    "airen_v2": {
+      "status": "CONDITIONAL",
+      "restriction": "Verify repeated ACT supervision before training"
+    },
+    "hyj": {
+      "status": "CONDITIONAL",
+      "restriction": "Conditional Change targets and clock payment need certification"
+    },
+    "mxd": {
+      "status": "CONDITIONAL",
+      "restriction": "Multi-target brainstorm excluded"
+    },
+    "8yfc": {
+      "status": "CONDITIONAL",
+      "restriction": "Incomplete Assist and granted continuous scope"
+    },
+    "8ytjll": {
+      "status": "CONDITIONAL",
+      "restriction": "Level-based Assist needs fresh validation"
+    },
+    "gay": {
+      "status": "CONDITIONAL",
+      "restriction": "Verify eight-copy climax construction and grant semantics"
+    },
+    "jukufll": {
+      "status": "CONDITIONAL",
+      "restriction": "Missing complete temporary grant and natural event link"
+    },
+    "wuyue": {
+      "status": "CONDITIONAL",
+      "restriction": "Back-row attack not representable. Backup AUTO incomplete"
+    },
+    "tdc": {
+      "status": "HOLD",
+      "restriction": "Two invalid search games. Post-fix payments lack full-game evidence"
+    },
+    "dct": {
+      "status": "CONDITIONAL",
+      "restriction": "Delayed exchange covered in Python only. Shuffle payment fixed after batch"
+    }
+  }
+}

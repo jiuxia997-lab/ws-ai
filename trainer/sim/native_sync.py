@@ -53,7 +53,7 @@ def _act_blocks(root, template):
     return [(i, b) for i, b in enumerate(card.blocks) if b.label == "Act"]
 
 
-def resolve_act(template, ref, *, card_instance):
+def resolve_act(template, ref, *, card_instance, simulator=False):
     inst = integer(card_instance)
     self_granted = (
         ref["granted"] is True
@@ -87,7 +87,13 @@ def resolve_act(template, ref, *, card_instance):
         cost,
     )
     wr_clk_ok = re.fullmatch(r"(?:[1-9]\d* )?SendFromWaitingRoomToBottom 1 Clock [^&]+(?: &&& SendSelf (?:Memory|WaitingRoom|BottomOfDeck|Hand|Clock))?", cost)
-    require(bool(std_ok or send_ok or wr_clk_ok), "ACT payment unsupported")
+    if simulator:
+        # In-process SimulationFrame only. The native wire has a separate payment proof.
+        import python_acts
+        require(std_ok or send_ok or wr_clk_ok or not python_acts.unsupported(block),
+                "simulator ACT payment unsupported")
+    else:
+        require(bool(std_ok or send_ok or wr_clk_ok), "ACT payment unsupported")
     return index
 
 

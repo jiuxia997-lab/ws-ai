@@ -200,6 +200,8 @@ class EffectRuntime:
         return getattr(owner, key, None)
 
     def owned_cards(self, owner: PlayerState, loc: str) -> list[CardInst]:
+        if loc.lower() == "anystage":
+            return [c for p in (owner, self.gs.players[1-owner.idx]) for c in p.all_stage_cards()]
         if loc.lower() == "inbattle":
             return [card for card in (self.eng.attacking, self.eng.battle_defender)
                     if card is not None and card.owner == owner.idx and card.on_stage]
@@ -300,6 +302,8 @@ class EffectRuntime:
             elif head in ("LocationContains", "LocationContainsOrLess") and len(words) >= 3 and words[2].isdigit():
                 loc, _, requirement = part.split(maxsplit=1)[1].partition(" ")
                 _, _, selector = requirement.partition(" ")
+                if selector.startswith("NameEquals ") and selector.endswith(" OrMore"):
+                    selector = selector.removesuffix(" OrMore")
                 matched_cards = 0
                 sub_unk = False
                 for c in self.owned_cards(ctx.owner, loc):
@@ -446,6 +450,9 @@ class EffectRuntime:
             return int(word)
         if word in COUNT_ZONES:
             return ctx.owner.zones[COUNT_ZONES[word]].size
+        # Archived simulator continuations predate the mill-level accumulator.
+        if word == "TotalLevel" and getattr(self.eng, "general_acts", True):
+            return sum(0 if c.is_climax else c.level() for c in ctx.targets)
         if word == "Experience":
             return self.eng.experience_total(ctx.owner)
         if word == "TargetCardsLevel":
@@ -524,6 +531,8 @@ class EffectRuntime:
             cmd, _, rest = line.partition(" ")
             rest = rest.strip()
 
+            if cmd == "ChooseCardFromTargets" and rest == "0 1 Any":
+                cmd = "ChooseCardsFromTargets"
             if cmd in ("If", "IfOther", "IfSelf", "IfTarget", "IfThatCard", "IfNot"):
                 target = (ctx.source if cmd == "IfSelf" or (cmd == "If" and rest.startswith("InLocation "))
                           else (ctx.targets or [None])[0])
@@ -689,10 +698,17 @@ class EffectRuntime:
                     ctx.targets = yield from self._optional_group(ctx, opts, hi, cmd)
                 else:
                     ctx.targets = yield from self._choose(ctx, opts, lo, hi, cmd, chooser=chooser)
+            elif cmd == "IncreaseMaxHandSize" and mode == "static" and rest.isdigit():
+                for c in ctx.targets:
+                    c.static_bonus["max_hand"] = c.static_bonus.get("max_hand", 0) + int(rest)
             elif cmd == "GainPower":
                 self._numeric(cmd, rest, ctx, mode)
             elif cmd in ("GainLevel", "LoseLevel", "GainSoul", "LoseSoul", "GainPowerAll", "ChangeCost"):
                 self._numeric(cmd, rest, ctx, mode)
+            elif cmd == "CostOptions":
+                if (i >= end or not lines[i].strip().startswith("PayCost ") or
+                        len(rest.split("|")) != len(lines[i].strip()[8:].split(" OR "))):
+                    ctx.unsupported.append(line)
             elif cmd == "PayCost":
                 block = i < end and lines[i].strip() == "{"
                 j = self._find_block_end(lines, i, end) if block else i
@@ -964,7 +980,7 @@ class EffectRuntime:
                 for c in ctx.targets:
                     c.dont_stand = True
             elif cmd == "SetXValue":
-                ctx.x = self._value(rest, ctx) or 0
+                ctx.x = self._value(rest, ctx, ctx.targets[0] if ctx.targets else None) or 0
             elif cmd in ("UntilEndOfOpponentsTurn", "UntilEndOfTurn"):
                 ctx.until_opponents_turn = cmd == "UntilEndOfOpponentsTurn"
             elif cmd == "TimesPerTurn":
@@ -991,6 +1007,9 @@ class EffectRuntime:
                             c.static_grants.append(granted)
                         else:
                             c.timed_grants.append((deepcopy(block), expiry))
+                            if getattr(self.eng, "ability_trace", None) is not None:
+                                self.eng.ability_trace.append(dict(player=c.owner,card=c.id,uid=c.uid,
+                                    grant=block.label,expiry=expiry,turn=self.gs.turn_no))
                             if block.label == "Cont":
                                 self.eng._static_stamp = None
                 j = self._find_block_end(lines, i, end)
@@ -1044,6 +1063,23 @@ class EffectRuntime:
                 z = self.zone_of(ctx.owner, loc)
                 if isinstance(z, Zone):
                     self.gs.shuffle(z, self.gs.rng)
+            elif cmd == "TriggerCustomEvent" and mode != "static" and rest:
+                yield from self.eng.fire("OnCustomEvent " + rest, ctx.owner)
+            elif cmd == "ScheduleEffectWithTargets":
+                j = self._find_block_end(lines, i, end)
+                children = ctx.grants.get(i - 1, ())
+                if (mode != "static" and rest == "StartEncorePhase" and len(children) == 1
+                        and children[0].label == "Effect" and
+                        [s.strip() for s in children[0].body] == [
+                            "If InLocation Memory", "{", "IfTarget OnStage", "{", "RememberSlot",
+                            "MoveCard Memory", "TargetSelf", "PlaceOnRememberedSlot",
+                            "TriggerCustomEvent exch", "}", "}"]):
+                    for target in ctx.targets:
+                        if target.on_stage and ctx.source.zone is ctx.owner.memory:
+                            target.return_exchange = (ctx.source, ctx.source.grant_generation, self.gs.turn_no)
+                else:
+                    ctx.unsupported.append(line)
+                i = j + 1
             elif cmd == "ScheduleEffectForTargets":
                 timing = rest.split()[0] if rest else "EndOfMyTurn"
                 block = i < end and lines[i].strip() == "{"
@@ -1108,14 +1144,14 @@ class EffectRuntime:
             elif cmd == "ChooseCard":
                 if mode != "static" and ctx.targets:
                     ctx.targets = yield from self._choose(ctx, ctx.targets, 0, 1, rest or cmd)
-            elif cmd == "Change":
+            elif cmd in ("Change", "ChangeRested"):
                 # CH-0.7 places the selected card standing in its source's stage slot
                 # (or previous_stage_slot if source paid by leaving stage) without slot_place.
                 if mode != "static" and ctx.source is not None and ctx.targets:
                     slot = (ctx.source.zone.name if ctx.source.on_stage
                             else ctx.source.previous_stage_slot)
                     if slot in ctx.owner.stage:
-                        yield from self._put_on_stage(ctx.targets[0], ctx.owner, slot, rested=False)
+                        yield from self._put_on_stage(ctx.targets[0], ctx.owner, slot, rested=cmd=="ChangeRested")
             elif cmd == "Bounce":
                 if mode != "static":
                     for card in list(ctx.targets):
@@ -1224,6 +1260,8 @@ class EffectRuntime:
                 })
             finally:
                 self.eng._replay_choice = previous
+            if ans and (type(ans[0]) is not int or not 0 <= ans[0] < len(pool) or len(ans)!=1):
+                raise ValueError("invalid effect target")
             if refresh_options is None:
                 if not ans and optional:
                     break
@@ -1251,7 +1289,7 @@ class EffectRuntime:
 
     def cost_plan(self, spec, ctx) -> CostPlanResult:
         p = ctx.owner
-        normalized = spec.replace("Discard 1 Any Send 1", "Discard 1 Any &&& Send 1")
+        normalized = spec.replace("DisCard ", "Discard ").replace("Discard 1 Any Send 1", "Discard 1 Any &&& Send 1")
         first, _, rest = normalized.partition(" ")
         stock, extra = (int(first), rest) if first.isdecimal() else (0, normalized)
         # EffectCost.ParseCost consumes Discard 1 Any before a separate self cost.
@@ -1295,6 +1333,13 @@ class EffectRuntime:
                     insufficient = True
                 else:
                     plan.append(("rest", [ctx.source], 1, None))
+            elif part in ("SendSelf Clock", "SendSelf BottomOfDeck"):
+                if ctx.source is None or not ctx.source.on_stage:
+                    insufficient = True
+                elif part == "SendSelf Clock":
+                    plan.append(("move", [ctx.source], 1, p.clock))
+                else:
+                    plan.append(("move_bottom", [ctx.source], 1, p.deck))
             elif part in ("SendSelf Memory", "SendSelf WaitingRoom", "SendSelf Hand", "SendSelf BottomOfStock"):
                 if ctx.source is None or not ctx.source.on_stage:
                     insufficient = True
@@ -1303,6 +1348,12 @@ class EffectRuntime:
                 else:
                     dest = p.memory if part.endswith("Memory") else (p.hand if part.endswith("Hand") else p.wr)
                     plan.append(("move", [ctx.source], 1, dest))
+            elif part == "ShuffleFromWaitingRoom 2 IsCharacter":
+                options = [c for c in p.wr.cards if c.is_character]
+                if len(options)<2:
+                    insufficient = True
+                else:
+                    plan.append(("shuffle_back", options, 2, p.deck))
             elif part.startswith("SendClimax "):
                 loc = part.split(" ", 1)[1].strip()
                 destination = self.zone_of(p, loc)
@@ -1356,6 +1407,27 @@ class EffectRuntime:
 
     def _pay_effect_cost(self, spec, ctx, optional, *, defer=False):
         p = ctx.owner
+        if " OR " in spec:
+            # Only resource alternatives with a complete, distinct plan for each side.
+            if spec != "1 OR Clock":
+                if self.eng.rule_audit is not None:
+                    self.eng.rule_audit[f"unsupported cost: {spec}"] += 1
+                return False
+            choices = [part for part in spec.split(" OR ") if self.cost_plan(part, ctx).is_valid]
+            if not choices:
+                return False
+            if optional and not (yield from self.eng.ask(dict(t="yesno",p=p.idx+1,opt=1,
+                    meta=f"Pay {spec}?",effect_source=ctx.source.uid if ctx.source else None))):
+                return False
+            selected = 0
+            if len(choices)>1:
+                answer = yield from self.eng.ask(dict(t="multi",p=p.idx+1,amt=1,
+                                                       meta="Payment",choices=choices,ids=[]))
+                if (not isinstance(answer,list) or len(answer)!=1 or type(answer[0]) is not int
+                        or not 0<=answer[0]<len(choices)):
+                    raise ValueError("invalid payment option")
+                selected = answer[0]
+            spec, optional = choices[selected], False
         costs = self.cost_plan(spec, ctx)
         if not costs.is_valid:
             return False
@@ -1382,8 +1454,11 @@ class EffectRuntime:
                 operation, "Pay: select a card")
             chosen = yield from self._choose(ctx, [card for card in pool if card not in reserved],
                                             amount, amount, label)
-            if len(chosen) != amount and self.eng.rule_audit is not None:
-                self.eng.rule_audit[f"partial payment: {operation}"] += 1
+            if len(chosen) != amount:
+                if self.eng.rule_audit is not None:
+                    self.eng.rule_audit[f"partial payment: {operation}"] += 1
+                # Keep the transaction invalid in the audit and suppress the body.
+                return False
             reserved.update(chosen)
             if operation == "clock":
                 if not p.deck.size:
@@ -1402,9 +1477,11 @@ class EffectRuntime:
                             ctx.stage_departures.append((card, card.zone))
                         else:
                             sent_to_waiting.append(card)
-                    self.gs.move(card, destination, face_up=True)
+                    self.gs.move(card, destination, face_up=destination is not p.deck)
                     if operation in ("bottom", "move_bottom", "stage_send_bottom"):
                         self.gs.top_to_bottom(destination)
+                if operation == "shuffle_back":
+                    self.gs.shuffle(destination, self.gs.rng)
             if self.gs.game_over:
                 return True
         if any(destination is p.clock for _, _, _, destination in plan):
@@ -1446,8 +1523,9 @@ class EffectRuntime:
                           and parts[0].lower().removeprefix("opponent") in LOCATIONS)):
             loc = parts.pop(0)
         limits = []
-        while parts and parts[0].isdigit() and len(limits) < 2:
-            limits.append(int(parts.pop(0)))
+        while parts and len(limits) < 2 and (parts[0].isdigit() or parts[0] == "X"):
+            value = parts.pop(0)
+            limits.append(max(0, ctx.x) if value == "X" else int(value))
         lo, hi = (limits[0], limits[-1]) if limits else (0, 1)
         req = " ".join(parts)
         def matches():
@@ -1508,8 +1586,15 @@ class EffectRuntime:
             else:
                 slot = slots[0]
             yield from self._put_on_stage(c, owner, slot, rested=rested)
+            if ctx.source and c.on_stage and not self.gs.game_over:
+                timings = dict.fromkeys(b.arg for b in c.card.blocks if not b.granted
+                    and b.label == "Auto" and b.arg.startswith("PlacedByIf "))
+                for timing in timings:
+                    if self.cond(timing.removeprefix("PlacedByIf "), ctx, ctx.source):
+                        yield from self.eng.fire(timing,owner,source=c,other=ctx.source)
 
     def _put_on_stage(self, card, owner, slot, *, rested):
+        from_memory = card.zone is owner.memory
         from_hand = card.zone is owner.hand
         incumbent = owner.stage[slot].top
         if incumbent is not None and incumbent is not card:
@@ -1521,6 +1606,8 @@ class EffectRuntime:
         self.eng.recompute_static()
         if incumbent is not None and incumbent is not card:
             yield from self.eng.stage_waiting_triggers(incumbent)
+        if from_memory and not self.gs.game_over:
+            yield from self.eng.fire("OnPlacedOnStageFromMemory", owner, source=card)
         if from_hand and not self.gs.game_over:
             yield from self.eng.fire("OnPlay", owner, source=card)
         if card.on_stage and not self.gs.game_over:

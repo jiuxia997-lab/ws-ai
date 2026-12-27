@@ -44,6 +44,7 @@ class CardInst:
     usage_effects: list[Block] = field(default_factory=list)
     static_grant_instances: list[tuple[CardInst, int, Block, Block]] = field(default_factory=list)
     grant_generation: int = 0
+    return_exchange: tuple[CardInst, int, int] | None = field(default=None, repr=False, compare=False)
     played_from_hand_turn: int = -1
     last_revive_trigger_turn: int = -1
     on_stage: bool = False
@@ -323,6 +324,7 @@ class GameState:
         if (was_on_stage and not on_stage) or dst is self.players[card.owner].hand:
             card.pos = Pos.STAND
         if not card.on_stage:
+            card.return_exchange = None
             card.counter_power = 0
             card.static_bonus.clear()
             card.extra_triggers.clear()
