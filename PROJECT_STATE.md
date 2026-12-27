@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R185 LiveSearch v5 通过 G1，未通过独立准入
+
+[报告](reports/native-parity-issue30/round185.md) · feat/r185-livesearch-v5，证据 D:/temp/ws-d11-native-9bfda18/r185/summary.json。选 C（R183 粗排），独立 256 根的 Main 可靠遗漏 50 → 43，相对下降 14%，净一致 +3，正收益 3/8，去前二 −1。16 局冒烟、引擎 111 项和核心及专项 307 项通过。正式 0 局。保留 H_yn_all3 + LiveSearch v4、真人对战默认入口和 SP5，未开启下一轮。
+
 ## R184 候选遗漏与训练补充，G1 未通过
 
 [报告](reports/native-parity-issue30/round184.md) · feat/r184-candidate-coverage，本机 D:/temp/ws-d11-native-9bfda18/r184/summary.json。自然抽样 128 根中 41 根在独立复搜中确认遗漏优势。等额多样化与父概率扩展确认 26 对 25。固定 R183 的原数据、仅重搜、多样、定向增补净一致 +8、+7、+6、−2，均未达到保持门槛。保留 H_yn_all3 + LiveSearch v4。未启动新 G2 或正式赛程。
