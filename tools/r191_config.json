@@ -1,0 +1,56 @@
+{
+  "current": {
+    "kind": "parent"
+  },
+  "history": [],
+  "decks": [
+    "tuizi",
+    "xingta",
+    "airen_v2",
+    "hyj",
+    "mxd",
+    "8ytjll",
+    "gay",
+    "jukufll",
+    "tdc",
+    "dct"
+  ],
+  "mirror": true,
+  "cross": true,
+  "mix": {
+    "self": 1,
+    "parent": 0,
+    "history": 0
+  },
+  "seed": 191,
+  "split": "train",
+  "capacity": 50000,
+  "root": "D:/temp/ws-d11-native-9bfda18/r191-future",
+  "game_root": "D:/CyberWS CH-0.7",
+  "search": true,
+  "branch_mode": "snapshot_base",
+  "returns": {
+    "gamma": 1
+  },
+  "device": "cpu",
+  "optimizer": {
+    "rates": {
+      "actor": 0.00001,
+      "critic": 0.0001
+    }
+  },
+  "weights": {
+    "policy": 1,
+    "value": 1,
+    "rank": 0.2,
+    "kl": 0.1,
+    "keep": 0.1,
+    "ent": 0.001,
+    "pg": 0
+  },
+  "fresh": 1,
+  "max_age": 2,
+  "batch": 16,
+  "steps": 1,
+  "output": "r191-candidate.pt"
+}
