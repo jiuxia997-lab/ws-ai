@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R175 通用蒸馏已结束，保留 H_yn_all3 与 LiveSearch v4
+
+[实施报告](reports/native-parity-issue30/round175.md) · feat/r175-generalist-distillation。证据 D:/temp/ws-d11-native-9bfda18/r175/summary.json。255 局有效训练、29944 条标签。合并主阶段、Climax、攻击，Clock 沿用父模型。已见 raw 135–121，p=0.3604。泛化 1 局主阶段安全截断，63 个完整配对 65–61，仅作描述。无显著棋力或泛化提升证据，研究候选不晋级。保护资产 85/85。未启动 R176。
+
 ## R174 工作包 B COMPLETE
 
 [实施报告及真人入口](reports/native-parity-issue30/round174-workpackage-b.md) · feat/r174-b-native-v4，实施提交 1e37cd4。双击 Play-R174-V4.cmd 启动真人 P1 对洁净 v4 P2。独立 build5 两局自然冒烟完成，234 次决策复算一致，标准六世界搜索 114/114，已监测 P2 教师及未表示动作均为零。B57、B59、A106 真实命中，E89 历史回归通过。核心 248、引擎 111、专项 7 全通，保护资产 85/85。证据在 D:/temp/ws-d11-native-9bfda18/human_play/r174_b_v4/summary.json。保留 A95 随机偏差及未覆盖程序限制。真人交互未实测。未启动 R175。以下为历史状态。
