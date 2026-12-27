@@ -146,7 +146,8 @@ def publish(plan,n,tag,*,quarantine=None):
         stats["qualified_games"].update(decks)
         # Alternate held-out pair positions across deck cycles.
         fold = ((i//2)%10 + (i//20)*3)%10
-        split = {8:"dev",9:"diagnostic"}.get(fold,"train")
+        split = (plan["splits"][i//2] if "splits" in plan
+                 else {8:"dev",9:"diagnostic"}.get(fold,"train"))
         shards.append(dict(id=g["id"],spec=g["spec"],split=split,sha=g["sha"]))
         stats["split"][split]+=len(ys)
         stats["split_games"][split]+=1

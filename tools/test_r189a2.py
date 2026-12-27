@@ -49,7 +49,7 @@ class Records(unittest.TestCase):
             root = Path(tmp)
             (root/"frozen").mkdir()
             put(root/"frozen/dictionary.json",{})
-            spec = [1893100000,"a","b"]
+            spec = [cert.FIRST_SEED,"a","b"]
             plan = dict(stage="C",schema=2,freeze="test",rules=cert.RULES,version=cert.VERSION,games=[spec],dictionary=cert.digest(root/"frozen/dictionary.json"))
             path = root/"manifest.json"
             put(path,dict(plan=plan,shards=[dict(id="C0000",split="train",spec=spec,sha=[])]))

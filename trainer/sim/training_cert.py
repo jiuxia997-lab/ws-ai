@@ -5,8 +5,24 @@ import json
 import math
 from pathlib import Path
 
-VERSION = "189.2"
-RULES = "ch07-189.2"
+VERSION = "189.3"
+RULES = "ch07-189.3"
+FIRST_SEED = 1894200000
+
+
+def terminal_valid(t, winner):
+    if (not isinstance(t,dict) or type(winner) is not int or winner not in (0,1)
+            or t.get("winner")!=winner or t.get("post_answers")!=0 or not t.get("conserved")):
+        return False
+    for src,dst in t["tail"]:
+        if t["damage"] and (src,dst) in (("deck","damage"),("damage","clock"),("damage","wr")):
+            continue
+        if t["trigger"] and src=="trigger" and dst in ("stock","wr"):
+            continue
+        if src=="effect" and dst=="wr":
+            continue
+        return False
+    return True
 READY = "TRAINING_READY"
 
 
@@ -46,6 +62,8 @@ def classify(game, plan=None):
             or set(game["sources"]) - {"forced", "model", "prior", "searched"}
             or game.get("verified_steps") != game["steps"]):
         return result("REJECT", "execution evidence")
+    if not terminal_valid(game.get("terminal"),game.get("winner")):
+        return result("REJECT", "terminal boundary")
     if game["spec"][-1] != "v4" or not game.get("samples"):
         return result("UNCERTIFIED", "no search supervision")
     if (game["samples"] != game["sources"].get("searched")
@@ -109,7 +127,7 @@ def load(root, manifest_sha, split="train", filename="manifest.json"):
     ids = set()
     for item in manifest["shards"]:
         if (not item["id"].startswith("C") or not item["id"][1:].isdigit()
-                or item["spec"][0] < 1893100000 or item["spec"][0] >= 1893100256):
+                or item["spec"][0] < FIRST_SEED or item["spec"][0] >= FIRST_SEED+192):
             raise ValueError("non-production seed")
         if item["split"] not in ("train","dev","diagnostic"):
             raise ValueError("unknown split")
@@ -172,6 +190,12 @@ def verify_sample(x,y,event,audit):
         if ([b["seed"] for b in bs]!=y["seeds"] or [b["value"] for b in bs]!=y["worlds"][i]
                 or any(not b["applied"] or b.get("error") for b in bs)):
             raise ValueError("branch evidence")
+        for b in bs:
+            if "terminal" in b:
+                t = b["terminal"]
+                if (not terminal_valid(t,t["winner"]) or
+                        b["value"]!=(1.0 if t["winner"]==t["observer"] else -1.0)):
+                    raise ValueError("invalid terminal world")
 
 
 def batches(records, size=64, device="cpu"):

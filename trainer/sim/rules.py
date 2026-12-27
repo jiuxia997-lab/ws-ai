@@ -56,6 +56,7 @@ class Engine:
         self.attack_trigger_checks = 1
         self.main_acts = main_acts
         self.general_acts = True
+        self.terminal = None
         self.engine_v2 = getattr(getattr(gs, "db", None), "engine_v2", False)
         self.hand_action_encoding = None  # Explicit opt-in, never projected onto v2.
         self.ability_trace = None
@@ -200,6 +201,8 @@ class Engine:
                 self.apply_continuous(p, c, "MemoryGiveHand", hand)
 
     def fire(self, label: str, p: PlayerState, targets=None, source=None, *, mode="active", other=None, exclude=None):
+        if self.gs.game_over:
+            return
         pending = []
         sources = [source] if source is not None else list(p.all_stage_cards())
         clock_top = p.clock.top
@@ -292,6 +295,8 @@ class Engine:
 
     def ask(self, req: dict):
         """Yield a decision request to the driver and receive the answer."""
+        if self.gs.game_over:
+            raise RuntimeError("decision requested after terminal state")
         return (yield req)
 
     def draw(self, p: PlayerState):
@@ -357,6 +362,10 @@ class Engine:
         if not self.gs.game_over:
             self.gs.game_over = True
             self.gs.winner = winner
+            self.terminal = dict(winner=winner, move=len(getattr(self.gs, "moves", ())),
+                                 answers=len(getattr(self, "rows", ())),
+                                 turn=self.gs.turn_no, phase=self.gs.phase,
+                                 damage=self.gs.damage_zone.size, trigger=self.gs.trigger_zone.size)
 
     # ------------------------------------------------------------------
     # setup
@@ -417,6 +426,8 @@ class Engine:
                   ("Climax", self.climax_phase), ("Attack", self.attack_phase))
         names = [name for name, _ in phases]
         for name, phase in phases[names.index(start_phase):]:
+            if self.gs.game_over:
+                return
             self.gs.phase = name
             if resume and name == start_phase and name in ("Main", "Climax", "Attack"):
                 yield from phase(p, resume=True)
@@ -596,7 +607,7 @@ class Engine:
                      if ability_id is None or index == ability_id), None)
 
     def pay_cost(self, p: PlayerState, amount: int) -> bool:
-        if p.stock.size < amount:
+        if self.gs.game_over or p.stock.size < amount:
             return False
         for _ in range(amount):
             self.gs.move(p.stock.top, p.wr)
@@ -856,6 +867,8 @@ class Engine:
 
     def perform_attack(self, p: PlayerState, slot: str, card: CardInst):
         gs = self.gs
+        if gs.game_over:
+            return
         o = gs.players[1 - p.idx]
         facing = o.facing(slot)
         self.soul_mod = {}
@@ -1121,7 +1134,8 @@ class Engine:
 
     def take_damage(self, p: PlayerState, damage: int, dealer: CardInst | None, *, from_auto=False):
         gs = self.gs
-        if damage <= 0:
+        # A refresh loss inside this loop must still settle the current packet.
+        if gs.game_over or damage <= 0:
             return
         if from_auto and dealer is not None and dealer.owner != p.idx and dealer.is_character:
             self.recompute_static()
@@ -1153,7 +1167,8 @@ class Engine:
                 return
         while gs.damage_zone.size:
             gs.move(gs.damage_zone.bottom, p.clock, face_up=True)
-        yield from self.level_check(p)
+        if not gs.game_over:
+            yield from self.level_check(p)
 
     # ------------------------------------------------------------------
     def offer_encore(self, card, slot):
@@ -1196,6 +1211,8 @@ class Engine:
 
     def return_exchanges(self,p):
         for target in list(p.all_stage_cards()):
+            if self.gs.game_over:
+                return
             pending = target.return_exchange
             if not pending:
                 continue

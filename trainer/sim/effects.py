@@ -501,6 +501,13 @@ class EffectRuntime:
         try:
             yield from self._exec(body, 0, len(body), ctx, mode)
         finally:
+            # Release only this effect's unresolved scry cards. The enclosing
+            # event, damage and trigger transactions manage their own zones.
+            if self.gs.game_over:
+                for card in reversed(ctx.revealed):
+                    if card.zone is self.gs.effect_zone:
+                        self.gs.move(card, self.gs.players[card.owner].wr, face_up=True)
+                ctx.revealed.clear()
             pending = getattr(self.gs, "free_targets", {})
             for card, (scope, _) in list(pending.items()):
                 if scope is ctx:
@@ -522,7 +529,9 @@ class EffectRuntime:
         return ctx
 
     def _exec(self, lines, i, end, ctx: Ctx, mode):
-        while i < end:
+        # Each command is a new operation. A running command (notably a
+        # damage packet) owns its own settlement and cleanup before returning.
+        while i < end and not self.gs.game_over:
             raw = lines[i]
             line = raw.strip()
             i += 1
@@ -1144,6 +1153,8 @@ class EffectRuntime:
                 if n > 20 and self.eng.rule_audit is not None:
                     self.eng.rule_audit[f"safety limit: {cmd}"] += 1
                 for _ in range(max(0, min(n, 20))):
+                    if self.gs.game_over:
+                        break
                     yield from self._exec(lines, i + 1, j, ctx, mode)
                 i = j + 1
             elif cmd == "AddToXValue":
@@ -1427,6 +1438,8 @@ class EffectRuntime:
         return CostPlanResult(CostStatus.VALID, stock=stock, plan=tuple(plan))
 
     def _pay_effect_cost(self, spec, ctx, optional, *, defer=False):
+        if self.gs.game_over:
+            return False
         p = ctx.owner
         if " OR " in spec:
             # Only resource alternatives with a complete, distinct plan for each side.
@@ -1463,6 +1476,8 @@ class EffectRuntime:
         marker_start = len(self.gs.marker_departures)
         sent_to_waiting = []
         for operation, pool, amount, destination in plan:
+            if self.gs.game_over:
+                break
             if operation == "resonate":
                 self.gs.move(pool[0], self.gs.effect_zone, face_up=True)
                 self.gs.move(pool[0], p.hand, face_up=False)

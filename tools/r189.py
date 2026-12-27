@@ -126,6 +126,14 @@ def conserve(gs):
     return len(set(ids)) == len(ids) == 100 and sum(i==0 for i,_ in ids)==50
 
 
+def terminal_proof(eng, answers=None):
+    t = eng.terminal
+    if t is None:
+        return None
+    return dict(t,post_answers=len(eng.rows if answers is None else answers)-t["answers"],conserved=conserve(eng.gs),
+                tail=[[src,dst] for _,src,dst in eng.gs.moves[t["move"] :]])
+
+
 def sample(prior, actions, event):
     x = {k:prior[k] for k in ("state","mask","candidates","card_ids")}
     # Physical UIDs reflect deck construction. Keep only menu-local identities.
@@ -215,6 +223,13 @@ def run_game(job,phase):
     cache = []
 
     class Witness(engine):
+        def end_game(self, winner):
+            first = not self.gs.game_over
+            super().end_game(winner)
+            if first and root and self is root[0]:
+                # Count actual submitted answers, excluding initial engine metadata.
+                self.terminal["answers"] = len(answers)
+
         def play_game(self, *args, **kwargs):
             root.append(self)
             pay = self.fx._pay_effect_cost
@@ -261,6 +276,14 @@ def run_game(job,phase):
             local = f.f_locals
             eng = local.get("eng")
             if eng:
+                if eng.gs.game_over:
+                    proof = terminal_proof(eng)
+                    if not cert.terminal_valid(proof,eng.gs.winner):
+                        raise ValueError("terminal branch boundary")
+                    proof["observer"] = local["me_idx"]
+                    audit["terminal"] = proof
+                    if value != (1.0 if proof["winner"]==proof["observer"] else -1.0):
+                        raise ValueError("terminal branch value")
                 if not eng.gs.game_over and eng.gs.effect_zone.size:
                     branch_rules.add("branch command: unresolved effect zone")
                 branch_rules.update(k for k in eng.rule_audit if not k.startswith(
@@ -337,7 +360,7 @@ def run_game(job,phase):
         violations.append("missing v4 coverage")
     if len(ys)!=row["sources"].get("searched",0):
         violations.append("missing searched decision")
-    row.update(verified_steps=len(answers), samples=len(ys), violations=violations,
+    row.update(terminal=terminal_proof(eng,answers),verified_steps=len(answers), samples=len(ys), violations=violations,
                branch_rules=sorted(branch_rules), freeze=plan["freeze"], id=name)
     row["cert"] = cert.classify(row,plan)
     row["data_status"] = row["cert"]["status"]
