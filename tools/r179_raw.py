@@ -73,6 +73,13 @@ def play(spec,seat,policy,meter):
                 z = decision_inputs(view,prior,allow,method,r._DB)
                 idx,_ = policy.decide(z)
                 pick,_ = decode(prior["probabilities"],allow,z["ids"],idx)
+                if hasattr(meter,"by_kind"):
+                    stats = meter.by_kind[k]
+                    stats["calls"] += 1
+                    stats["trigger"] += int(idx!=z["raw"])
+                    stats["changed"] += int(pick!=np.where(allow,prior["probabilities"],-1).argmax())
+                    stats["preserved"] += int(pick==np.where(allow,prior["probabilities"],-1).argmax())
+                    assert allow[pick]
                 meter["target"]+=1
                 meter["change"]+=int(pick!=np.where(allow,prior["probabilities"],-1).argmax())
                 meter["extra_ns"]+=perf_counter_ns()-mid
