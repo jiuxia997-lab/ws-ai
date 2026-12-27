@@ -10,6 +10,12 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R178 通用动作关系与相对价值
+
+自 R177 起长期执行 AGENTS.md 的 G1 分组可学习性快筛与 G2 独立离线净收益门禁。冻结组计入全局分母，未通过不启动正式比赛。
+
+[R178 实施报告](reports/native-parity-issue30/round178.md) · feat/r178-action-value-generalization。证据 D:/temp/ws-d11-native-9bfda18/r178/summary.json。420 根、3360 次六世界等价搜索，自然加权高置信复现 84.54%，攻击顺序 51.25%。只有攻击方式通过 G1，覆盖上限 89/918，未进入完整训练、G2 或正式比赛。保留 H_yn_all3 + LiveSearch v4。保护资产 85/85。R178 已结束，未启动 R179。
+
 ## R177 门控诊断结束，四组冻结
 
 [实施报告](reports/native-parity-issue30/round177.md) · feat/r177-selective-residual。证据 D:/temp/ws-d11-native-9bfda18/r177/summary.json。64 局 7074 个菜单，四组冻结点精确率 35.56%–48.94%，均未达 B 级。通过分级后的高置信覆盖上限 0/918，按规定提前停止。未训练残差，未生成最终验收数据，正式比赛 0 局。保留 H_yn_all3 + LiveSearch v4。保护资产 85/85，未启动 R178。
