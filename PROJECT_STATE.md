@@ -10,6 +10,12 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## R189-A3/C2 数据准入通过，R190 仅使用新清单
+
+在 feat/r189-ac-engine-data 完成共享终局修复。384 局全部取得终态，隔离 6 对后发布 372 局、186 对、43,460 条。训练 35,110 条，开发 4,096 条，诊断 4,254 条。旧 14,650 条为 RESEARCH_ONLY。引擎 111 项、核心及扩展 426 项和 85 项资产核验通过。本轮未训练，G1/G2 和永久门禁未变。
+
+唯一准入清单为 `D:\temp\ws-d11-native-9bfda18\r189-ac3/manifest.json`，SHA256 为 `cf092a25c2f2cde38b61cfd007f178befd2dc3cab0e7a926c27bcff9de6f436f`。使用本轮 training_cert.py，保留未知卡号和未搜索掩码。非终局分支效果区残留仍按配对隔离。详见 [R189-A3/C2 报告](reports/native-parity-issue30/round189-ac3.md)。
+
 ## R189-A2 工程重验通过，C1 在 128 局停止，R190 HOLD
 
 [报告](reports/native-parity-issue30/round189-ac2.md) · feat/r189-ac-engine-data，冻结 8f7f7bf，发布 6188b89。D:/temp/ws-d11-native-9bfda18/r189-ac2/summary.json。引擎 111、扩展 413 全通过，48/48、24 对完整，10 套获 A2 准入。C0 32 局，C1 新增 96 局。发现效果在终局后继续重排或再次伤害，隔离两个完整配对。manifest.json 包含 124 局 14650 条，全部 CPU 读回，无更新前向通过。未达 3 万条，暂缓训练，后续须先解决共享终局边界。保护资产 85/85。未使用留出，未改 R189-B。

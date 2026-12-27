@@ -208,7 +208,9 @@ def publish(plan,n,tag,*,quarantine=None):
                             stats["coverage"]["replacement"]+=1
     manifest = dict(plan=plan,shards=shards)
     if quarantine:
-        manifest.update(quarantine=quarantine,scope="partial production, no R190 clearance")
+        manifest.update(quarantine=quarantine,scope=(
+            "C2 complete pairs only, subject to independent verification" if n==384 and "splits" in plan
+            else "partial production, no R190 clearance"))
     path = OUT/(tag+".json")
     put(path,manifest)
     sha = cert.digest(path)

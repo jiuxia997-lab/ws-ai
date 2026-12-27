@@ -37,7 +37,7 @@ class EvidenceTests(unittest.TestCase):
                         state=[0.0]*arena.STATE_DIM,candidates=[[0.0]*arena.ACTION_DIM]*2,
                         menu=[[10],[11]],selected=[10],mask=[True,True],ids=[1,2],index=0,
                         prob=0.5,log_prob=gate.math.log(0.5),before_rng="a",after_rng="b")
-        gs = SimpleNamespace(marker_departures=[])
+        gs = SimpleNamespace(marker_departures=[],game_over=False)
         self.eng = gate.StrictEngine(gs,1)
 
     def test_bad_ledger(self):

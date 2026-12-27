@@ -132,3 +132,17 @@ class Terminal(unittest.TestCase):
         self.assertEqual(a,b)
         self.assertTrue(any(abs(x["value"])==1 for x in serial.branches))
         self.assertEqual(serial.branches,batch.branches)
+
+    def test_no_static_sweep_after_reverse_burn(self):
+        from training_gate import StrictEngine
+        for engine in (Engine,StrictEngine):
+            with self.subTest(engine=engine):
+                self.setUp()
+                e = engine(self.gs,1)
+                list(e.take_damage(self.op,1,self.c))
+                self.assertTrue(self.gs.game_over)
+                stamp = e._static_stamp
+                e.recompute_static()
+                self.assertEqual(e._static_stamp,stamp)
+                self.assertIsNone(getattr(e,"sweep",None))
+                self.assertEqual(self.gs.winner,0)

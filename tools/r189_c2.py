@@ -112,6 +112,21 @@ def freeze():
     if (OUT/"C-plan.json").exists():
         plan = read(OUT/"C-plan.json")
         assert plan["games"]==games and plan["splits"]==splits and plan["rules"]==cert.RULES
+        resume = OUT/"C-continuation.json"
+        if resume.exists():
+            revised = read(resume)
+            assert revised["original_plan"]==cert.digest(OUT/"C-plan.json")
+            assert revised["games"]==games and revised["splits"]==splits
+            return revised
+        head = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+        if head!=plan["freeze"]:
+            assert len(list(OUT.glob("C????.start")))==64
+            assert len(list(OUT.glob("C????.terminal.json")))==64
+            assert r188.verify()["protected"]==85
+            plan.update(previous_freeze=plan["freeze"],freeze=head,resume_index=64,
+                        original_plan=cert.digest(OUT/"C-plan.json"),
+                        change="Do not open a static sweep once reverse damage ends the game")
+            put(resume,plan)
         return plan
     assert r188.verify()["protected"]==85
     assert cert.digest(OLD/"manifest.json")==BASE_SHA
@@ -153,6 +168,13 @@ def validate(plan,i):
                     for k in ("audit","source")]
     for key in ("moves","answers","events","programs"):
         assert source[key]==audit[key],(gid,key)
+    if g["data_status"]=="REJECT":
+        # Retain original failure, never reuse any sample or re-run this seed.
+        failures = source["failures"]
+        assert i<plan.get("resume_index",0) and failures and audit["failures"]==failures
+        assert all("line 990, in perform_attack" in f["stack"] and
+                   "ValueError: continuous: condition or path" in f["stack"] for f in failures)
+        return g,0
     t = g["terminal"]
     assert cert.terminal_valid(t,g["winner"]) and t["answers"]==len(audit["answers"])
     assert t["tail"]==[m[1:] for m in audit["moves"][t["move"]:]]
@@ -181,7 +203,8 @@ def generate():
             g,w = validate(plan,i)
             worlds += w
             if g["data_status"]!=cert.READY:
-                assert not g["errors"] and not g["failed_searches"],g["id"]
+                if g["data_status"]!="REJECT":
+                    assert not g["errors"] and not g["failed_searches"],g["id"]
                 for j in (i,i^1):
                     isolated[f"C{j:04d}"]=g["id"]+str(g["cert"]["reasons"])
             labels[g["id"]]=g["samples"]

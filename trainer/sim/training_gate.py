@@ -377,6 +377,9 @@ class StrictEngine(arena.Engine):
                     clock=[c.uid for c in p.clock.cards], wr=[c.uid for c in p.wr.cards])
 
     def recompute_static(self):
+        # A reverse-triggered defeat ends play before any new static sweep.
+        if self.gs.game_over:
+            return
         stamp=(self.gs.turn,self.gs.turn_no,self.gs.stage_revision)
         if self._static_stamp==stamp:
             cg.check(self.cache_proof==(cg.dependencies(self.gs),cg.cached_result(self.gs)),"cache")

@@ -51,8 +51,11 @@ def classify(game, plan=None):
         review = sorted(k for k in rules if k.startswith(("unverified menu:", "unrepresented "))
                         or not k.startswith("unverified "))
         return result("REVIEW", *review) if review else result("UNCERTIFIED", "legacy")
+    expected = plan.get("freeze")
+    if "previous_freeze" in plan and game.get("spec") in plan["games"][:plan["resume_index"]]:
+        expected = plan["previous_freeze"]
     if (plan.get("rules") != RULES or plan.get("version") != VERSION or
-            game.get("freeze") != plan.get("freeze") or not game.get("freeze")
+            game.get("freeze") != expected or not game.get("freeze")
             or game.get("spec") not in plan.get("games", [])):
         return result("UNCERTIFIED", "unknown provenance")
     if (game.get("ended") is not True or game.get("winner") not in (0, 1)

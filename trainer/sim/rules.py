@@ -78,6 +78,9 @@ class Engine:
     # helpers
     # ------------------------------------------------------------------
     def recompute_static(self):
+        # A reverse-triggered defeat ends play before any new static sweep.
+        if self.gs.game_over:
+            return
         stamp = (self.gs.turn, self.gs.turn_no, self.gs.stage_revision)
         if stamp == self._static_stamp:
             return
