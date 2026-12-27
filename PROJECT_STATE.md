@@ -10,6 +10,10 @@
 
 详见 [AGENTS.md](AGENTS.md)。
 
+## Step 0 纯模型实测结束，保留 H_yn_all3
+
+[正式报告](reports/native-parity-issue30/round180-strength.md) · eval/r179-r180-raw-strength，证据 D:/temp/ws-d11-native-9bfda18/r180-strength/summary.json。按 4db8711 两候选均通过新版 G2。正式各 141/256 胜，Holm p 均为 0.170866，未晋级，未启动泛化。保留 H_yn_all3 + LiveSearch v4。R181 拟保留 Clock 分层，验证五格空间交互和可训练 Card-ID Dropout 0%/30%。未启动训练或评测，等待另行授权。
+
 ## R180 分层决策结束，G2 未通过
 
 [实施报告](reports/native-parity-issue30/round180.md) · feat/r180-calibrated-policy-fusion，证据 D:/temp/ws-d11-native-9bfda18/r180/summary.json。已修复 R179 投影归一化数值异常，原失败保留。Main 和 Clock 通过 G1。独立 G2 全部 32 局有效，保持 2831/2865，净一致 +56，八组均正，同批 R179 为 +67。高置信吸收 61/546（11.17%），未达 20%。正式比赛 0 局，保留 H_yn_all3 + LiveSearch v4，未启动 R181。
