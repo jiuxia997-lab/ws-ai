@@ -488,7 +488,10 @@ namespace WsTrain
             }
             _sb.Append("],\"stage\":[");
             AppendZoneIds(p.leftCenterStage, p.middleCenterStage, p.rightCenterStage, p.leftBackstage, p.rightBackstage);
-            _sb.Append("]},");
+            _sb.Append("]");
+            _sb.Append(",\"hand_uids\":[").Append(string.Join(",", hand.Select(c => c.cardInstanceID))).Append(']');
+            AppendPublicCardLists(p);
+            _sb.Append("},");
 
             var o = p.opponent;
             _sb.Append("\"op\":{")
@@ -502,7 +505,95 @@ namespace WsTrain
                .Append(",\"clx\":").Append(o.climax.size)
                .Append(",\"stage\":[");
             AppendZoneIds(o.leftCenterStage, o.middleCenterStage, o.rightCenterStage, o.leftBackstage, o.rightBackstage);
-            _sb.Append("]}");
+            _sb.Append("]");
+            AppendPublicCardLists(o);
+            _sb.Append("},\"phase\":\"").Append(Esc(p.game.phase.ToString())).Append('"');
+        }
+
+        private void AppendIdArray(string key, IEnumerable<DeckCard> cards)
+        {
+            _sb.Append(",\"").Append(key).Append("\":[");
+            bool first = true;
+            if (cards != null)
+            {
+                foreach (var c in cards)
+                {
+                    if (!first) _sb.Append(',');
+                    first = false;
+                    _sb.Append('"').Append(c == null ? "" : Esc(c.id)).Append('"');
+                }
+            }
+            _sb.Append(']');
+        }
+
+        private void AppendPublicCardLists(Player pl)
+        {
+            if (pl == player) _sb.Append(",\"scry_count\":").Append(pl.scryArea.size);
+            AppendIdArray("trigger_cards", pl.trigger.GetContents());
+            if (pl == player) {
+                _sb.Append(",\"trigger_uids\":[").Append(string.Join(",",pl.trigger.GetContents().Select(c=>c.cardInstanceID))).Append(']');
+                _sb.Append(",\"clx_uids\":[").Append(string.Join(",",pl.climax.GetContents().Select(c=>c.cardInstanceID))).Append(']');
+            }
+            AppendIdArray("wr_cards", pl.waitingRoom.GetContents());
+            if (pl == player) _sb.Append(",\"wr_uids\":[").Append(string.Join(",",pl.waitingRoom.GetContents().Select(c=>c.cardInstanceID))).Append(']');
+            AppendIdArray("clk_cards", pl.clock.GetContents());
+            if (pl==player) _sb.Append(",\"clk_uids\":[").Append(string.Join(",",pl.clock.GetContents().Select(c=>c.cardInstanceID))).Append(']');
+            AppendIdArray("lv_cards", pl.levelZone.GetContents());
+            AppendIdArray("clx_cards", pl.climax.GetContents());
+            AppendIdArray("mem_cards", pl.memory.GetContents().Where(c => c != null && c.faceUp));
+            _sb.Append(",\"known_stock\":[");
+            var stk = LegalStockTracker.Snapshot(pl.stock);
+            for (int i = 0; i < stk.Count; i++)
+            {
+                if (i > 0) _sb.Append(',');
+                if (stk[i] != null) _sb.Append('"').Append(Esc(stk[i])).Append('"');
+                else _sb.Append("null");
+            }
+            _sb.Append("],\"stage_pos\":[");
+            var slots = new[] { pl.leftCenterStage, pl.middleCenterStage, pl.rightCenterStage,
+                                pl.leftBackstage, pl.rightBackstage };
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (i > 0) _sb.Append(',');
+                var c = slots[i]?.topCard;
+                _sb.Append(c == null ? "null" : c.battlePosition == CardPosition.Stand ? "0" :
+                           c.battlePosition == CardPosition.Rest ? "1" : "2");
+            }
+            _sb.Append("],\"stage_uids\":[");
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (i > 0) _sb.Append(',');
+                var c = slots[i]?.topCard;
+                _sb.Append(c == null ? "null" : c.cardInstanceID.ToString());
+            }
+            _sb.Append("],\"stage_stats\":[");
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (i > 0) _sb.Append(',');
+                var c = slots[i]?.topCard;
+                if (c == null) _sb.Append("null");
+                else _sb.Append('[').Append(c.GetLevel()).Append(',').Append(c.GetPower())
+                    .Append(',').Append(c.GetSoul()).Append(']');
+            }
+            _sb.Append("],\"stage_markers\":[");
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (i > 0) _sb.Append(',');
+                _sb.Append('[');
+                bool first = true;
+                var slot = slots[i];
+                if (slot != null)
+                foreach (var marker in slot.GetContents())
+                {
+                    if (marker == slot.topCard) continue;
+                    if (!first) _sb.Append(',');
+                    first = false;
+                    if (marker != null && marker.faceUp) _sb.Append('"').Append(Esc(marker.id)).Append('"');
+                    else _sb.Append("null");
+                }
+                _sb.Append(']');
+            }
+            _sb.Append(']');
         }
 
         private void AppendZoneIds(params CardZone[] zones)
@@ -861,6 +952,7 @@ namespace WsTrain
 
         private bool TeacherOnly(string kind)
         {
+            if (Probe) ProbeDispatch.Reject(kind);
             if (Plugin.IsModelType(kind)) return false;
             if (UsesArena && Plugin.NativeProtocol.Value)
                 NativeSession.Fallback(Plugin.GameCount + 1, Seat, kind, "teacher_unsupported");
@@ -872,6 +964,7 @@ namespace WsTrain
             var snapshot = new List<DeckCard>(options);
             if (UsesArena && Plugin.NativeProtocol.Value && Plugin.IsolatedEpisode.Value && Plugin.MixedProbe.Value)
             {
+                if (Probe) return MixedEvidence.Observe(player, Seat, "mulligan", -1, snapshot, ProbeList("mulligan", snapshot, snapshot.Count, true));
                 NativeSession.Fallback(Plugin.GameCount + 1, Seat, "mulligan", "teacher_unsupported");
                 return MixedEvidence.Observe(player, Seat, "mulligan", -1, snapshot, base.ChooseCardsToDiscardAtStart(options));
             }
@@ -924,6 +1017,7 @@ namespace WsTrain
         {
             if (UsesArena && Plugin.NativeProtocol.Value && Plugin.MixedProbe.Value && Plugin.IsolatedEpisode.Value)
             {
+                if (Probe) return MixedTransactions.Add(player, choices, ProbeList("add_hand", choices, 1, false).Single());
                 NativeSession.Fallback(Plugin.GameCount + 1, Seat, "add_hand", "teacher_unsupported");
                 var menu = new List<DeckCard>(choices);
                 return MixedTransactions.Add(player, menu, base.ChooseCardToAddToHand(choices));
@@ -942,6 +1036,7 @@ namespace WsTrain
             var snapshot = new List<DeckCard>(options);
             if (UsesArena && Plugin.NativeProtocol.Value && Plugin.IsolatedEpisode.Value && Plugin.MixedProbe.Value)
             {
+                if (Probe) return MixedEvidence.Observe(player, Seat, "discard", amount, snapshot, ProbeList("discard", snapshot, amount, false));
                 NativeSession.Fallback(Plugin.GameCount + 1, Seat, "discard", "teacher_unsupported");
                 return MixedEvidence.Observe(player, Seat, "discard", amount, snapshot, base.ChooseCardsToDiscard(options, amount));
             }
@@ -954,6 +1049,7 @@ namespace WsTrain
 
         public override List<DeckCard> ChooseCardsToRest(List<DeckCard> options, int amount)
         {
+            if (Probe) return ProbeList("rest",options,amount,false);
             var snapshot = new List<DeckCard>(options);
             bool teach = Teach();
             if (!teach && TeacherOnly("rest")) return base.ChooseCardsToRest(options, amount);
@@ -967,7 +1063,7 @@ namespace WsTrain
             var snapshot = new List<DeckCard>(options);
             if (NativeSync.Enabled && UsesArena && MixedTransactions.InTransaction)
             {
-                var chosen = base.ChooseCardsToSacrifice(options, amount);
+                var chosen = ProbeList("sacrifice", snapshot, amount, false);
                 MixedTransactions.BindSacrifice(player, Seat, amount, snapshot, chosen);
                 return chosen;
             }
@@ -1006,6 +1102,15 @@ namespace WsTrain
             bool teach = Teach();
             if (UsesArena && Plugin.NativeProtocol.Value && Plugin.MixedProbe.Value && Plugin.IsolatedEpisode.Value)
             {
+                if (Probe)
+                {
+                    var picked=ProbeList("target",snapshot,amount,optional);
+                    MixedWindows.Target(player,snapshot,optional,amount,effectOwner,()=>{
+                        player.ClearSelectedCards();
+                        foreach(var card in picked) player.selectedCards.Add(card);
+                    });
+                    return;
+                }
                 NativeSession.Fallback(Plugin.GameCount + 1, Seat, "target", "teacher_unsupported");
                 MixedWindows.Target(player, snapshot, optional, amount, effectOwner,
                     () => base.ChooseEffectTargets(options, settings, optional, amount, effectOwner));
@@ -1048,6 +1153,8 @@ namespace WsTrain
 
         public override int AnswerMultipleChoiceQuestion(DeckCard card, AIChoiceSettings choiceSettings, List<DeckCard> targets, CardEffect effect, int choiceCount)
         {
+            if (Probe) return ProbeIndex("multi",Enumerable.Range(1,choiceCount).Select(i=>new NativeAction {Kind="choose",Target=card,SearchToken=i}).ToList(),false,
+                "{\"uid\":"+card.cardInstanceID+",\"lines\":["+string.Join(",",effect.lines.Select(ReplayTrace.Q))+"]}");
             bool teach = Teach();
             if (!teach && TeacherOnly("multi")) return base.AnswerMultipleChoiceQuestion(card, choiceSettings, targets, effect, choiceCount);
             int teacher = teach ? base.AnswerMultipleChoiceQuestion(card, choiceSettings, targets, effect, choiceCount) : 0;
@@ -1059,6 +1166,13 @@ namespace WsTrain
         public override CardZone ChooseSlotToPlaceCard(DeckCard card, List<CardZone> choices, bool rested)
         {
             bool teach = Teach();
+            if (Probe)
+            {
+                var slots=Slots(player);
+                var actions=choices.Select(z=>new NativeAction {Kind="place",Card=card,Slot=Array.IndexOf(slots,z)}).ToList();
+                if (actions.Any(x=>x.Slot<0)) throw NativeSync.Fail("invalid slot");
+                return MixedWindows.ExpectSlot(card,choices[ProbeIndex("slot_place",actions)],ProbeDispatch.Last);
+            }
             if (!teach && TeacherOnly("slot_place")) return base.ChooseSlotToPlaceCard(card, choices, rested);
             var teacher = teach ? base.ChooseSlotToPlaceCard(card, choices, rested) : null;
             int ti = teacher == null ? -1 : choices.IndexOf(teacher);
@@ -1070,6 +1184,7 @@ namespace WsTrain
 
         public override CardZone ChooseSlotToMoveCard(DeckCard card, List<CardZone> choices)
         {
+            if (Probe) return choices[ProbeIndex("slot_move",choices.Select(z=>new NativeAction {Kind="place",Card=card,Slot=Array.IndexOf(Slots(player),z)}).ToList())];
             bool teach = Teach();
             if (!teach && TeacherOnly("slot_move")) return base.ChooseSlotToMoveCard(card, choices);
             var teacher = teach ? base.ChooseSlotToMoveCard(card, choices) : null;
@@ -1100,6 +1215,7 @@ namespace WsTrain
 
         public override bool ShouldUseEncore(DeckCard card, CardEffect effect)
         {
+            if (Probe) return ProbeIndex("encore",new List<NativeAction>{Skip(),new NativeAction {Kind="choose",Target=card}},true)==1;
             bool teach = Teach();
             if (!teach && TeacherOnly("encore")) return base.ShouldUseEncore(card, effect);
             bool teacher = teach && base.ShouldUseEncore(card, effect);
@@ -1111,8 +1227,16 @@ namespace WsTrain
         {
             // Isolated policy only. Keep the physically observed sole card on top.
             if (card == null && UsesArena && Plugin.NativeProtocol.Value && Plugin.MixedProbe.Value
-                && Plugin.IsolatedEpisode.Value && MixedWindows.KeepSoleCard(player)) return false;
+                && Plugin.IsolatedEpisode.Value && MixedWindows.KeepSoleCard(player))
+            {
+                return ProbeIndex("scry",new List<NativeAction> { Skip() },true)!=0;
+            }
             bool teach = Teach();
+            if (Probe)
+            {
+                if(card==null) throw NativeSync.Fail("missing scry card");
+                return ProbeIndex("scry",new List<NativeAction> { Skip(), new NativeAction{Kind="choose",Target=card} },true)==1;
+            }
             if (!teach && TeacherOnly("scry")) return base.ScryQuestion(card);
             bool teacher = teach && base.ScryQuestion(card);
             var r = AskEffectRemote("scry", card, null, null, teacher ? 1 : 0);
@@ -1123,6 +1247,11 @@ namespace WsTrain
         {
             if (UsesArena && Plugin.NativeProtocol.Value && Plugin.MixedProbe.Value && Plugin.IsolatedEpisode.Value)
             {
+                if (Probe)
+                {
+                    var opts=actions.Select((q,i)=>new NativeAction { Kind="choose",Target=q.card,SearchToken=i+1 }).ToList();
+                    return MixedTransactions.Order(player, actions, actions[ProbeIndex("effect_order",opts,false,MixedTransactions.Details(actions))]);
+                }
                 NativeSession.Fallback(Plugin.GameCount + 1, Seat, "effect_order", "teacher_unsupported");
                 var menu = new List<GameManager.QueuedAction>(actions);
                 return MixedTransactions.Order(player, menu, base.ChooseEffectToResolveFirst(actions));

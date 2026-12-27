@@ -15,6 +15,7 @@ namespace WsTrain
         {
             public int Id;
             public DeckCard Moving;
+            public DeckCard PublicReveal;
             public DeckCard SourceCard;
             public CardEffect Effect;
             public string Route;
@@ -310,6 +311,17 @@ namespace WsTrain
             return card;
         }
 
+        private static string Location(DeckCard card)
+        {
+            var pl=card.owner;
+            if(card.location==pl.waitingRoom) return "wr";
+            if(RemoteAI.Slots(pl).Any(z=>z.topCard==card)) return "stage";
+            throw NativeSync.Fail("unbound queue location");
+        }
+        internal static string Details(List<GameManager.QueuedAction> items) =>
+            "["+string.Join(",",items.Select(a=>Queue(a).TrimEnd('}')+",\"uid\":"+a.card.cardInstanceID+
+                  ",\"template\":"+Q(a.card.id)+",\"zone\":"+Q(Location(a.card))+
+                  ",\"lines\":["+string.Join(",",a.autoEffect.lines.Select(Q))+"]}"))+"]";
         private static string Queue(GameManager.QueuedAction a) =>
             "{\"ref\":" + Token(a) + ",\"source\":" + Token(a.card) + ",\"ability\":" + Token(a.autoEffect) + "}";
         private static string Pool(Player p)
@@ -495,8 +507,30 @@ namespace WsTrain
                 + ",\"source\":" + Q(source.id) + ",\"route\":" + Q(route)
                 + ",\"pc\":" + pc + ",\"command\":" + Q(command)
                 + ",\"lines\":[" + string.Join(",", lines.Select(Q)) + "]";
+            if (source.id=="OSK/S107-035" && route=="payment" && pc==3 && lines[1]=="IfOther HasTrait 芸能界")
+            {
+                var defender=source.owner.opponent.battleOpponent;
+                if (defender==null || defender==source || defender.owner!=source.owner ||
+                    !RemoteAI.Slots(source.owner).Take(3).Any(z=>z.topCard==defender) ||
+                    !defender.GetTraits().Contains("芸能界")) throw NativeSync.Fail("battle defender");
+                data+=",\"defender\":"+defender.cardInstanceID+",\"battle\":"+BattleEvidence.Bind(source,call.Id);
+            }
+            if (source.id=="OSK/S133-043" && command=="SearchWaitingRoom" && pc==6)
+            {
+                var card=call.PublicReveal;
+                if(card==null || card.location!=source.owner.deck || card!=source.owner.deck.topCard)
+                    throw NativeSync.Fail("missing public reveal");
+                data+=",\"revealed\":"+Q(card.id)+",\"reveal_token\":"+Token(card);
+            }
             if (pool != null)
             {
+                if (pc>0 && lines[pc-1]=="Peek Deck 4" && command=="ChooseCardsFromTargets" &&
+                    source.owner.isPlayer2 && pool.Count>0 && pool.All(c=>c.location==source.owner.scryArea))
+                {
+                    var seen=source.owner.scryArea.GetContents().ToArray();
+                    if (seen.Length!=4 || seen.Any(c=>c.owner!=source.owner)) throw NativeSync.Fail("peek scope");
+                    data+=",\"peek_ids\":["+string.Join(",",seen.Select(c=>Q(c.id)))+"],\"peek_uids\":["+string.Join(",",seen.Select(c=>c.cardInstanceID))+"]";
+                }
                 bool search = IsDeckSearch(lines, pc);
                 if (search && pool.Any(c => c.location != source.owner.deck)) throw NativeSync.Fail("search zone");
                 if (search)
@@ -629,7 +663,7 @@ namespace WsTrain
                 ? pool.Select(c => Token(c)).ToArray() : null;
         }
 
-        private static int Token(object value)
+        internal static int Token(object value)
         {
             if (ReferenceEquals(value, null)) return 0;
             int index = refs.FindIndex(x => ReferenceEquals(x, value));
@@ -645,7 +679,9 @@ namespace WsTrain
             "{\"hand\":" + Tokens(p.hand.GetContents()) + ",\"waiting\":" + Tokens(p.waitingRoom.GetContents())
             + ",\"deck\":" + Tokens(p.deck.GetContents()) + ",\"stock\":" + Tokens(p.stock.GetContents())
             + ",\"scry\":" + Tokens(p.scryArea.GetContents()) + ",\"clock\":" + Tokens(p.clock.GetContents())
-            + ",\"stage\":" + Tokens(p.GetCardsInLocation(GameLocation.Stage)) + "}";
+            + ",\"stage\":" + Tokens(p.GetCardsInLocation(GameLocation.Stage))
+            + ",\"memory\":" + Tokens(p.memory.GetContents())
+            + ",\"stage_slots\":" + Tokens(RemoteAI.Slots(p).Select(z=>z.topCard)) + "}";
         private static string Zone(Player p, CardZone z) =>
             z == p.hand ? "hand" : z == p.waitingRoom ? "waiting" : z == p.deck ? "deck" :
             z == p.scryArea ? "scry" : z == p.stock ? "stock" : z == p.clock ? "clock" :
@@ -824,6 +860,13 @@ namespace WsTrain
             if (current == null || card == null || card.owner == null) return;
             var p = card.owner;
             if (!Plugin.ControlsSeat(p.isPlayer2 ? 2 : 1)) return;
+            if(current.SourceCard?.id=="OSK/S133-043" && current.Effect!=null &&
+                current.Line()==4 && current.Effect.lines.Count>6 && current.Effect.lines[3]=="TargetTop Deck 1" &&
+                current.Effect.lines[4]=="Reveal" && card.location==p.scryArea && destination==p.deck)
+            {
+                if(current.PublicReveal!=null) throw NativeSync.Fail("duplicate reveal");
+                current.PublicReveal=card;
+            }
             inner = Track(inner, p, card, "move", ",\"from\":" + Q(Zone(p, card.location))
                 + ",\"to\":" + Q(Zone(p, destination)), () => -1,
                 () => ",\"located\":" + (card.location == destination ? "true" : "false")

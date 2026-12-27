@@ -223,39 +223,49 @@ namespace WsTrain
             expected[b] = __0;
         }
 
-        [HarmonyPostfix, HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ReorderTopCardsOfDeck))]
-        private static void ObserveOrder(AIVersion6 __instance, List<DeckCard> __0, ref IEnumerator __result)
+        [HarmonyPrefix, HarmonyPatch(typeof(AIVersion6), nameof(AIVersion6.ReorderTopCardsOfDeck))]
+        private static bool ReplaceOrder(AIVersion6 __instance,List<DeckCard> __0,ref IEnumerator __result)
         {
             if (__instance is RemoteAI remote && remote.MixedControlled)
-                __result = Order(__result, remote.MixedPlayer, __0.ToArray());
+            {
+                Plugin.Log("ORDER_INTERCEPT "+NativeSession.Id);
+                __result=Order(remote,remote.MixedPlayer,__0.ToArray());
+                return false;
+            }
+            if (__instance.GetComponent<Player>()?.isPlayer2==true) ProbeDispatch.Reject("foreign reorder");
+            return true;
         }
 
-        private static IEnumerator Order(IEnumerator inner, Player p, DeckCard[] cards)
+        private static IEnumerator Order(RemoteAI bot,Player p,DeckCard[] cards)
         {
-            var deck = p.deck.GetContents().ToList();
-            if (reorderKey != null || cards.Length == 0 || cards.Length > deck.Count ||
-                cards.Distinct().Count() != cards.Length ||
-                !deck.Skip(deck.Count - cards.Length).All(c => cards.Contains(c)))
-            {
-                Plugin.Log("MIXED_REJECT reorder_input");
-                yield return inner;
-                yield break;
+            var deck=p.deck.GetContents().ToList();
+            var top=deck.AsEnumerable().Reverse().Take(cards.Length).ToArray();
+            if (reorderKey!=null || cards.Length<1 || cards.Length>2 || top.Length!=cards.Length ||
+                cards.Distinct().Count()!=cards.Length || !top.All(cards.Contains))
+                throw NativeSync.Fail("unsupported reorder");
+            reorderKey=Key(p,"reorder");
+            expected=deck;
+            domain=top;
+            string Detail() {
+                var visible=p.deck.GetContents().AsEnumerable().Reverse().Take(cards.Length).ToArray();
+                return ",\"uids\":["+string.Join(",",visible.Select(c=>c.cardInstanceID))+
+                       "],\"ids\":["+string.Join(",",visible.Select(c=>ReplayTrace.Q(c.id)))+"]";
             }
-            reorderKey = Key(p, "reorder");
-            expected = deck;
-            domain = cards;
-            Record(reorderKey, "enter", ",\"count\":" + cards.Length + ",\"size\":" + deck.Count);
-            yield return inner;
-            bool ok = expected.SequenceEqual(p.deck.GetContents());
-            Record(reorderKey, "return", ",\"matched\":" + (ok ? "true" : "false"));
-            if (!ok) Plugin.Log("MIXED_REJECT reorder_result");
-            reorderKey = null;
-            expected = null;
-            domain = null;
+            Record(reorderKey,"enter",",\"count\":"+cards.Length+",\"size\":"+deck.Count+Detail());
+            var d=bot.OrderChoice(top);
+            if(d.Index==1) yield return p.StartCoroutine(CardZone.SwapIndividualCards(top[0],top[1]));
+            var actual=p.deck.GetContents().ToList();
+            if(!expected.SequenceEqual(actual) || actual.Last()!=top[d.Index]) throw NativeSync.Fail("order result");
+            Record(reorderKey,"return",",\"decision\":"+d.Id+",\"index\":"+d.Index+Detail());
+            NativeSession.Receipt(d,d.Action);
+            reorderKey=null;
+            expected=null;
+            domain=null;
         }
 
         internal static void Finish()
         {
+            if(slotCard!=null || counterCard!=null) throw NativeSync.Fail("unbound call");
             MixedTransactions.Seal();
             Plugin.Log("MIXED_END windows=" + serial + " pending=" + (returning != null || payer != null || reorderKey != null || responding != null || mainKey != null));
         }
@@ -297,7 +307,36 @@ namespace WsTrain
         private static void Hand(DeckCard __0) => MainCall("hand", __0);
 
         [HarmonyPrefix, HarmonyPatch(typeof(Player), nameof(Player.PlaceCardOnStage))]
-        private static void Stage(DeckCard __0) => MainCall("place", __0);
+        private static void Stage(DeckCard __0,CardZone __1)
+        {
+            MainCall("place", __0);
+            if(slotCard==null || __0.owner!=slotCard.owner) return;
+            if(__0!=slotCard || __1!=slotZone) throw NativeSync.Fail("wrong placement");
+            Plugin.Log("BOUND slot_place "+slotId+" "+slotUid+" "+__0.id+" "+Array.IndexOf(RemoteAI.Slots(__0.owner),__1));
+            slotCard=null;
+        }
+        static DeckCard slotCard,counterCard;
+        static CardZone slotZone;
+        static int slotId,slotUid,counterId;
+        internal static CardZone ExpectSlot(DeckCard c,CardZone z,int id)
+        {
+            if(slotCard!=null) throw NativeSync.Fail("pending placement");
+            slotCard=c;slotUid=c.cardInstanceID;slotZone=z;slotId=id;
+            return z;
+        }
+        static CardActionType counterKind;
+        internal static void ExpectCounter(DeckCard c,int id,CardActionType kind)
+        {
+            if(counterCard!=null) throw NativeSync.Fail("pending counter");
+            counterCard=c;counterId=id;counterKind=kind;
+        }
+        static void CounterCall(DeckCard c,string kind)
+        {
+            if(counterCard==null) return;
+            if(counterCard!=c || kind!=counterKind.ToString()) throw NativeSync.Fail("wrong counter");
+            Plugin.Log("BOUND counter "+counterId+" "+c.cardInstanceID+" "+c.id+" "+kind);
+            counterCard=null;
+        }
 
         [HarmonyPrefix, HarmonyPatch(typeof(CardZone), nameof(CardZone.SwapContents))]
         private static void Exchange(CardZone __0, CardZone __1)
@@ -313,6 +352,7 @@ namespace WsTrain
         [HarmonyPrefix, HarmonyPatch(typeof(Player), nameof(Player.UseBackup))]
         private static void Backup(Player __instance, DeckCard __0)
         {
+            CounterCall(__0,"UseBackup");
             if (responding == __instance) calls.Add("\"" + __0.cardInstanceID + ":UseBackup\"");
         }
 
@@ -320,6 +360,7 @@ namespace WsTrain
         private static void Event(Player __instance, DeckCard __0)
         {
             MainCall("event", __0);
+            CounterCall(__0,"PlayEvent");
             if (responding == __instance) calls.Add("\"" + __0.cardInstanceID + ":PlayEvent\"");
         }
 

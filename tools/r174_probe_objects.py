@@ -75,6 +75,8 @@ def check_counter_result(i, cid, expected, actual, offset, tx, completed):
     require(move["from"] == "scry" and move["to"] == returned["final_zone"] == "waiting"
             and returned["located"] is True and type(returned["final_uid"]) is int
             and returned["final_uid"] > 0, "backup move destination")
+    from r174_transition_audit import move as verify_move
+    verify_move(begin["state"], children, begin["id"], len(begin["lines"]), "scry", "waiting", source, cid, begin["uid"])
     before = begin["state"]
     require(before == move["state"] and before["scry"].count(source) == 1
             and sum(items.count(source) for items in before.values()) == 1, "backup origin")
@@ -118,6 +120,8 @@ def verify_queue(frame, order, rel, tx, current):
         # TX lists omit vacant slots. A changed layout needs additional move evidence.
         uids = [uid for uid in me[zone+"_uids"] if uid is not None]
         tokens = begin["state"]["waiting" if zone == "wr" else "stage"]
+        if zone == "stage" and "stage_slots" in begin["state"]:
+            tokens = [t for t in begin["state"]["stage_slots"] if t]
         require(len(tokens) == len(uids) and tokens.count(q["source"]) == 1
                 and tokens[uids.index(q["uid"])] == q["source"], "queue source position")
         end = one((x for x in tx if x["id"] == entry["effect"] and x["event"] == "return"), "queued return")
@@ -136,10 +140,13 @@ def verify_queue(frame, order, rel, tx, current):
                     and move["to"] == arrived["final_zone"] and type(arrived["final_uid"]) is int
                     and arrived["final_uid"] > 0, "queued source lifecycle")
             live_zone, uid = arrived["final_zone"], arrived["final_uid"]
-        # TX snapshots do not include memory. Departure must still have a matching move.
+        # Slots index the stage; they are not another physical zone.
+        if "stage_slots" in end["state"]:
+            from r174_transition_audit import unique
+            unique(end["state"])
         require(live_zone in (*end["state"], "memory")
                 and all(values.count(token) == int(k == live_zone)
-                        for k, values in end["state"].items()), "queued return location")
+                        for k, values in end["state"].items() if k != "stage_slots"), "queued return location")
 
 
 def verify_objects(rows, facts, *, current=False):
@@ -307,6 +314,8 @@ def verify_objects(rows, facts, *, current=False):
         require(len(pick["options"]) == len(e["pool"]) and pick["uid"] == e["uid"]
                 and pick["selected"] == ([] if r["action"]["skip"] else [pick["options"][r["index"]]]),
                 "target object")
+    from r174_transition_audit import audit
+    audit(rows, tx, rel)
     verify_reorders(windows, intercepts, session, orders)
     # A paid program also requires a reorder if all window events were omitted together.
     paid = []

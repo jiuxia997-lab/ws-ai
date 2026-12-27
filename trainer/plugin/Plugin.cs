@@ -19,6 +19,7 @@ namespace WsTrain
         public static Plugin Instance;
         public static ConfigEntry<float> Speed;
         public static ConfigEntry<bool> AutoStart;
+        public static ConfigEntry<bool> HumanP1;
         public static ConfigEntry<int> StopAfterGames;
         public static ConfigEntry<string> PlayerDeck;
         public static ConfigEntry<string> AiDeck;
@@ -79,6 +80,7 @@ namespace WsTrain
             _logPath = Path.Combine(BepInEx.Paths.GameRootPath, "ws_train.log");
             Speed = Config.Bind("General", "TimeScale", 50f, "Unity time scale while playing a duel");
             AutoStart = Config.Bind("General", "AutoStart", true, "Automatically start duel matches in a loop");
+            HumanP1 = Config.Bind("General", "HumanP1", false, "Allow human player on P1 against AI model on P2");
             StopAfterGames = Config.Bind("General", "StopAfterGames", 0, "Finish normally after this many games; zero runs continuously");
             PlayerDeck = Config.Bind("General", "PlayerDeck", "AI_Emilia Book", "Deck used by player 1");
             AiDeck = Config.Bind("General", "AiDeck", "AI_Mushoku", "Deck used by player 2");
@@ -138,19 +140,23 @@ namespace WsTrain
 
             var h = new Harmony("com.ws.train");
             h.PatchAll(typeof(Patches));
+            h.PatchAll(typeof(LegalStockTracker));
             if (NativeSync.Enabled && !NativeProtocol.Value) throw NativeSync.Fail("protocol missing");
             if (NativeProtocol.Value)
             {
                 if (NativeSync.Enabled)
                 {
                     if (!MixedProbe.Value || !IsolatedEpisode.Value || ArenaSeat.Value < 1 || ArenaSeat.Value > 2
-                        || StopAfterGames.Value != 1 || ExperimentalActEnabled)
+                        || (!HumanP1.Value && StopAfterGames.Value != 1) || ExperimentalActEnabled)
                         throw NativeSync.Fail("isolation required");
                     h.PatchAll(typeof(NativeSync));
+                    h.PatchAll(typeof(BattleEvidence));
+                    h.PatchAll(typeof(AttackObserver));
                 }
                 h.PatchAll(typeof(NativeExecution));
                 if (MixedProbe.Value && IsolatedEpisode.Value)
                 {
+                    ProbeDispatch.Install(h);
                     h.PatchAll(typeof(MixedEvidence));
                     h.PatchAll(typeof(MixedWindows));
                     h.PatchAll(typeof(MixedTransactions));
@@ -183,6 +189,12 @@ namespace WsTrain
             Log("SCENE " + scene.name);
             if (scene.name == "Duel")
             {
+                if (HumanP1.Value && NativeProtocol.Value && !AutoStart.Value)
+                {
+                    NativeExecution.Clear();
+                    NativeAttackExecution.Clear();
+                    NativeSession.Reset(_games + 1);
+                }
                 ApplySpeed();
                 if (DisableRender.Value) DisableRendering();
                 _lastPerfLog = Time.realtimeSinceStartup;
@@ -219,6 +231,15 @@ namespace WsTrain
             var gm = UnityEngine.Object.FindObjectOfType<GameManager>();
             if (gm == null || gm.gameEnded) yield break;
             if (gm.turnPlayer == null || gm.defendingPlayer == null) yield break;
+            if (HumanP1.Value)
+            {
+                if (gm.turnPlayer.ai == null && gm.defendingPlayer.ai == null)
+                {
+                    Log("WATCHDOG stuck (both ai null) -> back to menu");
+                    RestartToMenu();
+                }
+                yield break;
+            }
             if (gm.turnPlayer.ai == null || gm.defendingPlayer.ai == null)
             {
                 Log("WATCHDOG stuck (ai null) -> back to menu");
@@ -268,7 +289,7 @@ namespace WsTrain
                 Log("BOOT_FAIL no MainMenuSingleton");
                 yield break;
             }
-            menu.forcePlayerToBeAI = true;
+            menu.forcePlayerToBeAI = !HumanP1.Value;
             menu.hotseatMode = false;
             menu.online = false;
             menu.myDeckName = PlayerDeck.Value;

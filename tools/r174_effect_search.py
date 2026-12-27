@@ -9,6 +9,7 @@ import arena
 import effects
 import live_search as ls
 from r174_native_windows import Cursor, require
+import r174_battle_context as battle_context
 
 PROGRAMS = json.loads(Path(__file__).with_name("r174_effect_programs.json").read_text("utf8"))
 
@@ -43,6 +44,8 @@ def restore(frame):
                 and type(e["revealed"]) is str and e["revealed"] and me["dk"] > 0
                 and type(e["reveal_token"]) is int and e["reveal_token"] > 0, "public reveal")
     if battle:
+        if "battle" in e:
+            battle_context.bind(frame)
         require(frame["phase"] == "Attack" and frame["arena"]["ownTurn"] == 0
                 and type(e["defender"]) is int and e["defender"] != e["uid"]
                 and e["defender"] in me["stage_uids"][:3], "invalid defender")
@@ -107,7 +110,8 @@ def branch(search, frame, cursor, pending, idx, seed):
         require("芸能界" in defender.card.traits, "defender trait")
         eng.battle_defender = gs.battle_opponent = defender
         slot = ls.STAGE_ORDER[me["stage_uids"].index(e["defender"])]
-        eng.attacking = gs.players[1-seat].facing(slot)
+        eng.attacking = (gs.players[1-seat].stage[ls.STAGE_ORDER[battle_context.bind(frame)]].top
+                         if "battle" in e else gs.players[1-seat].facing(slot))
         require(eng.attacking is not None, "missing frontal attacker")
     if pending.revealed:
         require(p.deck.top.id == pending.revealed, "revealed card binding")

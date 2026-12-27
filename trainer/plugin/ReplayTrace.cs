@@ -754,6 +754,12 @@ namespace WsTrain
         private static void CounterStep(AIVersion6 __instance, DeckCard attacker, DeckCard defender,
                                         ref IEnumerator __result)
         {
+            if (__instance is RemoteAI controlled && controlled.MixedControlled && NativeSync.Enabled && !Enabled)
+            {
+                (__result as IDisposable)?.Dispose();
+                __result=controlled.ProbeCounter();
+                return;
+            }
             // Postfix runs after CheckQueue, before the first MoveNext (V6 reads defender power).
             if (defender == null && Plugin.V6NullDefenderCounterGuard?.Value == true)
             {

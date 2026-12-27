@@ -21,17 +21,22 @@ namespace WsTrain
         public static void Write(string json)
         {
             File.AppendAllText(Trace, json + Environment.NewLine);
+            if (Plugin.IsolatedEpisode.Value &&
+                (json.StartsWith("{\"event\":\"fallback\"") ||
+                 json.StartsWith("{\"event\":\"execution\"")))
+                Plugin.Log("POLICY_SOURCE " + json);
             Offset++;
         }
 
         private static string Event(string kind, int episode) =>
             "{\"event\":\"" + kind + "\",\"session\":\"" + Id + "\",\"episode\":" + episode;
 
-        public static void Reset(int episode) => Write(Event("reset", episode)
+        public static void Reset(int episode) { ProbeDispatch.Open(); Write(Event("reset", episode)
             + (Plugin.IsolatedEpisode.Value ? ",\"isolated_probe\":true,\"controlled_seat\":" + Plugin.ArenaSeat.Value : "")
             + (NativeSync.Enabled ? ",\"sync\":\"a2_sync_v1\"" : "")
             + (Plugin.ExperimentalActEnabled ? ",\"act_experiment\":true" : "") + "}");
 
+        }
         public static void Teacher(int episode, int seat, int turn, string phase)
         {
             if (Plugin.IsolatedEpisode.Value)
@@ -82,11 +87,13 @@ namespace WsTrain
                 + ",\"seat\":" + decision.Seat + ",\"evidence\":" + evidence + "}");
         }
 
-        public static void Finish(int episode, string winner) =>
+        public static void Finish(int episode, string winner) { ProbeDispatch.Close();
             Write(Event("terminal", episode) + ",\"winner\":\"" + winner + "\"}");
 
+        }
         public static void Fallback(int episode, int seat, string kind, string reason, int decision = 0)
         {
+            ProbeDispatch.Reject(kind);
             bool allowedReason = reason == "teacher_unsupported"
                 || (kind == "counter" && (reason == "isolated_counter_pass" || reason == "invalid_counter_participants"))
                 || (kind == "scry" && reason == "null_scry_argument")
@@ -205,6 +212,7 @@ namespace WsTrain
                 .Append(",\"turn\":").Append(player.game.turnCounter)
                 .Append(",\"t\":\"").Append(kind).Append("\",\"amt\":").Append(amount)
                 .Append(",\"opt\":").Append(optional ? 1 : 0);
+            if (optionData!=null) _sb.Append(",\"option_data\":").Append(optionData);
             if (hasAct)
                 _sb.Append(",\"contract\":\"act_v1\",\"act_map\":\"act_map_v1\"")
                     .Append(",\"map_sha256\":\"").Append(ActMapSha256).Append('"');
@@ -229,6 +237,7 @@ namespace WsTrain
             if (NativeSync.Enabled) _sb.Append(NativeSync.Snapshot(player, context));
             _sb.Append('}');
             var frame = _sb.ToString();
+            ProbeDispatch.Enter(kind,decision,actions);
             NativeSession.Write(frame);
             string reply;
             try { reply = Bridge.Ask(frame); }
@@ -257,6 +266,7 @@ namespace WsTrain
                     || decision.Action.Card.id == Plugin.FixtureRecoveryCard.Value);
             if (decision.FixtureAct) brdFixtureUsed = true;
             decision.Source = actions.Count == 1 ? "forced" : "model";
+            ProbeDispatch.Return(kind,decision);
             return decision;
         }
 

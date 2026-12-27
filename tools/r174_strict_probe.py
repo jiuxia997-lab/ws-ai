@@ -103,18 +103,18 @@ def reconcile(rows, journal, service, callbacks):
         count_mismatches=mismatches, formal_gate="HOLD")
 
 
-def check(root):
+def check(root, *, deployment=None):
     digest = hashlib.sha256((root/"WsTrainPlugin.dll").read_bytes()).hexdigest()
-    require(digest in (CURRENT, PREVIOUS, ARCHIVE), "probe DLL")
+    require(digest == deployment[0] if deployment else digest in (CURRENT, PREVIOUS, ARCHIVE), "probe DLL")
     meta = json.loads((root/"run.json").read_text("utf8"))
-    require(meta["dll"] == digest and meta["build"] == {CURRENT: "build4", PREVIOUS: "build3", ARCHIVE: "build2"}[digest]
+    require(meta["dll"] == digest and meta["build"] == ("build5" if deployment else {CURRENT: "build4", PREVIOUS: "build3", ARCHIVE: "build2"}[digest])
             and type(meta["seed"]) is int, "probe metadata")
     scripts = {None: "5c6f036e26da20f5130d76699c1c703886f01a7d2e812f98e3f95875a7c449f0",
                "baseline_aux_until_reorder": "c5cf3af7cf234a96a3d57ff290b6bdc2a00585d2d20f65edaa193aaf301192ad"}
     if digest == CURRENT:
         scripts.update(prior_until_battle89="acafd6b12f7a71523b0ffc52351f8c9264b8766b14cc89dc704652f245b6fbbe",
                        prior_until_reorder="b542c012e0ac5fc5dc8eaf345332d460019f0221b946c00a99b6456ccc119114")
-    require(hashlib.sha256((root/"probe.py").read_bytes()).hexdigest() == scripts.get(meta.get("diagnostic")),
+    require(hashlib.sha256((root/"probe.py").read_bytes()).hexdigest() == (deployment[1] if deployment else scripts.get(meta.get("diagnostic"))),
             "probe runner")
     rows, journal, service = ([json.loads(line) for line in (root/name).read_text("utf8").splitlines()]
                               for name in ("native_policy.jsonl", "dispatch.jsonl", "decisions.jsonl"))
@@ -131,6 +131,11 @@ def check(root):
                     and re.findall(r" MIXED_END windows=\d+ pending=(\w+)", log) == ["False"]
                     and re.findall(r" GAME_END n=1 winner=(p[12]) ", log) == [rows[-1]["winner"]],
                     "seed or terminal mismatch")
+        if deployment:
+            from r174_battle_context import verify_journal
+            bindings = verify_journal(rows, log)
+            require(all("stage_slots" in ev["state"] and "memory" in ev["state"]
+                        for ev in evidence(log)[1] if "state" in ev), "missing build5 zones")
         observed = evidence(log)
         require(facts is None or facts == observed, "native object mirror")
         facts = observed
@@ -143,6 +148,8 @@ def check(root):
     result = reconcile(rows, journal, service, callbacks)
     require(result["searched"] == summary.get("effect_search", 0), "search total")
     result["reorders"] = verify_objects(rows, facts, current=digest != ARCHIVE)
+    if deployment:
+        result["battle_bindings"] = bindings
     result["build"] = meta["build"]
     result["diagnostic"] = meta.get("diagnostic")
     require(result["reorders"] == summary.get("kind_deck_reorder", 0), "reorder total")
